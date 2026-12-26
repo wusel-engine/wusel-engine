@@ -12,9 +12,9 @@
 //! # Sizes
 //!
 //! The rules of Settlers III stay: where a building may stand, where its door, its goods and its
-//! workers are. So each building is measured against the picture that it replaces and made as
-//! large as fits its site ([`building`]). Settlers IV draws everything about 1.6 times as large
-//! as Settlers III: settlers, goods and animals have one common size, [`SCALE`].
+//! workers are. Settlers IV draws everything about 1.5 times as large as Settlers III: people,
+//! animals and buildings have one common size, [`SCALE`]. Only a building with much less room than
+//! at home is smaller ([`building`]).
 //!
 //! A tribe that plays by those rules as a people of its own has its own ground plans, made from
 //! its pictures: [`S4Look::at_home`].
@@ -44,8 +44,9 @@ use wusel_formats::defines;
 use wusel_formats_s3::contents::{Building, Direction, Good, People, Settler};
 use wusel_view_s3::look::*;
 
-/// Land pixels per picture pixel for everything but buildings and ships.
-pub const SCALE: f32 = 0.62;
+/// Land pixels per picture pixel for everything but goods on the ground and ships: their carriers
+/// are 46 to 53 pixels high, those of Settlers III 32 to 34.
+pub const SCALE: f32 = 0.65;
 /// The same for our own jetty, whose pieces have to overlap.
 const JETTY: f32 = 0.72;
 

@@ -7,8 +7,8 @@
 //!
 //! [`wusel_looks::s3_for_s4`] says what shows what, [`S3Look`] which pictures that takes. A point
 //! of the land is 16 x 9 pixels in Settlers III and 24 x 12 here, and its people are smaller in
-//! the same measure: everything is enlarged by [`SCALE`], buildings a little more or less so that
-//! they cover the ground of the one they stand for ([`Fit`]). The enlarged pictures lie beside
+//! the same measure: everything is enlarged by [`SCALE`], buildings without room for that a little
+//! less ([`Fit`]). The enlarged pictures lie beside
 //! those of Settlers IV in the same atlas and are sorted together with them.
 
 use crate::gpu::Gpu;

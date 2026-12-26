@@ -3,13 +3,14 @@
 //! Buildings on the sites of Settlers III: construction, moving parts, flags, smoke and the
 //! places of soldiers.
 //!
-//! The picture that Settlers III has for a building tells how much room there is. The one of
-//! Settlers IV gets as large as fits into it, stands on the same lower edge and moves to the
-//! side until its door is where the settlers go in, as far as there is room for that.
+//! All of them have the size of the settlers, [`SCALE`], so that people and doors fit each other as
+//! in Settlers IV. The picture that Settlers III has for a building tells how much room there is:
+//! only what would stand far beyond it is smaller. A building stands on the same lower edge and
+//! moves to the side until its door is where the settlers go in, as far as there is room for that.
 
 use super::drawings;
 use super::table::{self, Found};
-use super::{Plan, S4Look, Source, now, picture_id, put, shadow_id, tint_from};
+use super::{Plan, S4Look, SCALE, Source, now, picture_id, put, shadow_id, tint_from};
 use crate::equals::Tribe;
 use crate::picture;
 use crate::s4::files::{Files, Frames, Trigger, set};
@@ -21,14 +22,18 @@ use wusel_formats::defines;
 use wusel_formats_s3::contents::{Building, People};
 use wusel_view_s3::look::*;
 
-/// No building is larger, or its door would be too high for the settlers.
-const LARGEST: f32 = 0.74;
+/// A building is never smaller than this share of the others.
+const SMALLEST: f32 = 0.8;
+/// With its own ground plan it was so much larger or smaller than the others: a picture may be
+/// nearer to them than its plan by this share.
+const FROM_PLAN: f32 = 0.15;
 /// A storehouse of our own has the goods in its yard: so much larger it has room for them, and so
 /// many rows behind its point the house begins.
-const ROOMY: f32 = 1.2;
+const ROOMY: f32 = 1.36;
 const YARD: f32 = 2.5;
-/// Corners of a picture are mostly empty: it may be a little wider and higher than the other.
-const MORE: f32 = 1.08;
+/// Corners of a picture are mostly empty, and there is a way around every building: so much wider
+/// and higher than the other it may be.
+const MORE: f32 = 1.3;
 /// Bridges of harbours and shipyards lead far out to the sea of Settlers IV. Here the water can
 /// be on any side: left out.
 const BRIDGE: &str = "_FOOTBRIDGE";
@@ -99,7 +104,7 @@ impl Model {
         let ways = (source.ways)(kind, people).filter(|_| home.is_none());
         let door = cell(info.door.0 as f32, info.door.1 as f32);
         let place = match home {
-            Some(plan) => Place { scale: plan.scale, origin: [0.0; 2] },
+            Some(plan) => Place { scale: at_home(plan.scale), origin: [0.0; 2] },
             None => fit(site(&*source.original, &what)?, body, ways.map(|w| (w.door, door))),
         };
         let mut overlays: Vec<Overlayer> = info
@@ -265,7 +270,7 @@ fn site(original: &dyn Look, what: &BuildingInfo) -> Option<[f32; 4]> {
 fn fit(site: [f32; 4], body: [f32; 4], doors: Option<([f32; 2], [f32; 2])>) -> Place {
     let size = |b: [f32; 4]| [(b[2] - b[0]).max(1.0), (b[3] - b[1]).max(1.0)];
     let ([width, height], [w, h]) = (size(site), size(body));
-    let scale = ((width / w).min(height / h) * MORE).min(LARGEST);
+    let scale = SCALE * ((width / w).min(height / h) * MORE / SCALE).clamp(SMALLEST, 1.0);
     let mut x = (site[0] + site[2] - (body[0] + body[2]) * scale) / 2.0;
     let mut y = site[3] - body[3] * scale;
     if let Some((wanted, door)) = doors {
@@ -276,6 +281,11 @@ fn fit(site: [f32; 4], body: [f32; 4], doors: Option<([f32; 2], [f32; 2])>) -> P
         y += (wanted[1] - (y + door[1] * scale)).clamp(-free, free);
     }
     Place { scale, origin: [x, y] }
+}
+
+/// How large a building is whose ground plan was made for `planned`.
+fn at_home(planned: f32) -> f32 {
+    SCALE.clamp(planned * (1.0 - FROM_PLAN), planned * (1.0 + FROM_PLAN))
 }
 
 /// A place before the door of the original as far from another door: `doors` are that one and the
@@ -433,18 +443,30 @@ mod tests {
 
     #[test]
     fn a_building_covers_its_site() {
-        // 100 wide, 80 high, from a picture twice as large.
-        let place = fit([-50.0, -60.0, 50.0, 20.0], [-120.0, -100.0, 80.0, 60.0], None);
-        assert!((place.scale - 0.5 * MORE).abs() < 0.001);
+        // 100 wide, 80 high, from a picture twice as large: there is room enough
+        let site = [-50.0, -60.0, 50.0, 20.0];
+        let place = fit(site, [-120.0, -100.0, 80.0, 60.0], None);
+        assert_eq!(place.scale, SCALE);
         assert_eq!(place.at(0.0, 60.0)[1].round(), 20.0);
         assert_eq!(place.at(-20.0, 0.0)[0].round(), 0.0);
+        // a little smaller, but it stays a house for these people
+        let place = fit(site, [-120.0, -100.0, 110.0, 60.0], None);
+        assert!((place.scale - 100.0 / 230.0 * MORE).abs() < 0.001);
+        let place = fit(site, [-320.0, -100.0, 310.0, 60.0], None);
+        assert!((place.scale - SCALE * SMALLEST).abs() < 0.001);
+    }
+
+    #[test]
+    fn at_home_the_plan_counts_too() {
+        assert_eq!([0.74, 0.65, 0.57].map(at_home), [SCALE; 3]);
+        assert!((at_home(0.95) - 0.8075).abs() < 0.001 && at_home(0.55) < SCALE);
     }
 
     #[test]
     fn small_ones_move_their_door() {
         let (site, body) = ([-60.0, -90.0, 60.0, 20.0], [-50.0, -100.0, 50.0, 20.0]);
         let place = fit(site, body, Some(([30.0, 18.0], [10.0, 20.0])));
-        assert_eq!(place.scale, LARGEST);
+        assert_eq!(place.scale, SCALE);
         assert!((place.at(10.0, 20.0)[0] - 30.0).abs() < 0.01);
         let far = fit(site, body, Some(([90.0, 18.0], [10.0, 20.0])));
         assert!(far.at(50.0, 0.0)[0] < 70.0, "it stays on its site");
