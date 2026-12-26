@@ -60,6 +60,8 @@ struct Out {
     // Where the tile is in its picture; and the size of the mask.
     @location(2) @interpolate(flat) tile: vec2<i32>,
     @location(3) @interpolate(flat) size: vec2<f32>,
+    // The picture's top left corner on the land.
+    @location(4) @interpolate(flat) corner: vec2<i32>,
 }
 
 struct Wave {
@@ -71,6 +73,8 @@ struct Wave {
     @location(3) @interpolate(flat) tile: vec2<i32>,
     // From the wave's corner to that of the mask that cuts it.
     @location(4) @interpolate(flat) cut: vec2<i32>,
+    // The wave's corner on the land.
+    @location(5) @interpolate(flat) corner: vec2<i32>,
 }
 
 // The node on the map for one beyond its edges. (Whole numbers are slow to divide on the graphics
@@ -205,6 +209,7 @@ fn land(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
     o.fog = even(p, array(hangs, place(left, l.height), place(right, r.height)), vec3(t.fog, l.fog, r.fog));
     o.tile = place_of(tile);
     o.size = vec2<f32>(shape.zw);
+    o.corner = hangs + shape.xy;
     return o;
 }
 
@@ -250,6 +255,7 @@ fn road(@builtin(vertex_index) vertex: u32, @location(0) part: u32) -> Out {
     o.fog = mix(own.fog, end.fog, clamp(dot(p - a, b - a) / dot(b - a, b - a), 0.0, 1.0));
     o.tile = place_of(tile);
     o.size = vec2<f32>(shape.zw);
+    o.corner = place(node, own.height) + shape.xy;
     return o;
 }
 
@@ -268,6 +274,7 @@ fn wave(@builtin(vertex_index) vertex: u32, @location(0) part: u32) -> Wave {
     o.fog = own.fog;
     let number = (n.y * frame.map.x + (n.x + (n.y + 1) / 2) % frame.map.x) ^ 5;
     o.which = (number + frame.wave) & 15;
+    o.corner = start;
     o.tile = vec2(-1);
     // On the shore only over the water's triangle, which is always level.
     if !wet.y {
@@ -297,17 +304,29 @@ fn painted(rgb: vec3<f32>, fog: f32) -> vec3<f32> {
     return c;
 }
 
-// (Where two pixels meet, both triangles must decide alike.)
+// Where the middle of a pixel of the target is in a picture whose top left corner lies at `corner`.
+// `at` says nearly the same, but not to all triangles: a graphics card moves their corners by up to a
+// 256th of a pixel. Where a pixel of the land begins just there, each of two neighbours would take it
+// for the other's, and a black point would be left. So it is reckoned from the pixel's number, which
+// `at` tells for sure.
+fn exact(at: vec2<f32>, corner: vec2<i32>) -> vec2<f32> {
+    let half = vec2(1.0, -1.0) * frame.zoom / frame.scale;
+    let start = vec2<f32>(corner);
+    let number = floor((at + start - frame.center) * frame.zoom + half);
+    return frame.center + (number + 0.5 - half) / frame.zoom + NUDGE - start;
+}
+
+// (Not between two pixels of the land.)
 const NUDGE: f32 = 0.002;
 
 @fragment
 fn paint(in: Out) -> @location(0) vec4<f32> {
-    let at = in.at + NUDGE;
+    let at = exact(in.at, in.corner);
     var sum = vec4(0.0);
     if frame.zoom < 0.999 {
-        let dx = dpdx(in.at) * 0.25;
-        let dy = dpdy(in.at) * 0.25;
-        if any(in.at < vec2(0.0)) || any(in.at >= in.size) {
+        let dx = vec2(0.25 / frame.zoom, 0.0);
+        let dy = dx.yx;
+        if any(at < vec2(0.0)) || any(at >= in.size) {
             discard;
         }
         let a = pixel(in.tile, vec2<i32>(floor(at - dx - dy)));
@@ -320,7 +339,7 @@ fn paint(in: Out) -> @location(0) vec4<f32> {
         sum = pixel(in.tile, vec2<i32>(floor(at)));
         if sum.a > 0.0 && frame.zoom > 1.001 {
             // Blend neighbours: all the way, or only where they meet, on one pixel of the target.
-            let q = in.at - 0.5;
+            let q = at - NUDGE - 0.5;
             let part = fract(q);
             let f = select(clamp((part - 0.5) * frame.zoom + 0.5, vec2(0.0), vec2(1.0)), part, frame.smooth_ == 1u);
             let o = vec2<i32>(floor(q));
@@ -340,7 +359,7 @@ fn paint(in: Out) -> @location(0) vec4<f32> {
 
 @fragment
 fn paint_wave(in: Wave) -> @location(0) vec4<f32> {
-    let p = vec2<i32>(floor(in.at + NUDGE));
+    let p = vec2<i32>(floor(exact(in.at, in.corner)));
     if in.tile.x >= 0 && pixel(in.tile, p - in.cut).a == 0.0 {
         discard;
     }

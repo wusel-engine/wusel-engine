@@ -271,6 +271,39 @@ fn crisp_at_every_zoom() {
     }
 }
 
+/// Nothing dark is there at one zoom that is not there in the picture's own size: the land has no
+/// gaps, wherever the pixels of the screen lie on it.
+#[test]
+fn no_gaps_at_any_zoom() {
+    for (game, desk) in [("second", desk(options())), ("first", first_desk())] {
+        let Some(mut desk) = desk else { continue };
+        let at = desk.table.views()[0].camera.center;
+        desk.table.set_options(&desk.gpu, options());
+        desk.table.finish_looks(&desk.gpu);
+        let size = desk.size;
+        let (width, middle) = (size.0 as i32, [desk.table.views()[0].area[2] as i32 / 2, size.1 as i32 / 2]);
+        // (nothing moves meanwhile)
+        let mut seen = |zoom: f32| {
+            desk.table.show_land(at, zoom);
+            let _ = desk.table.frame(&desk.state, &[], 0.0, 0.0, size);
+            desk.draw(&format!("gaps-{game}-{zoom}"))
+        };
+        let light = |p: &[u8], x: i32, y: i32| p[((y * width + x) * 4) as usize..][..3].iter().copied().max().unwrap();
+        let once = seen(1.0);
+        for zoom in [1.1, 1.25, 1.5, 1.7, 2.0, 2.25, 2.4, 2.5, 3.0, 3.3, 3.5] {
+            let now = seen(zoom);
+            let foreign = |x: i32, y: i32| {
+                let of = |v: i32, i: usize| middle[i] + ((v - middle[i]) as f32 / zoom).floor() as i32;
+                let (u, v) = (of(x, 0), of(y, 1));
+                light(&now, x, y) < 8 && (-2..=2).all(|j| (-2..=2).all(|i| light(&once, u + i, v + j) > 40))
+            };
+            let all = (100..size.1 as i32 - 100).flat_map(|y| (100..2 * middle[0] - 100).map(move |x| (x, y)));
+            let gaps: Vec<_> = all.filter(|p| foreign(p.0, p.1)).collect();
+            assert!(gaps.is_empty(), "{game}: {} black points at {zoom}, such as {:?}", gaps.len(), gaps[0]);
+        }
+    }
+}
+
 /// The same on the land of Settlers I.
 #[test]
 fn nothing_stands_still_in_the_first_game() {
