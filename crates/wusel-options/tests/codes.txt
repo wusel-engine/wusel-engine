@@ -78,7 +78,7 @@ WuselPreset3-8wMAAJONEPXdmt1ymzAQhV8lw30zuekD9EkYYoijmh9XAtN0Ju/ec1YCSfy00DipJzO
 name = All as recommended
 base = recommended
 unknown = nothing
-settler_limit = 0
+settler_limit = 3
 sign_duration = 300
 peaceful = 0
 
