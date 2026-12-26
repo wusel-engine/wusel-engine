@@ -22,7 +22,6 @@ mod generator;
 mod ground;
 pub(crate) mod leave;
 mod installing;
-mod briefing;
 mod library;
 mod look;
 pub(crate) mod lookup;
