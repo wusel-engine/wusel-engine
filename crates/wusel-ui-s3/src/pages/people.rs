@@ -24,17 +24,17 @@ pub fn population(cx: &Ctx) -> Sheet {
     let beds = cx.game.beds();
     let g = s.group(5, 23, 146, 38);
     let pic = |x, pic, tip: &str| Item::new(rect(x, 0, 24, 24), Kind::Pic { pic }).tip(tip);
-    let number = |x, y, n: u32| text(rect(x, y, 34, 13), n.to_string());
+    let number = |x, y, n: u32| text(rect(x, y, 30, 13), n.to_string());
     let names = cx.options.goods_names;
     g.add(pic(10, cx.gui(393), if names { cx.word(Word::Beds) } else { "" }));
-    g.add(number(5, 22, beds.beds));
+    g.add(number(7, 22, beds.beds));
     g.add(pic(42, cx.gui(126), if names { cx.word(Word::Civilians) } else { "" }));
-    g.add(number(36, 22, beds.civilians));
+    g.add(number(38, 22, beds.civilians));
     // The sum, with an arrow to both of its parts.
-    g.add(number(72, 2, beds.civilians + beds.soldiers));
+    g.add(number(74, 2, beds.civilians + beds.soldiers));
     g.add(Item::new(rect(78, 18, 24, 14), Kind::Pic { pic: cx.gui(3) }));
     g.add(pic(114, cx.good_pic(Good::Sword), if names { cx.t(242) } else { "" }));
-    g.add(number(109, 22, beds.soldiers));
+    g.add(number(111, 22, beds.soldiers));
     use Settler::*;
     let rows = [[Bearer, Digger, Bricklayer, Smith], [SwordsmanL1, BowmanL1, PikemanL1, Mage], [Geologist, Thief, Pioneer, Donkey]];
     for (r, row) in rows.into_iter().enumerate() {

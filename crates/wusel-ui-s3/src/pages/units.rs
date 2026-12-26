@@ -40,6 +40,8 @@ fn icons(cx: &Ctx, s: &mut Sheet, y: i32, all: &[(Settler, u32)]) {
 /// same rank: three arms above, below them the specialists, and the machine. Who is not among the
 /// selected is dark there.
 fn army(cx: &Ctx, all: &[Picked]) -> Option<Sheet> {
+    // Where the lines are, from the last one upwards.
+    const ROWS: [i32; 3] = [260, 240, 222];
     let count = |kind| all.iter().filter(|p| p.kind == kind).map(|p| p.count).sum::<u32>();
     let mut s = Sheet::new(cx.filled(246, cx.game.army().offensive.into()));
     let mut icon = |x, y, kind: Settler, n: u32| {
@@ -67,10 +69,13 @@ fn army(cx: &Ctx, all: &[Picked]) -> Option<Sheet> {
     let pic = cx.machine_pic(machine.normal, cx.game.people(), cx.game.guest());
     s.group(6, 174, 48, 48).add(crate::item::button(rect(0, 0, 48, 48), pic, "", Act::Nothing).off_if(true));
     // Only words, the last ones at the bottom.
-    let (work, _) = work(all);
-    for (i, (label, action, _)) in work.into_iter().filter(|w| !w.2).rev().take(3).enumerate() {
+    let lines: Vec<_> = work(all).0.into_iter().filter(|w| !w.2).rev().collect();
+    if lines.len() > ROWS.len() {
+        return None;
+    }
+    for (y, (label, action, _)) in ROWS.into_iter().zip(lines) {
         let line = words(rect(0, 0, 157, 18), cx.t(label), Act::Game(action)).plain();
-        s.group(0, 260 - 20 * i as i32, 157, 18).add(line);
+        s.group(0, y, 157, 18).add(line);
     }
     Some(s)
 }

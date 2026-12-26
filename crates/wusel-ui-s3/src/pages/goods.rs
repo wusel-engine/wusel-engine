@@ -33,6 +33,9 @@ pub fn stock(cx: &Ctx) -> Sheet {
                 g.add(button(at, cx.good_pic(good), cx.good_tip(good), Act::Nothing).dark_if(true));
                 continue;
             }
+            // The number begins on the picture's edge, but below what can be pressed, with the
+            // same middle.
+            let (y, high) = if cx.game.target(None, good).is_some() { (24, 9) } else { (22, 13) };
             match cx.game.target(None, good) {
                 None => g.add(Item::new(at, Kind::Pic { pic: cx.good_pic(good) }).tip(cx.good_tip(good))),
                 Some(target) => {
@@ -42,7 +45,7 @@ pub fn stock(cx: &Ctx) -> Sheet {
                     g.add(b.plain().mark_if(good == chosen, cx.gui(CHOSEN)).dot(dot))
                 }
             };
-            g.add(text(rect(at.x, 22, 24, 13), there.to_string()));
+            g.add(text(rect(at.x, y, 24, high), there.to_string()));
         }
     }
     target_row(cx, &mut s, 258, None, chosen);

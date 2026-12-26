@@ -107,33 +107,48 @@ fn press(demo: &mut Demo, ui: &mut Ui, name: &str) -> Vec<Action> {
 /// A page with everything at its place: inside, not over each other, with
 /// pictures the game has.
 fn check(what: &str, demo: &Demo, ui: &Ui, real: bool) {
+    let faults = faults(demo, ui, real);
+    assert!(faults.is_empty(), "{what}: {}", faults.join("\n"));
+}
+
+/// What is not at its place on a page, see [`check`].
+fn faults(demo: &Demo, ui: &Ui, real: bool) -> Vec<String> {
+    let mut faults = Vec::new();
     let shown = ui.shown(demo);
     let view = rect(0, 0, ui.size.0, ui.size.1);
     let area = shown.window.unwrap_or(view);
-    assert!(view.holds(area), "{what}: window {area:?} in {view:?}");
+    if !view.holds(area) {
+        faults.push(format!("window {area:?} in {view:?}"));
+    }
     for i in &shown.items {
-        assert!(area.holds(i.at) && !i.at.is_empty(), "{what}: {i:?} outside {area:?}");
+        if !area.holds(i.at) || i.at.is_empty() {
+            faults.push(format!("{i:?} outside {area:?}"));
+        }
         if let Kind::Text { text, wrap: true, font, .. } = &i.kind {
             let (font, lines) = item::wrapped(&ui.look, *font, shown.size, text, i.at);
             let high = lines.len() as i32 * ui.look.height(font, shown.size);
-            assert!(high <= i.at.h, "{what}: {text} needs {high} of {}", i.at.h);
+            if high > i.at.h {
+                faults.push(format!("{text} needs {high} of {}", i.at.h));
+            }
+        }
+        if ui.small && i.is_live() && (i.at.w < 23 || i.at.h < 20) {
+            faults.push(format!("too small for a finger: {i:?}"));
         }
     }
-    let over = layout::collisions(&shown.items);
-    if let Some((a, b)) = over.first() {
-        panic!("{what}: {:#?} over {:#?}", shown.items[*a], shown.items[*b]);
-    }
-    if ui.small {
-        for i in shown.items.iter().filter(|i| i.is_live()) {
-            assert!(i.at.w >= 23 && i.at.h >= 20, "{what}: too small for a finger: {i:?}");
-        }
+    for (a, b) in layout::collisions(&shown.items) {
+        faults.push(format!("{:?} over {:?}", shown.items[a], shown.items[b]));
     }
     for d in ui.paint(demo) {
         if let Draw::Quad { pic, to, .. } = d {
-            assert!(!real || ui.look.knows(pic), "{what}: no picture {pic:?}");
-            assert!(to.w > 0 && to.h > 0, "{what}: {pic:?} {to:?}");
+            if real && !ui.look.knows(pic) {
+                faults.push(format!("no picture {pic:?}"));
+            }
+            if to.w <= 0 || to.h <= 0 {
+                faults.push(format!("{pic:?} {to:?}"));
+            }
         }
     }
+    faults
 }
 
 fn everything(people: People) {
@@ -141,6 +156,8 @@ fn everything(people: People) {
 }
 
 fn everything_of(people: People, guest: Option<Guest>) {
+    // All pages at once, so that one run tells everything there is to repair.
+    let mut all_faults = Vec::new();
     for (n, look) in looks().iter().enumerate() {
         for (scene, ..) in scenes() {
             for (v, view) in VIEWS.into_iter().enumerate() {
@@ -156,13 +173,17 @@ fn everything_of(people: People, guest: Option<Guest>) {
                     assert!(folds == 1 || ui.small || scene == "end");
                     for fold in 0..folds {
                         ui.fold = fold;
-                        let what = format!("{people:?} {guest:?} {scene} {view:?} {} fold {fold}", look.language as u8);
-                        check(&what, &demo, &ui, n > 0);
+                        let here = faults(&demo, &ui, n > 0);
+                        if let Some(first) = here.first() {
+                            let what = format!("{people:?} {guest:?} {scene} {view:?} {} fold {fold}", look.language as u8);
+                            all_faults.push(format!("{what}: {} faults, first: {first}", here.len()));
+                        }
                     }
                 }
             }
         }
     }
+    assert!(all_faults.is_empty(), "{} pages:\n{}", all_faults.len(), all_faults[..all_faults.len().min(40)].join("\n"));
 }
 
 #[test]

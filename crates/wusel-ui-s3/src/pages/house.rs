@@ -43,7 +43,8 @@ fn picture(cx: &Ctx, h: &HouseInfo) -> Kind {
 pub fn page(cx: &Ctx, h: &HouseInfo) -> Sheet {
     let mut s = Sheet::new("");
     let name = cx.house_name(h.house, h.people, h.guest);
-    let head = rect(27, -7, 104, 24);
+    // (above the buttons beside it; in a window the head is there)
+    let head = rect(27, if cx.small { 0 } else { -7 }, 104, 24);
     match &h.inside {
         Inside::Trade(t) => {
             buttons(cx, &mut s, h);
