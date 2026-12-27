@@ -38,7 +38,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # (this very version, so that the same file can be built again)
-      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: dtolnay/rust-toolchain@1.120.0
       - name: Test
         run: cd packaging/online-setup && cargo test --release --locked
       - name: Build it twice
