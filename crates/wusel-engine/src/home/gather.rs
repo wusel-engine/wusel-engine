@@ -44,9 +44,17 @@ pub fn language() -> Language {
     Language::from_number(settings::language().0).unwrap_or(Language::English)
 }
 
+/// The Quest of the Amazons is installed: this copy of Settlers III has the pictures of its people. (Copies from a
+/// disc may lack the add-on's missions and still have all that its maps need.)
+fn has_amazons(folder: &Path) -> bool {
+    let Some(graphics) = copies::at(folder, "GFX").and_then(|f| wusel_formats_s3::graphics::Graphics::open(&f).ok()) else { return false };
+    // (their houses and settlers; a file without any picture has some 150 bytes)
+    (40..=43).all(|n| graphics.path(n).and_then(|p| p.metadata().ok()).is_some_and(|m| m.len() > 1024))
+}
+
 /// Which add-ons the maps need: only those that are not there, by their names.
 pub fn lacking(maps: &mut [MapEntry], campaigns: &[Campaign]) {
-    // an add-on is there if the maps of its first campaign are
+    // an add-on is there if the maps of its first campaign are, or what its people look like
     let of = |need: &str| {
         let id = match need {
             "s3:amazons" => "s3:amazon",
@@ -55,7 +63,11 @@ pub fn lacking(maps: &mut [MapEntry], campaigns: &[Campaign]) {
             _ => return None,
         };
         let c = campaigns.iter().find(|c| c.id == id)?;
-        let there = c.missions.iter().any(|m| m.path().is_some_and(Path::exists));
+        let there = c.missions.iter().any(|m| m.path().is_some_and(Path::exists))
+            || need == "s3:amazons" && files::folder(GameId::S3).is_some_and(|f| has_amazons(&f));
+        if !there {
+            log::info!("{need}: not in this copy");
+        }
         (!there).then(|| c.pack.as_ref().unwrap_or(&c.title).show(language()))
     };
     let mut names = HashMap::new();
@@ -786,6 +798,22 @@ pub fn own_maps() -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The pictures tell it, in whatever letters they are written; files without a picture do not.
+    #[test]
+    fn amazons_without_their_missions() {
+        let copy = std::env::temp_dir().join(format!("wusel-amazons-{}", std::process::id()));
+        std::fs::create_dir_all(copy.join("Gfx")).unwrap();
+        let write = |n: u8, size: usize| std::fs::write(copy.join(format!("Gfx/SIEDLER3_{n}.F8007E01F.DAT")), vec![0; size]).unwrap();
+        assert!(!has_amazons(&copy));
+        (10..=13).for_each(|n| write(n, 5000));
+        assert!(!has_amazons(&copy));
+        (40..=43).for_each(|n| write(n, 156));
+        assert!(!has_amazons(&copy));
+        (40..=43).for_each(|n| write(n, 5000));
+        assert!(has_amazons(&copy));
+        std::fs::remove_dir_all(copy).unwrap();
+    }
 
     /// Those of another build are listed with its name. Copies of ours are not, and "Continue" and
     /// what comes first stay our own.
