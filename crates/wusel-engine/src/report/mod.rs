@@ -20,6 +20,7 @@ pub mod parts;
 pub mod post;
 mod private;
 pub mod queue;
+pub mod rings;
 mod system;
 
 pub(crate) use system::set_addons;
@@ -87,6 +88,8 @@ pub struct Words {
     pub answer: String,
     /// The names of the parts that go along.
     pub parts: Vec<&'static str>,
+    /// What is circled on the picture.
+    pub rings: Vec<rings::Ring>,
 }
 
 /// The letter for these words, with the parts that were chosen and nothing of the others.
@@ -98,6 +101,9 @@ pub fn letter(words: &Words, all: &[Part]) -> Letter {
     let files: Vec<&str> = along.iter().filter_map(|p| Some(p.file.as_ref()?.0)).collect();
     if !files.is_empty() {
         detail += &format!("files: {}\n", files.join(" "));
+    }
+    if let Some(places) = rings::places(&words.rings).filter(|_| part("picture").is_some()) {
+        detail += &format!("circled: {places}\n");
     }
     detail += &format!("\n{}\n", clip(&text, 8 << 10));
     if !words.answer.trim().is_empty() {
@@ -179,6 +185,12 @@ mod tests {
             for part in PARTS {
                 assert_eq!(says(&l, part), part != out, "without {out}: {part} in {l:?}");
             }
+        }
+        // what is circled is part of the picture
+        let ring = vec![vec![(0.25, 0.5), (0.5, 0.75)]];
+        for (parts, said) in [(vec!["picture"], true), (vec!["log"], false)] {
+            let l = letter(&Words { text: "Here".into(), parts, rings: ring.clone(), ..Words::default() }, &all());
+            assert_eq!(l.detail.contains("circled: 25 50 50 75\n"), said, "{}", l.detail);
         }
         // nothing but the words
         let l = letter(&Words { text: "\n A bridge \nover the river".into(), idea: true, ..Words::default() }, &all());

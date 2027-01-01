@@ -440,6 +440,8 @@ pub struct Plot {
     pub ratio: f32,
     pub fields: Vec<Field>,
     pub discs: Vec<Mark>,
+    /// What somebody has drawn on it by hand, from place to place.
+    pub strokes: Vec<Vec<(f32, f32)>>,
     /// Instead of all this lines that somebody writes. They take the whole room, and `What::Point`
     /// says where in it; `Ui::lines_spot` makes a line of that.
     pub lines: Option<Rc<Lines>>,

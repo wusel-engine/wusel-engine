@@ -6,7 +6,7 @@
 
 use crate::{
     menu::{Menu, Over},
-    out::{Out, Written},
+    out::{Out, Ring, Written},
     pages::rest::OURS,
     words::plain,
     world::*,
@@ -18,7 +18,7 @@ use wusel_ui::{
     page::*,
     screen::Room,
     theme::Plate,
-    ui::{Event, Place, Ui, What},
+    ui::{Event, Grip, Place, Ui, What},
 };
 
 /// Letters of the text and of the way to answer.
@@ -26,6 +26,13 @@ const MOST: usize = 4000;
 const MOST_ANSWER: usize = 80;
 /// So much of a long part is shown, its end: a log has the newest there.
 const SHOWN: usize = 6000;
+/// Circles on the picture, and the places of each.
+const MOST_RINGS: usize = 12;
+const MOST_PLACES: usize = 400;
+/// A new place of a line is at least so far from the last one.
+const STEP: f32 = 0.004;
+/// Whoever only taps means what is there: as far around it, as a part of the picture's height.
+const AROUND: f32 = 0.06;
 /// What an idea does not need: nobody has to look at a match for it.
 const NOT_FOR_IDEAS: [&str; 3] = ["match", "log", "measured"];
 
@@ -45,6 +52,10 @@ pub struct Writing {
     pub text: String,
     pub answer: String,
     pub along: Along,
+    /// What is circled on the picture.
+    pub rings: Vec<Ring>,
+    /// The last one of them is still being drawn.
+    pub drawing: bool,
 }
 
 fn kind(idea: bool) -> &'static str {
@@ -126,7 +137,14 @@ impl Menu {
             names: [self.t("report-problem").into(), self.t("report-idea").into()],
             along: (!at.along.nothing, self.t("report-along").into(), self.t("report-along-help").into()),
             answer: (!r.account).then(|| (at.answer.as_str().into(), self.t("report-answer").into(), self.t("report-answer-hint").into(), self.t("report-answer-help").into())),
-            ids: ["report-problem", "report-idea", "report-text", "report-along", "report-answer"].map(|n| self.id(n)),
+            circle: along.iter().any(|p| p.name == "picture").then(|| {
+                let name = match at.rings.len() {
+                    0 => self.t("report-circle"),
+                    n => self.tw("report-circled", &[("n", &n.to_string())]),
+                };
+                (name.into(), self.t("report-circle-help").into())
+            }),
+            ids: ["report-problem", "report-idea", "report-text", "report-along", "report-answer", "report-circle"].map(|n| self.id(n)),
         };
         let main = Body::Own(Rc::new(move |room: &Room| words.arrange(room)));
 
@@ -169,20 +187,82 @@ impl Menu {
         let p = self.world.report.parts.iter().find(|p| p.name == name)?;
         let from = p.text.char_indices().rev().nth(SHOWN).map_or(0, |c| c.0);
         let text = if from > 0 { format!("…{}", &p.text[from..]) } else { p.text.to_string() };
-        let pic = (name == "picture").then(|| self.pic(Picture::Report)).flatten();
-        let story = match pic {
-            // (as large as there is room for)
-            Some(pic) => Body::Own(Rc::new(move |room: &Room| {
-                let (w, h) = ((room.w * 0.8).max(300.0), (room.h * 0.7).max(200.0));
-                let mut n = picture(pic, w, h);
-                if let Kind::Picture { fit, .. } = &mut n.kind {
-                    *fit = Fit::Whole;
+        if name == "picture" {
+            return Some(self.report_circle_sheet());
+        }
+        let story = Body::Story { title: self.part_name(p).into(), text: plain(&text).into(), pic: None };
+        Some(Page::new("behind", "behind", &self.part_name(p)).with("story", story))
+    }
+
+    /// The picture as large as there is room for, to draw on.
+    fn report_circle_sheet(&self) -> Page {
+        let at = &self.at.report;
+        let ratio = if self.world.report.ratio > 0.0 { self.world.report.ratio } else { 16.0 / 9.0 };
+        let plan = Plot { pic: self.pic(Picture::Report), ratio, strokes: at.rings.clone(), ..Plot::default() };
+        let (id, help): (Id, Rc<str>) = (self.id("report-picture"), self.t("report-circle-help").into());
+        let main = Body::Own(Rc::new(move |room: &Room| {
+            let (w, h) = ((room.w * 0.8).max(300.0), (room.h * 0.66).max(180.0));
+            let (w, h) = (w.min(h * ratio), h.min(w / ratio));
+            plot(id, plan.clone()).least(w, h).help(&help)
+        }));
+        let undo = Item { locked: at.rings.is_empty(), ..self.small("report-uncircle", "report-uncircle", Some(Sign::Undo)) };
+        Page::new("behind", "behind", &self.t("report-circle")).with("main", main).with("more", self.small_items("report-rings", vec![undo]))
+    }
+
+    /// A hand on the picture.
+    fn circles(&mut self, at: (f32, f32), grip: Grip) {
+        let ratio = if self.world.report.ratio > 0.0 { self.world.report.ratio } else { 16.0 / 9.0 };
+        let w = &mut self.at.report;
+        match grip {
+            Grip::Over => return,
+            Grip::Down => {
+                // (a line that never ended)
+                if w.drawing {
+                    w.rings.pop();
                 }
-                n
-            })),
-            None => Body::Story { title: self.part_name(p).into(), text: plain(&text).into(), pic: None },
-        };
-        Some(Page::new("behind", "behind", &self.part_name(p)).with(if name == "picture" { "main" } else { "story" }, story))
+                w.drawing = w.rings.len() < MOST_RINGS;
+                if w.drawing {
+                    w.rings.push(vec![at]);
+                }
+                return;
+            }
+            _ if !w.drawing => return,
+            Grip::Move => {
+                let Some(ring) = w.rings.last_mut().filter(|r| r.len() < MOST_PLACES) else { return };
+                if ring.last().is_none_or(|l| (l.0 - at.0).hypot(l.1 - at.1) >= STEP) {
+                    ring.push(at);
+                }
+                return;
+            }
+            Grip::Up => {
+                if let Some(ring) = w.rings.last_mut() {
+                    finish(ring, ratio);
+                }
+            }
+            Grip::Cancel => _ = w.rings.pop(),
+        }
+        w.drawing = false;
+        self.out(Out::Circle(self.at.report.rings.clone()));
+    }
+
+    /// There is a new picture, and nothing on it is circled yet.
+    pub fn new_report(&mut self) {
+        let w = &mut self.at.report;
+        w.rings.clear();
+        w.drawing = false;
+    }
+
+    /// What they wrote is kept or has arrived, and they are somewhere else by then.
+    pub fn report_arrived(&mut self) {
+        self.at.report.text.clear();
+        self.new_report();
+    }
+
+    /// It is on its way: whoever plays goes on at once.
+    pub fn report_leaves(&mut self, ui: &mut Ui) {
+        if self.page() == "report" && self.world.over.is_some() {
+            self.back(ui);
+        }
     }
 
     /// What could not be sent yet; somebody may think better of it.
@@ -203,6 +283,7 @@ impl Menu {
             (What::Press, "report-problem") => self.at.report.idea = false,
             (What::Press, "report-idea") => self.at.report.idea = true,
             (What::Press, "report-parts") => self.over(ui, None, Place::Center, Over::ReportParts),
+            (What::Press, "report-circle") => self.over(ui, None, Place::Center, Over::ReportLook("picture")),
             (What::Press, "report-send") => self.send_report(),
             (What::Press, "report-again") => self.world.report.state = Reporting::Writing,
             (What::Press, "report-done") => self.back(ui),
@@ -217,6 +298,15 @@ impl Menu {
     }
 
     pub(crate) fn on_report_sheet(&mut self, ui: &mut Ui, e: &Event, name: &str) {
+        match (&e.what, name) {
+            (What::Point { at, grip }, "report-picture") => return self.circles(*at, *grip),
+            (What::Press, "report-uncircle") => {
+                self.at.report.rings.pop();
+                self.at.report.drawing = false;
+                return self.out(Out::Circle(self.at.report.rings.clone()));
+            }
+            _ => {}
+        }
         match (&e.what, name.split_once(':')) {
             (What::Switch(on), Some(("part-of", part))) => {
                 self.at.report.along.parts.insert(format!("{}:{part}", kind(self.at.report.idea)), *on);
@@ -255,19 +345,35 @@ impl Menu {
             return;
         }
         let answer = if r.account { String::new() } else { self.at.report.answer.trim().to_owned() };
-        let parts = self.goes_along().iter().map(|p| p.name).collect();
+        let parts: Vec<_> = self.goes_along().iter().map(|p| p.name).collect();
+        let rings = if parts.contains(&"picture") { self.at.report.rings.clone() } else { Vec::new() };
         self.world.report.state = Reporting::Sending;
-        self.out(Out::SendReport(Box::new(Written { idea: self.at.report.idea, text, answer, parts })));
+        self.out(Out::SendReport(Box::new(Written { idea: self.at.report.idea, text, answer, parts, rings })));
     }
 
     /// Whoever has sent it begins the next one with an empty page.
     pub(crate) fn report_gone(&mut self) {
         if self.reported().is_some() && !matches!(self.world.report.state, Reporting::Refused(_)) {
-            self.at.report.text.clear();
+            self.report_arrived();
         }
         if self.world.report.state != Reporting::Sending {
             self.world.report.state = Reporting::Writing;
         }
+    }
+}
+
+/// A line that somebody has let go of: a tap becomes a circle, and the ends of one around something
+/// meet.
+fn finish(ring: &mut Ring, ratio: f32) {
+    let Some(&(x, y)) = ring.first() else { return };
+    let far = ring.iter().map(|p| ((p.0 - x) * ratio).hypot(p.1 - y)).fold(0.0, f32::max);
+    if far < AROUND / 4.0 {
+        let place = |n: u8| (f32::from(n) * std::f32::consts::TAU / 32.0).sin_cos();
+        *ring = (0..=32).map(place).map(|(s, c)| ((x + c * AROUND / ratio).clamp(0.0, 1.0), (y + s * AROUND).clamp(0.0, 1.0))).collect();
+    } else if let Some(&(a, b)) = ring.last()
+        && ((a - x) * ratio).hypot(b - y) < far / 2.0
+    {
+        ring.push((x, y));
     }
 }
 
@@ -280,23 +386,30 @@ struct Words {
     along: (bool, Rc<str>, Rc<str>),
     /// What is typed, name, hint and help.
     answer: Option<(Rc<str>, Rc<str>, Rc<str>, Rc<str>)>,
-    ids: [Id; 5],
+    /// Name and help of the way to the picture, if it goes along.
+    circle: Option<(Rc<str>, Rc<str>)>,
+    ids: [Id; 6],
 }
 
 impl Words {
     fn arrange(&self, room: &Room) -> Node {
-        let [problem, idea, text, along, answer] = self.ids;
+        let [problem, idea, text, along, answer, circle] = self.ids;
         let way = |id: Id, s: Sign, name: &str, on: bool| {
             let n = row(vec![sign(s, 36.0), label(name).lines(2).centered().wide()]).align(Align::Center, Align::Center);
             press(id, n).plate(Plate::Button).chosen(on).wide()
         };
         let ways = row(vec![way(problem, Sign::Flag, &self.names[0], !self.idea), way(idea, Sign::Star, &self.names[1], self.idea)]).gap(16.0);
         // (as high as the rest leaves it: two rows, or three)
-        let rest = if self.answer.is_some() { 330.0 } else { 240.0 };
+        let rest = if self.answer.is_some() { 330.0 } else { 240.0 } + if self.circle.is_some() { 80.0 } else { 0.0 };
         let high = (room.h * 0.8 - rest).clamp(node::MANY_LINES + 20.0, 360.0);
         let written = field(&self.text, &self.hint, MOST).id(text).least(200.0, high).wide().first();
         let (on, name, help) = &self.along;
-        let mut kids = vec![ways, written, setting(along, name, switch(*on)).help(help)];
+        let mut kids = vec![ways];
+        if let Some((name, help)) = &self.circle {
+            let n = row(vec![sign(Sign::Brush, 36.0), label(name).lines(2)]).align(Align::Center, Align::Center);
+            kids.push(press(circle, n).plate(Plate::Button).wide().help(help));
+        }
+        kids.extend([written, setting(along, name, switch(*on)).help(help)]);
         if let Some((said, name, hint, help)) = &self.answer {
             kids.push(Node { holds: true, ..turning(vec![label(name).lines(2).wide(), field(said, hint, MOST_ANSWER).id(answer)]) }.plate(Plate::Row).gap(20.0).help(help));
         }
@@ -317,6 +430,7 @@ pub(crate) fn sample() -> Report {
             part("setup", 220, "preset=vanilla+\ngames: s2 s3 s4"),
             part("measured", 140, "60.0 frames a second, worst 21 ms"),
         ],
+        ratio: 16.0 / 9.0,
         waiting: vec![WaitingReport { id: "1766650000".into(), title: "A carrier stands still".into(), bytes: 2_200_000 }],
         ..Report::default()
     }

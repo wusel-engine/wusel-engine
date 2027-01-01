@@ -3,7 +3,7 @@
 //! What goes along with a report: taken in one moment where the match is ([`Raw`]), and made ready
 //! beside it ([`Raw::parts`]), without anything that is nobody's business ([`super::private`]).
 
-use super::{crashed::Crash, measured, notes, private};
+use super::{crashed::Crash, measured, notes, private, rings};
 use crate::replay::{self, Header, Recording};
 use anyhow::{Context, Result};
 use std::path::PathBuf;
@@ -72,6 +72,21 @@ pub struct Parts {
     pub all: Vec<Part>,
     /// The picture as it is sent, to look at.
     pub picture: Option<Image>,
+}
+
+impl Parts {
+    /// All of them, with these circles on the picture.
+    pub fn circled(&self, all: &[rings::Ring]) -> Vec<Part> {
+        let mut parts = self.all.clone();
+        let file = parts.iter_mut().find(|p| p.name == "picture").and_then(|p| p.file.as_mut());
+        if let (Some(file), Some(picture), false) = (file, &self.picture, all.is_empty()) {
+            match png(&rings::on(picture, all)) {
+                Ok(data) => file.1 = Arc::new(data),
+                Err(e) => log::warn!("no circles on the picture of the report: {e:#}"),
+            }
+        }
+        parts
+    }
 }
 
 impl Raw {
@@ -259,6 +274,16 @@ mod tests {
             (s.w, s.h)
         };
         assert_eq!((of(1080, 2400), of(1280, 720), of(2401, 1081)), ((486, 1080), (1280, 720), (1920, 864)));
+    }
+
+    #[test]
+    fn circles_are_on_the_picture_that_is_sent() {
+        let picture = Image { w: 200, h: 100, rgba: vec![90; 200 * 100 * 4] };
+        let file = Some(("picture.png", Arc::new(png(&picture).unwrap())));
+        let parts = Parts { all: vec![Part { name: "picture", file, text: "".into() }], picture: Some(picture) };
+        let sent = |rings: &[rings::Ring]| parts.circled(rings)[0].file.clone().unwrap().1;
+        assert_eq!(sent(&[]), parts.all[0].file.clone().unwrap().1);
+        assert_ne!(sent(&[vec![(0.1, 0.1), (0.9, 0.9)]]), sent(&[]));
     }
 
     #[test]

@@ -1493,6 +1493,11 @@ impl<'a> Painter<'a> {
             }
             self.disc(r, s.color, &s.text, s.color);
         }
+        for (width, color) in [(m.px(9.0).max(4.5), [0, 0, 0, 150]), (m.px(5.0).max(2.5), [226, 58, 44, 255])] {
+            for s in p.strokes.iter().flat_map(|s| s.windows(2)) {
+                self.out.line(place(s[0]), place(s[1]), width, color);
+            }
+        }
         for (seat, _, c, down) in self.crosses.clone().into_iter().filter(|c| c.1 == id) {
             let (x, y) = place(c);
             let color = if self.several { self.th.seats[seat % 12] } else { WHITE };

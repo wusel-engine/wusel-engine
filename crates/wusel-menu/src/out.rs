@@ -268,6 +268,8 @@ pub enum Out {
     /// they see now, then fill `World::report` and open the page `report`.
     AskReport,
     SendReport(Box<Written>),
+    /// These places on its picture are circled now: show it with them.
+    Circle(Vec<Ring>),
     /// This one (`WaitingReport::id`) is not sent any more.
     DropReport(String),
     // ---- the next time ----
@@ -422,6 +424,10 @@ pub enum SetupStep {
     Close,
 }
 
+/// A line somebody has drawn around something, from place to place: parts of the picture, 0 to 1 to
+/// the right and down.
+pub type Ring = Vec<(f32, f32)>;
+
 /// What somebody has written on the page `report`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Written {
@@ -432,4 +438,6 @@ pub struct Written {
     pub answer: String,
     /// The parts that go along (`ReportPart::name`), and no others.
     pub parts: Vec<&'static str>,
+    /// What is circled on the picture, if that goes along.
+    pub rings: Vec<Ring>,
 }

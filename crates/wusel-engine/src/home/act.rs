@@ -382,6 +382,7 @@ impl Home {
             // (from the help about what was there before it, not about the help)
             Out::AskReport => self.acts.push(Act::Report { before: self.menu.page() == "help" }),
             Out::SendReport(w) => self.send_report(*w),
+            Out::Circle(rings) => self.circle_report(rings),
             Out::DropReport(id) => self.drop_report(&id),
             Out::Quit => self.acts.push(Act::Quit),
         }

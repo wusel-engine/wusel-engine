@@ -234,6 +234,8 @@ pub struct Report {
     pub collecting: bool,
     /// What there is to send along.
     pub parts: Vec<ReportPart>,
+    /// Width by height of the picture among them.
+    pub ratio: f32,
     pub state: Reporting,
     /// Reports that wait to be sent.
     pub waiting: Vec<WaitingReport>,

@@ -8147,6 +8147,68 @@ fn a_report_takes_along_what_is_ticked() {
     assert_eq!(send(&mut d, "x").2, ["log", "system", "setup"]);
 }
 
+/// Whoever draws around something sends that with the picture, and only with it.
+#[test]
+fn a_report_has_what_is_circled() {
+    use wusel_ui::ui::Grip;
+    let mut d = desk(sample::full());
+    d.show("report");
+    d.click("report-circle");
+    d.wait(0.3);
+    let draw = |d: &mut Desk, places: &[(f32, f32)], end: Grip| {
+        let mut say = |at, grip| d.say_on(id("report-look"), "report-picture", What::Point { at, grip });
+        say(places[0], Grip::Over);
+        say(places[0], Grip::Down);
+        places.iter().for_each(|p| say(*p, Grip::Move));
+        say(places[places.len() - 1], end);
+    };
+    let shown = |d: &Desk| d.client.done.iter().rev().find_map(|o| if let Out::Circle(r) = o { Some(r.clone()) } else { None }).unwrap_or_default();
+    // around something: the ends meet
+    draw(&mut d, &[(0.2, 0.2), (0.4, 0.2), (0.4, 0.4), (0.2, 0.4), (0.2, 0.25)], Grip::Up);
+    let all = shown(&d);
+    assert_eq!((all.len(), all[0].first(), all[0].last()), (1, Some(&(0.2, 0.2)), Some(&(0.2, 0.2))));
+    // a tap is a circle around it
+    draw(&mut d, &[(0.7, 0.5)], Grip::Up);
+    let ring = shown(&d)[1].clone();
+    assert!(ring.len() > 20 && ring.iter().all(|p| (p.0 - 0.7).abs() < 0.1 && (p.1 - 0.5).abs() < 0.1), "{ring:?}");
+    // not after all, and one too many
+    draw(&mut d, &[(0.1, 0.1), (0.9, 0.9)], Grip::Cancel);
+    assert_eq!(shown(&d).len(), 2);
+    d.say_on(id("report-look"), "report-uncircle", What::Press);
+    assert_eq!(shown(&d).len(), 1);
+    d.key(Key::Escape);
+    d.wait(0.3);
+    assert!(d.reads("Circled in the picture: 1"), "{:?}", d.texts());
+
+    let sent = |d: &mut Desk| {
+        d.say("report-text", What::Text("Here".into()));
+        d.say("report-send", What::Press);
+        d.menu.world.report.state = Reporting::Writing;
+        d.client.done.iter().rev().find_map(|o| if let Out::SendReport(w) = o { Some(w.rings.len()) } else { None }).unwrap()
+    };
+    assert_eq!(sent(&mut d), 1);
+    d.say("report-along", What::Switch(false));
+    d.wait(0.3);
+    assert_eq!((sent(&mut d), d.at("report-circle")), (0, None));
+    // on a new picture there is nothing yet
+    d.say("report-along", What::Switch(true));
+    d.menu.new_report();
+    assert_eq!(sent(&mut d), 0);
+}
+
+/// Whoever plays goes on as soon as it is on its way.
+#[test]
+fn a_report_from_a_match_leads_back_to_it() {
+    for over in [None, Some(GameId::S4)] {
+        let mut d = desk(sample::full());
+        d.menu.world.over = over;
+        d.show("options");
+        d.show("report");
+        d.menu.report_leaves(&mut d.ui);
+        assert_eq!(d.menu.page() == "report", over.is_none());
+    }
+}
+
 /// What became of it stands there; only what was not taken is still there to be changed.
 #[test]
 fn a_report_says_what_became_of_it() {

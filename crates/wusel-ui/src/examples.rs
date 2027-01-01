@@ -223,7 +223,7 @@ fn curves() -> Chart {
 fn land() -> Plot {
     let field = Field { corners: [(0.1, 0.1), (0.5, 0.1), (0.5, 0.45), (0.1, 0.45)], color: [220, 170, 40, 255], text: "Area".into(), chosen: true, handles: true, hollow: false };
     let mark = |at, text: &str, color, chosen| Mark { at, color, text: text.into(), chosen, wrong: false };
-    Plot { pic: Some(PICTURE), ratio: 1.6, fields: vec![field], discs: vec![mark((0.3, 0.7), "1", [200, 60, 50, 255], false), mark((0.75, 0.4), "2", [70, 110, 220, 255], true)], lines: None }
+    Plot { pic: Some(PICTURE), ratio: 1.6, fields: vec![field], discs: vec![mark((0.3, 0.7), "1", [200, 60, 50, 255], false), mark((0.75, 0.4), "2", [70, 110, 220, 255], true)], ..Plot::default() }
 }
 
 fn on_the_picture() -> Node {

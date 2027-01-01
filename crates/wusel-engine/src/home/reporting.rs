@@ -5,7 +5,7 @@
 //! wherever people are by then.
 
 use super::{Act, Home, controls, over};
-use crate::report::{self, Parts, Playing, Raw, Words, crashed, queue};
+use crate::report::{self, Parts, Playing, Raw, Words, crashed, queue, rings};
 use crate::scene::Scene;
 use crate::session::Session;
 use crate::{Running, options, replay, table};
@@ -16,7 +16,7 @@ use wusel_input::bindings::Bindings;
 use wusel_input::draw::Image;
 use wusel_input::key::Mods;
 use wusel_match::GameId;
-use wusel_menu::Written;
+use wusel_menu::{Ring, Written};
 use wusel_menu::world::{Report, ReportPart, Reporting as State, WaitingReport};
 use wusel_ui::draw::Pic;
 use winit::event::{ElementState, KeyEvent, WindowEvent};
@@ -26,6 +26,8 @@ use winit::event::{ElementState, KeyEvent, WindowEvent};
 pub(super) struct Reporting {
     coming: Option<Receiver<Parts>>,
     parts: Parts,
+    /// What is circled on the picture.
+    rings: Vec<Ring>,
     /// The page knows the picture under this name.
     pic: Option<Pic>,
     /// It is on its way.
@@ -259,6 +261,8 @@ impl Home {
         crashed::told();
         self.menu.world.report = Report { crashed: false, collecting: true, ..world() };
         (self.reporting.parts, self.reporting.coming) = (Parts::default(), Some(coming));
+        self.reporting.rings.clear();
+        self.menu.new_report();
         self.call_from_bench("report");
         self.open("report");
     }
@@ -268,21 +272,32 @@ impl Home {
         self.reporting.pic = Some(pic);
         if let Some(i) = &self.reporting.parts.picture {
             self.ui.lend(pic, i.w as f32, i.h as f32);
-            self.fresh.push_back((pic, i.clone()));
+            self.fresh.push_back((pic, rings::on(i, &self.reporting.rings)));
+        }
+    }
+
+    /// Somebody has drawn on it: wherever it is to be seen it has that now.
+    pub(super) fn circle_report(&mut self, all: Vec<Ring>) {
+        self.reporting.rings = all;
+        if let Some(pic) = self.reporting.pic {
+            self.report_picture(pic);
         }
     }
 
     pub(super) fn send_report(&mut self, w: Written) {
-        let words = Words { idea: w.idea, text: w.text, answer: w.answer, parts: w.parts };
-        let letter = report::letter(&words, &self.reporting.parts.all);
+        let parts = self.reporting.parts.circled(&w.rings);
+        let words = Words { idea: w.idea, text: w.text, answer: w.answer, parts: w.parts, rings: w.rings };
+        let letter = report::letter(&words, &parts);
         let failed = |e: anyhow::Error| {
             log::warn!("the report is not written: {e:#}");
             State::Refused(e.to_string())
         };
+        let mut leaves = false;
         self.menu.world.report.state = match report::can_send() {
             true => match queue::hand_in(&letter) {
                 Ok(id) => {
                     self.reporting.sent = Some(id);
+                    leaves = true;
                     State::Sending
                 }
                 Err(e) => failed(e),
@@ -290,6 +305,9 @@ impl Home {
             false => queue::write(&letter).map_or_else(failed, |p| State::Written(p.display().to_string())),
         };
         self.menu.refresh(&mut self.ui);
+        if leaves {
+            self.menu.report_leaves(&mut self.ui);
+        }
     }
 
     pub(super) fn drop_report(&mut self, id: &str) {
@@ -313,6 +331,7 @@ impl Home {
             let shown = |p: &report::Part| ReportPart { name: p.name, bytes: p.bytes(), text: p.text.clone() };
             let r = &mut self.menu.world.report;
             (r.parts, r.collecting) = (parts.all.iter().map(shown).collect(), false);
+            r.ratio = parts.picture.as_ref().map_or(0.0, |i| i.w as f32 / i.h.max(1) as f32);
             (self.reporting.parts, self.reporting.coming) = (parts, None);
             if let Some(pic) = self.reporting.pic {
                 self.report_picture(pic);
@@ -331,6 +350,9 @@ impl Home {
                 };
             } else {
                 self.menu.world.report.state = State::Writing;
+                if !matches!(news, queue::News::Refused(_)) {
+                    self.menu.report_arrived();
+                }
                 self.ui.notify(&said(&news), 6.0);
             }
             changed = true;
