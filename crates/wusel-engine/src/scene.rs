@@ -1080,7 +1080,7 @@ impl wusel_gpu::Other for World4<'_> {
         if s.ground_from_afar && !s.in_window {
             s.land_pipe.draw_painted(&self.gpu.queue, pass, &s.land, view, part);
         } else {
-            s.land_pipe.draw(&self.gpu.queue, pass, &s.land, view, part);
+            s.land_pipe.draw(&self.gpu.queue, pass, &s.land, view, part, camera.zoom);
         }
         if let Some(guests) = &s.guests {
             guests.flat(pass);

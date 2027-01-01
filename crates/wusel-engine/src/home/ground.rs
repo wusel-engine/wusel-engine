@@ -291,7 +291,7 @@ impl Canvas for S4 {
             ..Default::default()
         });
         if let Some(mesh) = &self.mesh {
-            self.pipe.draw(&gpu.queue, &mut pass, mesh, matrix, seen);
+            self.pipe.draw(&gpu.queue, &mut pass, mesh, matrix, seen, camera.zoom);
         }
         self.sprite_pipe.draw(&mut pass, &self.sprites.atlas, &self.batch);
         drop(pass);
