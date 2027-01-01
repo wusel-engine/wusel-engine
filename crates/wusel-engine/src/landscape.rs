@@ -12,6 +12,9 @@ use wusel_threads::pool;
 use crate::far_ground::FarGround;
 use crate::gpu::Gpu;
 
+mod edges;
+use edges::Edges;
+
 /// Screen size of one map step at zoom 1.0: 24 px across, 12 px per
 /// row, each height unit lifts 0.0515625·24 px.
 pub const TILE_W: f32 = 24.0;
@@ -216,18 +219,20 @@ pub enum Needs {
 struct Old {
     /// One bit for each of its rows.
     rows: u64,
+    /// The same for the edges between grounds ([`edges`]): these look farther around.
+    edges: u64,
     /// Some of it was higher or lower before.
     moved: bool,
 }
 
 impl Old {
     fn is_there(self) -> bool {
-        self.rows != 0
+        self.rows | self.edges != 0
     }
 
     /// The rows that follow each other, first and behind the last.
-    fn runs(self) -> Vec<(u32, u32)> {
-        let (mut rows, mut from, mut runs) = (self.rows, 0, Vec::new());
+    fn runs(mut rows: u64) -> Vec<(u32, u32)> {
+        let (mut from, mut runs) = (0, Vec::new());
         while rows != 0 {
             let first = rows.trailing_zeros();
             let long = (rows >> first).trailing_ones();
@@ -240,8 +245,8 @@ impl Old {
 }
 
 struct Chunk {
-    /// The triangles and their number; `None`: not built, or put away.
-    mesh: Option<(wgpu::Buffer, u32)>,
+    /// The triangles and their number, and those of its edges; `None`: not built, or put away.
+    mesh: Option<(wgpu::Buffer, u32, Edges)>,
     /// World-pixel bounds (x0, y0, x1, y1).
     bounds: [f32; 4],
     /// When it was last in view, as [`LandscapeMesh::time`] counts.
@@ -301,6 +306,18 @@ fn rows(land: &Landscape, cx: u32, cy: u32, (first, end): (u32, u32)) -> (Vec<Ve
     (verts, bounds)
 }
 
+/// What some rows of a chunk take up.
+fn place_of(land: &Landscape, cx: u32, cy: u32, (first, end): (u32, u32)) -> [f32; 4] {
+    let mut place = NOWHERE;
+    for y in cy * CHUNK + first..=(cy * CHUNK + end).min(land.h - 1) {
+        for x in cx * CHUNK..=((cx + 1) * CHUNK).min(land.w - 1) {
+            let [px, py] = point_pos(x, y, land.tile(x, y).height);
+            place = both(place, [px, py, px, py]);
+        }
+    }
+    place
+}
+
 const NOWHERE: [f32; 4] = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
 
 /// What both of them take up.
@@ -319,7 +336,7 @@ fn chunk_mesh(device: &wgpu::Device, land: &Landscape, cx: u32, cy: u32) -> Chun
         },
         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
     });
-    Chunk { mesh: Some((vbuf, verts.len() as u32)), bounds, seen: 0 }
+    Chunk { mesh: Some((vbuf, verts.len() as u32, Edges::new(device, land, cx, cy))), bounds, seen: 0 }
 }
 
 impl LandscapeMesh {
@@ -469,7 +486,7 @@ impl LandscapeMesh {
         let todo: Vec<usize> = missing.chain(changed).take(most).collect();
         enum Made {
             Whole(Chunk),
-            Rows(Vec<(u32, Vec<Vertex>, [f32; 4])>),
+            Rows(Vec<(u32, Vec<Vertex>, [f32; 4])>, Vec<edges::Run>),
         }
         // (some at a time, so that they need not all be in memory twice)
         for some in todo.chunks(64) {
@@ -478,14 +495,19 @@ impl LandscapeMesh {
                 let (cx, cy) = (some[n] as u32 % per_row, some[n] as u32 / per_row);
                 match chunks[some[n]].mesh.is_some() {
                     false => Made::Whole(chunk_mesh(&gpu.device, land, cx, cy)),
-                    true => Made::Rows(dirty[some[n]].runs().into_iter().map(|run| (run.0, rows(land, cx, cy, run))).map(|(y, (v, b))| (y, v, b)).collect()),
+                    true => {
+                        let old = dirty[some[n]];
+                        let ground = Old::runs(old.rows).into_iter().map(|run| (run.0, rows(land, cx, cy, run))).map(|(y, (v, b))| (y, v, b));
+                        let edges = Old::runs(old.edges).into_iter().map(|run| (run.0, edges::rows(land, cx, cy, run))).map(|(y, (v, e))| (y, v, e));
+                        Made::Rows(ground.collect(), edges.collect())
+                    }
                 }
             });
             for (&i, made) in some.iter().zip(made) {
                 let old = std::mem::take(&mut self.dirty[i]);
                 match made {
                     Made::Whole(chunk) => self.chunks[i] = chunk,
-                    Made::Rows(runs) => {
+                    Made::Rows(runs, edges) => {
                         let chunk = &mut self.chunks[i];
                         let wide = CHUNK.min(self.land.w - 1 - i as u32 % self.per_row * CHUNK);
                         let mut place = if old.moved { chunk.bounds } else { NOWHERE };
@@ -493,6 +515,13 @@ impl LandscapeMesh {
                             let at = u64::from(first * wide * 6) * size_of::<Vertex>() as u64;
                             chunk.mesh.iter().for_each(|m| gpu.queue.write_buffer(&m.0, at, bytemuck::cast_slice(verts)));
                             place = both(place, *bounds);
+                        }
+                        let (cx, cy) = (i as u32 % self.per_row, i as u32 / self.per_row);
+                        if let Some(m) = chunk.mesh.as_mut().filter(|m| !m.2.take(&gpu.queue, &edges)) {
+                            m.2 = Edges::new(&gpu.device, &self.land, cx, cy);
+                        }
+                        if old.edges != old.rows {
+                            place = Old::runs(old.edges).into_iter().fold(place, |p, run| both(p, place_of(&self.land, cx, cy, run)));
                         }
                         if place != NOWHERE {
                             chunk.bounds = both(chunk.bounds, place);
@@ -536,6 +565,7 @@ fn take_changes(
         let old = &mut land.tiles[i];
         if key(&t) != key(old) {
             let moved = t.height != old.height;
+            let other = ground_shown(t) != ground_shown(*old) || t.dark_land() != old.dark_land() || t.terrain != old.terrain;
             *old = t;
             // a chunk reads its cells plus one row/column beyond them
             let (x, y) = (i as u32 % w, i as u32 / w);
@@ -543,8 +573,15 @@ fn take_changes(
                 for cx in [x.saturating_sub(1) / CHUNK, x / CHUNK] {
                     let n = (row / CHUNK * per_row + cx) as usize;
                     dirty[n].rows |= 1 << (row % CHUNK);
+                    dirty[n].edges |= 1 << (row % CHUNK);
                     dirty[n].moved |= moved;
                     far[n] = true;
+                }
+            }
+            // (an edge looks at the triangles beside those that meet at its corners)
+            for row in (y.saturating_sub(3)..=(y + 2).min(land.h - 1)).filter(|_| other) {
+                for cx in [x.saturating_sub(3) / CHUNK, (x + 2).min(w - 1) / CHUNK] {
+                    dirty[(row / CHUNK * per_row + cx) as usize].edges |= 1 << (row % CHUNK);
                 }
             }
         }
@@ -557,6 +594,8 @@ pub struct LandscapePipeline {
     /// The land as it is drawn from far away, once somebody was there.
     far: Option<FarGround>,
     pipeline: wgpu::RenderPipeline,
+    /// Draws the edges between grounds over it.
+    edges: wgpu::RenderPipeline,
     globals: wgpu::Buffer,
     layout: wgpu::BindGroupLayout,
     /// The original ground.
@@ -868,37 +907,39 @@ impl LandscapePipeline {
             bind_group_layouts: &[Some(&layout)],
             ..Default::default()
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("landscape"),
-            layout: Some(&pl),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<Vertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32, 3 => Float32x3, 4 => Float32x3],
-                })],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(format.into())],
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = |label, [vs, fs]: [&str; 2], size: usize, attributes: &[wgpu::VertexAttribute]| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pl),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some(vs),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout { array_stride: size as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes })],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(fs),
+                    compilation_options: Default::default(),
+                    targets: &[Some(format.into())],
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let edges = pipeline("landscape edges", ["vs_edges", "fs_edges"], size_of::<edges::Edge>(), &edges::ATTRIBUTES);
+        let ground = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32, 3 => Float32x3, 4 => Float32x3];
+        let pipeline = pipeline("landscape", ["vs", "fs"], size_of::<Vertex>(), &ground);
         let pages = Pages::new(device, queue, tex.size, 1, &tex.pages);
         let bind = pages.bind(device, &layout, &globals);
         Self {
             format,
             far: None,
             pipeline,
+            edges,
             globals,
             layout,
             plain: (pages, bind),
@@ -1064,9 +1105,13 @@ impl LandscapePipeline {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, bind, &[]);
         for c in &mesh.chunks {
-            let Some((vbuf, count)) = c.mesh.as_ref().filter(|m| m.1 > 0 && overlaps(c.bounds, visible)) else { continue };
+            let Some((vbuf, count, _)) = c.mesh.as_ref().filter(|m| m.1 > 0 && overlaps(c.bounds, visible)) else { continue };
             pass.set_vertex_buffer(0, vbuf.slice(..));
             pass.draw(0..*count, 0..1);
+        }
+        pass.set_pipeline(&self.edges);
+        for c in mesh.chunks.iter().filter(|c| overlaps(c.bounds, visible)) {
+            c.mesh.iter().for_each(|m| m.2.draw(pass));
         }
     }
 }
@@ -1103,7 +1148,7 @@ mod tests {
 
     #[test]
     fn rows_follow_each_other() {
-        let runs = |rows| Old { rows, moved: false }.runs();
+        let runs = Old::runs;
         assert_eq!(runs(0), []);
         assert_eq!(runs(0b1101_1000), [(3, 5), (6, 8)]);
         assert_eq!(runs(1 | 1 << 63), [(0, 1), (63, 64)]);
