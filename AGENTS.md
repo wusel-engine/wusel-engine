@@ -126,11 +126,28 @@ way: a savegame, a recording, somebody else's room, a map in the editor, the com
 new way into a match, and a new thing to mix, goes through them and has a test with a game
 missing. Widelands is free, but it has to be installed all the same.
 
+## What "Original" and "Modern" mean
+
+"Original" and "Modern" are two ways a game behaves: its rules. They say nothing about graphics.
+
+- Graphics are the same in both, always the best we have. No graphics setting is called "Original".
+- Mistakes in the graphics are repaired for everybody, without an option.
+- Old mistakes in the rules are repaired in "Original", too. For Settlers IV the reference is the History Edition.
+- In Settlers IV the two differ only in transport, balance and additional tribes.
+- The interface is a choice of its own. It begins with the modern one, whichever rules are chosen.
+
+This holds for Settlers I to IV.
+
+**This is the goal, the code is not there yet:** the table of options still has the three columns
+Vanilla, Classic and Modern, some graphics are off in the first two, and some old mistakes come back
+with Vanilla. Build new things after the goal. What exists is changed step by step; savegames,
+recordings and matches in the network keep the rules they began with.
+
 ## Everything beyond the original is an option
 
-The original game is the reference. Whatever the engine does differently
-(a convenience, a repaired fault of the original, better graphics, a new control, a
-new mode) must be:
+The original game is the reference for how a game plays. A repaired mistake and better graphics need
+no option: they are there for everybody (see above). Whatever else the engine does differently (a
+convenience, a new control, a new mode) must be:
 
 1. **in the settings menu and switchable**: one option, on its own, that
    turns it off completely;
@@ -138,11 +155,11 @@ new mode) must be:
    language the engine has (`crates/wusel-engine/i18n/*.ftl`);
 3. **in every built-in preset** with a deliberate value:
    - strict *Vanilla* (`vanilla`; for players a switch among the expert options,
-     "Exactly as the original"): off, with the mistakes and limits of the original;
-   - *Classic* (`vanilla-plus`): on only for obvious conveniences (any
-     resolution …) and repaired faults, so the game still feels the same;
-   - *Modern* (`recommended`): on for non-obtrusive improvements of the
-     interface and the picture, but no significant change of the gameplay. A new installation
+     "Exactly as the original") and *Classic* (`vanilla-plus`): both are to become
+     "Original", so a new option has the same value in both: off, or on for obvious
+     conveniences (any resolution …) with which the game still feels the same;
+   - *Modern* (`recommended`): on for non-obtrusive improvements, but no significant
+     change of the gameplay. A new installation
      begins with *UBO* (`ubo`), which is Modern with that balance for The Settlers IV;
 
    The names in brackets are those in files, savegames and the network: they stay for ever.
@@ -167,7 +184,7 @@ What the History Edition of Settlers IV repaired or changed, and what we do abou
 
 1. A line in `crates/wusel-options/src/table.rs`: key, category, kind, the
    games it does something in, its values in Vanilla, Classic and Modern.
-   **The value 0 is the original.** If another game has the same idea already,
+   **The value 0 is what the original does.** If another game has the same idea already,
    add your game to that option instead of making a second one.
 2. Its texts in every language: `opt-<key>`, `opt-<key>-desc` and a name for
    each choice. Say what it does and how the original behaves, for players, in
