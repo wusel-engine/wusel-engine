@@ -130,10 +130,10 @@ missing. Widelands is free, but it has to be installed all the same.
 
 "Original" and "Modern" are two ways a game behaves: its rules. They say nothing about graphics.
 
-- Graphics are the same in both, always the best we have. No graphics setting is called "Original".
+- Graphics are the same in both, always the best we have.
 - Mistakes in the graphics are repaired for everybody, without an option.
 - Old mistakes in the rules are repaired in "Original", too. For Settlers IV the reference is the History Edition.
-- In Settlers IV the two differ only in transport, balance and additional tribes.
+- In Settlers IV the two differ only in transport and balance.
 - The interface is a choice of its own. It begins with the modern one, whichever rules are chosen.
 
 This holds for Settlers I to IV.
