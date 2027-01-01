@@ -8196,6 +8196,45 @@ fn a_report_has_what_is_circled() {
     assert_eq!(sent(&mut d), 0);
 }
 
+/// With a real finger and a real mouse, on a picture that is large enough in every window.
+#[test]
+fn the_picture_of_a_report_is_drawn_on_by_hand() {
+    use wusel_input::device::{EventKind, TOUCH, TouchPhase};
+    let phone = Screen::new(2400.0, 1080.0).touched(15.7);
+    let upright = Screen::new(1080.0, 2400.0).touched(15.7);
+    for (screen, finger) in [(phone, true), (upright, true), (Screen::new(1920.0, 1080.0), false), (Screen::new(1024.0, 768.0), false)] {
+        let (w, h) = (screen.w, screen.h);
+        let mut d = Desk::new("paper", "en", screen, sample::full());
+        d.show("report");
+        d.say("report-circle", What::Press);
+        d.wait(0.4);
+        let r = d.ui.sheets()[0];
+        assert!(r.w > w * 0.8 || r.h > h * 0.66, "{w}x{h}: {r:?}");
+        assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= w && r.bottom() <= h, "{w}x{h}: {r:?}");
+        let count = |d: &Desk| d.client.done.iter().rev().find_map(|o| if let Out::Circle(r) = o { Some(r.len()) } else { None }).unwrap_or(0);
+        if finger {
+            d.tap_at((r.x + r.w * 0.2, r.center().1), 0.0);
+            d.wait(0.4);
+            assert_eq!(count(&d), 1, "{w}x{h}: a tap");
+            for (n, (x, y)) in [(0.3, 0.3), (0.5, 0.3), (0.5, 0.6), (0.3, 0.6), (0.3, 0.32)].into_iter().enumerate() {
+                let phase = if n == 0 { TouchPhase::Down } else { TouchPhase::Move };
+                d.input.devices.window(TOUCH, EventKind::Touch { finger: 1, phase, x: r.x + r.w * x, y: r.y + r.h * y });
+                d.frame();
+            }
+            d.input.devices.window(TOUCH, EventKind::Touch { finger: 1, phase: TouchPhase::Up, x: r.x + r.w * 0.3, y: r.y + r.h * 0.32 });
+            d.wait(0.4);
+        } else {
+            d.click_at((r.x + r.w * 0.2, r.center().1), 0.0);
+            assert_eq!(count(&d), 1, "{w}x{h}: a click");
+            drag(&mut d, (0.3, 0.3), (0.6, 0.6));
+        }
+        assert_eq!(count(&d), 2, "{w}x{h}");
+        d.click("report-uncircle");
+        d.wait(0.3);
+        assert_eq!(count(&d), 1, "{w}x{h}: one less");
+    }
+}
+
 /// Whoever plays goes on as soon as it is on its way.
 #[test]
 fn a_report_from_a_match_leads_back_to_it() {

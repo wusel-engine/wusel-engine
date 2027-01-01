@@ -64,6 +64,7 @@ impl Skin for Usual {
             STANDING => return Some(standing(page, room)),
             TYPING => return Some(typing(page, room)),
             VOTING => return Some(voting(page, room)),
+            CIRCLING => return Some(circling(page, room)),
             TIMELINE => return Some(crate::land::arrange(page, room, timeline_theme())),
             // (a look may have a place for it among its other pages)
             "help" if self.0.builds(page) => {}
@@ -1601,6 +1602,29 @@ fn voting(page: &Page, room: &Room) -> Node {
 }
 
 /// The savegames of a match, over it.
+/// The picture of a report, to draw on.
+pub(crate) const CIRCLING: &str = "circling";
+
+/// As large as the window leaves it: whoever circles something has to see it. What can be done with it
+/// stands beside its name.
+fn circling(page: &Page, room: &Room) -> Node {
+    let mut top = vec![head(&page.title).lines(2).wide()];
+    for p in &page.parts {
+        if let Body::Items(l) = &p.body {
+            top.extend(l.items.iter().map(|i| held(i, icon_button(i.id, i.sign.unwrap_or(Sign::Undo), &i.name))));
+        }
+    }
+    if let Some(word) = &page.back {
+        top.push(icon_button(BACK, Sign::Cross, word).key(Action::Back));
+    }
+    let left = Room { w: room.w - 120.0, h: room.h - room.finger.max(60.0) - 130.0, ..*room };
+    let mut kids = vec![row(top).gap(12.0).align(Align::Center, Align::Start).wide()];
+    if let Some(Body::Own(f)) = page.part("main") {
+        kids.push(f(&left));
+    }
+    column(kids).gap(12.0).align(Align::Start, Align::Center)
+}
+
 fn saving(page: &Page, room: &Room) -> Node {
     window(room, true, |room, low| savegames(page, room, low))
 }

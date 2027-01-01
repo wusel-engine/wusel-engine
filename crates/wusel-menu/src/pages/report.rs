@@ -8,6 +8,7 @@ use crate::{
     menu::{Menu, Over},
     out::{Out, Ring, Written},
     pages::rest::OURS,
+    usual::CIRCLING,
     words::plain,
     world::*,
 };
@@ -201,12 +202,12 @@ impl Menu {
         let plan = Plot { pic: self.pic(Picture::Report), ratio, strokes: at.rings.clone(), ..Plot::default() };
         let (id, help): (Id, Rc<str>) = (self.id("report-picture"), self.t("report-circle-help").into());
         let main = Body::Own(Rc::new(move |room: &Room| {
-            let (w, h) = ((room.w * 0.8).max(300.0), (room.h * 0.66).max(180.0));
+            let (w, h) = (room.w.max(200.0), room.h.max(120.0));
             let (w, h) = (w.min(h * ratio), h.min(w / ratio));
-            plot(id, plan.clone()).least(w, h).help(&help)
+            plot(id, plan.clone()).width(Len::Units(w)).height(Len::Units(h)).help(&help)
         }));
         let undo = Item { locked: at.rings.is_empty(), ..self.small("report-uncircle", "report-uncircle", Some(Sign::Undo)) };
-        Page::new("behind", "behind", &self.t("report-circle")).with("main", main).with("more", self.small_items("report-rings", vec![undo]))
+        Page::new("behind", CIRCLING, &self.t("report-circle")).with("main", main).with("more", self.small_items("report-rings", vec![undo]))
     }
 
     /// A hand on the picture.

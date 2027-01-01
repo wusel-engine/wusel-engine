@@ -141,6 +141,7 @@
 //! | `choose` | `main` (Items, `chosen`) | a short list next to what was pressed: tribe, team, colour, category, group, what else can be done with a preset. `choice:<n>` |
 //! | `seat` | `main` (Items: who plays here), `story` (who the computer player is and how it cheats), `cheats` (Options), `level` (Pick), `tribe`, `color` (Items), `team` (Pick), `handicap` (Options), `more`, `help` | everything about one place of a match. `main`: `sit`, `watch`, `nobody`, `closed`, `ai:<id>` (note: "cheats" if it does). `cheats`: `cheat:<name>`, only those that can be switched. `tribe`: `its-tribe:<n>`. `color`: `its-color:<n>`. `handicap`: `handicap` (none, "Hardcore", own numbers) and with own numbers `handicap:<name>`. `more`: `minds`. For all places at once: `main` (`all-ai:<id>`), `level`, `team`, `handicap` (Picks), `more` (`all-fill`, `all-empty`), `help` |
 //! | `message` | `story`, `text` (Search, if something is typed), `act` | a question with a few answers, or an error. `answer:<n>`; the first is the harmless one |
+//! | `circling` | `main` (Own: `report-picture`), `more` (`report-uncircle`) | the picture of a report, to draw on: the same in every look |
 //! | `behind` | the one slot it was asked for, or several | see "Nothing may be lost" |
 //!
 //! ## Pieces for skins
