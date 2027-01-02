@@ -106,7 +106,7 @@ impl Second {
         look.texts.others = others(data, &likes, language);
         let nations = state.players.iter().map(|p| data.tribes.get(usize::from(p.tribe)).map_or(Nation::Romans, |t| equals::nation(&t.name))).collect();
         let kinds = (0..state.players.len()).map(|n| kinds(state, n as u8, language)).collect();
-        let groups = likes.goods.iter().map(|l| answers::group(l.like)).collect();
+        let groups = data.wares.iter().map(|w| answers::group(&w.object.name)).collect();
         let book = Book { look: Arc::new(look), language: language.into(), kinds, nations, groups };
         Ok(Second { book, renderer: Renderer::new(device, format, Box::new(Mixed { art, likes })) })
     }

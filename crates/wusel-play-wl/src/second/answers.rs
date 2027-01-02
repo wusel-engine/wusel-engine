@@ -7,14 +7,13 @@ use super::orders::{self, item_of};
 use super::{Book, Memo, kept, pages, point, pt, questions};
 use crate::art::Rgb;
 use crate::ask::{Ask, Shown};
-use crate::client::Flow;
 use crate::pages::{Sort, key, paper, plain};
 use crate::seat::{self, Around, Read};
 use crate::{act::Topic, window::Window};
 use std::cell::RefCell;
 use std::sync::Arc;
 use wusel_formats_s2::Image;
-use wusel_formats_s2::content::{self, Nation, Size, io};
+use wusel_formats_s2::content::{Nation, Size, io};
 use wusel_formats_wl::model::{BuildingId, BuildingKind, Item, Wares};
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_players::marks::Mark;
@@ -264,14 +263,12 @@ impl<'a> Answers<'a> {
     /// Everything a site needs, and how much of it is there and built in.
     fn materials(&self, b: &building::Building) -> Vec<(Good, ui::Material)> {
         let data = &self.a.state.data;
-        let kind = b.meant();
-        // (a better house on top of an old one costs something else)
-        let was = b.former.iter().rev().filter_map(|f| if let Former::Building(was) = f { Some(*was) } else { None });
-        let more = was.filter_map(|was| data.buildings[was.index()].enhancement.as_ref()).find(|e| e.building == kind).map(|e| &e.cost);
-        let none = Wares::default();
-        let cost = more.or(data.buildings[kind.index()].buildcost.as_ref()).unwrap_or(&none);
+        let former: Vec<BuildingId> = b.former.iter().filter_map(|f| if let Former::Building(was) = f { Some(*was) } else { None }).collect();
+        let first = |b: BuildingId| data.buildings[b.index()].buildcost.clone().unwrap_or_default();
+        let better = |b: BuildingId| data.buildings[b.index()].enhancement.as_ref().map(|e| e.cost.clone()).unwrap_or_default();
+        let cost = bill(&former, b.construction().map_or(0, |s| s.stages as usize), b.meant(), first, better);
         let mut all: Vec<(Good, ui::Material)> = Vec::new();
-        for (ware, n) in cost {
+        for (ware, n) in &cost {
             let (left, there) = b.queue(Item::Ware(*ware)).map_or((0, 0), |q| (b.queues[q].size, b.queues[q].filled()));
             all.push((Good::Other(ware.0), ui::Material { needed: small((*n).max(left)), stored: small(there), used: small(n.saturating_sub(left)) }));
         }
@@ -296,15 +293,17 @@ impl<'a> Answers<'a> {
         (state.hostile(me, state.owner(id)) && state.sees(me, at) && state.attackable(id)).then_some(id)
     }
 
-    /// How much of a group of wares, in each step of a time.
-    fn flow(&self, of: Merchandise, period: Period, flow: Flow) -> Vec<u32> {
-        let mut all = vec![0.0; STEPS];
-        for (ware, _) in self.book.groups.iter().enumerate().filter(|g| *g.1 == Some(of)) {
-            for (at, n) in self.a.client.flow(self.me, ware, flow, period.minutes() * 60_000) {
-                all[((at * STEPS as f32) as usize).min(STEPS - 1)] += n.max(0.0);
-            }
-        }
-        all.into_iter().map(|n: f32| n.round() as u32).collect()
+    /// How much of a group of wares was made until each look, and how much there was.
+    fn looks(&self, player: u8, of: Merchandise) -> Vec<(u32, u32, u32)> {
+        let mut made = 0u32;
+        let one = |l: &wusel_wl::diary::Look| {
+            let wares = l.wares.get(usize::from(player)).map_or(&[][..], |w| &w[..]);
+            let here = wares.iter().filter(|w| self.book.groups.get(usize::from(w.0)) == Some(&Some(of)));
+            let (more, there) = here.fold((0u32, 0u32), |sum, w| (sum.0 + w.1, sum.1 + w.3));
+            made += more;
+            (l.time, made, there)
+        };
+        self.a.client.diary.looks().iter().map(one).collect()
     }
 
     fn goal_at(&self, goal: Goal) -> Option<Point> {
@@ -321,26 +320,61 @@ fn good(item: Item) -> Option<Good> {
     if let Item::Ware(w) = item { Some(Good::Other(w.0)) } else { None }
 }
 
-/// The group of the statistics that a good belongs to.
-pub(super) fn group(good: content::Good) -> Option<Merchandise> {
-    use content::Good as G;
-    Some(match good {
-        G::Wood => Merchandise::Wood,
-        G::Boards => Merchandise::Boards,
-        G::Stones => Merchandise::Stones,
-        G::Fish | G::Meat | G::Ham | G::Bread | G::Flour | G::Grain => Merchandise::Food,
-        G::Water => Merchandise::Water,
-        G::Beer => Merchandise::Beer,
-        G::Coal => Merchandise::Coal,
-        G::IronOre => Merchandise::IronOre,
-        G::Gold => Merchandise::GoldOre,
-        G::Iron => Merchandise::Iron,
-        G::Coins => Merchandise::Coins,
-        G::Sword | G::Armor | G::ShieldRomans => Merchandise::Weapons,
-        G::Boat => Merchandise::Boats,
-        G::Tongs | G::Hammer | G::Axe | G::Saw | G::PickAxe | G::Shovel | G::Crucible | G::RodAndLine | G::Scythe | G::Cleaver | G::RollingPin | G::Bow => Merchandise::Tools,
+/// The curve of the statistics that a ware of Widelands belongs to; some things are in none of them. (Its picture does not
+/// say so: there are thirty weapons, and reed looks like grain.)
+pub(super) fn group(ware: &str) -> Option<Merchandise> {
+    let starts = |all: &[&str]| all.iter().any(|w| ware.starts_with(w));
+    Some(match ware {
+        "log" | "ironwood" | "balsa" => Merchandise::Wood,
+        "planks" | "blackwood" => Merchandise::Boards,
+        "granite" | "marble" | "marble_column" | "brick" | "clay" | "grout" => Merchandise::Stones,
+        "water" => Merchandise::Water,
+        "beer" | "beer_strong" | "mead" => Merchandise::Beer,
+        "coal" => Merchandise::Coal,
+        "iron_ore" | "scrap_iron" | "scrap_metal_mixed" => Merchandise::IronOre,
+        "gold_ore" | "gold_dust" => Merchandise::GoldOre,
+        "iron" => Merchandise::Iron,
+        "gold" => Merchandise::Coins,
+        "felling_ax" | "saw" | "pick" | "shovel" | "hammer" | "fire_tongs" | "scythe" | "fishing_rod" | "fishing_net" | "hunting_bow" | "hunting_spear" | "bread_paddle"
+        | "kitchen_tools" | "machete" | "milking_tongs" | "hook_pole" | "chisel" | "needles" | "buckets" | "basket" | "stone_bowl" => Merchandise::Tools,
+        "fish" | "smoked_fish" | "meat" | "smoked_meat" | "wheat" | "barley" | "corn" | "flour" | "cornmeal" | "cassavaroot" | "cocoa_beans" | "chocolate" | "fruit" | "honey"
+        | "ration" | "snack" | "meal" => Merchandise::Food,
+        _ if ware.contains("bread") || starts(&["blackroot"]) => Merchandise::Food,
+        "ax" | "tunic" => Merchandise::Weapons,
+        _ if starts(&["ax_", "sword", "spear", "trident", "armor", "helmet", "shield", "boots_", "fur_garment", "tabard", "vest_", "protector_", "warriors_"]) => Merchandise::Weapons,
         _ => return None,
     })
+}
+
+/// How much was made in the time before each of the values of a curve that ends with the last look. `made`: until when how
+/// much in all.
+fn rates(made: &[(u32, u32)], last: u32) -> Vec<u32> {
+    let [first, .., newest] = made else { return vec![0; STEPS] };
+    let until = |time: f64| {
+        let n = made.partition_point(|m| f64::from(m.0) <= time);
+        match (n.checked_sub(1).map(|n| made[n]), made.get(n)) {
+            (None, _) => first.1 as f64,
+            (Some(a), None) => a.1 as f64,
+            (Some(a), Some(b)) => a.1 as f64 + f64::from(b.1 - a.1) * (time - f64::from(a.0)) / f64::from(b.0 - a.0),
+        }
+    };
+    let at = |n: usize| until(f64::from(newest.0) - f64::from(last) * (STEPS as f64 - n as f64) / (STEPS - 1) as f64).round() as u32;
+    // (rounded like this nothing is lost)
+    (0..STEPS).map(|n| at(n + 1) - at(n)).collect()
+}
+
+/// What a building under construction needs in all. It has been `former` before, and became the last `stages` of them while it
+/// was being built already. `first`: the price of a building, `better`: of what it is enhanced to.
+fn bill(former: &[BuildingId], stages: usize, becomes: BuildingId, first: impl Fn(BuildingId) -> Wares, better: impl Fn(BuildingId) -> Wares) -> Wares {
+    let (stood, begun) = former.split_at(former.len().saturating_sub(stages));
+    let mut all = stood.last().map_or_else(|| first(begun.first().copied().unwrap_or(becomes)), |was| better(*was));
+    for (ware, n) in begun.iter().flat_map(|b| better(*b)) {
+        match all.iter_mut().find(|a| a.0 == ware) {
+            Some(a) => a.1 += n,
+            None => all.push((ware, n)),
+        }
+    }
+    all
 }
 
 impl ui::Game for Answers<'_> {
@@ -534,8 +568,11 @@ impl ui::Game for Answers<'_> {
             Statistic::Inhabitants => Count::Workers,
             Statistic::Merchandise => Count::Wares,
             Statistic::Military => Count::Military,
-            // (what nobody counts there: it shows who beat how many houses)
-            Statistic::Gold => Count::HousesBeaten,
+            // (how much there is: nobody makes coins of it)
+            Statistic::Gold => {
+                let gold: Vec<(f32, f32)> = self.looks(player, Merchandise::Coins).into_iter().map(|l| (l.0 as f32 / 60_000.0, l.2 as f32)).collect();
+                return steps(&gold, period.minutes());
+            }
             Statistic::Productivity => Count::Productivity,
             Statistic::Vanquished => Count::Kills,
         };
@@ -543,7 +580,8 @@ impl ui::Game for Answers<'_> {
     }
 
     fn merchandise(&self, of: Merchandise, period: Period) -> Vec<u32> {
-        self.flow(of, period, Flow::Made)
+        let made: Vec<(u32, u32)> = self.looks(self.me, of).into_iter().map(|l| (l.0, l.1)).collect();
+        rates(&made, period.minutes() * 60_000)
     }
 
     fn messages(&self) -> Vec<ui::Message> {
@@ -663,6 +701,7 @@ impl ui::Game for Answers<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wusel_formats_wl::model::WareId;
 
     #[test]
     fn curves_have_the_same_length() {
@@ -672,6 +711,39 @@ mod tests {
         assert_eq!((last.len(), last[0], last[STEPS - 1]), (STEPS, 45, 60));
         // Nobody was there before the match began.
         assert_eq!(steps(&curve, 240)[0], 0);
+    }
+
+    #[test]
+    fn what_was_made_in_each_step() {
+        assert_eq!(rates(&[(0, 0)], 900_000), vec![0; STEPS]);
+        // Two in every half minute, looked at each minute.
+        let made: Vec<(u32, u32)> = (0..=40).map(|n| (n * 60_000, n * 4)).collect();
+        assert_eq!(rates(&made, 900_000), vec![2; STEPS]);
+        // Nothing gets lost where the steps are of another length, and nobody made anything before the match.
+        let all = rates(&made, 3_600_000);
+        assert_eq!((all.iter().sum::<u32>(), all[0], all[STEPS - 1]), (160, 0, 8));
+    }
+
+    #[test]
+    fn what_a_building_needs() {
+        let (hut, house, castle) = (BuildingId(1), BuildingId(2), BuildingId(3));
+        let (wood, stone) = (WareId(0), WareId(1));
+        let bill = |former: &[BuildingId], stages| bill(former, stages, castle, |b| vec![(wood, u32::from(b.0))], |b| vec![(wood, 10), (stone, 10 * u32::from(b.0))]);
+        assert_eq!(bill(&[], 0), [(wood, 3)]);
+        // Built on top of a house that was finished.
+        assert_eq!(bill(&[hut, house], 0), [(wood, 10), (stone, 20)]);
+        // The house was never finished: with its own price, out of a hut or not.
+        assert_eq!(bill(&[hut, house], 1), [(wood, 20), (stone, 30)]);
+        assert_eq!(bill(&[hut, house], 2), [(wood, 21), (stone, 30)]);
+    }
+
+    #[test]
+    fn curves_of_wares() {
+        let is = |ware: &str| group(ware);
+        assert!(["ax", "ax_bronze", "shield_steel", "tabard", "trident_long"].iter().all(|w| is(w) == Some(Merchandise::Weapons)));
+        assert!(["felling_ax", "bread_paddle", "hunting_spear", "buckets"].iter().all(|w| is(w) == Some(Merchandise::Tools)));
+        assert!(["bread_frisians", "honey_bread", "fruit", "blackroot_flour"].iter().all(|w| is(w) == Some(Merchandise::Food)));
+        assert!(["reed", "gold_thread", "cloth", "fur", "of_an_add-on"].iter().all(|w| is(w).is_none()));
     }
 
     #[test]
