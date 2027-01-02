@@ -14,6 +14,8 @@ pub enum Typed {
     Delete,
     /// Show the allies the place under the pointer.
     Ping,
+    /// A line for one of the others alone: [`whispered`].
+    Whisper,
     /// Ask the others whether they want to play with cheats from now on.
     Cheats,
     Win,
@@ -84,6 +86,7 @@ impl Typed {
             ("ff" | "lose" | "surrender", 0) => Some(Typed::Lose),
             ("delete", 0) => Some(Typed::Delete),
             ("p" | "ping", 0) => Some(Typed::Ping),
+            (word, _) if WHISPER.contains(&word) => Some(Typed::Whisper),
             ("cheats", 0) => Some(Typed::Cheats),
             ("win", 0) => Some(Typed::Win),
             ("skip", 1) => arg.and_then(seconds).map(Typed::Skip),
@@ -102,7 +105,7 @@ impl Typed {
 
     /// It stands among the cheats.
     pub fn is_cheat(&self) -> bool {
-        !matches!(self, Typed::Help | Typed::Lose | Typed::Delete | Typed::Ping | Typed::Cheats | Typed::Unknown)
+        !matches!(self, Typed::Help | Typed::Lose | Typed::Delete | Typed::Ping | Typed::Whisper | Typed::Cheats | Typed::Unknown)
     }
 
     /// It does something in the match that only whoever has switched the cheats on can do. (To go on
@@ -112,9 +115,95 @@ impl Typed {
     }
 }
 
+/// What begins a line for one alone.
+const WHISPER: [&str; 2] = ["w", "whisper"];
+
+/// `/w Name and the line`: all that stands after the word. `None`: it is no such line.
+pub fn whispered(line: &str) -> Option<&str> {
+    let line = line.trim().strip_prefix(['/', '!'])?.trim_start();
+    let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+    WHISPER.iter().any(|w| word.eq_ignore_ascii_case(w)).then(|| rest.trim())
+}
+
+/// Why a whispered line is for nobody.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NoHearer {
+    /// Nobody here is called like this.
+    Unknown(String),
+    /// It could be one of several.
+    Several(String),
+    /// Nobody is named, or nothing is said to them.
+    Empty,
+}
+
+/// Whom a [`whispered`] line is for, and the line itself. A name may have spaces, the longest one that fits counts; it
+/// may stand between quotation marks; and its beginning is enough if only one of them begins like that.
+pub fn addressed<'a>(rest: &'a str, people: &[(u8, String)]) -> Result<(u8, &'a str), NoHearer> {
+    let quoted = rest.strip_prefix('"').and_then(|r| r.split_once('"'));
+    let first = || rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+    let fits: Vec<(u8, usize, &str)> = match quoted {
+        Some((name, line)) => people.iter().filter(|(_, n)| begins(name.trim(), n) == Some("")).map(|(p, _)| (*p, 0, line)).collect(),
+        None => {
+            let after = |n: &str| begins(rest, n).filter(|left| left.is_empty() || left.starts_with(char::is_whitespace));
+            people.iter().filter(|(_, n)| !n.trim().is_empty()).filter_map(|(p, n)| Some((*p, n.trim().chars().count(), after(n)?))).collect()
+        }
+    };
+    let longest = fits.iter().map(|f| f.1).max();
+    let mut found: Vec<(u8, &str)> = fits.iter().filter(|f| Some(f.1) == longest).map(|f| (f.0, f.2)).collect();
+    let (word, line) = quoted.unwrap_or_else(first);
+    let word = word.trim();
+    if word.is_empty() {
+        return Err(NoHearer::Empty);
+    }
+    if found.is_empty() {
+        found = people.iter().filter(|(_, n)| begins(n.trim(), word).is_some()).map(|(p, _)| (*p, line)).collect();
+    }
+    match found[..] {
+        [] => Err(NoHearer::Unknown(word.to_owned())),
+        [(_, line)] if line.trim().is_empty() => Err(NoHearer::Empty),
+        [(player, line)] => Ok((player, line.trim())),
+        _ => Err(NoHearer::Several(word.to_owned())),
+    }
+}
+
+/// What is left of a line that begins with this, however the letters are written.
+fn begins<'a>(line: &'a str, with: &str) -> Option<&'a str> {
+    let mut left = line.chars();
+    for c in with.trim().chars() {
+        let d = left.next()?;
+        if c != d && !c.to_lowercase().eq(d.to_lowercase()) {
+            return None;
+        }
+    }
+    Some(left.as_str())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A secret must reach the one who was meant, or nobody at all.
+    #[test]
+    fn a_whisper_is_for_one() {
+        let people: Vec<(u8, String)> = [(2, "Clara"), (3, "Clara Lena"), (4, "Ben the Great"), (5, "Женя"), (6, "Bernd"), (7, "Twin"), (8, "Twin")].map(|(p, n)| (p, n.to_owned())).into();
+        let to = |line: &str| addressed(whispered(line).unwrap(), &people);
+        assert_eq!(to("/w Clara come north"), Ok((2, "come north")));
+        assert_eq!(to("/w anna lena  come north"), Ok((3, "come north")), "a name with a space");
+        assert_eq!(to("!whisper \"Clara\" Lena lies"), Ok((2, "Lena lies")));
+        assert_eq!(to("/W Ben now"), Ok((4, "now")), "its beginning is enough");
+        assert_eq!(to("/w ben the great now"), Ok((4, "now")));
+        assert_eq!(to("/w ЖЕНЯ да"), Ok((5, "да")));
+        assert_eq!(to("/w Be now"), Err(NoHearer::Several("Be".into())));
+        assert_eq!(to("/w Twin now"), Err(NoHearer::Several("Twin".into())));
+        assert_eq!(to("/w Clarabel now"), Err(NoHearer::Unknown("Clarabel".into())), "Clara is somebody else");
+        for nothing in ["/w", "/w  ", "/w Clara", "/w \"Clara\" ", "/w \"\" now"] {
+            assert_eq!(to(nothing), Err(NoHearer::Empty), "{nothing}");
+        }
+        for other in ["w Clara come", "/win", "/who Clara", "hello /w Clara"] {
+            assert_eq!(whispered(other), None, "{other}");
+        }
+        assert_eq!(Typed::read("/w Clara come north"), Some(Typed::Whisper));
+    }
 
     #[test]
     fn both_signs_mean_the_same() {

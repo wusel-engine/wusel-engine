@@ -8,6 +8,7 @@ use crate::savegame::{Desk, Loaded};
 use wusel_match::ai::Crew;
 use wusel_match::cheats::{Said, Trick};
 use wusel_match::live::Live;
+use wusel_match::typed::{self, NoHearer};
 use wusel_match::{GameId, Match, Order};
 use wusel_net::loading::Loading;
 use wusel_net::lockstep::{GuestSession, Host, Line};
@@ -798,6 +799,9 @@ impl Session {
 
     /// Chat line from us to everybody, or a cheat of the original where the match allows them.
     pub fn say(&mut self, text: &str) {
+        if let Some(rest) = typed::whispered(text) {
+            return self.whisper(self.player(), rest).unwrap_or_else(crate::typing::say);
+        }
         if let Session::Replay(v) = self {
             return v.room.iter_mut().for_each(|r| r.say(text));
         }
@@ -823,8 +827,36 @@ impl Session {
         }
     }
 
+    /// `/w Name and the line`: only that one gets to see it. Whatever is wrong with it, it goes to nobody else.
+    fn whisper(&mut self, me: u8, rest: &str) -> Result<(), String> {
+        // (who watches a recording together has one line for all of them)
+        if self.is_replay() {
+            return Err(tr!("whisper-not-here"));
+        }
+        if self.is_multiplayer() && !self.chat_allowed() {
+            return Err(tr!("typed-no-chat"));
+        }
+        let names = self.player_names();
+        let people: Vec<(u8, String)> = self.others().into_iter().filter_map(|p| Some((p, names.get(&p)?.clone()))).collect();
+        if people.is_empty() {
+            return Err(tr!("chat-nobody"));
+        }
+        let (to, text) = typed::addressed(rest, &people).map_err(|no| {
+            let all = people.iter().map(|p| p.1.as_str()).collect::<Vec<_>>().join(", ");
+            match no {
+                NoHearer::Unknown(name) => tr!("whisper-unknown", name = name.as_str(), all = all.as_str()),
+                NoHearer::Several(name) => tr!("whisper-several", name = name.as_str()),
+                NoHearer::Empty => tr!("whisper-empty", all = all.as_str()),
+            }
+        })?;
+        self.tell(me, &[to], text)
+    }
+
     /// A chat line of player `me` at this machine for some only. `Err`: nothing was sent, and why.
     pub fn say_to(&mut self, me: u8, to: Hearers, text: &str) -> Result<(), String> {
+        if let Some(rest) = typed::whispered(text) {
+            return self.whisper(me, rest);
+        }
         // (whomever the lines are for, none of these is one)
         if let Some(taken) = crate::typing::take(self, me, text) {
             return taken;
@@ -846,14 +878,18 @@ impl Session {
             Hearers::One(p) => self.player_names().contains_key(&p).then_some(p).into_iter().collect(),
             Hearers::These(all) => all.into_iter().filter(|p| *p != me).collect(),
         };
+        self.tell(me, &to, text)
+    }
+
+    fn tell(&mut self, me: u8, to: &[u8], text: &str) -> Result<(), String> {
         if me == 0 || to.is_empty() {
             return Err(tr!("chat-nobody"));
         }
         match self {
             Session::Local { .. } | Session::Replay(_) => {}
-            Session::Host(h) => h.say_to(me, &to, text),
+            Session::Host(h) => h.say_to(me, to, text),
             Session::Guest(g) => {
-                if !g.say_to(me, &to, text) {
+                if !g.say_to(me, to, text) {
                     return Err(tr!("chat-no-team"));
                 }
             }

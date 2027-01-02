@@ -62,6 +62,8 @@ fn why_not(session: &Session, me: u8, typed: &Typed) -> Option<String> {
     let alone = matches!(session, Session::Local { .. });
     match typed {
         Typed::Unknown => Some(tr!("typed-unknown")),
+        Typed::Whisper if session.is_multiplayer() && !session.chat_allowed() => Some(tr!("typed-no-chat")),
+        Typed::Whisper if session.others().is_empty() => Some(tr!("chat-nobody")),
         Typed::Lose if m.falling(me).is_empty() => Some(tr!("typed-too-late")),
         Typed::Delete if m.vanishing(me).is_empty() => Some(tr!("typed-too-late")),
         Typed::Cheats if m.cheats().allowed() => Some(tr!("typed-cheats-on")),
@@ -90,11 +92,12 @@ fn whom(m: &Match, w: Whom) -> Vec<u8> {
 /// What can be typed now, for whoever sits here first.
 pub(crate) fn all(session: &Session) -> Vec<Command> {
     let me = session.player();
-    let known: [(&str, &str, &str, Typed); 14] = [
+    let known: [(&str, &str, &str, Typed); 15] = [
         ("help", "help", "", Typed::Help),
         ("ff", "ff", "/lose  /surrender", Typed::Lose),
         ("delete", "delete", "", Typed::Delete),
         ("p", "p", "/ping", Typed::Ping),
+        ("w", "w Name …", "/whisper", Typed::Whisper),
         ("cheats", "cheats", "", Typed::Cheats),
         ("win", "win", "", Typed::Win),
         ("skip", "skip 5m", "", Typed::Skip(300)),

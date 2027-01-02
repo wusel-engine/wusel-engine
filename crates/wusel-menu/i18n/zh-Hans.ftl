@@ -2301,6 +2301,7 @@ page-typed-help = 本概览
 page-typed-ff = 认输：一切倒塌，单位停在原地
 page-typed-delete = 清除你的一切，包括单位
 page-typed-p = 向盟友显示指针所指的位置
+page-typed-w = 悄悄话：只有你点名的人能看到这一行
 page-vote = { $name } 希望允许作弊
 page-vote-help = 只有所有人都同意才行。此后本局不计入天梯和成就。
 page-vote-left = 还剩 { $seconds } 秒

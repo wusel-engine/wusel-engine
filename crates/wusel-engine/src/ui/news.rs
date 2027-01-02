@@ -142,6 +142,8 @@ enum Press {
     PutBack,
     /// How far back its lines are.
     Rail,
+    /// Its upper edge or its right one: it is drawn larger or smaller.
+    Edge(window::Edge),
 }
 
 /// What a line is about: the message with this number, or what was said as the so-manieth.
@@ -216,6 +218,8 @@ pub struct News {
     /// Of the one window: where somebody has put it, where everything in it is, what the pointer holds of it, and
     /// when and where its first line was pressed last.
     spot: Option<(f32, f32)>,
+    /// How large they have drawn it, see [`window::lay`].
+    drawn_to: Option<(f32, f32)>,
     laid: Option<window::Laid>,
     held: Option<window::Holds>,
     pressed: Option<(Instant, (f32, f32))>,
@@ -255,6 +259,7 @@ impl Default for News {
             area: None,
             signs: Signs::default(),
             spot: crate::settings::now().chat_spot,
+            drawn_to: crate::settings::now().chat_size,
             laid: None,
             held: None,
             pressed: None,
@@ -503,7 +508,7 @@ impl Ui {
             }
             Some(Press::Write) => return Some(UiEvent::Write),
             Some(Press::Hearers) => return Some(UiEvent::Hearers),
-            Some(Press::Said(_) | Press::PutBack | Press::Rail) | None => {}
+            Some(Press::Said(_) | Press::PutBack | Press::Rail | Press::Edge(_)) | None => {}
         }
         Some(UiEvent::Clicked)
     }

@@ -121,6 +121,8 @@ pub struct Settings {
     pub message_bar: u8,
     /// Where the one window with them stands, if somebody has moved it: parts of the way it can go.
     pub chat_spot: Option<(f32, f32)>,
+    /// How large somebody has drawn it: as parts of the room beside the panel and of the height of the screen.
+    pub chat_size: Option<(f32, f32)>,
     /// What stands below the side panel of Settlers IV if it has fewer pages (ui/below.rs).
     pub panel_below: String,
     /// The original game (`s4`) whose menu was chosen last, for those who want the original ones.
@@ -200,6 +202,7 @@ impl Default for Settings {
             map_marks: None,
             message_bar: 0,
             chat_spot: None,
+            chat_size: None,
             panel_below: String::new(),
             original: None,
             guests: false,
@@ -405,12 +408,13 @@ impl Settings {
                 "keep_pointer" => s.keep_pointer = flag.unwrap_or(s.keep_pointer),
                 "colour_filter" => s.colour_filter = FILTERS.iter().position(|w| *w == v).unwrap_or(0) as u8,
                 "last_tribe" => s.last_tribe = (!v.is_empty()).then(|| v.into()),
-                "statistics_spot" | "statistics_small_spot" | "chat_spot" => {
+                "statistics_spot" | "statistics_small_spot" | "chat_spot" | "chat_size" => {
                     let part = |t: &str| t.trim().parse::<f32>().ok().filter(|p| (0.0..=1.0).contains(p));
                     let spot = v.split_once(' ').and_then(|(x, y)| part(x).zip(part(y)));
                     *(match k {
                         "statistics_spot" => &mut s.statistics_spot,
                         "chat_spot" => &mut s.chat_spot,
+                        "chat_size" => &mut s.chat_size,
                         _ => &mut s.statistics_small_spot,
                     }) = spot;
                 }
@@ -536,7 +540,7 @@ impl Settings {
         if let Some(v) = &self.last_tribe {
             kv("last_tribe", v.clone());
         }
-        for (key, spot) in [("statistics_spot", self.statistics_spot), ("statistics_small_spot", self.statistics_small_spot), ("chat_spot", self.chat_spot)] {
+        for (key, spot) in [("statistics_spot", self.statistics_spot), ("statistics_small_spot", self.statistics_small_spot), ("chat_spot", self.chat_spot), ("chat_size", self.chat_size)] {
             if let Some((x, y)) = spot {
                 kv(key, format!("{x:.4} {y:.4}"));
             }
@@ -1001,6 +1005,7 @@ crash_reports = 0
             map_marks: Some(2),
             message_bar: 2,
             chat_spot: Some((0.5, 0.25)),
+            chat_size: Some((0.75, 0.5)),
             panel_below: "21,view,-numbers".into(),
             original: Some("s3".into()),
             guests: true,
