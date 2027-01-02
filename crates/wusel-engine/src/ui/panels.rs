@@ -2416,13 +2416,11 @@ impl Ui {
                 if let Some(k) = self.ctl(c, toggle0 + i) {
                     k.image = Some(imgs[listed.get(usize::from(i)).copied().unwrap_or(0)]);
                 }
-                if crate::flat::is_ours() {
-                    // (who is in that team)
-                    let names = || one.players.iter().map(|p| self.player_name(g, *p as u8 + 1)).collect::<Vec<_>>().join(", ");
-                    let tip = one.team.map(|_| names());
-                    if let Some(k) = self.ctl(c, toggle0 + i) {
-                        k.tip = tip;
-                    }
+                // (who is in that team; also taken away again when the interface changes in the match)
+                let names = || one.players.iter().map(|p| self.player_name(g, *p as u8 + 1)).collect::<Vec<_>>().join(", ");
+                let tip = one.team.map(|_| names());
+                if let Some(k) = self.ctl(c, toggle0 + i) {
+                    k.tip = tip;
                 }
                 let seen = one.team.is_some() || self.may_see(g, at);
                 self.set_pressed(c, toggle0 + i, seen && !self.sel.stat_hidden.contains(at));
