@@ -11,7 +11,8 @@ mod land;
 use std::path::{Path, PathBuf};
 use wusel_formats_s2::Map;
 use wusel_s2::arena::ObjId;
-use wusel_s2::data::{BuildingType as B, Good, Job, Nation, SOLDIERS, TOOLS_DEFAULT};
+use wusel_s2::commands::Command;
+use wusel_s2::data::{BuildingType as B, Good, Job, MILITARY_DEFAULT, MILITARY_SCALE, Nation, SOLDIERS, TOOLS_DEFAULT};
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_s2::object::Kind;
 use wusel_s2::opening::{build_near_headquarters, connect};
@@ -216,7 +217,11 @@ pub(super) fn begin(map: &Map, mission: &str, seed: u64) -> Result<State, String
         food && give(&[(Good::IronOre, 20), (Good::Iron, 10), (Good::Boards, 20)])
     } else if has(Need::Captured) {
         let (x, y) = land::BARRACKS;
-        give(&[(Good::Coins, 12)]) && state.put_house(NEIGHBOUR, B::Barracks, Pt::new(x, y), false)
+        let ready = give(&[(Good::Coins, 12)]) && state.put_house(NEIGHBOUR, B::Barracks, Pt::new(x, y), false);
+        // All but one may go: with the usual settings nobody would leave a barracks.
+        let mut values = MILITARY_DEFAULT;
+        values[3] = MILITARY_SCALE[3];
+        ready && state.command(PUPIL, &Command::Military { values }).is_ok()
     } else if has(Need::Ship) {
         give(&[(Good::Boards, 100), (Good::Stones, 40)])
     } else if has(Need::Collects) {

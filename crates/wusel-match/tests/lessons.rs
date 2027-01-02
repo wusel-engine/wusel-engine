@@ -13,7 +13,8 @@ use wusel_s2::commands::Command;
 use wusel_s2::data::{BuildingType as B, Good, Job, TOOLS, TOOLS_DEFAULT};
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_s2::object::Kind;
-use wusel_s2::opening::{Invasion, connect};
+use wusel_s2::opening::connect;
+use wusel_s2::path::Finder;
 use wusel_s2::world::RoadLook;
 
 const PUPIL: u8 = 0;
@@ -130,8 +131,13 @@ fn play(number: usize) {
         let mut steps = 0;
         while !met(&state) {
             assert!(steps < LONG, "lesson {number}, task {}: {:?} is not done", i + 1, task.need);
+            // with the one house the lesson has asked for, as often as it takes
             if task.need == Need::Captured {
-                Invasion { player: PUPIL, enemy: 1 }.go_on(&mut state);
+                let at = task.place(&state).expect("no barracks of the neighbour");
+                let soldiers = state.attackers_for(&mut Finder::default(), PUPIL, at);
+                if soldiers > 0 {
+                    order(&mut state, &Command::Attack { at, soldiers, strong: true });
+                }
             }
             for _ in 0..LOOK {
                 state.step();

@@ -7,8 +7,9 @@ use wusel_formats_s2::Map;
 use wusel_s2::data::BuildingType;
 use wusel_s2::geometry::{Pt, Size};
 
-/// The neighbour's only house besides the headquarters.
-pub(super) const BARRACKS: (u16, u16) = (52, 32);
+/// The neighbour's only house besides the headquarters. So near to the pupil's border that all soldiers
+/// of a house there can go.
+pub(super) const BARRACKS: (u16, u16) = (47, 32);
 
 /// Middle and radius.
 type Circle = (u16, u16, u32);
