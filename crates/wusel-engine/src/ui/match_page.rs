@@ -445,6 +445,17 @@ mod tests {
         assert!(!matches!(ui.click(at.0, at.1), Some(UiEvent::QuitToMenu | UiEvent::SaveAndQuit)) && ui.is_open(LEAVING));
         ui.asked_since = Instant::now().checked_sub(SOON);
         assert!(matches!(ui.click(at.0, at.1), Some(UiEvent::QuitToMenu)));
+        // who only watches is not asked at all, and after the end its own window does that
+        for free in [true, false] {
+            (ui.free, ui.ended) = (free, !free);
+            ui.open_menu();
+            ui.extras.clear();
+            ui.fill_menu();
+            let e = ui.extras.iter().find(|e| matches!(e.local, Some(Local::AskToLeave))).unwrap().rect;
+            let ev = ui.click(e[0] + e[2] / 2.0, e[1] + e[3] / 2.0);
+            assert!(if free { matches!(ev, Some(UiEvent::QuitToMenu)) } else { matches!(ev, Some(UiEvent::EndGame)) });
+            assert!(!ui.is_open(LEAVING));
+        }
         crate::options::EVERY.set(None);
     }
 }

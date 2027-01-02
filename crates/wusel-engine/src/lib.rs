@@ -3956,7 +3956,7 @@ pub fn game_escape(r: &mut Running, el: &ActiveEventLoop) -> bool {
         return true;
     }
     let ended = sc.flow.ended.is_some();
-    if ended && (sc.session.is_replay() || !home::after::is_wanted()) {
+    if ended && !sc.session.shows_others() && (sc.session.is_replay() || !home::after::is_wanted()) {
         sc.flow.exit = true;
         return true;
     }
@@ -3971,6 +3971,10 @@ pub fn game_escape(r: &mut Running, el: &ActiveEventLoop) -> bool {
     let watching = matches!(sc.session, session::Session::Replay(_));
     if !watching && let Some(ev) = sc.ui.stay().or_else(|| sc.ui.ask_to_quit()) {
         ui_event(r, Some(ev));
+        return true;
+    }
+    // (whoever shows a replay to others is asked)
+    if watching && home::saving::ask(r) {
         return true;
     }
     leave_match(r, None);

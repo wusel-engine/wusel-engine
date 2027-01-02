@@ -645,6 +645,7 @@ save-itself = { $minutes ->
 }
 save-lost = Всё, что было после, пропадёт.
 save-lost-all = Эта партия пропадёт.
+save-shows-others = Без тебя остальные не смогут смотреть дальше.
 # a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
 date-day = { $day }.{ $month }.{ $year }
 # the month in which an account was made, as it stands after "since" (page-name-since of the menu)

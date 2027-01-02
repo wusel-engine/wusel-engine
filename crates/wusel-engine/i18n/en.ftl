@@ -635,6 +635,7 @@ save-itself = { $minutes ->
 }
 save-lost = What has happened since then will be lost.
 save-lost-all = This match will be lost.
+save-shows-others = The others cannot watch on without you.
 # a day of the calendar: $day and $month have two digits, $bare is the day without a zero, $name the month of save-months
 date-day = { $bare } { $name } { $year }
 # the month in which an account was made, as it stands after "since" (page-name-since of the menu)

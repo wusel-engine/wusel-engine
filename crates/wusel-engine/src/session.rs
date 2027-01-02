@@ -776,6 +776,23 @@ impl Session {
         matches!(self, Session::Replay(_))
     }
 
+    /// The match in the network goes on without the people here, or its host is gone.
+    pub fn is_cut_off(&self) -> bool {
+        matches!(self, Session::Guest(g) if g.host_lost || g.kicked.is_some())
+    }
+
+    /// Why the host does not want the people here any more. Nobody tries to come back then.
+    pub fn sent_away(&self) -> Option<&str> {
+        if let Session::Guest(g) = self { g.kicked.as_deref() } else { None }
+    }
+
+    /// Others watch this replay with the people here, who are the ones that show it.
+    pub fn shows_others(&self) -> bool {
+        let Session::Replay(v) = self else { return false };
+        let setup = v.room.as_ref().filter(|r| r.is_host()).and_then(crate::rooms::Room::setup);
+        setup.is_some_and(|s| s.machines.iter().any(|m| m.number != wusel_net::lobby::HOST))
+    }
+
     /// Host: give the game's spectators its stream, as `rec` records it
     /// (`Platform::serve_spectators`).
     pub fn serve_spectators(&mut self, rec: &mut crate::replay::Recorder) {
@@ -1114,7 +1131,7 @@ impl Session {
     /// It stands for a reason that is told elsewhere, so it is not slow: people are still loading it, it
     /// begins in a moment, or the connection to the host is gone.
     pub fn stands(&self) -> bool {
-        matches!(self, Session::Guest(g) if g.host_lost || g.kicked.is_some()) || self.begins().is_some() || self.loads().is_some()
+        self.is_cut_off() || self.begins().is_some() || self.loads().is_some()
     }
 
     /// The match stands still for people who are still loading it.
