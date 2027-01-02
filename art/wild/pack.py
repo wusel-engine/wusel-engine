@@ -7,10 +7,12 @@ which is the same file every time."""
 import ast
 import io
 import json
+import os
 import struct
 import sys
 import zipfile
 from array import array
+from multiprocessing import Pool
 from pathlib import Path
 from PIL import Image
 
@@ -188,6 +190,21 @@ def missing(source):
     return sorted(name for name in wanted if not (source / name).is_file())
 
 
+LESS = {"things": small, "wares": small, "beasts": painted, "machines": painted, "houses": small}
+
+
+def one(job):
+    folder, path, target = job
+    if folder == "ground":
+        picture = webp(Image.open(path), RELIEF if ".bumps" in path.name else QUALITY)
+        (target / folder / path.with_suffix(".webp").name).write_bytes(picture)
+        return
+    (target / folder / path.name).write_bytes(LESS[folder](path.read_bytes()))
+    if folder == "houses":
+        told = json.loads(path.with_suffix(".json").read_text())
+        (target / folder / path.with_suffix(".json").name).write_text(json.dumps(told, separators=(",", ":")) + "\n")
+
+
 def main():
     source, target = map(Path, sys.argv[1:])
     # (nothing of what we made may be left out)
@@ -195,16 +212,10 @@ def main():
         sys.exit("not made yet: " + ", ".join(lacks))
     for folder in ("things", "wares", "beasts", "machines", "houses", "ground"):
         (target / folder).mkdir(parents=True, exist_ok=True)
-    for folder, less in (("things", small), ("wares", small), ("beasts", painted), ("machines", painted)):
-        for path in sorted((source / folder).glob("*.glb")):
-            (target / folder / path.name).write_bytes(less(path.read_bytes()))
-    for path in sorted((source / "houses").glob("*.glb")):
-        (target / "houses" / path.name).write_bytes(small(path.read_bytes()))
-        told = json.loads(path.with_suffix(".json").read_text())
-        (target / "houses" / path.with_suffix(".json").name).write_text(json.dumps(told, separators=(",", ":")) + "\n")
-    for path in sorted((source / "ground").glob("*.png")):
-        picture = webp(Image.open(path), RELIEF if ".bumps" in path.name else QUALITY)
-        (target / "ground" / path.with_suffix(".webp").name).write_bytes(picture)
+    jobs = [(folder, path, target) for folder in LESS for path in sorted((source / folder).glob("*.glb"))]
+    jobs += [("ground", path, target) for path in sorted((source / "ground").glob("*.png"))]
+    with Pool(min(os.cpu_count() or 1, 6)) as pool:
+        pool.map(one, jobs, chunksize=1)
     archive(target, target.with_name(target.name + ".zip"))
 
 

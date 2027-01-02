@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 NAMES = "ox", "horse", "reindeer", "tapir"       # as `folk::Beast`
 STEPS, TIMES = 8, 4
 SIZE, CORNER = (96, 84), (44, 56)
+ROOM = 24                                        # more to the right, where the shadow falls
 FIELD = 56 / 6 / .5                              # as in `glb4.py`
 # where they go on the picture, from the east clockwise; the slanted roads of The Settlers II seen from 42 degrees
 WAYS = [0, -56, -124, 180, 124, 56]
@@ -94,7 +95,7 @@ def render(folder, out, names):
 def pack(out, crate):
     from PIL import Image
     from finish4 import fallen, small
-    w, h = SIZE
+    w, h = SIZE[0] + ROOM, SIZE[1]
     sheet, loads = np.zeros((h * len(NAMES) * 6, w * STEPS, 4), np.uint8), []
     for n, name in enumerate(NAMES):
         with open(f"{out}/beast-{name}.json") as f:
@@ -104,6 +105,7 @@ def pack(out, crate):
             for step in range(STEPS):
                 file = f"beast-{name}-{way}{step}"
                 rgb, solid = small(out, file, TIMES, gain=1.2, black=.03, sharp=.45, edge=.55)
+                rgb, solid = np.pad(rgb, ((0, 0), (0, ROOM), (0, 0))), np.pad(solid, ((0, 0), (0, ROOM)))
                 dark = fallen(out, file, h, w, solid)
                 y, x = (n * 6 + way) * h, step * w
                 sheet[y:y + h, x:x + w] = np.dstack([np.where(solid[..., None], rgb, 0), np.where(solid, 255, np.where(dark, 128, 0))])

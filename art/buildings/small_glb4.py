@@ -56,8 +56,9 @@ def sheet(cells, file, columns):
 
 if __name__ == "__main__":
     folder, *crate = sys.argv[1:]
-    file = lambda n: f"ware-{n.replace('_', '-')}"
-    wares = [[one(folder, file(n), WARE)] for n in names()]
+    nothing = np.zeros((1, 1, 4), np.uint8), (0, 0)      # empty buckets: the game's own
+    other = dict(clay="clay-lump")
+    wares = [[nothing if n == "buckets" else one(folder, f"ware-{other.get(n, n.replace('_', '-'))}", WARE)] for n in names()]
     land = [[one(folder, f"thing-{n}-{s}", THING) for n, s in row] for row in LAND]
     to = f"{crate[0]}/folk" if crate else folder
     a, b = sheet(wares, f"{to}/wares4.png", 1), sheet(land, f"{to}/land4.png", 5)
