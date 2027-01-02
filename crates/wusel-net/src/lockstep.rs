@@ -218,6 +218,12 @@ fn distinct(players: &[u8]) -> Vec<u8> {
     v
 }
 
+/// The names of a [`Msg::Names`]: of one line each, and no longer than a name is, whatever was sent.
+fn called(names: &[(u8, String)]) -> BTreeMap<u8, String> {
+    let line = |n: &str| n.chars().filter(|c| !c.is_control()).take(64).collect::<String>().trim().to_string();
+    names.iter().map(|(p, n)| (*p, line(n))).filter(|(p, n)| *p > 0 && !n.is_empty()).collect()
+}
+
 pub struct Host<T: Transport> {
     pub transport: T,
     /// What this program is.
@@ -1728,7 +1734,8 @@ impl<T: Transport> GuestSession<T> {
                 Msg::NoStart { local, why } => self.refused.push((local, why)),
                 Msg::Stands { chooses, stands } => (self.host_chooses, self.stands) = (chooses, stands),
                 Msg::Roster(r) => self.roster = Some(r),
-                Msg::Names(names) => self.names.extend(names.into_iter().filter(|(p, n)| *p > 0 && !n.trim().is_empty())),
+                // (all of them each time)
+                Msg::Names(names) => self.names = called(&names),
                 Msg::Pause { by, .. } => (self.paused, self.begins) = (by, None),
                 Msg::Begins { ms } => self.begins = Some(Instant::now() + Duration::from_millis(ms.into())),
                 Msg::Waits { players, ms } => {
@@ -1888,4 +1895,17 @@ type Hashes = (u64, Vec<(&'static str, u64)>);
 fn hashes(game: &Live) -> Later<Hashes> {
     let state = game.shared();
     pool::later(move || (state.state_hash(), state.part_hashes()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_one_line_each() {
+        let all = [(0, "nobody".to_string()), (1, " first\nplayer ".into()), (2, "\u{7}".into()), (3, "x".repeat(1000))];
+        let names = called(&all);
+        assert_eq!(names.keys().copied().collect::<Vec<u8>>(), [1, 3]);
+        assert_eq!((names[&1].as_str(), names[&3].len()), ("firstplayer", 64));
+    }
 }
