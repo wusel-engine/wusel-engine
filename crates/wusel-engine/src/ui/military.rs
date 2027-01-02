@@ -110,6 +110,7 @@ impl Ui {
         }
         // just the caption, like the original (GuiDlgSoldierContextProc)
         let title = self.text_by_name("GUI_ACP_CTX_MILITARY");
+        let mut numbers: Vec<(u16, String)> = Vec::new();
         let mp = g.mil.players.get(self.player as usize - 1);
         for k in &cont.controls {
             let n = self.tname(k.tooltip).to_string();
@@ -150,7 +151,7 @@ impl Ui {
                 });
                 let label = label_right(&cont, k).map(|l| l.id);
                 if let Some(l) = label {
-                    self.set_text(45, l, format!("{}%", v * 100 / 256));
+                    numbers.push((l, format!("{}%", v * 100 / 256)));
                 }
                 let ids: Vec<u16> = label.into_iter().chain([k.id]).collect();
                 self.explain_strength(g, self.player, 45, &ids, n.contains("OFF"));
@@ -165,7 +166,7 @@ impl Ui {
                     } else {
                         shaman_mana
                     };
-                    self.set_text(45, l.id, mana.to_string());
+                    numbers.push((l.id, mana.to_string()));
                 }
             } else if n == "GUI_CT_PATROL_TT" {
                 self.set_pressed(45, k.id, self.patrol);
@@ -184,6 +185,25 @@ impl Ui {
                     }
                 }
                 self.set_pressed(45, k.id, self.is_open(SPELLS));
+            }
+        }
+        self.write_strength(numbers);
+    }
+
+    /// The numbers at the lower right of the page, strength and mana: all in the largest letters that
+    /// have room for each of them.
+    pub(super) fn write_strength(&mut self, numbers: Vec<(u16, String)>) {
+        /// Those of the game's file, then smaller ones.
+        const LETTERS: [u8; 3] = [3, 7, crate::text::COUNT];
+        let Some(page) = self.container(45) else { return };
+        let room = |id: u16| page.controls.iter().find(|k| k.id == id).map_or(0.0, |k| f32::from(k.width) - 4.0);
+        let numbers: Vec<(u16, String, f32)> = numbers.into_iter().map(|(id, words)| (id, words, room(id))).collect();
+        let fits = |ui: &mut Self, font: u8| numbers.iter().all(|(_, words, room)| ui.text.line_width(words, font) <= *room);
+        let font = LETTERS.into_iter().find(|font| fits(self, *font)).unwrap_or(crate::text::COUNT);
+        for (id, words, _) in numbers {
+            self.set_text(45, id, words);
+            if let Some(k) = self.ctl(45, id) {
+                k.font = Some(font);
             }
         }
     }

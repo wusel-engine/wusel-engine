@@ -9,7 +9,7 @@ use super::finder::is_of;
 use super::plate::Look;
 use super::sidebars::GROUPS;
 use super::{Extra, Local, Ui, UiEvent, labels_below};
-use wusel_formats::guidat::{Container, Control};
+use wusel_formats::guidat::{Container, Control, GuiDat};
 use wusel_game::entity::{Id, Kind};
 use wusel_game::game::{Command, Game};
 use wusel_game::vehicle::{is_armed, is_wheeler, vt};
@@ -76,6 +76,82 @@ const HEALTH: [f32; 4] = [172.0, 4.0, 6.0, 41.0];
 const AMMUNITION: [[f32; 4]; 3] = [[9.0, 4.0, 32.0, 32.0], [7.0, 36.0, 36.0, 18.0], [15.0, 56.0, 20.0, 20.0]];
 /// Health left of the picture on the page of a single vehicle, from the page's corner.
 const HEALTH_OF_ONE: [f32; 4] = [17.0, 50.0, 6.0, 41.0];
+
+/// Where controls of the pages 40 to 45 are that stand crooked, on the frame or beside the page in the
+/// game's files: page, control, left, top, width, height. The buttons at the foot are on one line, as
+/// high as each other and with the same gap between them.
+const PLACES: [(usize, u16, [u16; 4]); 36] = [
+    // soldiers: at the foot, and strength and mana with the signs before them
+    (45, 1439, [15, 346, 30, 30]),
+    (45, 1438, [48, 346, 30, 30]),
+    (45, 1437, [81, 346, 30, 30]),
+    (45, 1444, [114, 346, 41, 29]),
+    (45, 1440, [158, 346, 30, 30]),
+    (45, 1447, [121, 264, 20, 20]),
+    (45, 1446, [121, 285, 20, 20]),
+    (45, 1449, [121, 306, 20, 20]),
+    (45, 1445, [143, 264, 45, 20]),
+    (45, 1422, [143, 285, 45, 20]),
+    (45, 1448, [143, 306, 45, 20]),
+    // specialists
+    (44, 1467, [15, 346, 30, 30]),
+    (44, 1465, [125, 346, 30, 30]),
+    (44, 1466, [158, 346, 30, 30]),
+    // vehicles: numbers beside the pictures, the button for the scrap, the foot
+    (40, 1757, [160, 100, 30, 20]),
+    (40, 1758, [160, 217, 30, 20]),
+    (40, 1759, [160, 314, 30, 20]),
+    (40, 1765, [144, 126, 45, 24]),
+    (40, 1764, [15, 346, 30, 30]),
+    (40, 1763, [52, 346, 30, 30]),
+    (40, 1762, [88, 346, 63, 30]),
+    (40, 1761, [158, 346, 30, 30]),
+    // carts and trade ships
+    (41, 1716, [24, 45, 120, 82]),
+    (41, 1752, [144, 48, 45, 24]),
+    (41, 1713, [144, 100, 45, 24]),
+    (41, 1740, [53, 200, 32, 32]),
+    (41, 1750, [15, 346, 30, 30]),
+    (41, 1751, [125, 346, 30, 30]),
+    (41, 1717, [158, 346, 30, 30]),
+    // ferries
+    (42, 717, [24, 45, 120, 82]),
+    (42, 714, [144, 100, 45, 24]),
+    (42, 720, [18, 140, 30, 47]),
+    (42, 735, [158, 187, 30, 20]),
+    (42, 744, [158, 210, 30, 47]),
+    (42, 742, [15, 349, 45, 24]),
+    (42, 730, [158, 346, 30, 30]),
+];
+
+/// Of those the ones that are larger in the file: their pictures are drawn smaller.
+const LARGER: [(usize, u16, [u16; 2]); 4] = [(45, 1440, [33, 33]), (45, 1444, [50, 35]), (44, 1466, [33, 33]), (40, 1761, [33, 33])];
+
+/// A health bar beside the picture of a soldier or a specialist, from that one's corner.
+const BAR: [u16; 4] = [32, 2, 6, 43];
+
+/// The pages of chosen units stand in even rows, and nothing of them lies on the frame.
+pub(super) fn tidy(dat: &mut GuiDat) {
+    for page in dat.containers.iter_mut().flatten().filter(|c| (40..=45).contains(&c.index)) {
+        for (_, id, [x, y, width, height]) in PLACES.into_iter().filter(|p| p.0 == page.index) {
+            for k in page.controls.iter_mut().filter(|k| k.id == id) {
+                (k.x, k.y, k.width, k.height) = (x, y, width, height);
+            }
+        }
+        let figures: Vec<Control> = page.controls.iter().filter(|k| k.kind == 6 && k.width == 30 && k.height == 47).cloned().collect();
+        for figure in figures {
+            let bar = Ui::bar_right(page, &figure);
+            for k in page.controls.iter_mut().filter(|k| Some(k.id) == bar) {
+                (k.x, k.y, k.width, k.height) = (figure.x + BAR[0], figure.y + BAR[1], BAR[2], BAR[3]);
+            }
+        }
+    }
+}
+
+/// How large a control of these pages is in the game's file.
+pub(super) fn size_in_file(c: usize, k: &Control) -> [u16; 2] {
+    LARGER.iter().find(|l| l.0 == c && l.1 == k.id).map_or([k.width, k.height], |l| l.2)
+}
 
 /// A picture that is no button: it looks the same while it is held.
 fn alone(image: u16) -> Look {
@@ -232,11 +308,8 @@ impl Ui {
             }
             lines.push((s.stype, self.specialist_state(g, id, s.stype, s.carrying), id));
         }
-        let title = format!(
-            "{} ({})",
-            self.text_or("GUI_ACP_CTX_SPECIALISTS", "Specialists"),
-            self.units.len()
-        );
+        // (only what they are, as on the page of the soldiers: below each picture stands how many)
+        let title = self.text_or("GUI_ACP_CTX_SPECIALISTS", "Specialists");
         self.title(c, cont, title);
         for k in &cont.controls {
             let n = self.tname(k.tooltip).to_string();
@@ -842,6 +915,60 @@ mod tests {
             let pictures = wusel_formats::gfx::GfxFile::open(&dir.join("Gfx"), ui.set).unwrap();
             let size = pictures.image(usize::from(cart)).map(|i| (i.width, i.height)).unwrap();
             assert!((60..=120).contains(&size.0) && (60..=82).contains(&size.1), "tribe {tribe}: a cart of {size:?}");
+        }
+    }
+
+    /// With the installed game: nothing on the pages of chosen units lies on the frame or beside the
+    /// page, the buttons at the foot stand on one line, and every health bar beside its own picture.
+    #[test]
+    fn pages_of_units_are_tidy() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        for tribe in [0, 1, 2, 4] {
+            let ui = Ui::new(&dir, tribe, rules.names()).unwrap();
+            for (c, id, _) in PLACES {
+                let there = ui.container(c).unwrap().controls.iter().filter(|k| k.id == id).count();
+                assert_eq!(there, 1, "tribe {tribe}, page {c}: control {id}");
+            }
+            for c in [40, 41, 42, 44, 45] {
+                let page = ui.container(c).unwrap();
+                for k in &page.controls {
+                    let about = format!("tribe {tribe}, page {c}: {k:?}");
+                    // (a line between two parts goes from frame to frame)
+                    let right = if k.kind == 6 && k.height == 5 { 191 } else { 190 };
+                    assert!(k.x >= 11 && k.x + k.width <= right && k.y + k.height <= page.height - 8, "{about}");
+                }
+                let mut foot: Vec<&Control> = page.controls.iter().filter(|k| matches!(k.kind, 0 | 3) && k.y >= 340).collect();
+                foot.sort_by_key(|k| k.x);
+                assert!(!foot.is_empty() && foot.windows(2).all(|two| two[0].x + two[0].width + 3 <= two[1].x), "tribe {tribe}, page {c}");
+                let middle = |k: &Control| k.y * 2 + k.height;
+                assert!(foot.iter().all(|k| middle(k).abs_diff(middle(foot[0])) <= 1), "tribe {tribe}, page {c}");
+                let bars = page.controls.iter().filter(|k| k.kind == 10).count();
+                let figures: Vec<&Control> = page.controls.iter().filter(|k| k.kind == 6 && k.width == 30 && k.height == 47).collect();
+                let beside: std::collections::HashSet<u16> = figures.iter().filter_map(|k| Ui::bar_right(page, k)).collect();
+                assert_eq!(beside.len(), bars, "tribe {tribe}, page {c}");
+            }
+        }
+    }
+
+    /// With the installed game: strength and mana have room whatever they are, all in the same letters,
+    /// and small numbers keep those of the game.
+    #[test]
+    fn strength_has_room() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        let mut ui = Ui::new(&dir, 0, rules.names()).unwrap();
+        ui.open_container(45);
+        for (words, large) in [(["125%", "112%", "0"], true), (["1125%", "1000%", "9731"], false), (["100%", "100%", "88888"], false)] {
+            let ids = [1445, 1422, 1448];
+            ui.write_strength(ids.into_iter().zip(words).map(|(id, words)| (id, words.to_string())).collect());
+            let fonts = ids.map(|id| ui.ctl_ref(45, id).and_then(|k| k.font).unwrap());
+            assert!(fonts[0] == fonts[1] && fonts[1] == fonts[2], "{words:?}: {fonts:?}");
+            assert!(!large || fonts[0] == 3, "{words:?}: {fonts:?}");
+            for (id, words) in ids.into_iter().zip(words) {
+                let wide = f32::from(ui.container(45).unwrap().controls.iter().find(|k| k.id == id).unwrap().width);
+                assert!(ui.text.line_width(words, fonts[0]) <= wide - 2.0, "{words}");
+            }
         }
     }
 

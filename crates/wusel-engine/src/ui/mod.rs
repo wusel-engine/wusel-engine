@@ -664,6 +664,7 @@ impl Ui {
         sites::add(&mut dat);
         settings_pages::add(&mut dat);
         match_page::add(&mut dat);
+        units::tidy(&mut dat);
         let (texts, tooltip_names) = crate::settings::load_texts(game_dir);
         let tname = |id: u16| -> &str {
             tooltip_names
@@ -1900,11 +1901,6 @@ impl Ui {
                     };
                     if img > 0 || (zero_ok && st.pressed) {
                         let gfx = sets.get(set).unwrap();
-                        // (our own magnifier is that of the original, smaller than its smallest)
-                        let (at, times) = match k.id == tables::WINDOW_FARTHER.0 && ci == tables::WINDOW {
-                            true => ([at[0] + 15.0 * (1.0 - in_land::SMALLER), at[1] + 15.0 * (1.0 - in_land::SMALLER)], in_land::SMALLER),
-                            false => (at, times),
-                        };
                         if let Some(s) = self.image(device, queue, cache, gfx, img, variant) {
                             batch.push_scaled(&s, at, times, [255; 4]);
                         }
