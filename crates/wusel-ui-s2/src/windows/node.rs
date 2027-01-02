@@ -117,7 +117,7 @@ const MILITARY: [Building; 4] =
     [Building::Barracks, Building::Guardhouse, Building::Watchtower, Building::Fortress];
 
 /// Pages of the build tab: picture, tip, buildings.
-fn pages(cx: &Ctx, site: Size, no_military: bool) -> Vec<(usize, usize, Vec<Building>)> {
+fn pages(cx: &Ctx, at: Point, site: Size, no_military: bool) -> Vec<(usize, usize, Vec<Building>)> {
     let own = cx.game.kinds();
     let huts = (io::TAB_HUTS, 239, own.map_or(HUTS.to_vec(), |k| k.huts.clone()));
     let houses = (io::TAB_HOUSES, 240, own.map_or(HOUSES.to_vec(), |k| k.houses.clone()));
@@ -136,7 +136,7 @@ fn pages(cx: &Ctx, site: Size, no_military: bool) -> Vec<(usize, usize, Vec<Buil
         Size::Harbor => vec![huts, houses, castles(true)],
     };
     for p in &mut pages {
-        p.2.retain(|b| exists(cx, *b) && cx.game.may_build(*b) && !(no_military && MILITARY.contains(b)));
+        p.2.retain(|b| exists(cx, *b) && cx.game.may_build(*b) && cx.game.fits(at, *b) && !(no_military && MILITARY.contains(b)));
     }
     pages.retain(|p| !p.2.is_empty());
     pages
@@ -180,7 +180,7 @@ pub fn first_state(cx: &Ctx, at: Point, s: &mut State) {
     if let Some(site) = n.site
         && cx.opt.largest_first
     {
-        s.sub = pages(cx, site, n.no_military).len().saturating_sub(1);
+        s.sub = pages(cx, at, site, n.no_military).len().saturating_sub(1);
     }
     // (0: the number the first game offers)
     s.count = i32::from(cx.look.first.is_none());
@@ -273,7 +273,7 @@ fn wide(l: &mut Layout, cx: &Ctx, pic: usize, tip: usize, act: Act) {
 }
 
 fn build(l: &mut Layout, cx: &Ctx, at: Point, n: &Node, state: &State) {
-    let pages = pages(cx, n.site.unwrap_or(Size::Hut), n.no_military);
+    let pages = pages(cx, at, n.site.unwrap_or(Size::Hut), n.no_military);
     let Some(page) = pages.get(state.sub.min(pages.len().saturating_sub(1))) else {
         return;
     };

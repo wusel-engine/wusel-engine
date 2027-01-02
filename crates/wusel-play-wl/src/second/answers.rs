@@ -369,6 +369,10 @@ impl ui::Game for Answers<'_> {
         self.a.state.players[usize::from(self.me)].buildings.get(kind) == Some(&true) && !market
     }
 
+    fn fits(&self, at: Point, kind: Building) -> bool {
+        kind.other().is_some_and(|kind| self.a.state.can_build(self.me, BuildingId(kind), pt(at)))
+    }
+
     fn rules(&self) -> ui::Rules {
         ui::Rules { tries: self.a.mode.tries, ..ui::Rules::default() }
     }
@@ -410,6 +414,12 @@ impl ui::Game for Answers<'_> {
             caps::SMALL => Some(Size::Hut),
             _ => None,
         };
+        // (some houses stand in a tree, where nothing else has room)
+        let above = || {
+            let all = &state.tribe(me).buildings;
+            all.iter().any(|(kind, _)| state.data.buildings[kind.index()].built_over.is_some() && state.can_build(me, *kind, p))
+        };
+        let site = site.or_else(|| above().then_some(Size::Hut));
         let there = state.thing_at(p).map(|t| t.0).filter(|id| state.owner(*id) == me);
         let flag = there.and_then(|id| state.as_flag(id));
         let fixed = |id: Id| state.as_building(id).is_some_and(|b| b.blocked || (b.site().is_none() && !state.data.buildings[b.kind.index()].destructible));

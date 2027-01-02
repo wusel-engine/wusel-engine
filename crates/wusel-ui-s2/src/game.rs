@@ -42,6 +42,10 @@ pub trait Game {
     fn may_build(&self, _kind: Building) -> bool {
         true
     }
+    /// Whether a place has what this kind needs besides room, such as a tree.
+    fn fits(&self, _at: Point, _kind: Building) -> bool {
+        true
+    }
     /// What the match has beyond the original.
     fn rules(&self) -> Rules {
         Rules::default()
