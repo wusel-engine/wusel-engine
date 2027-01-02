@@ -4510,6 +4510,16 @@ fn one_dark_tribe_in_each_team() {
     assert!(locked && why.contains("plays the Dark Tribe already"), "{why}");
     change(&mut d, &|s| s.share_teams(0));
     assert_eq!(it(&mut d, other).map(|i| i.0), Some(false));
+    // the map has no place for its temple there
+    change(&mut d, &|s| {
+        s.set_options(vec![("dark_tribe".into(), 1), ("dark_full".into(), 1)]);
+        s.know_size((256, 256));
+        s.repeat.places[usize::from(other) - 1].no_temple = true;
+    });
+    let (locked, why) = it(&mut d, other).expect("it stands there");
+    assert!(locked && why.contains("no room here"), "{why}");
+    let (locked, help) = it(&mut d, own).expect("it stands there");
+    assert!(!locked && help.contains("needs a lot of room"), "{help}");
     change(&mut d, &|s| s.set_options(vec![("dark_tribe".into(), 0)]));
     assert_eq!((it(&mut d, own), it(&mut d, other)), (None, None));
 }

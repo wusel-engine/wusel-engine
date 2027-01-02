@@ -94,8 +94,9 @@ impl Menu {
             _ => !alone || t.game == s.rules() && !t.is_adopted(),
         };
         let tribes = s.all_tribes(n).into_iter().filter(|t| (!p.fixed || Some(*t) == p.tribe) && own(t)).map(Some);
-        // (one that somebody else of the team has is there to read why)
-        let taken = (!p.fixed && s.offered().contains(&DARK_TRIBE) && s.stands_against(n, DARK_TRIBE).is_some()).then_some(Some(DARK_TRIBE));
+        // (one that somebody else of the team has, or that has no room, is there to read why)
+        let refused = s.no_room_for(n, DARK_TRIBE) || s.stands_against(n, DARK_TRIBE).is_some();
+        let taken = (!p.fixed && s.offered().contains(&DARK_TRIBE) && refused).then_some(Some(DARK_TRIBE));
         let mut all: Vec<Played> = chance.chain(tribes).chain(taken).map(|tribe| Played { tribe, guise: None }).collect();
         for (guise, usual) in s.guises(n).into_iter().filter(|g| !alone && trials && self.offers_tribe(s, g.0) || p.guise == Some(g.0)) {
             let variants = if p.guise == Some(guise) { s.variants(n, guise) } else { vec![usual] };
@@ -214,6 +215,8 @@ impl Menu {
                         Kin::Guests => (String::new(), self.tw("tribe-guest-help", &[("game", &game)])),
                         Kin::Adopted | Kin::Strange => (String::new(), self.tw("tribe-adopted-help", &[("game", &game)])),
                         _ if on_trial(s, t) => (self.t("experimental"), String::new()),
+                        // (not everywhere somebody knows it before)
+                        _ if t == DARK_TRIBE && !s.campaign && wusel_options::value_in(&s.options, "dark_full") != 0 => (String::new(), self.t("dark-help")),
                         _ => (String::new(), String::new()),
                     };
                     // (nobody shall take for finished what is still being tried out)
@@ -223,6 +226,9 @@ impl Menu {
                     let help = if trial && !help.is_empty() { format!("{help} ({})", self.t("experimental")) } else { help };
                     let item = Item { note: note.into(), help: help.into(), sign: trial.then_some(Sign::Trial), ..item };
                     let item = Item { badge: badge(tag(t.home().game)).into(), pic: self.pic(Picture::Tribe(*shown)), ..named(item, &self.tribe_name(t)) };
+                    if s.no_room_for(n, t) {
+                        return Item { locked: true, help: self.t("dark-no-room").into(), ..item };
+                    }
                     if let Some(o) = s.stands_against(n, t) {
                         let key = if s.place(o).is_some_and(|p| p.tribe == Some(t)) { "dark-taken" } else { "dark-alike" };
                         return Item { locked: true, help: self.tw(key, &[("name", &self.who_at(s, o))]).into(), ..item };

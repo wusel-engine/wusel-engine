@@ -606,6 +606,10 @@ impl HostMap {
             // (they also say which tribes there are to choose from)
             setup.set_options(crate::options::rules(self.game().rules()));
             setup.repeat_as_optioned();
+            // (without it the tribe can be chosen, and whoever cannot begin with it gets another one)
+            if let Err(e) = setup.know_temples(&self.data, || rulebook(true).map_err(|e| format!("{e:#}"))) {
+                log::warn!("is there room for the temple? {e}");
+            }
             setup.look_beside(self.game(), &self.path).map_err(|e| anyhow::Error::msg(said(&e, &setup.language)))?;
         }
         Ok(setup)

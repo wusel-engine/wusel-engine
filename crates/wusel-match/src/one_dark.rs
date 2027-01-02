@@ -4,10 +4,14 @@
 //! Whoever is in no team is a team of their own. What a map itself says stays, and so do campaigns and the settlements of a
 //! replay.
 //!
-//! Where its temple has no place whoever has it plays another tribe.
+//! Nobody can choose it where the map has no place for its temple, as far as that is known before; else whoever has it there
+//! plays another tribe.
 
-use crate::Match;
-use crate::setup::{DARK_TRIBE, Setup, Tribe};
+use crate::setup::{DARK_TRIBE, MapData, Setup, Tribe};
+use crate::{GameId, Match, Rulebook};
+
+/// On larger land nobody looks before the match whether there is a place for the temple.
+const MOST_NODES: u32 = 1024 * 1024;
 
 impl Setup {
     /// Who of `player`'s team stands against their having this tribe: somebody has it already, or would have to have it, too
@@ -23,11 +27,40 @@ impl Setup {
         self.players().into_iter().find(|&n| n != player && of(n) == Some(team) && (like.contains(&n) || self.tribe_of(n) == Some(tribe)))
     }
 
-    pub(crate) fn may_have(&self, player: u8, tribe: Tribe) -> bool {
-        self.stands_against(player, tribe).is_none()
+    /// The map has no place for its temple where this player begins. Where people begin elsewhere nobody knows it yet.
+    pub fn no_room_for(&self, player: u8, tribe: Tribe) -> bool {
+        let of_map = usize::from(player).checked_sub(1).zip(Some(self.repeat.places.len()).filter(|n| *n > 0));
+        let none = of_map.is_some_and(|(i, n)| self.repeat.places[i % n].no_temple);
+        none && tribe == DARK_TRIBE && self.wants_temples() && !self.campaign && self.show.is_none() && !self.starts_chosen()
     }
 
-    /// Somebody who has come to a team that has one already leaves their tribe to chance.
+    fn wants_temples(&self) -> bool {
+        wusel_options::value_in(&self.options, "dark_full") != 0
+    }
+
+    /// Host: notes which places of a map of Settlers IV have no room for the temple, if anybody can have the tribe here at all.
+    /// It begins the match once to see it, which takes a moment. Belongs to [`Setup::for_map`], after the options.
+    pub fn know_temples(&mut self, map: &MapData, book: impl FnOnce() -> Result<Rulebook, String>) -> Result<(), String> {
+        let MapData::S4(land) = map else { return Ok(()) };
+        // (there the moment would be a long one)
+        let (w, h) = map.sides();
+        let large = u32::from(w) * u32::from(h) > MOST_NODES;
+        if large || self.campaign || !self.wants_temples() || !self.offered().contains(&DARK_TRIBE) {
+            return Ok(());
+        }
+        let rules = book()?.s4_with(self.changes_for(GameId::S4))?;
+        let without = wusel_game::dark::full::without_temple(land, &rules).map_err(|e| e.to_string())?;
+        self.repeat.places.iter_mut().zip(1..).for_each(|(p, n)| p.no_temple = without.contains(&n));
+        self.one_in_each_team();
+        Ok(())
+    }
+
+    pub(crate) fn may_have(&self, player: u8, tribe: Tribe) -> bool {
+        !self.no_room_for(player, tribe) && self.stands_against(player, tribe).is_none()
+    }
+
+    /// Somebody who has come to a team that has one already, or to a place where there is no room for it, leaves their tribe to
+    /// chance.
     pub(crate) fn gives_way(&mut self, player: u8) {
         if self.tribe_of(player).is_none_or(|t| self.may_have(player, t)) {
             return;
@@ -71,7 +104,6 @@ impl Setup {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::GameId;
     use crate::ai::{self, Computer};
     use crate::same_tribes::{EACH, MIRRORED};
     use crate::setup::{Device, Map, Wish};
@@ -197,6 +229,35 @@ mod tests {
                 assert!(tribe.game == GameId::S4 && tribe != DARK_TRIBE && there.place(n).unwrap().tribe == Some(tribe));
             }
         }
+    }
+
+    #[test]
+    fn nobody_chooses_it_where_its_temple_has_no_place() {
+        let mut s = setup(4, 0);
+        s.set_options(vec![("dark_tribe".into(), 1), ("dark_full".into(), 1)]);
+        s.know_size((256, 256));
+        s.repeat.places[0].no_temple = true;
+        assert!(s.no_room_for(1, DARK_TRIBE) && !s.no_room_for(1, S4(2)) && !s.no_room_for(3, DARK_TRIBE) && !s.no_room_for(0, DARK_TRIBE));
+        assert!(!takes(&mut s, 0, DARK_TRIBE) && !s.tribes(1).contains(&DARK_TRIBE));
+        assert!(takes(&mut s, 1, DARK_TRIBE) && s.give_tribe(3, Some(DARK_TRIBE)));
+        for seed in 0..20 {
+            let mut s = s.clone();
+            assert!(takes(&mut s, 0, S4(1)) && s.give_tribe(3, None) && s.apply(0, Wish::Tribe { local: 0, tribe: None }));
+            let choices = s.offered();
+            s.draw_tribes(&choices, seed);
+            assert!(!dark(&s).contains(&1));
+        }
+        // the map again beside itself: its places are the same there
+        let mut large = s.clone();
+        assert!(large.set_repeat(2, 1, false) && large.no_room_for(5, DARK_TRIBE) && !large.no_room_for(6, DARK_TRIBE));
+        // the older rules, or people begin elsewhere: then they can
+        let mut old = s.clone();
+        old.set_options(vec![("dark_tribe".into(), 1), ("dark_full".into(), 0)]);
+        assert!(old.give_tribe(3, None) && takes(&mut old, 0, DARK_TRIBE));
+        old.set_options(vec![("dark_tribe".into(), 1), ("dark_full".into(), 1)]);
+        assert!(!dark(&old).contains(&1), "the rule has come back");
+        s.starts.kind = crate::starts::Kind::Free;
+        assert!(s.give_tribe(3, None) && takes(&mut s, 0, DARK_TRIBE));
     }
 
     #[test]

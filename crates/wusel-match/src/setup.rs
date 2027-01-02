@@ -838,6 +838,7 @@ impl Setup {
         }
         if self.starts.kind != before {
             self.places.iter_mut().for_each(|p| p.at = None);
+            self.one_in_each_team();
         }
     }
 

@@ -47,6 +47,9 @@ pub struct OfMap {
     pub team: u8,
     /// Nobody can begin there.
     pub closed: bool,
+    /// The temple of the Dark Tribe has no place there ([`Setup::know_temples`]).
+    #[serde(default)]
+    pub no_temple: bool,
 }
 
 impl Default for Repeat {
@@ -407,7 +410,7 @@ impl Setup {
 
     /// The same if only the size of the map is known; the places are there.
     pub fn know_size(&mut self, size: (u16, u16)) {
-        let place = |p: &Place| OfMap { tribe: p.tribe.filter(|_| p.fixed), team: p.team, closed: p.closed };
+        let place = |p: &Place| OfMap { tribe: p.tribe.filter(|_| p.fixed), team: p.team, closed: p.closed, no_temple: false };
         self.repeat = Repeat { size, places: self.places.iter().map(place).collect(), ..Repeat::default() };
     }
 
@@ -478,6 +481,8 @@ impl Setup {
         } else {
             self.set_repeat(before.across, before.down, before.mirrored);
         }
+        // (not everybody can have here what they had there)
+        self.one_in_each_team();
     }
 
     /// Host: a free place for somebody who has none. With
@@ -608,7 +613,7 @@ mod tests {
         let mut s = Setup::new(Map { game: GameId::S4, name: "Isle".into(), checksum: 0 }, vec![None; places], "Host", vec![GameId::S4]);
         s.machines[0].memory = 0;
         s.places.iter_mut().enumerate().for_each(|(i, p)| p.team = i as u8 % 2 + 1);
-        let of_map = s.places.iter().map(|p| OfMap { tribe: None, team: p.team, closed: false }).collect();
+        let of_map = s.places.iter().map(|p| OfMap { tribe: None, team: p.team, closed: false, no_temple: false }).collect();
         s.repeat = Repeat { size: (256, 256), places: of_map, ..Repeat::default() };
         s
     }

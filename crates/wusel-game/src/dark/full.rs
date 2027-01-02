@@ -17,8 +17,13 @@ use super::{BOWMAN, DARK_GARDENER, DarkEvent, ENDLESS, Farm, ORDER_SLOTS, SHAMAN
 use crate::entity::{Id, Kind};
 use crate::game::{Command, Game};
 use crate::grid::{Pos, SPIRAL_MAX_RING, Spiral};
+use crate::military::DARK_TRIBE;
+use crate::rules::Rules;
+use crate::script::{GameSetup, Slot};
 use crate::start_goods::Least;
 use crate::world::flag;
+use std::sync::Arc;
+use wusel_formats::map::MapFile;
 
 /// What temple and fortress train, by order slot.
 pub const UNITS: [u16; 5] = [SWORDSMAN, BOWMAN, SHAMAN, DARK_GARDENER, SLAVE];
@@ -54,6 +59,28 @@ fn least_start(least: Least) -> (i32, i32, i32, i32, i32) {
 
 fn mana(n: i32) -> u32 {
     n.max(0) as u32
+}
+
+/// The players of a map for whose first temple it has no place, however far one looks: for whoever arranges a match and wants
+/// to know it before. Two looks at most: everybody has the Dark Tribe, and then each for whom that did not do alone among
+/// Romans.
+pub fn without_temple(map: &MapFile, rules: &Arc<Rules>) -> wusel_formats::Result<Vec<u8>> {
+    let mut setup = GameSetup::from_map(map);
+    (setup.script, setup.start_resources, setup.dark_full) = (None, 2, true);
+    setup.slots.iter_mut().zip(1..).for_each(|(s, team)| *s = Slot { team, kind: 1 });
+    let count = setup.slots.len();
+    let begun = |tribes: Vec<u8>| Game::from_map_with(map, rules.clone(), GameSetup { tribes, ..setup.clone() });
+    let none = |g: &Game, n: u8| g.dark_full(n) && g.dark_seats(n).is_empty();
+    let all = begun(vec![DARK_TRIBE; count])?;
+    let mut without = Vec::new();
+    for n in (1..=count as u8).filter(|&n| none(&all, n)) {
+        let mut tribes = vec![0; count];
+        tribes[usize::from(n) - 1] = DARK_TRIBE;
+        if none(&begun(tribes)?, n) {
+            without.push(n);
+        }
+    }
+    Ok(without)
 }
 
 impl Game {

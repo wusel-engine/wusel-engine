@@ -5,7 +5,8 @@
 //! starting place of every map, the Dark Tribe there and Romans at all others. It prints a line for
 //! each place, with "NO PLACE" where there is none (such a player gets another tribe), "far" where it
 //! is further away than the usual 40 cells, and "no farm" where there is none to begin with. It ends
-//! with 1 if a temple has no place somewhere.
+//! with 1 if a temple has no place somewhere. "unknown" stands where nobody would hear of it before the
+//! match (`without_temple`).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -32,6 +33,7 @@ fn maps(at: &Path, all: &mut Vec<PathBuf>) {
 fn look(path: &Path, rules: &Arc<Rules>) -> wusel_formats::Result<Vec<(&'static str, String)>> {
     let map = wusel_game::randmap::open_map(path)?;
     let of_map = GameSetup::from_map(&map);
+    let known = wusel_game::dark::full::without_temple(&map, rules)?;
     let mut lines = Vec::new();
     for n in 0..of_map.slots.len() {
         let mut setup = of_map.clone();
@@ -53,7 +55,7 @@ fn look(path: &Path, rules: &Arc<Rules>) -> wusel_formats::Result<Vec<(&'static 
         let land = g.dark_player_ref(player).map_or(0, |p| p.land);
         let at = wusel_game::grid::Pos::new(start.0 as i32, start.1 as i32);
         let (what, says) = match (of(bt::DARK_TEMPLE), of(bt::MUSHROOM_FARM)) {
-            (None, _) => ("NO PLACE", String::new()),
+            (None, _) => ("NO PLACE", if known.contains(&player) { String::new() } else { "unknown, ".into() }),
             (Some(t), farm) => {
                 let what = if t.dist(at) > NEAR { "far" } else if farm.is_none() { "no farm" } else { "" };
                 let farm = farm.map_or("none".to_string(), |f| format!("{} cells from it", f.dist(t)));
