@@ -8,6 +8,7 @@
 //! and the most important button stay; everything else is behind one button
 //! ([`behind`]`("*")`).
 
+pub(crate) mod blocks;
 pub mod front;
 mod journey;
 mod newest;
@@ -616,6 +617,7 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
     };
     let mut body = match &*page.kind {
         _ if roomy.is_some() => roomy.unwrap_or_default(),
+        _ if wide && theme.drops && blocks::has(page) => blocks::body(page, &mut parts, &within, theme),
         "profile" if wide && !page.aside.is_empty() => about_somebody(page, room),
         _ if quiet && &*page.kind != "free" => alone(page, &mut parts, room),
         // a table and all rules next to each other need more

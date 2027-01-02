@@ -733,7 +733,12 @@ impl Menu {
             _ => kind,
         };
         let p = self.with_lists(p);
-        let p = Page { id: id(kind), kind: looks.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
+        let mut p = Page { id: id(kind), kind: looks.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
+        if self.is_drawn() && crate::usual::blocks::has(&p) {
+            // (our own menus for the games say what something does beside it, and keep no room for that)
+            p.told = None;
+            p.parts.retain(|x| !matches!(x.body, Body::Explain(_)));
+        }
         if self.stack.len() > 1 && !PASSING.contains(&kind) { p.back(&self.t("back")) } else { p }
     }
 
