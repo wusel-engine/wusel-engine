@@ -539,7 +539,6 @@ fn guises() -> Vec<(String, Guise)> {
     tribes.into_iter().filter_map(|t| Some((t.into(), super::s2::guise(&format!("look_{t}"))?))).collect()
 }
 
-/// What the active preset says about the picture and the interface.
 /// The windows of Settlers II, for whoever has it.
 fn second_windows() -> wl::second::Windows {
     let ui = if on("window_comfort") { wusel_ui_s2::Options::plus() } else { wusel_ui_s2::Options::vanilla() };
@@ -557,7 +556,8 @@ fn second_windows() -> wl::second::Windows {
             standing: may_compare(),
             help: may_ask_for_help(),
             report: may_report(),
-            client_saves: crate::home::saving::has_page(),
+            // (the lists in their own windows know only savegames of Settlers II)
+            client_saves: true,
             client_asks: crate::home::saving::asks(),
             pointer_size: crate::cursor::percent_of(GameId::S2) as i32,
             ..ui
@@ -566,6 +566,7 @@ fn second_windows() -> wl::second::Windows {
     }
 }
 
+/// What the active preset says about the picture and the interface.
 fn options() -> wl::Options {
     wl::Options {
         panel_size: crate::panel_size::percent() as f32 / 100.0,

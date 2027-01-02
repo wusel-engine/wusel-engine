@@ -70,7 +70,7 @@ pub const QUIET: [&str; 9] = [
 pub const OUR_MENU: i32 = 4;
 
 /// Settled for everybody. Presets, files and codes still carry a value, but nobody asks for it, and nobody is offered it.
-pub const SETTLED: [&str; 2] = ["river_mouths", "priests_apart"];
+pub const SETTLED: [&str; 3] = ["river_mouths", "priests_apart", "replays"];
 
 /// Agreed for a match like its other rules, but chosen for each of them anew and seen on their own: a match
 /// with an hour of peace still has the rules of its preset.
@@ -215,6 +215,9 @@ pub const OPTIONS: &[Opt] = &[
     global("desktop_entry", Kind::Switch),
     global("show_changelog", Kind::Switch),
     global("crash_reports", Kind::Switch),
+    // how long matches stay, and how much room those of each game may take (the numbers: see the engine)
+    global("match_days", Kind::Choice(&[("7", "opt-match-days-7"), ("30", "opt-match-days-30"), ("90", "opt-match-days-90"), ("never", "opt-match-days-never")])),
+    global("match_room", Kind::Choice(&[("5", "opt-match-room-5"), ("10", "opt-match-room-10"), ("20", "opt-match-room-20"), ("50", "opt-match-room-50")])),
     // the platform's service for matches over the internet, where there is one: off means that nothing
     // is ever asked of it (the local network and addresses need none)
     global("online_service", Kind::Switch),
@@ -341,11 +344,11 @@ pub const OPTIONS: &[Opt] = &[
     local("look_amazons", C::Display, &[Widelands], PEOPLE, [0, 0, 0]),
     local("look_tribes", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("s3", "opt-look-s3")]), [0, 0, 0]),
     local("look_switch", C::Display, &[S1, S2, S3, S4, Widelands], Kind::Switch, [0, 1, 1]),
-    personal("view_3d", C::Display, &[S1, S2, S4], Kind::Switch, [0, 0, 0]),
+    personal("view_3d", C::Display, &[S1, S2, S3, S4], Kind::Switch, [0, 0, 0]),
     personal(
         "view_3d_detail",
         C::Display,
-        &[S1, S2, S4],
+        &[S1, S2, S3, S4],
         // (behind the first: the levels of `wusel_gpu3d::Care`)
         Kind::Choice(&[
             ("auto", "opt-view-3d-detail-auto"),
@@ -356,6 +359,7 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 0],
     ),
+    local("view_3d_days", C::Display, &[S1, S2, S3, S4], Kind::Switch, [0, 0, 1]),
     local("national_catapults", C::Display, &[S2], Kind::Switch, [0, 1, 1]),
     local("smooth_pixels", C::Display, &[S1, S2, S3, Widelands], Kind::Switch, [0, 0, 0]),
     local("soft_pictures", C::Display, &[S4], Kind::Switch, [0, 0, 1]),
@@ -1180,6 +1184,7 @@ impl Group {
 
 pub const GENERAL: &str = "general";
 pub const SCREEN: &str = "screen";
+pub const SOUND: &str = "sound";
 pub const STEERING: &str = "steering";
 pub const MATCH: &str = "match";
 
@@ -1191,14 +1196,15 @@ const fn of(name: &'static str, first: &'static [(&'static str, &'static [&'stat
 /// all games may stand in the first groups and in those of games: in the menu of one game it is with that game, else with
 /// what is about all of them.
 pub const GROUPS: &[Group] = &[
-    of(GENERAL, &[("", &["language", "auto_updates", "test_versions", "widelands"])]),
-    of(SCREEN, &[("", &["fullscreen", "menu_size", "panel_size", "menu", "front_page", "relation_colours", "music_volume", "fx_volume"])]),
-    of(STEERING, &[("", &["keys", "wasd_scroll", "pointer_size"])]),
-    of("s1", &[("", &["look_s1", "menu", "panel_size", "relation_colours", "view_3d", "view_3d_detail"])]),
-    of("s2", &[("", &["look", "menu", "panel_size", "graphics_packs", "relation_colours", "cd_music", "view_3d", "view_3d_detail"])]),
-    of("s3", &[("", &["look_s3", "menu", "panel_size", "graphics_packs", "relation_colours"])]),
-    of("s4", &[("", &["overview", "menu", "panel_size", "ground_set", "hd_graphics", "relation_colours", "view_3d", "view_3d_detail"])]),
-    of("widelands", &[("", &["look_widelands", "menu", "panel_size", "smooth_pixels", "relation_colours"])]),
+    of(GENERAL, &[("", &["language", "auto_updates", "test_versions", "match_days", "match_room", "widelands"])]),
+    of(SCREEN, &[("", &["fullscreen", "menu_size", "panel_size", "menu", "front_page", "relation_colours"])]),
+    of(SOUND, &[("", &["music_volume", "fx_volume"])]),
+    of(STEERING, &[("", &["keys", "zoom_to_pointer", "wasd_scroll", "pointer_size"])]),
+    of("s1", &[("", &["menu", "panel_size", "relation_colours", "view_3d", "view_3d_detail", "view_3d_days"])]),
+    of("s2", &[("", &["menu", "panel_size", "graphics_packs", "relation_colours", "cd_music", "view_3d", "view_3d_detail", "view_3d_days"])]),
+    of("s3", &[("", &["menu", "panel_size", "graphics_packs", "relation_colours", "view_3d", "view_3d_detail", "view_3d_days"])]),
+    of("s4", &[("", &["overview", "menu", "panel_size", "ground_set", "hd_graphics", "relation_colours", "unit_pictures", "view_3d", "view_3d_detail", "view_3d_days"])]),
+    of("widelands", &[("", &["menu", "panel_size", "smooth_pixels", "relation_colours"])]),
     Group {
         name: MATCH,
         first: &[

@@ -761,6 +761,16 @@ impl Ui {
         std::mem::take(&mut self.art.wanted)
     }
 
+    /// Pictures of the pages that somebody may open next, the most urgent one last: they are asked for now
+    /// (`take_wanted`), and are there when that page is.
+    pub fn ahead(&mut self, pics: impl IntoIterator<Item = Pic>) {
+        for pic in pics {
+            if !self.art.known.contains_key(&pic) && self.art.files.size(pic).is_none() {
+                self.art.want(pic);
+            }
+        }
+    }
+
     /// Pictures the renderer has to know: signs, buttons, those of the skin.
     pub fn take_pictures(&mut self) -> Vec<(Pic, Image)> {
         std::mem::take(&mut self.art.fresh)

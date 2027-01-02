@@ -1,134 +1,185 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The look Wusel and our menu for The Settlers IV differ only in what they are made of: on every page
-//! everything stands at the same place and is as large. (Wusel's letters are a little wider, so that
-//! here and there a name of it needs a second line: for this both have the same ones.) No files of a
-//! game are needed.
+//! Our own menus for the games: nothing is cut or covered on the pages that are made of the same blocks, and what stands on
+//! several pages, or in the menu of several games, stands at the same place on all of them. No files of a game are needed.
 
 #[path = "../examples/pictures/desk.rs"]
 #[allow(dead_code)]
 mod desk;
 
-use desk::{Desk, every_size};
+use desk::{Desk, LANGUAGES, every_one, every_size};
 use std::{path::Path, rc::Rc};
 use wusel_match::GameId;
-use wusel_menu::{KINDS, sample, usual::Usual, world::World};
+use wusel_menu::{
+    sample,
+    usual::{self, Usual},
+    world::World,
+};
 use wusel_skin_original::{Original, theme_of};
-use wusel_skin_village::Village;
 use wusel_ui::{
-    geom::Rect,
-    node::{Node, id},
+    geom::{Rect, Sides},
+    node::id,
     packed::Picture,
-    page::Page,
-    screen::Room,
-    skin::{Backdrop, Go, Skin},
-    theme::Theme,
+    page::Body,
+    screen::Screen,
+    skin::Skin,
+    ui::What,
 };
 
-/// The first page is the village itself (unless somebody wants it plain), and the settlers build the setup.
-const OWN: [&str; 3] = ["start", "setup", "update"];
-
-/// So many pixels may lie between the two.
+/// So many pixels may lie between two things that stand at the same place.
 const FAR: f32 = 1.0;
-
-/// Wusel with the letters of the other menu.
-struct Lettered(Village, Rc<dyn Skin>);
-
-impl Lettered {
-    fn new() -> Lettered {
-        let fonts = |text: &str| text.lines().filter(|l| l.starts_with("text.") && (l.contains(".fonts = ") || l.contains(".strong = "))).map(|l| format!("{l}\n")).collect::<String>();
-        let own = include_str!("../../wusel-skin-village/src/village.theme");
-        Lettered(Village::with_theme(&format!("{own}\n{}", fonts(include_str!("../src/coat.theme")))), iv())
-    }
-}
-
-impl Skin for Lettered {
-    fn theme(&self) -> &Theme {
-        self.0.theme()
-    }
-
-    fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
-        self.0.arrange(page, room)
-    }
-
-    fn builds(&self, page: &Page) -> bool {
-        self.0.builds(page)
-    }
-
-    fn backdrop(&self, page: &Page) -> Backdrop {
-        self.0.backdrop(page)
-    }
-
-    fn go(&self, from: &str, to: &str) -> Go {
-        self.0.go(from, to)
-    }
-
-    fn fonts(&self) -> Vec<(String, std::borrow::Cow<'static, [u8]>)> {
-        self.1.fonts()
-    }
-}
 
 fn worn(skin: Rc<dyn Skin>, sizes: Vec<(String, u32, u32)>) -> (Rc<dyn Skin>, Rc<dyn Skin>) {
     let pictures = move || sizes.iter().map(|(name, w, h)| (id(name), Picture::kept(*w, *h, Vec::new()).expect("a size"))).collect();
     (skin.clone(), Rc::new(Usual(skin, Some(Box::new(pictures)))))
 }
 
-fn iv() -> Rc<dyn Skin> {
-    Rc::new(Original::with(GameId::S4, Path::new(""), "en", theme_of(GameId::S4)).drawn())
+/// The look of our menu for a game, and the sizes of its pictures.
+fn ours(game: GameId) -> (Rc<dyn Skin>, Vec<(String, u32, u32)>) {
+    let look = Original::with(game, Path::new(""), "en", theme_of(game)).drawn();
+    let sizes = look.pictures().into_iter().map(|(n, i)| (n, i.w, i.h)).collect();
+    (Rc::new(look), sizes)
 }
 
-/// What is on the page, and where.
-fn shape(d: &Desk) -> Vec<(String, Rect)> {
-    let mut all = d.ui.boxes();
-    all.extend(d.ui.places().into_iter().map(|(id, r)| (d.menu.name_of(id).to_string(), r)));
-    all
+/// The windows these pages are made for, and a phone both ways.
+fn windows() -> Vec<(&'static str, Screen)> {
+    let lying = Screen { safe: Sides { left: 96.0, bottom: 40.0, ..Default::default() }, ..Screen::new(2400.0, 1080.0) };
+    let upright = Screen { safe: Sides { top: 96.0, bottom: 40.0, ..Default::default() }, ..Screen::new(1080.0, 2400.0) };
+    vec![
+        ("1280x720", Screen::new(1280.0, 720.0)),
+        ("1920x1080", Screen::new(1920.0, 1080.0)),
+        ("1024x768", Screen::new(1024.0, 768.0)),
+        ("1440x1080", Screen::new(1440.0, 1080.0)),
+        ("phone", lying.touched(15.7)),
+        ("upright phone", upright.touched(15.7)),
+    ]
 }
 
-fn compared(one: &[(String, Rect)], other: &[(String, Rect)]) -> Option<String> {
-    if let Some(((a, _), (b, _))) = one.iter().zip(other).find(|(a, b)| a.0 != b.0) {
-        return Some(format!("{a} here, {b} there"));
+/// What is wrong with what is on the screen now.
+fn wrong_with(d: &Desk) -> Vec<String> {
+    let mut out = d.ui.problems();
+    if d.ui.rect(id("all of it")).is_some() {
+        out.push("higher than the screen".into());
     }
-    if one.len() != other.len() {
-        return Some(format!("{} things here, {} there", one.len(), other.len()));
+    if d.menu.on_top().is_none() {
+        let (page, room) = (d.menu.shown(), d.ui.room());
+        let all = d.skin.arrange(&page, &room).unwrap_or_else(|| usual::arrange(&page, &room, d.skin.theme()));
+        out.extend(usual::forgotten(&page, &all).into_iter().map(|s| format!("forgets {s}")));
     }
-    let far = |a: &Rect, b: &Rect| [a.x - b.x, a.y - b.y, a.right() - b.right(), a.bottom() - b.bottom()].map(f32::abs).into_iter().fold(0.0, f32::max);
-    let worst = one.iter().zip(other).max_by(|a, b| far(&a.0.1, &a.1.1).total_cmp(&far(&b.0.1, &b.1.1)))?;
-    let ((name, a), (_, b)) = worst;
-    (far(a, b) > FAR).then(|| format!("{name}: {a:?} and {b:?}"))
+    out
 }
 
-/// The plain first page of Wusel is that of the menu of IV. (Only its name is
-/// painted behind it in Wusel: where the entries of the other would lie over those letters, with very
-/// large ones for reading, they make room for them, which the tests of that look watch over.)
+/// The pages that one goes through before a match, and those that are made of the same blocks: in every language and every size
+/// nothing is cut, covers anything else or is forgotten.
 #[test]
-fn a_plain_first_page_stands_as_in_the_menu_of_iv() {
-    let coat: Vec<(String, u32, u32)> = iv().pictures().into_iter().map(|(n, i)| (n, i.w, i.h)).collect();
-    let wrong = every_size(|size, screen| {
+fn nothing_is_cut_or_covered_on_our_pages() {
+    const PAGES: [&str; 8] = ["start", "single", "maps", "generator", "map-key", "free", "match-rules", "extras"];
+    let wrong = every_one(windows(), |size, screen| {
         let mut out = Vec::new();
-        for (name, world) in [("full", sample::plain as fn() -> World), ("new", sample::plain_new)] {
-            for language in ["de", "en", "ru"] {
-                let mut both = [worn(iv(), coat.clone()), worn(Rc::new(Lettered::new()), wusel_skin_village::frame_sizes())].map(|s| Desk::wearing(s, language, screen, world()));
-                for kind in ["start", "single"] {
-                    let [one, other] = both.each_mut().map(|d| {
-                        d.show(kind);
-                        let title = d.menu.shown().title.to_string();
-                        shape(d).into_iter().filter(|(what, _)| !what.starts_with("Title ") || !what.contains(&title)).collect::<Vec<_>>()
-                    });
-                    let letters = both[1].ui.name_behind();
-                    if letters.is_some_and(|l| both[0].ui.places().iter().any(|p| p.1.overlaps(&l, 0.0))) {
-                        continue;
-                    }
-                    out.extend(compared(&one, &other).map(|w| format!("{kind} {name} {size} {language}: {w}")));
+        for game in [GameId::S4, GameId::S3, GameId::S2, GameId::S1] {
+            let (look, sizes) = ours(game);
+            for language in LANGUAGES {
+                let begin = |world: World| Desk::wearing(worn(look.clone(), sizes.clone()), language, screen, sample::drawn(World { only: Some(game), ..world }, true));
+                let mut told = |d: &Desk, what: &str| out.extend(wrong_with(d).into_iter().map(|p| format!("{game:?} {what} {size} {language}: {p}")));
+                let mut d = begin(sample::original(game));
+                // (the random maps of the originals are only in the menus of Settlers III and IV)
+                for kind in PAGES.into_iter().filter(|k| *k != "map-key" || [GameId::S3, GameId::S4].contains(&game)) {
+                    d.show(kind);
+                    told(&d, kind);
+                }
+                d.show("editor");
+                for tab in 0..3 {
+                    d.say("editor-tabs", What::Choose(tab));
+                    told(&d, &format!("editor {tab}"));
+                }
+                // what is behind "More ..." of a new match
+                d.show("free");
+                d.say("behind:free-rest", What::Press);
+                d.wait(0.5);
+                told(&d, "free-rest");
+                // whoever has not played yet
+                let mut d = begin(World { last: None, saves: Vec::new(), ..sample::original(game) });
+                d.show("start");
+                told(&d, "start without a match");
+                // and where others are there
+                if game == GameId::S4 {
+                    let mut d = begin(sample::room_world());
+                    d.show("free");
+                    told(&d, "lobby");
                 }
             }
         }
         out
     });
-    assert!(wrong.is_empty(), "{} pages differ:\n{}", wrong.len(), wrong.join("\n"));
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(200).cloned().collect::<Vec<_>>().join("\n"));
+}
+
+/// The same of all other pages of our own menus: campaigns, what others have made, settings, people and reports.
+#[test]
+fn nothing_is_cut_or_covered_beside_a_match() {
+    const PAGES: [&str; 17] = [
+        "campaigns", "campaign", "briefing", "online", "ranked", "profile", "people", "options", "controls", "map-sources", "library", "report", "my-reports", "duel", "honours", "minds", "credits",
+    ];
+    let wrong = every_one(windows(), |size, screen| {
+        let mut out = Vec::new();
+        for game in [GameId::S4, GameId::S3, GameId::S2, GameId::S1] {
+            let (look, sizes) = ours(game);
+            for language in LANGUAGES {
+                let begin = || Desk::wearing(worn(look.clone(), sizes.clone()), language, screen, sample::drawn(sample::original(game), true));
+                let mut told = |d: &Desk, what: &str| out.extend(wrong_with(d).into_iter().map(|p| format!("{game:?} {what} {size} {language}: {p}")));
+                let mut d = begin();
+                for kind in PAGES {
+                    d.show(kind);
+                    told(&d, kind);
+                }
+                d.show("profile");
+                for tab in 1..3 {
+                    d.say("profile-tab", What::Choose(tab));
+                    told(&d, &format!("profile {tab}"));
+                }
+                d.show("options");
+                let places = if let Some(Body::Pick(k)) = d.menu.shown().part("tabs") { k.names.len() } else { 0 };
+                for tab in 0..places {
+                    d.say("category", What::Choose(tab));
+                    told(&d, &format!("options {tab}"));
+                }
+                // (nothing was reported yet)
+                d.menu.world.report.mine.clear();
+                d.show("my-reports");
+                told(&d, "no reports");
+            }
+        }
+        out
+    });
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(200).cloned().collect::<Vec<_>>().join("\n"));
+}
+
+/// The button a page is about is always in the same corner, and equally high.
+#[test]
+fn the_main_button_stays_where_it_is() {
+    let mut wrong = Vec::new();
+    for (size, screen) in windows().into_iter().take(2) {
+        let (look, sizes) = ours(GameId::S4);
+        let mut d = Desk::wearing(worn(look, sizes), "de", screen, sample::drawn(sample::original(GameId::S4), true));
+        let mut first: Option<Rect> = None;
+        for (kind, button) in [("maps", "take"), ("generator", "take"), ("map-key", "take"), ("free", "begin")] {
+            d.show(kind);
+            let Some(r) = d.ui.rect(id(button)) else {
+                wrong.push(format!("{size} {kind}: no button"));
+                continue;
+            };
+            let known = *first.get_or_insert(r);
+            if [r.x - known.x, r.y - known.y, r.bottom() - known.bottom()].iter().any(|f| f.abs() > FAR) {
+                wrong.push(format!("{size} {kind}: {r:?} instead of {known:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// In our menus for the games each entry of the first page has one place, whatever game it is, and an empty one where a game
-/// has no such entry. "Single player" opens another list from the same edge on, and the way back is where the way to another
-/// game was. Else another button is under the pointer than the one somebody meant to press.
+/// has no such entry. "Single player" opens another list from the same edge on, and the way back is where the way out was (on
+/// a small screen where the way to another game was). Else another button is under the pointer than the one somebody meant to
+/// press.
 #[test]
 fn entries_stay_where_they_are() {
     const FIRST: [&str; 9] = ["tutorial", "single", "online", "saves", "editor", "options", "games", "quit", "which-version"];
@@ -155,8 +206,7 @@ fn entries_stay_where_they_are() {
                 let more = d.ui.rect(id("continue")).zip(d.ui.rect(id("options"))).is_some_and(|(c, o)| c.x < o.right());
                 let mut apart = vec![None; FIRST.len()];
                 for (known, entry) in (if more { &mut apart } else { &mut known }).iter_mut().zip(FIRST) {
-                    // (what there is to try in Settlers IV may share the line of this one)
-                    let Some(r) = d.ui.rect(id(entry)).filter(|_| entry != "single" || game != GameId::S4) else { continue };
+                    let Some(r) = d.ui.rect(id(entry)) else { continue };
                     match known {
                         Some(k) if far(entry, k, &r) => out.push(format!("{game:?} {name} {size} {language} {entry}: {k:?} and {r:?}")),
                         Some(_) => {}
@@ -164,7 +214,9 @@ fn entries_stay_where_they_are() {
                     }
                 }
                 let seen = if more { &apart } else { &known };
-                let [top, away, version] = [seen[0], seen[6], seen[8]];
+                // (in the frame of a large window the way out has a line of its own below all others)
+                let framed = seen[6].zip(seen[7]).is_some_and(|(games, quit)| quit.y > games.y + 1.0);
+                let [top, away, version] = if framed { [seen[1], seen[7], seen[8]] } else { [seen[0], seen[6], seen[8]] };
                 d.show("single");
                 for (first, other) in [(top, "campaigns"), (away, "back"), (version, "which-version")] {
                     match (first, d.ui.rect(id(other))) {
@@ -210,29 +262,6 @@ fn the_version_is_always_there() {
     assert!(wrong.is_empty(), "{} times:\n{}", wrong.len(), wrong.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
 }
 
-#[test]
-fn every_page_stands_as_in_the_menu_of_iv() {
-    let worlds: [(&str, fn() -> World); 3] = [("full", sample::full), ("empty", sample::empty), ("room", sample::room_world)];
-    let coat: Vec<(String, u32, u32)> = iv().pictures().into_iter().map(|(n, i)| (n, i.w, i.h)).collect();
-    let wrong = every_size(|size, screen| {
-        let mut out = Vec::new();
-        for (name, world) in worlds {
-            for language in ["de", "en", "ru"] {
-                let mut both = [worn(iv(), coat.clone()), worn(Rc::new(Lettered::new()), wusel_skin_village::frame_sizes())].map(|s| Desk::wearing(s, language, screen, world()));
-                for kind in KINDS.into_iter().filter(|k| *k != "mind" && !OWN.contains(k) && (name != "room" || ["free", "people"].contains(k))) {
-                    let [one, other] = both.each_mut().map(|d| {
-                        d.show(kind);
-                        shape(d)
-                    });
-                    out.extend(compared(&one, &other).map(|w| format!("{kind} {name} {size} {language}: {w}")));
-                }
-            }
-        }
-        out
-    });
-    assert!(wrong.is_empty(), "{} pages differ:\n{}", wrong.len(), wrong.join("\n"));
-}
-
 /// What somebody goes through in the menu of a game. Not among them, for a reason: the first page and
 /// what lies behind its entries ("start", "single"), whose name is the large one of the game and which
 /// has no frame; and the page about the installed games ("files"), which is the first one ever seen and
@@ -249,13 +278,12 @@ fn the_frame_stays_from_page_to_page() {
     let phone = desk::screens().into_iter().find(|s| s.0 == "phone").unwrap().1;
     let mut wrong = Vec::new();
     for game in [GameId::S1, GameId::S2, GameId::S3, GameId::S4, GameId::Wl] {
-        let look: Rc<dyn Skin> = Rc::new(Original::with(game, Path::new(""), "de", theme_of(game)).drawn());
-        let sizes: Vec<(String, u32, u32)> = look.pictures().into_iter().map(|(n, i)| (n, i.w, i.h)).collect();
+        let (look, sizes) = ours(game);
         for (size, screen) in [("desktop", wusel_ui::screen::Screen::new(1920.0, 1080.0)), ("phone", phone)] {
             let mut first: Option<Vec<(&str, f32)>> = None;
             for kind in WALK.into_iter().filter(|k| *k != "help" || size != "phone") {
                 // (no match is open: over one the help is a smaller window)
-                let world = World { only: Some(game), lookup: None, ..sample::original(game) };
+                let world = sample::drawn(World { only: Some(game), lookup: None, ..sample::original(game) }, true);
                 let mut d = Desk::wearing(worn(look.clone(), sizes.clone()), "de", screen, world);
                 d.show(kind);
                 let title = d.menu.shown().title.to_string();

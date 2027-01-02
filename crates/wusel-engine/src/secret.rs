@@ -97,11 +97,12 @@ impl Secrets {
 
     pub fn still(&self, recording: &Path) -> Still {
         let head = head(recording);
-        match self.notes().into_iter().find(|n| Some(&n.head) == head.as_ref()) {
-            Some(n) if n.is_locked() => Still::Here,
-            Some(n) if !n.is_old() => Still::Left(n.token),
-            _ => Still::Over,
+        // (there are several if the match went on from its savegame: each time with another number)
+        let all: Vec<Note> = self.notes().into_iter().filter(|n| Some(&n.head) == head.as_ref()).collect();
+        if all.iter().any(Note::is_locked) {
+            return Still::Here;
         }
+        all.iter().find(|n| !n.is_old()).map_or(Still::Over, |n| Still::Left(n.token))
     }
 
     /// Whether somebody at this machine plays this match now (as far as it is recorded).
@@ -209,6 +210,13 @@ mod tests {
         guard.over();
         drop(guard);
         assert_eq!((s.still(recording), s.still(second)), (Still::Over, Still::Over));
+
+        // it goes on from its savegame another day, in the same file
+        drop(s.begin(recording, 0xabc).unwrap());
+        let guard = s.begin(recording, 0xdef).unwrap();
+        assert_eq!(s.still(recording), Still::Here);
+        drop(guard);
+        assert!(matches!(s.still(recording), Still::Left(0xabc | 0xdef)));
 
         assert!(!s.has_seen(5));
         (1..=300).for_each(|t| s.remember(t));

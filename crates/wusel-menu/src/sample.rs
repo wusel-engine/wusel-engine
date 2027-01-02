@@ -778,6 +778,7 @@ pub fn full() -> World {
         rules: (n % 5 > 0).then(|| RulesName { id: ["recommended", "vanilla"][n % 2].into(), name: String::new(), changed: n % 5 == 3 }),
         players: (n % 5) as u8,
         unsaved: n == 6,
+        whole: false,
         written: 1_760_000_000 - 7200 * n as u64,
     };
     let replay = |n: usize| Replay {
@@ -958,6 +959,7 @@ pub fn full() -> World {
             on_desktop: Some(false),
             ..Installing::default()
         }),
+        anew: Anew { games: vec!["s3".into(), "s4".into()], ..Anew::default() },
         own_copies: Some(OwnCopies {
             folder: "/home/anna/Wusel Engine/games".into(),
             free: Some(48 << 30),
@@ -1269,9 +1271,7 @@ pub fn first(name: &str) -> World {
         edition: "History Edition".into(),
         folder: Some(format!("/storage/emulated/0/WuselEngine/{folder}").into()),
         problem: problem.map(String::from),
-        incomplete: None,
-        intro: false,
-        manual: false,
+        ..GameFiles::default()
     };
     let why = "The file S4_Main.exe is missing. The names of buttons and texts are read from it. Copy it from the folder of the game into this one.";
     let state = match name {

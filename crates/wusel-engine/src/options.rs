@@ -18,6 +18,7 @@
 //! - which options this machine can offer, and how their values are shown;
 //! - the key that shows other pictures for now ([`show_pictures`]).
 
+use crate::replay::space;
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use wusel_match::{GameId, Match};
@@ -90,18 +91,13 @@ pub fn offered(o: &Opt) -> bool {
         "graphics_packs" => crate::home::sources::has_packs(),
         "ground_set" => crate::landscape::sets_to_choose() || crate::hd::folder().is_some(),
         "view_3d" => crate::solid::offered(),
-        "view_3d_detail" => wants_solid() && value("view_3d") > 0,
+        "view_3d_detail" | "view_3d_days" => wants_solid() && value("view_3d") > 0,
         "sound_output" => crate::outputs::offered(),
         "graphics" => choices(o) > 1,
         "look_tribes" => wusel_match::files::folder(GameId::S3).is_some(),
-        // what the own menu of a game is like
-        "menus_drawn" => crate::home::look::form() == 0,
-        "menus_tidy" => value("menu") == 0 && !crate::home::look::is_settled(),
-        "front_page" | "menu_hour" if crate::home::look::is_settled() => false,
-        // the other looks have only one
-        "front_page" => value("menu") == crate::home::look::VILLAGE,
-        // these looks have no evening
-        "menu_hour" => !(0..=3).contains(&value("menu")),
+        // there is one main menu, that of the game one is in, and what somebody has kept of the others counts no more
+        // (our pages ask for "menus_drawn", see `gather::options`, and show no line for it)
+        "menu" | "menus_tidy" | "front_page" | "menu_hour" => false,
         // (a Mac has nothing to keep a pointer in a window)
         "keep_pointer" => !cfg!(any(target_os = "android", target_os = "macos")),
         "pause_away" | "replay_film" => !cfg!(target_os = "android"),
@@ -144,7 +140,7 @@ pub fn label(o: &Opt, v: i32) -> String {
         Kind::Choice(_) if o.key == "graphics" && v == 0 => crate::interface::by_itself(),
         Kind::Choice(_) if o.key == "drawing" && v == 0 => crate::simple::by_itself(),
         Kind::Choice(words) => tr!(words[v as usize].1),
-        Kind::Volume => format!("{} %", v * 10),
+        Kind::Volume => format!("{v} %"),
         Kind::Listed if o.key == "sound_output" => crate::outputs::names().into_iter().nth(v as usize).unwrap_or_else(|| tr!("opt-sound-output-system")),
         Kind::Listed => language(v).1.to_string(),
         Kind::Amount(a) if v == 0 => tr!("opt-amount-original", n = amount(&a, a.original).as_str()),
@@ -820,7 +816,7 @@ pub fn may_switch_four() -> bool {
     may_switch_pictures() || wants_solid()
 }
 
-/// The land of Settlers I, II and IV is seen in 3D, or flat for a while with the key for other pictures: the
+/// The land of Settlers I to IV is seen in 3D, or flat for a while with the key for other pictures: the
 /// player wants that, and there is everything for it here.
 pub fn wants_solid() -> bool {
     players_own("view_3d") && crate::simple::instead("view_3d").is_none() && crate::solid::offered()
@@ -992,9 +988,9 @@ pub fn global_value(o: &Opt, s: &crate::settings::Settings) -> i32 {
         "keep_pointer" => s.keep_pointer as i32,
         "menu_size" => s.menu_size.into(),
         "colour_filter" => s.colour_filter.into(),
-        "fx_volume" => (a.fx as i32 + 5) / 10,
-        "music_volume" => (a.music as i32 + 5) / 10,
-        "work_volume" => (a.work as i32 + 5) / 10,
+        "fx_volume" => a.fx.into(),
+        "music_volume" => a.music.into(),
+        "work_volume" => a.work.into(),
         "own_music" => a.user_mp3 as i32,
         "sound_output" => crate::outputs::value(s),
         "graphics" => crate::interface::value(s),
@@ -1005,6 +1001,8 @@ pub fn global_value(o: &Opt, s: &crate::settings::Settings) -> i32 {
         "desktop_entry" => crate::desktop::is_on() as i32,
         "show_changelog" => s.show_changelog as i32,
         "crash_reports" => s.crash_reports as i32,
+        "match_days" => space::DAYS.iter().position(|d| *d == space::Limits::of(s).days).unwrap_or(0) as i32,
+        "match_room" => space::ROOM.iter().position(|r| *r == s.match_room).unwrap_or(0) as i32,
         "offer_warpzone" => s.offer_warpzone as i32,
         "online_service" => s.online_service as i32,
         "join_copies" => s.join_copies as i32,
@@ -1024,9 +1022,9 @@ fn set_global(o: &Opt, v: i32, s: &mut crate::settings::Settings) {
         "keep_pointer" => s.keep_pointer = on,
         "menu_size" => s.menu_size = o.clean(v) as u8,
         "colour_filter" => s.colour_filter = o.clean(v) as u8,
-        "fx_volume" => s.fx = Some((v * 10) as u8),
-        "music_volume" => s.music = Some((v * 10) as u8),
-        "work_volume" => s.work = Some((v * 10) as u8),
+        "fx_volume" => s.fx = Some(o.clean(v) as u8),
+        "music_volume" => s.music = Some(o.clean(v) as u8),
+        "work_volume" => s.work = Some(o.clean(v) as u8),
         "own_music" => s.user_mp3 = Some(on),
         "sound_output" => crate::outputs::choose(v, s),
         "graphics" => crate::interface::choose(v, s),
@@ -1037,6 +1035,8 @@ fn set_global(o: &Opt, v: i32, s: &mut crate::settings::Settings) {
         "desktop_entry" => crate::desktop::set(on),
         "show_changelog" => s.show_changelog = on,
         "crash_reports" => s.crash_reports = on,
+        "match_days" => s.match_days = space::DAYS.get(v as usize).copied(),
+        "match_room" => s.match_room = space::ROOM.get(v as usize).copied().unwrap_or(s.match_room),
         "offer_warpzone" => s.offer_warpzone = on,
         "online_service" => s.online_service = on,
         "join_copies" => {
@@ -1254,6 +1254,25 @@ mod tests {
         }
     }
 
+    /// Each choice about old matches is one of its numbers.
+    #[test]
+    fn old_matches_go_as_the_player_has_said() {
+        let mut s = crate::settings::Settings::default();
+        let [days, room] = ["match_days", "match_room"].map(|key| find(key).unwrap());
+        // (shown is what would be usual, and nothing goes until somebody has said it)
+        assert_eq!((global_value(days, &s), global_value(room, &s), s.match_days), (1, 0, None));
+        for (o, numbers) in [(days, space::DAYS), (room, space::ROOM)] {
+            let wusel_options::Kind::Choice(words) = o.kind else { panic!("{}", o.key) };
+            assert_eq!(words.len(), numbers.len(), "{}", o.key);
+            for (v, number) in numbers.into_iter().enumerate() {
+                set_global(o, v as i32, &mut s);
+                assert_eq!(global_value(o, &s), v as i32, "{}", o.key);
+                assert!(words[v].0.parse::<u32>().unwrap_or(0) == number, "{}: {}", o.key, words[v].0);
+            }
+        }
+        assert_eq!(space::Limits::of(&s), space::Limits { days: 0, bytes: 50_000_000_000 });
+    }
+
     /// The button of the side panel goes through all that can be seen, once each.
     #[test]
     fn each_step_of_sharpness_is_another_one() {
@@ -1295,7 +1314,7 @@ mod tests {
     #[test]
     fn labels() {
         let shown = |key: &str, v| label(find(key).unwrap(), v);
-        assert_eq!([shown("fire_duration", 150), shown("fx_volume", 7), shown("woodcutter_range", 9)], ["150 %", "70 %", "9"]);
+        assert_eq!([shown("fire_duration", 150), shown("fx_volume", 70), shown("woodcutter_range", 9)], ["150 %", "70 %", "9"]);
         assert!(shown("fire_duration", 0).contains("100 %"), "{}", shown("fire_duration", 0));
         for o in OPTIONS {
             for v in [o.clean(0), o.clean(1), o.clean(1000)] {

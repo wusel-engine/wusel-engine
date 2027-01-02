@@ -69,6 +69,36 @@ pub fn ubisoft_folder(_product: u32) -> Option<PathBuf> {
     None
 }
 
+/// Whether Ubisoft Connect or GOG have put a game into this very folder: then it is an original, wherever it lies.
+pub fn is_installed(folder: &Path) -> bool {
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.into());
+    let folder = real(folder);
+    recorded().iter().any(|p| real(p) == folder)
+}
+
+/// The folders of all games that the two have written down in the registry.
+#[cfg(windows)]
+fn recorded() -> Vec<PathBuf> {
+    use winreg::enums::HKEY_LOCAL_MACHINE;
+    let hklm = winreg::RegKey::predef(HKEY_LOCAL_MACHINE);
+    let mut all = Vec::new();
+    for base in ["SOFTWARE\\WOW6432Node", "SOFTWARE"] {
+        for (place, value) in [("Ubisoft\\Launcher\\Installs", "InstallDir"), ("GOG.com\\Games", "path")] {
+            let Ok(list) = hklm.open_subkey(format!("{base}\\{place}")) else { continue };
+            for id in list.enum_keys().flatten() {
+                let folder = list.open_subkey(id).and_then(|k| k.get_value::<String, _>(value));
+                all.extend(folder.ok().filter(|f| !f.is_empty()).map(PathBuf::from));
+            }
+        }
+    }
+    all
+}
+
+#[cfg(not(windows))]
+fn recorded() -> Vec<PathBuf> {
+    Vec::new()
+}
+
 /// The folders for games beside the program and what lies directly in them.
 fn beside() -> Vec<PathBuf> {
     let with_content = |p: PathBuf| {
@@ -149,7 +179,7 @@ fn turn(root: &Path) -> std::sync::Arc<std::sync::Mutex<()>> {
 
 /// Where unpacked archives lie: never in the folder of the game.
 fn cache_base() -> PathBuf {
-    crate::home::folder().join("lib-cache")
+    crate::home::cache().join("archives")
 }
 
 /// The Gold Edition keeps Config, GameData, Menu, Script, Txt and part of Gfx

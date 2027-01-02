@@ -72,8 +72,9 @@ fn folder() -> PathBuf {
     crate::paths::user_dir().join("maps")
 }
 
+/// (Not in the cache: whoever has not saved a map yet has it only here.)
 fn copies() -> PathBuf {
-    crate::paths::user_dir().join("map-copies")
+    crate::paths::user_dir().join(wusel_setup::MAP_COPIES)
 }
 
 fn is_own(path: &Path) -> bool {
@@ -214,6 +215,17 @@ fn new_doc(game: Game, (width, height): (u16, u16), players: u8, ground: &str) -
     let mut e = Editor::new(Document::new(game, landscape, width, height)?);
     e.edit_info("players", |i| i.players = vec![Player::default(); players.max(1).into()]);
     let grid = *e.grid();
+    if ground == "water" {
+        // (III and IV begin as open sea)
+        if !game.has_rings() {
+            let sea = wusel_map_ui::look::grounds(e.doc()).into_iter().find(|t| t.name.to_lowercase().starts_with("water") || t.name.to_lowercase().ends_with("water"));
+            let all: Vec<usize> = (0..grid.len()).collect();
+            if let Some(t) = sea {
+                e.fill(&Tool::Ground { mix: vec![(t.id, 1)], grow: Grow::Auto }, &all, 100, 1)?;
+            }
+        }
+        return Ok(e.into_doc());
+    }
     if game.has_rings() {
         let key = match ground {
             "desert" => "desert",
@@ -260,7 +272,7 @@ fn titled(doc: Document, title: &str) -> Document {
 fn trial(t: Trial) -> Result<Begin> {
     let game = game_id(t.game).context("no such game")?;
     let ending = formats::Format::for_game(t.game).map_or(file::EXTENSION, |f| f.extension());
-    let path = crate::paths::user_dir().join("cache").join(format!("trial.{ending}"));
+    let path = wusel_formats::home::cache().join(format!("trial.{ending}"));
     std::fs::create_dir_all(path.parent().context("no folder")?)?;
     std::fs::write(&path, &t.file)?;
     let mut map = HostMap::open(&path)?;
@@ -608,7 +620,7 @@ mod tests {
     #[test]
     fn new_maps_of_all_kinds() {
         for (_, game) in GAMES {
-            for ground in ["green", "desert", "winter", "swamp", "wasteland", "dark"] {
+            for ground in ["green", "desert", "winter", "swamp", "wasteland", "dark", "water"] {
                 let doc = new_doc(game, (128, 192), 3, ground).unwrap();
                 assert_eq!((doc.size(), doc.info().players.len()), ((128, 192), 3), "{game:?} {ground}");
                 // (nobody has a start yet)

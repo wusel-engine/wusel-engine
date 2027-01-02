@@ -557,6 +557,15 @@ fn painter(
     })
 }
 
+/// All shaders with their names, each put together from its pieces.
+const SHADERS: [(&str, &str); 5] = [
+    ("3d", concat!(include_str!("common.wgsl"), include_str!("draw.wgsl"), include_str!("stamp.wgsl"))),
+    ("3d land", concat!(include_str!("common.wgsl"), include_str!("net.wgsl"), include_str!("land.wgsl"))),
+    ("3d pages", concat!(include_str!("common.wgsl"), include_str!("net.wgsl"), include_str!("page.wgsl"))),
+    ("3d smoke", concat!(include_str!("common.wgsl"), include_str!("smoke.wgsl"))),
+    ("3d paint", include_str!("paint.wgsl")),
+];
+
 impl Renderer {
     /// `format` of the pass that [`Renderer::paint`] gets. Takes as much care as the card has time for.
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat) -> Renderer {
@@ -565,15 +574,10 @@ impl Renderer {
 
     pub fn with(gpu: &Gpu, format: wgpu::TextureFormat, care: Care) -> Renderer {
         let device = &gpu.device;
-        let module = |label, text: &str| {
+        let [shader, land, page, puffs, painted] = SHADERS.map(|(label, text)| {
             let source = wgpu::ShaderSource::Wgsl(care.shader(text).into());
             device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source })
-        };
-        let shader = module("3d", concat!(include_str!("common.wgsl"), include_str!("draw.wgsl"), include_str!("stamp.wgsl")));
-        let land = module("3d land", concat!(include_str!("common.wgsl"), include_str!("net.wgsl"), include_str!("land.wgsl")));
-        let page = module("3d pages", concat!(include_str!("common.wgsl"), include_str!("net.wgsl"), include_str!("page.wgsl")));
-        let puffs = module("3d smoke", concat!(include_str!("common.wgsl"), include_str!("smoke.wgsl")));
-        let painted = module("3d paint", include_str!("paint.wgsl"));
+        });
         let frame_layout = layout(device, &[UNIFORM, SHADES, COMPARE, PICTURE, FILTER, PICTURE]);
         let shade_layout = layout(device, &[UNIFORM]);
         let material_layout = layout(
@@ -1166,5 +1170,46 @@ fn draw_each<'a>(
         }
         pass.draw_indexed(thing.part.clone(), 0, thing.places.clone());
         last = Some(thing);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use wgpu::naga::valid::{Capabilities, ValidationFlags, Validator};
+
+    use super::*;
+
+    /// Needs no card: what is wrong in a shader is found here and not when somebody wants to see the land in 3D.
+    #[test]
+    fn every_shader_is_right_with_every_care() {
+        // How large these are here
+        let sizes = [
+            ("3d", "Frame", size_of::<Frame>()),
+            ("3d", "Shade", size_of::<Lit>()),
+            ("3d land", "Frame", size_of::<Frame>()),
+            ("3d land", "Look", crate::land::TOLD),
+            ("3d land", "Shade", size_of::<Lit>()),
+            ("3d pages", "Look", crate::land::TOLD),
+            ("3d smoke", "Frame", size_of::<Frame>()),
+            ("3d paint", "Laid", size_of::<Laid>()),
+        ];
+        for (level, care) in Care::LEVELS.iter().enumerate() {
+            for (label, text) in SHADERS {
+                let text = care.shader(text);
+                let module = wgpu::naga::front::wgsl::parse_str(&text)
+                    .unwrap_or_else(|error| panic!("{label}, level {level}: {}", error.emit_to_string(&text)));
+                // (nothing that not every card has)
+                if let Err(error) = Validator::new(ValidationFlags::all(), Capabilities::empty()).validate(&module) {
+                    panic!("{label}, level {level}: {}", error.emit_to_string(&text));
+                }
+                for (_, name, size) in sizes.iter().filter(|(of, ..)| *of == label) {
+                    let found = module.types.iter().find_map(|(_, t)| match t.inner {
+                        wgpu::naga::TypeInner::Struct { span, .. } if t.name.as_deref() == Some(*name) => Some(span),
+                        _ => None,
+                    });
+                    assert_eq!(found, Some(*size as u32), "{label}: {name}");
+                }
+            }
+        }
     }
 }

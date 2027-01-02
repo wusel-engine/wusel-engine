@@ -8,4 +8,5 @@ mod common;
 mod figures;
 mod input;
 mod looks;
+mod solid;
 mod table;

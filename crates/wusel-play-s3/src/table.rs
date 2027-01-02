@@ -20,6 +20,7 @@ use crate::seat::{Around, Place, SENT, Seat, speed};
 use crate::shared::{Costume, Mode, Setup, Shared, Tribes, Who};
 use crate::terrain::{Among, Terrain};
 use crate::signs;
+use crate::solid::{self, Find, Scope, Solid};
 use crate::sounds::{self, Listening};
 use crate::words::{self, Word};
 use anyhow::Context as _;
@@ -161,8 +162,7 @@ pub struct Table {
     renderer: Renderer,
     /// To draw the picture of a seat again when something under its pointer is
     /// looked for.
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+    gpu: Gpu,
     banner: Option<String>,
     /// [`Table::keep_below`].
     below: f32,
@@ -193,6 +193,7 @@ pub struct Table {
     rehearses: Option<Patience>,
     /// How often other pictures were put on.
     dressed: u32,
+    solid: solid::Builder,
 }
 
 impl Table {
@@ -227,8 +228,7 @@ impl Table {
             places: Vec::new(),
             input,
             renderer,
-            device: gpu.device.clone(),
-            queue: gpu.queue.clone(),
+            gpu: gpu.clone(),
             banner: None,
             below: 0.0,
             sign: None,
@@ -247,6 +247,7 @@ impl Table {
             has_four,
             rehearses: None,
             dressed: 0,
+            solid: Default::default(),
         };
         table.set_seats(state, seats)?;
         Ok(table)
@@ -257,10 +258,58 @@ impl Table {
     /// The keys the players have changed.
     pub fn set_controls(&mut self, changes: wusel_input::controls::Controls) {
         self.shared.keys.changes = changes;
+        self.bind();
+    }
+
+    fn bind(&mut self) {
         let options = &self.shared.options;
         for (i, place) in self.places.iter().enumerate() {
             let bindings = self.shared.keys.bindings(options.pad, options.more_keys, place.alone);
             self.input.player_mut(i).bindings = bindings;
+        }
+    }
+
+    /// Who finds the models with which the land is shown in 3D while [`Options::solid`] is on; `None`: it
+    /// stays flat. Until they are ready, seconds later, the flat picture is shown, and nobody is asked
+    /// before somebody wants that. After [`Solid::Failed`] this tries it again.
+    pub fn set_solid(&mut self, find: Option<Find>) {
+        self.solid.set_find(find);
+    }
+
+    /// How much there is to be seen of it.
+    pub fn set_solid_detail(&mut self, detail: solid::Detail) {
+        self.solid.set_detail(detail);
+    }
+
+    /// What this card has time for, if that has been found out: something for [`solid::Detail::known`].
+    pub fn solid_level(&self) -> Option<usize> {
+        self.solid.found(&self.shared)
+    }
+
+    /// Is the land shown in 3D?
+    pub fn solid(&self) -> Solid {
+        self.solid.state(&self.shared)
+    }
+
+    /// The part of the window's size the land in 3D is drawn in, each way, and the milliseconds the card took
+    /// for the last picture it has told of.
+    pub fn solid_size(&self) -> Option<(f32, f32)> {
+        let shown = self.places.iter().find_map(|p| self.shared.solid(p.me.viewer))?;
+        let pace = &shown.show.renderer.pace;
+        Some((pace.part(), pace.last))
+    }
+
+    /// Waits until it can be shown in 3D, if it shall be: for pictures and tests.
+    pub fn finish_solid(&mut self, gpu: &Gpu, state: &State) {
+        self.solid_goes_on(gpu, state, true);
+    }
+
+    fn solid_goes_on(&mut self, gpu: &Gpu, state: &State, wait: bool) {
+        let used: Vec<usize> = self.places.iter().map(|p| p.me.viewer).collect();
+        self.solid.go_on(gpu, &mut self.shared, state, &used, wait);
+        let turns = matches!(self.solid(), Solid::Coming | Solid::On);
+        if std::mem::replace(&mut self.shared.keys.solid, turns) != turns {
+            self.bind();
         }
     }
 
@@ -270,6 +319,7 @@ impl Table {
     /// those for the next picture are ready (or [`Self::finish_looks`]).
     pub fn set_options(&mut self, state: &State, options: Options) {
         let options = Options { language: self.shared.options.language, ..options };
+        let solid = self.solid() == Solid::On;
         let old = std::mem::replace(&mut self.shared.options, options);
         let new = &self.shared.options;
         if old == *new {
@@ -297,13 +347,16 @@ impl Table {
         if new.styles.contains(&Style::SettlersFour) && !std::mem::replace(&mut self.has_four, true) {
             self.open_four(state);
         }
+        self.shared.solid_stays = solid && !self.shared.options.solid;
         self.rehearse();
+        // (nothing is to come: the flat pictures are there)
+        self.shared.solid_stays &= self.is_changing_looks();
     }
 
     /// The other pictures are made ready behind those that are shown.
     fn rehearse(&mut self) {
         // (until their files are there everything stays as it is)
-        let other = self.coming.is_none() && self.shared.rehearse((&self.device, &self.queue));
+        let other = self.coming.is_none() && self.shared.rehearse((&self.gpu.device, &self.gpu.queue));
         self.rehearses = other.then(Patience::default);
     }
 
@@ -330,8 +383,9 @@ impl Table {
 
     fn dress(&mut self) {
         self.rehearses = None;
+        self.shared.solid_stays = false;
         self.dressed += 1;
-        if let Err(error) = self.shared.dress((&self.device, &self.queue)) {
+        if let Err(error) = self.shared.dress((&self.gpu.device, &self.gpu.queue)) {
             log::warn!("other pictures: {error:#}");
         }
     }
@@ -403,7 +457,8 @@ impl Table {
 
     /// Finer pictures of what was seen last are on their way.
     pub fn is_loading(&self) -> bool {
-        self.shared.viewers.iter().any(|v| v.view.is_loading())
+        let solid = self.solid() == Solid::On;
+        self.shared.viewers.iter().any(|v| v.view.is_loading() || solid && v.solid.as_ref().is_some_and(|s| !s.played.show.settled()))
     }
 
     /// The pictures of [`Self::set_options`] are not to be seen yet.
@@ -452,7 +507,7 @@ impl Table {
         let mut old: Vec<Option<Place>> = std::mem::take(&mut self.places).into_iter().map(Some).collect();
         for (i, seat) in seats.into_iter().take(count).enumerate() {
             let sees = seat.player.filter(|_| !self.shared.open);
-            let viewer = self.shared.viewer((&self.device, &self.queue), state, sees)?;
+            let viewer = self.shared.viewer((&self.gpu.device, &self.gpu.queue), state, sees)?;
             let same = old.get_mut(i).and_then(Option::take).filter(|p| p.me.seat.player == seat.player);
             let mut place = match same {
                 Some(place) => place,
@@ -640,6 +695,7 @@ impl Table {
         self.seen = state.now;
         self.events.clear();
         self.shared.begin(state);
+        self.solid.forget();
         let seats: Vec<Seat> = self.places.drain(..).map(|p| p.me.seat).collect();
         if let Err(error) = self.set_seats(state, seats) {
             log::error!("the views could not be made again: {error:#}");
@@ -917,7 +973,9 @@ impl Table {
         };
         let views: Vec<input::View> = self.places.iter().map(view).collect();
         for (i, place) in self.places.iter().enumerate() {
-            self.input.player_mut(i).touch.ring = place.may_ring(around!(self, state));
+            let ring = place.may_ring(around!(self, state));
+            let touch = &mut self.input.player_mut(i).touch;
+            (touch.ring, touch.turns) = (ring, self.shared.solid(place.me.viewer).is_some());
         }
         for (i, out) in self.input.update(self.shared.clock, &views) {
             if i >= self.places.len() {
@@ -945,12 +1003,12 @@ impl Table {
         }
         let only = self.places.len() == 1;
         for i in 0..self.places.len() {
-            let (scroll, zoom) = (self.input.scroll(i), self.input.zoom(i));
+            let (scroll, zoom, turn) = (self.input.scroll(i), self.input.zoom(i), self.input.turn(i));
             let (finger, stick) = (self.input.player(i).touch.ringing(), self.input.wheel(i));
             let a = around!(self, state);
             let place = &mut self.places[i];
             place.turn_ring(a, finger, stick);
-            place.glide(a, scroll, zoom, dt, only);
+            place.glide(a, scroll, zoom, turn, dt, only);
             place.draw_on(a);
             place.settle_focus(a);
             place.end_frame(a);
@@ -1066,7 +1124,7 @@ impl Table {
                 Spot::Map(_) => None,
             };
             if let (Some(from), Some(to)) = (of(from), of(to)) {
-                let from = if from == to { from } else { self.places[i].first_corner() };
+                let from = if from == to { from } else { self.places[i].first_corner(&self.shared) };
                 self.places[i].select(around!(self, state), from, to, how);
             }
             return;
@@ -1086,7 +1144,7 @@ impl Table {
             Action::SetGroup(n) => place.me.selection.set_group(n),
             Action::SelectGroup { number, center } => place.choose_group(a, number, center),
             Action::NextBuilding(id) => place.next_building(state, orders::building_id(id), false),
-            Action::Scroll { dx, dy } => place.me.eye.scroll([dx as f32, dy as f32]),
+            Action::Scroll { dx, dy } => place.scroll(&self.shared, [dx as f32, dy as f32]),
             Action::GoTo(spot) => {
                 // Holding the button on the small map is one jump, not many.
                 let held = place.ui.page() != Some(Page::Message);
@@ -1269,8 +1327,7 @@ impl Table {
     fn target(&self, state: &State, i: usize, at: [f32; 2]) -> Option<Pos> {
         let place = &self.places[i];
         let player = place.me.player(state)?;
-        let view = &self.shared.viewers[place.me.viewer].view;
-        if let Some(b) = view.building_at(at).and_then(|id| state.buildings.get(orders::building_id(id as u64))) {
+        if let Some(b) = place.house_at(&self.shared, at).and_then(|id| state.buildings.get(orders::building_id(id as u64))) {
             return (b.kind.is_military() && b.is_finished() && b.player != player).then(|| b.door());
         }
         if self.shared.among.is_some()
@@ -1278,7 +1335,7 @@ impl Table {
         {
             return Some(door);
         }
-        match view.thing_at(at, |t| matches!(t, Thing::Ship(_)))? {
+        match place.thing_at(&self.shared, at, |t| matches!(t, Thing::Ship(_)))? {
             Thing::Ship(id) => {
                 let ship = state.movables.get(MovableId(id)).filter(|m| m.player == player)?;
                 Some(ship.pos)
@@ -1290,7 +1347,14 @@ impl Table {
     /// Takes in what has changed on the land.
     fn look(&mut self, state: &State) {
         let shared = &mut self.shared;
-        let view = |p: &Place| (p.me.viewer, Frame::new(&p.me.eye.camera(), p.area.size(), shared.viewers[p.me.viewer].eyes.highest(), shared.terrain.rows).close);
+        let view = |p: &Place| {
+            let eyes = &shared.viewers[p.me.viewer].eyes;
+            let close = match p.view(shared) {
+                Some(view) => Scope::new(&view, &eyes.scene).frame.close,
+                None => Frame::new(&p.me.eye.camera(), p.area.size(), eyes.highest(), shared.terrain.rows).close,
+            };
+            (p.me.viewer, close)
+        };
         let views: Vec<(usize, Visible)> = self.places.iter().map(view).collect();
         shared.terrain.look(state, views.iter().map(|v| v.1));
         let count = shared.viewers.len() as u32;
@@ -1400,6 +1464,7 @@ impl Table {
             self.arrange();
         }
         self.take_looks(false);
+        self.solid_goes_on(gpu, state, false);
         let all = self.worlds(gpu, target, state, others);
         if !self.shared.bare && !all {
             self.interfaces(gpu, state);
@@ -1429,30 +1494,49 @@ impl Table {
         let mut waiting: Vec<usize> = (0..self.places.len()).collect();
         // (what is around the own part belongs to others)
         let mut load = if self.area.is_some() { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::BLACK) };
+        let solids = self.places.iter().filter(|p| self.shared.solid(p.me.viewer).is_some()).count();
         while !waiting.is_empty() {
             let mut busy = vec![false; self.shared.viewers.len()];
             let (round, later): (Vec<_>, Vec<_>) =
                 waiting.into_iter().partition(|&i| !std::mem::replace(&mut busy[self.places[i].me.viewer], true));
+            let goes_on = later.is_empty() && !self.shared.bare;
+            // (then the size of the land in 3D goes by all that is drawn, the interface as well)
+            let alone = round.first().filter(|_| goes_on && round.len() == 1).map(|&i| self.places[i].me.viewer);
             for &i in &round {
+                if let Some(solid) = &mut self.shared.viewers[self.places[i].me.viewer].solid {
+                    (solid.played.show.whole, solid.played.show.days) = (alone.is_some(), self.shared.options.days);
+                    // (they share the time)
+                    solid.played.show.renderer.pace.aim(solid::GOAL / solids.max(1) as f32);
+                }
                 self.world(state, i);
             }
-            let goes_on = later.is_empty() && !self.shared.bare;
             if goes_on {
                 self.interfaces(gpu, state);
             }
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             {
-                let mut pass = pass(&mut encoder, target, load);
+                let watch = alone.and_then(|v| self.shared.solid(v)?.show.renderer.last());
+                let mut pass = watched(&mut encoder, target, load, watch);
                 for &i in round.iter().filter(|_| !self.shared.blind) {
                     let place = &self.places[i];
-                    paint(&mut pass, &self.shared.viewers[place.me.viewer].view, place.area, self.size, others.get(i).copied());
+                    let (view, solid) = (&self.shared.viewers[place.me.viewer].view, self.shared.solid(place.me.viewer));
+                    paint(&mut pass, view, solid, place.area, self.size, others.get(i).copied());
                 }
                 if goes_on {
                     whole(&mut pass, target);
                     self.renderer.draw(&mut pass);
                 }
             }
-            gpu.queue.submit([encoder.finish()]);
+            if let Some(solid) = alone.and_then(|v| self.shared.viewers[v].solid.as_mut()) {
+                solid.played.show.renderer.done(&mut encoder);
+            }
+            let orders = encoder.finish();
+            for &i in &round {
+                if let Some(solid) = &mut self.shared.viewers[self.places[i].me.viewer].solid {
+                    solid.played.show.handed();
+                }
+            }
+            gpu.queue.submit([orders]);
             if goes_on {
                 return true;
             }
@@ -1471,6 +1555,9 @@ impl Table {
 
     /// Prepares the world of a seat's view.
     fn world(&mut self, state: &State, i: usize) {
+        if let Some(view) = self.places[i].view(&self.shared) {
+            return self.solid_world(state, i, &view);
+        }
         let now = Now::new(state, self.part);
         let place = &self.places[i];
         let (camera, size, n) = (place.me.eye.camera(), place.area.size(), place.me.viewer);
@@ -1487,8 +1574,34 @@ impl Table {
         scene.marks = Marks { site_posts: own.0, site_signs: own.1, ..marks };
         if !self.shared.blind {
             viewer.view.soft = self.shared.options.smooth;
-            viewer.view.prepare(&self.device, &self.queue, scene, camera, size);
+            viewer.view.prepare(&self.gpu.device, &self.gpu.queue, scene, camera, size);
         }
+        viewer.shows = Some(i);
+    }
+
+    /// The same in 3D.
+    fn solid_world(&mut self, state: &State, i: usize, view: &wusel_gpu3d::View) {
+        let now = Now::new(state, self.part);
+        let place = &self.places[i];
+        let (camera, size, n) = (place.me.eye.camera(), place.area.size(), place.me.viewer);
+        let eyes = &self.shared.viewers[n].eyes;
+        // (one hears what is around the place one looks at, as in the flat picture)
+        let close = Frame::new(&camera, size, eyes.highest(), self.shared.terrain.rows).close;
+        let scope = Scope::new(view, &eyes.scene);
+        let mut marks = self.marks(state, i, &scope.marks);
+        let Shared { viewers, crowd, .. } = &mut self.shared;
+        let viewer = &mut viewers[n];
+        let Some(scenery) = &mut viewer.solid else { return };
+        scenery.show(&self.gpu, size, &scope, &mut viewer.eyes, (state, &*crowd, now), &self.places[i].me.selection, &marks);
+        // (the scene keeps its own: it is not always looked through again)
+        let own = &viewer.eyes.scene.marks;
+        (marks.site_posts, marks.site_signs) = (own.site_posts.clone(), own.site_signs.clone());
+        self.places[i].listened.listen(&self.shared, &self.shared.viewers[n].eyes.scene, &close, state.now);
+        let pins = self.places[i].seen(&self.shared).pins(&self.shared.viewers[n].eyes.scene, &marks);
+        let soft = self.shared.options.smooth;
+        let viewer = &mut self.shared.viewers[n];
+        viewer.view.soft = soft;
+        viewer.view.prepare_marks(&self.gpu.device, &self.gpu.queue, &viewer.eyes.scene, camera, size, pins, marks.selection);
         viewer.shows = Some(i);
     }
 
@@ -1652,7 +1765,8 @@ impl Table {
     /// Where a point of the map is in the window.
     pub fn screen(&self, seat: usize, p: Pos) -> (f32, f32) {
         let place = &self.places[seat];
-        let [x, y] = place.screen(&self.shared, p);
+        // (beside the view if it cannot be seen in 3D)
+        let [x, y] = place.screen(&self.shared, p).unwrap_or([-1.0; 2]);
         (place.area.x as f32 + x, place.area.y as f32 + y)
     }
 }
@@ -1673,6 +1787,16 @@ fn pass<'a>(
     target: &wgpu::TextureView,
     load: wgpu::LoadOp<wgpu::Color>,
 ) -> wgpu::RenderPass<'a> {
+    watched(encoder, target, load, None)
+}
+
+/// The same for a pass whose time is taken.
+fn watched<'a>(
+    encoder: &'a mut wgpu::CommandEncoder,
+    target: &wgpu::TextureView,
+    load: wgpu::LoadOp<wgpu::Color>,
+    timestamp_writes: Option<wgpu::RenderPassTimestampWrites>,
+) -> wgpu::RenderPass<'a> {
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("table"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1681,12 +1805,21 @@ fn pass<'a>(
             resolve_target: None,
             ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
         })],
+        timestamp_writes,
         ..Default::default()
     })
 }
 
-/// Draws what a view has prepared into a part of the target.
-fn paint(pass: &mut wgpu::RenderPass, view: &View, area: layout::Area, whole: (u32, u32), other: Option<&dyn Other>) {
+/// Draws what a view has prepared into a part of the target. `solid`: that is only the marks, and the land comes
+/// from there.
+fn paint(
+    pass: &mut wgpu::RenderPass,
+    view: &View,
+    solid: Option<&solid::Show>,
+    area: layout::Area,
+    whole: (u32, u32),
+    other: Option<&dyn Other>,
+) {
     let layout::Area { x, y, w, h } = area;
     // A window can be partly outside while the screen changes its size.
     let (right, bottom) = ((x + w).min(whole.0), (y + h).min(whole.1));
@@ -1695,9 +1828,13 @@ fn paint(pass: &mut wgpu::RenderPass, view: &View, area: layout::Area, whole: (u
     }
     pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
     pass.set_scissor_rect(x, y, right - x, bottom - y);
-    match other {
-        Some(other) => view.draw_among(pass, other),
-        None => view.draw(pass),
+    match (solid, other) {
+        (Some(solid), _) => {
+            solid.show.paint(pass);
+            view.draw_top(pass);
+        }
+        (None, Some(other)) => view.draw_among(pass, other),
+        (None, None) => view.draw(pass),
     }
 }
 

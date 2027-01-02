@@ -89,7 +89,7 @@ fn the_hosts_map_whatever_it_is_called() {
         std::fs::copy(&other, at("Isle")).unwrap();
         let ((sum, state), (other_sum, other_state)) = (played(game, &hosts, "Isle", &book), played(game, &other, "Isle", &book));
         assert!(sum != 0 && sum != other_sum && state != other_state, "{game:?}");
-        let folders = Folders { maps: root.join("library"), data: root.join("data") };
+        let folders = Folders { maps: root.join("library"), data: root.join("data"), games: None };
         assert_eq!(folders.find_map(&[at("Isle")], sum), None, "{game:?}: the same name is not the same map");
         std::fs::copy(&hosts, at("Mine")).unwrap();
         assert_eq!(folders.find_map(&[at("Isle"), at("Mine")], sum), Some(at("Mine")), "{game:?}");

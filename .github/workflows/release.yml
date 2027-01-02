@@ -134,6 +134,8 @@ jobs:
           ../.github/scripts/lasting-names.sh "$V" .
           # (a copy of the small online setup, for older links)
           ../.github/scripts/online-setup.sh .
+          # (what has changed since the release before this one, for the updater; if that works)
+          ../.github/scripts/patches.sh "$V" . || echo "::warning title=No patches::patches.sh was stopped"
           sha256sum wusel-engine-* wusel-tool-* Wusel-Engine-* > SHA256SUMS
           cat SHA256SUMS
           # (what the updater of an older version and the players' site show, in all languages; the
@@ -190,3 +192,7 @@ jobs:
           .github/scripts/lasting-names.sh "$V" dist
           say "$(.github/scripts/add-to-release.sh "$V" dist/Wusel-Engine-macOS.zip || echo "$V has no macOS version for the README's button (job macos-later)")"
           say "$(.github/scripts/add-to-warpzone.sh "$V" "dist/wusel-engine-$V-macos-universal.zip" || echo "$V has no macOS version on warpzone.gg: it could not be added (job macos-later)")"
+          .github/scripts/patches.sh "$V" dist || say "$V has no patch for macOS: patches.sh was stopped"
+          for patch in dist/*.patch; do
+            [ ! -f "$patch" ] || say "$(.github/scripts/add-to-release.sh "$V" "$patch" || echo "$V has no patch for macOS (job macos-later)")"
+          done

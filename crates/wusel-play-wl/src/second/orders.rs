@@ -196,7 +196,11 @@ pub fn order(state: &State, player: u8, memo: &Memo, action: &Action) -> Option<
         Action::ShipWay { ship, way } => Order::Course { ship: *ships(state, player).get(*ship)?, dir: Some(*WAYS.get(usize::from(*way))?) },
         Action::ShipLand { ship } => Order::Land(*ships(state, player).get(*ship)?),
         Action::ShipCancel { ship } => Order::Return(*ships(state, player).get(*ship)?),
-        Action::Treaty { player: with, accept, .. } => Order::Peace { player: *playing(state).get(*with)?, on: *accept },
+        // (one gives peace or takes it back; who is in a team with whom stays as it is)
+        Action::Treaty { player: with, alliance: false, .. } => {
+            let with = *playing(state).get(*with)?;
+            Order::Peace { player: with, on: !state.players[usize::from(player)].peace.contains(&with) }
+        }
         Action::Other(o) => return own(state, player, memo, o),
         _ => return None,
     })

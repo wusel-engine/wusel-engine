@@ -490,10 +490,81 @@ impl Menu {
     }
 
     pub(crate) fn step_rules(&mut self, n: usize) {
-        let to = self.world.setup.as_ref().and_then(|s| self.rules_at_hand(s).0.get(n).copied());
+        let all = |s: &Setup| if self.is_ours() { self.ways_to_play(s).0 } else { self.rules_at_hand(s).0 };
+        let to = self.world.setup.as_ref().and_then(|s| all(s).get(n).copied());
         if let Some(to) = to {
             self.choose_rules(to, false);
         }
+    }
+
+    fn is_balance(&self, r: &Rules) -> bool {
+        matches!(r, Rules::Like(n) if balances::of(&self.world.presets[*n].id).is_some())
+    }
+
+    /// The same without the balances others made: those are a choice of their own in our menus for the games.
+    fn ways_to_play(&self, s: &Setup) -> (Vec<Rules>, usize) {
+        let (all, at) = self.rules_at_hand(s);
+        let now = all.get(at).copied();
+        let mut ways: Vec<Rules> = all.iter().filter(|r| !self.is_balance(r)).copied().collect();
+        let usual = self.rules_at(BUILTIN[RECOMMENDED]).map(Rules::Like);
+        // (a balance is played the recommended way)
+        let now = if now.is_some_and(|r| self.is_balance(&r)) { usual } else { now };
+        if let Some(r) = now
+            && !ways.contains(&r)
+        {
+            ways.push(r);
+        }
+        let at = ways.iter().position(|r| Some(*r) == now).unwrap_or(0);
+        (ways, at)
+    }
+
+    /// With which numbers that goes, and which of them count: first those of the original. Only the recommended way has others.
+    fn balances_to_play(&self, s: &Setup) -> (Vec<Rules>, usize) {
+        let (all, at) = self.rules_at_hand(s);
+        let (ways, way) = self.ways_to_play(s);
+        let Some(first) = ways.get(way).copied() else { return (Vec::new(), 0) };
+        let others = all.iter().filter(|r| self.is_balance(r)).copied();
+        let out: Vec<Rules> = std::iter::once(first).chain(others.filter(|_| self.rules_at(BUILTIN[RECOMMENDED]).map(Rules::Like) == Some(first))).collect();
+        let at = out.iter().position(|r| all.get(at) == Some(r)).unwrap_or(0);
+        (out, at)
+    }
+
+    pub(crate) fn step_balance(&mut self, n: usize) {
+        let to = self.world.setup.as_ref().and_then(|s| self.balances_to_play(s).0.get(n).copied());
+        if let Some(to) = to {
+            self.choose_rules(to, false);
+        }
+    }
+
+    /// Both as fields of the page of a match, in our menus for the games.
+    pub(crate) fn rules_entries(&self, s: &Setup) -> Vec<Entry> {
+        if !self.chooses_rules() {
+            // (a field like the others, that only the host opens)
+            let Some(told) = self.rules_told(s) else { return Vec::new() };
+            let help = self.world.preset_fixed.clone().filter(|_| self.world.host()).unwrap_or_else(|| self.t("host-decides"));
+            let value = Value::Choice { names: vec![self.told_name(&told).into()], at: 0 };
+            return vec![Entry { off: true, ..Entry::new(self.id("rules-preset"), &self.t("way-to-play"), &help, value) }];
+        }
+        let (ways, at) = self.ways_to_play(s);
+        let names = ways.iter().map(|r| self.name_of_rules(*r).into()).collect();
+        let note = self.rules_told(s).map_or(String::new(), |t| self.told_note(&t));
+        let help = if note.is_empty() { self.t("way-to-play-help") } else { note };
+        let mut out = vec![Entry::new(self.id("rules-preset"), &self.t("way-to-play"), &help, Value::Choice { names, at })];
+        // (there are none for the other games)
+        if playable(s).contains(&GameId::S4) {
+            let (all, at) = self.balances_to_play(s);
+            let name = |(n, r): (usize, &Rules)| {
+                let own = match r {
+                    _ if n > 0 => Some(self.name_of_rules(*r)),
+                    Rules::Like(n) => balances::chosen(&self.world.presets[*n].numbers).map(|b| self.balance_name(b, false)),
+                    Rules::Own => Some(self.t("rules-own")),
+                };
+                own.unwrap_or_else(|| self.t("original")).into()
+            };
+            let value = Value::Choice { names: all.iter().enumerate().map(name).collect(), at };
+            out.push(Entry { off: all.len() < 2, ..Entry::new(self.id("rules-balance"), &self.t("numbers-balance"), &self.t("rules-balance-help"), value) });
+        }
+        out
     }
 
     /// The first line about a match. Guests read what the host has chosen, and why.

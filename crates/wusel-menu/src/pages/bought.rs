@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Whoever plays says for each game that was found that they have bought it, before a copy of it is made in our own folder. The
-//! page comes before the first menu, and once more with games found later or copied by an earlier version. Whoever puts it off
-//! plays from the folder of the game and is asked again the next time.
+//! Whoever plays says that they have bought the games that were found, before copies of them are made in our own folder: one
+//! switch for all that have a tick. The page comes before the first menu, and once more with games found later or copied by an
+//! earlier version. Whoever puts it off plays from the folder of the game and is asked again the next time, and so is whoever
+//! takes the tick from a game.
 
 use crate::{menu::Menu, out::Out, world::tag};
 use std::collections::BTreeSet;
@@ -19,7 +20,10 @@ pub const KIND: &str = "bought";
 
 #[derive(Default)]
 pub struct Bought {
-    ticked: BTreeSet<GameId>,
+    /// Not these.
+    without: BTreeSet<GameId>,
+    /// "I have bought these games."
+    sure: bool,
     /// Not now: until the program ends.
     later: bool,
 }
@@ -37,12 +41,13 @@ impl Menu {
         // (nobody is asked: it is only looked at)
         let all = if self.world.to_confirm.is_empty() { self.world.have() } else { self.world.to_confirm.clone() };
         let line = |g: &GameId| {
-            let (t, game) = (tag(*g), self.t(&format!("game-{}", tag(*g))));
-            Entry::new(self.id(&format!("bought:{t}")), &self.tw("bought-game", &[("game", &game)]), &self.t("bought-help"), Value::Switch(self.at.bought.ticked.contains(g)))
+            let t = tag(*g);
+            Entry::new(self.id(&format!("bought:{t}")), &self.t(&format!("game-{t}")), &self.t("bought-one-help"), Value::Switch(!self.at.bought.without.contains(g)))
         };
-        let entries: Vec<Entry> = all.iter().map(line).collect();
-        let first = entries.first().map(|e| e.id).unwrap_or_default();
-        let none = self.at.bought.ticked.is_empty();
+        let sure = Entry::new(self.id("bought-all"), &self.t("bought-all"), &self.t("bought-help"), Value::Switch(self.at.bought.sure));
+        let entries: Vec<Entry> = all.iter().map(line).chain([sure]).collect();
+        let first = self.id("bought-all");
+        let none = self.bought_ones().is_empty();
         let ok = Item { locked: none, help: self.t(if none { "bought-none" } else { "bought-text" }).into(), ..self.main("bought-ok", "bought-ok", Some(Sign::Check)) };
         let later = Item { help: self.t("bought-later").into(), ..self.small("bought-later", "later", None) };
         Page::new(KIND, KIND, &self.t("bought"))
@@ -54,15 +59,27 @@ impl Menu {
             .hint(Action::Confirm, &self.t("hint-choose"))
     }
 
+    /// The games that are confirmed with the button.
+    fn bought_ones(&self) -> Vec<GameId> {
+        let b = &self.at.bought;
+        self.world.to_confirm.iter().filter(|g| b.sure && !b.without.contains(g)).copied().collect()
+    }
+
     pub(crate) fn on_bought(&mut self, ui: &mut Ui, e: &Event, name: &str) {
         match (&e.what, name) {
-            (What::Switch(on), _) => {
-                let Some(g) = GameId::ALL.into_iter().find(|g| name.strip_prefix("bought:") == Some(tag(*g))) else { return };
-                if *on { self.at.bought.ticked.insert(g) } else { self.at.bought.ticked.remove(&g) };
+            (What::Switch(on), "bought-all") => {
+                self.at.bought.sure = *on;
                 self.refresh(ui);
             }
-            (What::Press, "bought-ok") if !self.at.bought.ticked.is_empty() => {
-                let games: Vec<GameId> = std::mem::take(&mut self.at.bought.ticked).into_iter().collect();
+            (What::Switch(on), _) => {
+                let Some(g) = GameId::ALL.into_iter().find(|g| name.strip_prefix("bought:") == Some(tag(*g))) else { return };
+                if *on { self.at.bought.without.remove(&g) } else { self.at.bought.without.insert(g) };
+                self.refresh(ui);
+            }
+            (What::Press, "bought-ok") if !self.bought_ones().is_empty() => {
+                let games = self.bought_ones();
+                // (said of these, and not of those that are found later)
+                self.at.bought.sure = false;
                 self.world.to_confirm.retain(|g| !games.contains(g));
                 self.out(Out::Confirmed(games));
                 self.put_off(ui);
