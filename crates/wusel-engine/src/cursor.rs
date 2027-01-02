@@ -524,6 +524,7 @@ enum Mode {
     Window,
     Trade,
     Patrol,
+    Unload,
 }
 
 /// The cursor for the scene's state.
@@ -538,6 +539,7 @@ pub fn choose(scene: &Scene, input: Input) -> u16 {
         _ if ui.window.choosing => Mode::Window,
         _ if ui.trade_pick.is_some() => Mode::Trade,
         _ if ui.patrol_pending() => Mode::Patrol,
+        _ if ui.unload_pending() => Mode::Unload,
         _ => Mode::Usual,
     };
     let g = scene.game();
@@ -561,6 +563,7 @@ fn meant(mode: Mode, first: Option<First>, input: Input) -> u16 {
         Mode::Window => return WINDOW,
         Mode::Trade => return TRADE_DEST,
         Mode::Patrol => return PATROL,
+        Mode::Unload => return MOVE,
         Mode::Usual => {}
     }
     // Ctrl+Shift counts as Alt
@@ -659,11 +662,11 @@ mod tests {
             assert_eq!([none, alt].map(|i| of(nobody, i)), [ARROW; 2]);
         }
         // what the next click is for, and the land while it is dragged
-        for (mode, own) in [(Mode::Placing, BUILD), (Mode::Area, WORK_AREA), (Mode::Window, WINDOW), (Mode::Trade, TRADE_DEST), (Mode::Patrol, PATROL)] {
+        for (mode, own) in [(Mode::Placing, BUILD), (Mode::Area, WORK_AREA), (Mode::Window, WINDOW), (Mode::Trade, TRADE_DEST), (Mode::Patrol, PATROL), (Mode::Unload, MOVE)] {
             assert_eq!(meant(mode, Some(First::Settler(29)), none), own);
         }
         // whatever is chosen and whoever is selected
-        for mode in [Mode::Usual, Mode::Placing, Mode::Area, Mode::Window, Mode::Trade, Mode::Patrol] {
+        for mode in [Mode::Usual, Mode::Placing, Mode::Area, Mode::Window, Mode::Trade, Mode::Patrol, Mode::Unload] {
             for first in [None, Some(First::Settler(29)), Some(First::Settler(47)), cart] {
                 assert_eq!(meant(mode, first, Input { scrolling: true, ..none }), SCROLL, "{mode:?} {first:?}");
             }

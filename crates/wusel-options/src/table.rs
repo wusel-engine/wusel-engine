@@ -109,6 +109,8 @@ pub const DECIDED: &[(Game, &[(&str, i32)])] = &[(
         ("converted_beside", 1),
         ("lasting_ground", 1),
         ("level_first", 1),
+        ("seats_count", 1),
+        ("unload_there", 1),
         ("paths_planted", 0),
         ("same_tribes", 0),
         // (whoever plays alone sees all of them, whatever is agreed)
@@ -131,6 +133,8 @@ pub(crate) const WAS: &[(Game, &[(&str, [i32; 3])])] = &[(
         ("converted_beside", [0; 3]),
         ("lasting_ground", [0; 3]),
         ("level_first", [0; 3]),
+        ("seats_count", [0; 3]),
+        ("unload_there", [0; 3]),
         ("dark_tribe", [0, 0, 1]),
         ("stone_mine", [0, 0, 1]),
     ],
@@ -416,8 +420,6 @@ pub const OPTIONS: &[Opt] = &[
     local("national_catapults", C::Display, &[S2], Kind::Switch, [0, 1, 1]),
     local("smooth_pixels", C::Display, &[S1, S2, S3, Widelands], Kind::Switch, [0, 0, 0]),
     local("soft_pictures", C::Display, &[S4], Kind::Switch, [0, 1, 1]),
-    // (those of Romans and Vikings show five pictures in a second in the original)
-    local("even_sails", C::Display, &[S4], Kind::Switch, [0, 0, 1]),
     local(
         // (of IV alone: the pictures of the others are never sharpened, whatever somebody has chosen before)
         "sharpen",
@@ -792,6 +794,8 @@ pub const OPTIONS: &[Opt] = &[
     rule("converted_beside", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("lasting_ground", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("level_first", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    rule("seats_count", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    rule("unload_there", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     local("turn_back", C::Gameplay, ALL, Kind::Switch, [0, 0, 1]),
     local("after_match", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),

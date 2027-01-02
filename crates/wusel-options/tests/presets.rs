@@ -380,7 +380,8 @@ fn what_an_own_preset_says_about_it() {
 #[test]
 fn older_matches_are_like_their_preset() {
     // (what no release had yet, and what only Wusel had)
-    let (new, other) = (["archers_alike", "quarter_strength", "converted_beside", "lasting_ground", "level_first"], ["dark_tribe", "stone_mine"]);
+    let new = ["archers_alike", "quarter_strength", "converted_beside", "lasting_ground", "level_first", "seats_count", "unload_there"];
+    let other = ["dark_tribe", "stone_mine"];
     for base in [0, 1, RECOMMENDED] {
         let then = |key: &str, v: i32| match key {
             _ if new.contains(&key) => 0,
@@ -740,7 +741,7 @@ fn new_codes() {
     println!("{}\n", encode(Kind::Preset, "7.0.1", &future()));
 }
 
-/// There is one main menu now. What somebody has said about the former ones, in a file, a code or what the pages of the menu
+/// There is one main menu now, and some options chose what everybody has now. What somebody has said about the former ones, in a file, a code or what the pages of the menu
 /// read, says nothing any more: nobody is told of it, and all else in there counts.
 #[test]
 fn former_menus_are_forgotten() {
@@ -753,6 +754,8 @@ fn former_menus_are_forgotten() {
         ("menus_tidy", switches()),
         ("menus_drawn", switches()),
         ("menu_hour", words(&["day", "clock", "evening"])),
+        // (the mills turn evenly for everybody)
+        ("even_sails", switches()),
     ];
     for (key, all) in former {
         assert!(find(key).is_none(), "{key}");
