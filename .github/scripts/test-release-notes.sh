@@ -119,6 +119,8 @@ is 'they stay' "$both" "$(jq -r '.[1].text' "$w/history.json")"
 is 'a day for each' 'true' "$(jq 'all(.date | test("^[0-9-]{10}$"))' "$w/history.json")"
 git tag v0.8.12
 is 'a release without lines tells so' '0.8.13:null 0.8.12:1 0.8:4' "$(history 0.8.13 '[.[] | "\(.version):\(.lines | if . then length else "null" end)"] | join(" ")')"
+# (what is said about a release on Warpzone is put behind it)
+is 'translations end as the notes do' 'true' "$(jq 'all(.[]; (.text | endswith("\n")) and all(.words[]; endswith("\n")))' "$w/history.json")"
 git tag v0.8.12-1
 commit 'Changelog: Bees fly'
 git tag v0.8.12-2

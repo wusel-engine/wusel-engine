@@ -127,7 +127,7 @@ jq -n --slurpfile entries "$entries" --slurpfile collected "$collected" --slurpf
       | (.more | lines) as $more
       | ($words | keys | map(. as $l | {key: $l, value: (
           (if $e.collection then $all | map("- " + front($l; .part) + (.words[$l] // .text)) else [] end)
-          + ($more | map("- " + (.words[$l] // .text))) | join("\n"))})
+          + ($more | map("- " + (.words[$l] // .text))) | map(. + "\n") | add // "")})
         | map(select(.value != "")) | from_entries) as $said
       | {version, date, text, words: $said, lines: ((if $e.collection then $all else [] end) + $more)}
       # (a release without a line of its own says so in one sentence)
