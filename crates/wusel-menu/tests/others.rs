@@ -450,7 +450,7 @@ fn seldom_needed(d: &mut Desk, rest: &str) {
     d.wait(0.3);
     let count = |p: &wusel_ui::page::Page| if let Some(Body::Items(l)) = p.part("act") { l.items.len() } else { 0 };
     assert_eq!(count(&d.menu.shown()), 2, "{rest}: {:?}", d.texts());
-    assert!(d.at(&behind).is_some() && d.at("delete").is_none(), "{rest}: {:?}", d.texts());
+    assert!(d.at(&*behind).is_some() && d.at("delete").is_none(), "{rest}: {:?}", d.texts());
     d.click(&behind);
     d.wait(0.3);
     for name in ["rename", "delete"] {
