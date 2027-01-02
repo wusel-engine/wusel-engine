@@ -16,10 +16,11 @@ without() {
   echo "::warning title=No patches::$1"
   [ -z "${GITHUB_STEP_SUMMARY:-}" ] || printf '**No patches**: %s\n\n' "$1" >> "$GITHUB_STEP_SUMMARY"
 }
-get() { gh release download "$1" --repo "$GITHUB_REPOSITORY" --pattern "$2" --dir "$work" --clobber; }
+# (a server that does not answer must not hold up the release)
+get() { timeout 600 gh release download "$1" --repo "$GITHUB_REPOSITORY" --pattern "$2" --dir "$work" --clobber; }
 
 # (the project has other releases, too: those of files that are kept)
-older=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 30 --json tagName --jq '.[].tagName' \
+older=$(timeout 60 gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 30 --json tagName --jq '.[].tagName' \
   | grep -E '^v[0-9.]+$' | { cat; echo "v$version"; } | sort -uV | grep -B1 -x -F "v$version" | head -n1)
 older=${older#v}
 if [ -z "$older" ] || [ "$older" = "$version" ]; then without "there is no release before $version"; exit 0; fi
