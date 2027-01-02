@@ -907,10 +907,10 @@ mod tests {
 
         // never what is not ours
         assert!(remove(&copies, &from).is_err() && from.join("setup.exe").is_file());
-        clear(&copies).unwrap();
+        clear(&copies, &|_| false).unwrap();
         remove(&copies, &place).unwrap();
         assert!(!copies.exists() && from.join("Gfx/2.gfx").is_file());
-        clear(&copies).unwrap();
+        clear(&copies, &|_| false).unwrap();
         assert!(room(&copies).is_some_and(|b| b > 0));
         std::fs::remove_dir_all(&top).unwrap();
     }
