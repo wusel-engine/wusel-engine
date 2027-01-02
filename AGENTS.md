@@ -348,7 +348,7 @@ need. But know that you do it: `.github/scripts/rules.sh check` says for which g
 new since the last release and which files did it, and every branch and release shows it as a
 warning. Keep what is not a rule out of the crates with the rules.
 
-Messages may grow without a new protocol:
+Messages may grow, and releases with an older protocol go on playing with the new one:
 
 - a new kind of message or wish goes to the **end** of its `enum`; whoever does
   not know it skips it. So nobody may have to answer it, and it may not change
@@ -359,8 +359,10 @@ Messages may grow without a new protocol:
 
 `cargo test -p wusel-net forms` compares the messages with those of the releases
 (`tests/messages.txt`) and says what is allowed; `WUSEL_WRITE_LAYOUT=1` adds the
-new ones. Anything else needs a new `PROTOCOL`, and `OLDEST` says which releases
-are still understood. Keep that as old as you can.
+new ones. `PROTOCOL` goes up once in every release that sends something new, so that
+one can ask whether the other side knows it; that parts nobody. Only `OLDEST` does: it says
+which releases are still understood, and has to follow when something changes in any other
+way than these. Keep it as old as you can.
 
 What the newest release has written stays readable: `rules.sh kept` fails, in
 every branch and before every release, if a file in a `layouts/` folder is not
