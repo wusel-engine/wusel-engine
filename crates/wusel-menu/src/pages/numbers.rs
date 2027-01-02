@@ -320,7 +320,7 @@ impl Menu {
         match balances::find(&n.tag, number) {
             // (the newest have no day: that is what the others are for)
             Some(b) => self.balance_name(b, !balances::is_newest(b)),
-            None if number == 0 => self.t(if n.tag == tag(GameId::S4) { "balance-original" } else { "original" }),
+            None if number == 0 => self.t(if n.tag == tag(wusel_match::GameId::S4) { "balance-original" } else { "original" }),
             None => format!("? ({number})"),
         }
     }
