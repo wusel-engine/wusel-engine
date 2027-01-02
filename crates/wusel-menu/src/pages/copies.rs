@@ -284,7 +284,8 @@ impl Menu {
     }
 
     pub(crate) fn missing(&self) -> Page {
-        let t = &*self.at.copies.missing;
+        // (nobody comes here without one; then it is about the game most people have)
+        let t = if self.at.copies.missing.is_empty() { "s4" } else { &*self.at.copies.missing };
         let g = self.is_missing();
         let line = self.copy_line(t);
         let game = line.name.to_string();

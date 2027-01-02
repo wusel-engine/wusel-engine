@@ -265,14 +265,16 @@ impl Menu {
         let last = self.world.only.or(self.world.home).filter(|_| !asks);
         let make = |g: &GameId| {
             let t = tag(*g);
-            let there = self.world.installed(t);
+            // (a copy that is damaged keeps its tile, which leads to what can be done about it)
+            let there = self.world.installed(t) || self.game_files(t).broken;
             let item = Item {
                 badge: badge(t).into(),
                 first: home == Some(*g),
                 ..Item::new(self.id(&format!("look:{t}")), &self.t(&format!("game-{t}")))
             };
             if !there {
-                return Menu::lock(Item { note: self.t("bought-missing").into(), help: self.t("games-lacking").into(), ..item });
+                // (nothing to press itself: the ways to it are its buttons)
+                return Menu::lock(Item { locked: true, note: self.t("bought-missing").into(), help: self.t("games-lacking").into(), ..item });
             }
             // (its name is made from the player's files; whatever has none there gets a sign of ours)
             let own = self.pic(Picture::Game(t.into()));
@@ -289,7 +291,8 @@ impl Menu {
         };
         let beside: Vec<GameId> = BESIDE.into_iter().filter(|g| self.world.originals.contains(g)).collect();
         let items: Vec<Item> = beside.iter().map(make).collect();
-        let shops: Vec<Item> = beside.iter().filter(|g| !self.world.installed(tag(**g))).flat_map(|g| self.ways_to(tag(*g))).collect();
+        let lacks = |g: &&GameId| !self.world.installed(tag(**g)) && !self.game_files(tag(**g)).broken;
+        let shops: Vec<Item> = beside.iter().filter(lacks).flat_map(|g| self.ways_to(tag(*g))).collect();
         let chosen = last.and_then(|g| beside.iter().position(|x| *x == g));
         let mut p = Page::new("games", "games", &self.t("games")).with("main", Body::Items(Items { chosen, ..Items::new("game-list", items) }));
         if !shops.is_empty() {
@@ -368,15 +371,15 @@ impl Menu {
         }
         let Some(t) = name.strip_prefix("look:").filter(|_| e.what == What::Press) else { return };
         let Some(g) = self.world.originals.iter().copied().find(|g| tag(*g) == t) else { return };
+        if self.game_files(t).broken {
+            // (nobody plays with a copy that is not whole)
+            return self.original_missing(ui, t);
+        }
         if !self.world.installed(t) {
             // the way to its files, with this game chosen
             self.open(ui, "files");
             self.at.files = format!("folder:{t}");
             return self.refresh(ui);
-        }
-        if self.game_files(t).broken {
-            // (nobody plays with a copy that is not whole)
-            return self.original_missing(ui, t);
         }
         self.choose_game(ui, g);
     }

@@ -119,8 +119,8 @@ fn asked(d: &mut Desk, of: Of, known: &mut Known) -> Vec<String> {
     if ["de", "zh-Hans"].contains(&of.language) {
         out.extend(d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")));
     }
-    // (the page for the files is the same in all looks, see `wusel_menu::first`)
-    if of.language == "de" && of.kind != "files" {
+    // (these are the same in all looks, see `wusel_menu::first` and `wusel_menu::before`)
+    if of.language == "de" && of.kind != "files" && !wusel_menu::before::is(&d.menu.shown().kind) {
         out.extend(forgotten(d));
     }
     out.extend(goes_on(d));

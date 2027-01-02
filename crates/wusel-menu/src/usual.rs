@@ -213,11 +213,11 @@ pub fn forgotten(page: &Page, all: &Node) -> Vec<&'static str> {
         }
         match &p.body {
             // the list itself: it is shown as something of its own, such as a road
-            // (a bar with its words is nothing to press, so it may have no name)
+            // (a bar with its words is nothing to press, so it may have no name; nor is a line that says how it is with something)
             // (what cannot be done now is there only to keep its place beside a list)
             Body::Items(l) => {
                 let held = |i: &Item| i.locked && p.slot == "act" && i.rank != Rank::Main && i.help.is_empty() && page.is_steady();
-                there(l.id) || l.items.iter().all(|i| there(i.id) || held(i) || i.progress.is_some() && seen.texts.contains(&i.name))
+                there(l.id) || l.items.iter().all(|i| there(i.id) || held(i) || (i.progress.is_some() || p.slot == "rows") && seen.texts.contains(&i.name))
             }
             // (the maps stand beside their savegames, or here)
             Body::Pick(k) => there(k.id) || p.slot == "map" && there(MAP_LIST.into()),

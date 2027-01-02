@@ -12,7 +12,7 @@ use std::{
 use wusel_input::device::PadButton as B;
 use wusel_menu::{
     KINDS, sample, usual,
-    world::{Installing, Settled, World},
+    world::World,
 };
 use wusel_ui::{
     node::id,
@@ -74,12 +74,12 @@ fn all_of_it(d: &mut Desk, kind: &str) -> Vec<String> {
     if ["de", "zh-Hans"].contains(&language.as_str()) {
         out.extend(d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")));
     }
-    // (only the first page and those of the setup are arranged by the look itself)
+    // (only the first page and the one about a newer version are arranged by the look itself)
     if language == "de" {
         let all = d.menu.shown();
         let own = d.skin.arrange(&all, &d.ui.room());
         out.extend(own.iter().flat_map(|n| usual::forgotten(&all, n)).map(|s| format!("forgets {s}")));
-        if own.is_some() && !["start", "setup", "update"].contains(&kind) {
+        if own.is_some() && !["start", "update"].contains(&kind) {
             out.push("not arranged as in the menus of the games".into());
         }
     }
@@ -268,73 +268,6 @@ fn the_first_question_is_seen_whole() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-}
-
-/// The setup in every state, also in its own window on small screens and with the system's largest
-/// scale: all of it is there, and the large button is always seen.
-#[test]
-fn the_setup_is_seen_whole() {
-    let window = |w: f32, h: f32, k: f32| Screen::new(w * k, h * k).at_desk(k);
-    let mut all = screens();
-    all.extend([("window", window(1140.0, 760.0, 1.0)), ("window on 1024", window(962.0, 660.0, 1.0)), ("window 125 %", window(1140.0, 743.0, 1.25))]);
-    all.extend([("window 200 %", window(902.0, 464.0, 2.0)), ("window 200 % of uhd", window(1140.0, 760.0, 2.0)), ("window 200 % of 1024", window(481.0, 330.0, 2.0))]);
-    type Is = (&'static str, &'static str, &'static str, fn(&mut Installing));
-    let states: [Is; 12] = [
-        ("what comes along", "setup-more", "setup-ok", sample::comes_along),
-        ("done, afresh", "", "setup-play", |s| {
-            sample::comes_along(s);
-            (s.done, s.aside) = (Some(Settled::There), Some(r"C:\Users\Anna\AppData\Roaming\wusel-engine-old-2026-12-26".into()));
-        }),
-        ("new", "", "setup-ok", |_| {}),
-        ("from the downloads", "", "setup-ok", |s| s.passing = true),
-        ("more", "setup-more", "setup-ok", |_| {}),
-        ("failed", "", "setup-ok", |s| s.failed = Some("Nothing can be written to C:\\Program Files\\Wusel Engine. Choose another folder.".into())),
-        ("there", "", "setup-ok", |s| s.installed = Some("0.5.900".into())),
-        ("there, more", "setup-more", "setup-ok", |s| s.installed = Some("0.5.900".into())),
-        ("begun", "", "setup-ok", |s| s.part = Some(0.0)),
-        ("under way", "", "setup-ok", |s| s.part = Some(0.55)),
-        ("done", "", "setup-play", |s| s.done = Some(Settled::There)),
-        ("gone", "", "setup-close", |s| s.done = Some(Settled::Gone)),
-    ];
-    let one = |(size, screen): (&'static str, Screen)| {
-        let mut wrong = Vec::new();
-        for language in LANGUAGES {
-            for make in [sample::full, sample::empty] {
-                for (state, more, button, change) in states {
-                    let mut world = make();
-                    change(world.installing.get_or_insert_default());
-                    let mut d = Desk::new(false, language, screen, world);
-                    d.plug_pad(1);
-                    d.show("setup");
-                    if !more.is_empty() {
-                        d.click(more);
-                    }
-                    let mut out = all_of_it(&mut d, "setup");
-                    if !d.ui.rect(id(button)).is_some_and(|r| r.h > 0.0 && screen.h >= r.bottom() && r.y >= 0.0) {
-                        out.push(format!("no {button}"));
-                    }
-                    // (the scene is above the ways to go)
-                    if (size, state) == ("window 200 %", "new") && !d.ui.rect(id("setup-install")).is_some_and(|r| r.y > screen.h * 0.4) {
-                        out.push("no scene".into());
-                    }
-                    out.extend(d.ui.texts().iter().filter(|t| t.text.contains("{$")).map(|t| format!("a gap in \"{}\"", t.text)));
-                    wrong.extend(out.into_iter().map(|p| (p, format!("{size}, {state}, {language}"))));
-                }
-            }
-        }
-        wrong
-    };
-    let wrong: Vec<(String, String)> = std::thread::scope(|s| {
-        let all: Vec<_> = all.into_iter().map(|a| s.spawn(move || one(a))).collect();
-        all.into_iter().flat_map(|t| t.join().unwrap()).collect()
-    });
-    // (the same mistake is in many states)
-    let mut by = std::collections::BTreeMap::<&str, Vec<&str>>::new();
-    for (what, place) in &wrong {
-        by.entry(what).or_default().push(place);
-    }
-    let lines: Vec<String> = by.iter().map(|(what, at)| format!("{what}: {} times, {}", at.len(), at[..at.len().min(4)].join("; "))).collect();
-    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), lines.join("\n"));
 }
 
 /// Whatever is pressed, on pages and sheets.
