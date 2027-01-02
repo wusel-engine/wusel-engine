@@ -8,7 +8,7 @@ use super::reasons::OnTheWay;
 use super::sites::Way;
 use super::{people, tables, wares};
 use super::{Extra, Local, Ui, UiEvent, guise::Shown, label_beside, label_right, labels_below};
-use wusel_formats::guidat::{Container, Control};
+use wusel_formats::guidat::Control;
 use wusel_game::entity::{Activity, Id, Kind, PileRole};
 use wusel_game::game::{Command, Game, PriorityMove};
 use wusel_game::ids::{building, house, settler};
