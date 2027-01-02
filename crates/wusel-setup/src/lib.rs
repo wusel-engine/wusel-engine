@@ -267,6 +267,11 @@ pub fn remove(there: &Installed, data: &Path, all: bool) -> Result<bool, Trouble
     }
     // (only if it is empty: what else is there is the player's)
     _ = std::fs::remove_dir(&there.folder);
+    if data == home::usual() {
+        let cache = home::usual_cache();
+        _ = std::fs::remove_dir_all(&cache);
+        _ = cache.parent().map(std::fs::remove_dir);
+    }
     if all { remove_all(data)? } else { tidy(data) }
     Ok(own)
 }
@@ -345,7 +350,7 @@ fn remove_all(data: &Path) -> Result<(), Trouble> {
     Ok(())
 }
 
-/// What is made again by itself.
+/// What is made again by itself. (The caches up to 0.5, too.)
 const CACHES: [&str; 6] = ["cache", "lib-cache", "map-copies", "handed", "running", "updates"];
 
 fn tidy(data: &Path) {

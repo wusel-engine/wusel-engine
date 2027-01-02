@@ -57,7 +57,7 @@ impl Config {
     /// `save`: the player's folder for this game.
     pub fn new(save: &Path) -> Config {
         Config {
-            folders: Folders { maps: save.join("library"), data: save.join("data") },
+            folders: Folders { maps: save.join("library"), data: save.join("data"), games: None },
             list: None,
             collections: Vec::new(),
             keys: Vec::new(),
@@ -394,6 +394,14 @@ impl Library {
             inner.installed.iter().filter(of).filter(|i| which == Versions::All || !current(i)).cloned().collect();
         drop(inner);
         self.shared.spawn("library", move |s| s.remove(gone));
+    }
+
+    /// Somebody else has changed what is installed.
+    pub fn look_again(&self) {
+        self.shared.spawn("library", |s| {
+            s.look_at_disk();
+            s.changed();
+        });
     }
 
     /// A map, an archive or a folder the player loaded with a browser or got
@@ -1050,7 +1058,7 @@ impl Shared {
         let hosts = &index.source(entry).ok_or(Error::OnlyOnPage)?.hosts;
         let folders = &self.config.folders;
         let limits = if entry.kind.is_files() { Limits::DATA } else { Limits::MAPS };
-        let work = folders.work(entry.kind)?;
+        let work = folders.work_for(entry)?;
         if !get.files.is_empty() {
             let content = self.load_files(entry, get, hosts, &work, watch)?;
             return self.finish(entry, work, content, watch.stop, stage);
@@ -1098,7 +1106,11 @@ impl Shared {
             } else {
                 let part = self.config.folders.part(entry.kind, &f.sha256)?;
                 download::load(&self.client, want, &part, &watch)?;
-                std::fs::rename(&part, &to)?;
+                // (it may be on another disk)
+                if std::fs::rename(&part, &to).is_err() {
+                    std::fs::copy(&part, &to)?;
+                    download::remove_part(&part);
+                }
             }
             before += f.bytes;
             files.push(Unpacked { name: f.name.clone(), was: f.name.clone(), bytes: f.bytes, sha256: f.sha256.clone() });

@@ -6,11 +6,15 @@
 //!
 //! Everything is prepared in a work folder beside it and moved into place in
 //! one step. Whatever happens before leaves nothing where maps are looked for.
+//!
+//! What belongs to a game has one place in its folder ([`Folders::games`]), with the note and the
+//! list of our copies (`wusel_files::carry`).
 
 use crate::download::{Stop, Watch};
 use crate::entry::{Entry, Get, Kind};
 use crate::error::{Error, Result};
 use crate::facts::Facts;
+use crate::recognise::Graphics;
 use crate::unpack::{self, ENDINGS, MAP_ENDINGS, Unpacked, has_ending};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -20,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use wusel_files::carry;
 
 pub const ENTRY_FILE: &str = "entry.json";
 /// Beside the data of a free game: where it is from and where its source is.
@@ -50,6 +55,24 @@ pub struct Folders {
     pub maps: PathBuf,
     /// Data of free games and their add-ons.
     pub data: PathBuf,
+    /// Our copies of the games: what belongs to one of them lies in its folder. `None`: in `data`, like the rest.
+    pub games: Option<PathBuf>,
+}
+
+/// The place of the finer pictures for IV, as seen from the folder for the games.
+const HD: [&str; 3] = ["The Settlers IV", "Plugins", "HDPatch"];
+/// What somebody can have besides II, each in a folder of its own.
+const ADD_ONS: [&str; 2] = ["The Settlers II", "Add-ons"];
+pub const TENTH: &str = "10th Anniversary";
+pub const WIDELANDS: &str = "Widelands";
+
+/// The place of these pictures, as seen from the folder for the games.
+fn place_of(graphics: Graphics) -> Option<PathBuf> {
+    match graphics {
+        Graphics::Hd => Some(HD.iter().collect()),
+        Graphics::Tenth => Some(ADD_ONS.iter().collect::<PathBuf>().join(TENTH)),
+        Graphics::Ground | Graphics::S3 | Graphics::Nature => None,
+    }
 }
 
 /// A map file of an installed entry.
@@ -76,12 +99,15 @@ struct Record {
     maps: Vec<InstalledMap>,
     #[serde(default)]
     bytes: u64,
+    /// Only where the folder has another name.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    version: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Installed {
     pub entry: Entry,
-    /// The name of its folder: the version of the data, or part of a hash.
+    /// The version of the data, or part of a hash; mostly the name of its folder.
     pub version: String,
     pub folder: PathBuf,
     pub installed: u64,
@@ -142,10 +168,109 @@ impl Folders {
         Ok(parts.join(format!("{}.part", &sha256[..sha256.len().min(32)])))
     }
 
+    /// Where this has its place in the folder of a game, if something can come there.
+    fn place(&self, entry: &Entry) -> Option<PathBuf> {
+        let graphics = entry.unlocks.iter().find_map(|u| Graphics::of(&u.what, &entry.game));
+        // (one that the player has handed over stays as it is)
+        let widelands = || (entry.kind == Kind::Data && entry.game == "wl" && entry.get.is_some()).then(|| ADD_ONS.iter().collect::<PathBuf>().join(WIDELANDS));
+        let place = self.games.as_ref()?.join(graphics.and_then(place_of).or_else(widelands)?);
+        carry::is_free(&place, true).then_some(place)
+    }
+
+    /// At a start, for what came before there were such places: moves it there, where that is one step. The answer: what was
+    /// where, and where it is now. On another disk that takes a while: [`Folders::bring_over`].
+    pub fn move_over(&self) -> Vec<(PathBuf, PathBuf)> {
+        let Some(games) = &self.games else { return Vec::new() };
+        let mut moved = Vec::new();
+        for (old, place) in self.strays() {
+            if carry::origin(&place).is_some() {
+                // (a whole one came from there: only now does the old one go)
+                match self.remove(&old) {
+                    Ok(()) => moved.push((old.folder, place)),
+                    Err(e) => log::warn!("{}: {e}", old.folder.display()),
+                }
+                continue;
+            }
+            let move_it = || -> Result<()> {
+                note_version(&old.folder, &old.version)?;
+                carry::sign(&old.folder, Path::new(from(&old.entry)))?;
+                Ok(carry::bring_in(games, &old.folder, &place)?)
+            };
+            match move_it() {
+                Ok(()) => {
+                    log::info!("{} is in {} now", old.folder.display(), place.display());
+                    prune(&old.folder);
+                    moved.push((old.folder, place));
+                }
+                Err(e) => {
+                    log::info!("{}: {e}", old.folder.display());
+                    _ = carry::let_be(&old.folder);
+                }
+            }
+        }
+        moved
+    }
+
+    /// The same for a disk that is not that of the games: copies them, every file with its sum. What was there before goes at the
+    /// next start, when nobody reads it any more. True if something has come.
+    pub fn bring_over(&self, watch: &carry::Watch) -> std::io::Result<bool> {
+        let Some(games) = &self.games else { return Ok(false) };
+        let mut some = false;
+        for (old, place) in self.strays().into_iter().filter(|(_, place)| carry::origin(place).is_none()) {
+            let plan = carry::Plan::new(&old.folder, &["".into()]);
+            if carry::room(games).is_some_and(|free| free < plan.bytes() + SPARE) {
+                log::warn!("no room for {} bytes: {} stays where it is", plan.bytes(), old.folder.display());
+                continue;
+            }
+            plan.carry(games, &moving(&place), &place, watch)?;
+            log::info!("{} was copied to {}", old.folder.display(), place.display());
+            some = true;
+        }
+        Ok(some)
+    }
+
+    /// What lies in `data`, has a place with the games, and could go there; or is there already, and only the old one was left.
+    fn strays(&self) -> Vec<(Installed, PathBuf)> {
+        let Some(games) = self.games.as_ref().filter(|g| !self.data.starts_with(g)) else { return Vec::new() };
+        let mut out: Vec<(Installed, PathBuf)> = Vec::new();
+        let mut all = scan_in(&self.data);
+        // (the newest version first)
+        all.sort_by_key(|i| std::cmp::Reverse(i.installed));
+        for i in all {
+            let Some(place) = self.place(&i.entry) else { continue };
+            // (whoever plays Widelands without II keeps it where it is)
+            let alone = || i.entry.game == "wl" && !games.join(ADD_ONS[0]).is_dir();
+            let other = || carry::origin(&place).is_some() && read(&place).ok().is_none_or(|t| t.entry.id != i.entry.id);
+            if !alone() && !other() && !out.iter().any(|o| o.1 == place) {
+                out.push((i, place));
+            }
+        }
+        out
+    }
+
+    /// The names of what [`Folders::bring_over`] goes on with, where unfinished copies are.
+    pub fn goes_on(&self, name: &str) -> bool {
+        self.strays().iter().any(|(_, place)| carry::origin(place).is_none() && moving(place) == name)
+    }
+
     /// An empty folder of our own.
     pub fn work(&self, kind: Kind) -> Result<Work> {
+        self.work_in(self.root(kind).join(WORK))
+    }
+
+    /// The same for what will be this entry: on the disk of its place.
+    pub(crate) fn work_for(&self, entry: &Entry) -> Result<Work> {
+        self.place(entry).and(self.games.as_ref()).map_or_else(|| self.work(entry.kind), |g| self.work_in(g.join(carry::UNFINISHED)))
+    }
+
+    /// The same for these pictures.
+    pub(crate) fn work_for_graphics(&self, graphics: Graphics) -> Result<Work> {
+        let at = place_of(graphics).and(self.games.as_ref());
+        at.map_or_else(|| self.work(Kind::Data), |g| self.work_in(g.join(carry::UNFINISHED)))
+    }
+
+    fn work_in(&self, work: PathBuf) -> Result<Work> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        let work = self.root(kind).join(WORK);
         fs::create_dir_all(&work)?;
         loop {
             let n = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -203,22 +328,36 @@ impl Folders {
         let mut out = Vec::new();
         let mut roots = vec![&self.maps, &self.data];
         roots.dedup();
-        for root in roots {
-            for version in entries(root).iter().flat_map(|g| entries(g)).flat_map(|s| entries(&s)).flat_map(|n| entries(&n)) {
-                if !version.join(ENTRY_FILE).is_file() || version.strip_prefix(root).is_ok_and(|p| p.starts_with(WORK)) {
-                    continue;
+        roots.iter().for_each(|r| out.extend(scan_in(r)));
+        for place in self.places() {
+            match read(&place) {
+                Ok(i) => {
+                    // (one that came before, and was not moved yet)
+                    out.retain(|o: &Installed| o.entry.id != i.entry.id);
+                    out.push(i);
                 }
-                match read(&version) {
-                    Ok(i) => out.push(i),
-                    Err(e) => log::warn!("{}: {e}", version.display()),
-                }
+                Err(e) => log::warn!("{}: {e}", place.display()),
             }
         }
+        out.sort_by(|a, b| a.entry.id.cmp(&b.entry.id));
         out
+    }
+
+    /// What came from here and lies in the folder of a game.
+    fn places(&self) -> Vec<PathBuf> {
+        let Some(games) = &self.games else { return Vec::new() };
+        let add_ons: PathBuf = ADD_ONS.iter().collect();
+        let all = [HD.iter().collect(), add_ons.join(TENTH), add_ons.join(WIDELANDS)];
+        all.into_iter().map(|p| games.join(p)).filter(|p| p.join(ENTRY_FILE).is_file()).collect()
     }
 
     /// Moves a finished folder to its place.
     fn commit(&self, work: Work, entry: &Entry, version: &str) -> Result<PathBuf> {
+        if let Some((place, games)) = self.place_for(&work, entry) {
+            let name = work.0.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            carry::put(games, &name, &place, true)?;
+            return Ok(place);
+        }
         let target = self.of(entry, version);
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
@@ -236,18 +375,82 @@ impl Folders {
         Ok(target)
     }
 
+    /// For what was made where the games are.
+    fn place_for(&self, work: &Work, entry: &Entry) -> Option<(PathBuf, &PathBuf)> {
+        let games = self.games.as_ref().filter(|g| work.0.starts_with(g))?;
+        Some((self.place(entry)?, games))
+    }
+
     pub fn remove(&self, installed: &Installed) -> Result<()> {
+        if let Some(games) = self.games.as_ref().filter(|g| installed.folder.starts_with(g)) {
+            return Ok(carry::remove(games, &installed.folder)?);
+        }
         let trash = self.work(installed.entry.kind)?;
         // first away from where maps are looked for, then file by file
         fs::rename(&installed.folder, trash.0.join("old"))?;
-        // the folders above it, as far as they are empty now
-        for folder in installed.folder.ancestors().skip(1).take(3) {
-            if fs::remove_dir(folder).is_err() {
-                break;
-            }
-        }
+        prune(&installed.folder);
         Ok(())
     }
+}
+
+/// The folders above it, as far as they are empty now.
+fn prune(installed: &Path) {
+    for folder in installed.ancestors().skip(1).take(3) {
+        if fs::remove_dir(folder).is_err() {
+            break;
+        }
+    }
+}
+
+fn scan_in(root: &Path) -> Vec<Installed> {
+    let mut out = Vec::new();
+    for version in entries(root).iter().flat_map(|g| entries(g)).flat_map(|s| entries(&s)).flat_map(|n| entries(&n)) {
+        if !version.join(ENTRY_FILE).is_file() || version.strip_prefix(root).is_ok_and(|p| p.starts_with(WORK)) {
+            continue;
+        }
+        match read(&version) {
+            Ok(i) => out.push(i),
+            Err(e) => log::warn!("{}: {e}", version.display()),
+        }
+    }
+    out
+}
+
+/// So much stays free where the games are, when nobody has asked for more.
+const SPARE: u64 = 1 << 30;
+
+/// The name of what is on its way there.
+fn moving(place: &Path) -> String {
+    format!("{} (moving)", place.file_name().unwrap_or_default().to_string_lossy())
+}
+
+/// For the note: where it was loaded from, or the page about it.
+fn from(entry: &Entry) -> &str {
+    entry.get.as_ref().map_or(&entry.page, |g| &g.url)
+}
+
+/// Whether somebody prepares something in this folder now, or this is the file that says so.
+pub fn is_at_work(path: &Path) -> bool {
+    File::open(path.with_extension(LOCK)).is_ok_and(|f| f.try_lock().is_err())
+}
+
+/// The note and the list of our copies, for what has its place in the folder of a game.
+fn seal(folder: &Path, entry: &Entry, files: &[Unpacked]) -> Result<()> {
+    let mut all: Vec<(PathBuf, String)> = files.iter().map(|f| (PathBuf::from(&f.name), f.sha256.clone())).collect();
+    for ours in [ENTRY_FILE, SOURCE_FILE].map(PathBuf::from) {
+        let sum = crate::facts::sha256_of(&folder.join(&ours))?;
+        all.push((ours, sum));
+    }
+    Ok(carry::take_over(folder, &all, Path::new(from(entry)), true)?)
+}
+
+/// Its folder will have another name.
+fn note_version(folder: &Path, version: &str) -> Result<()> {
+    let path = folder.join(ENTRY_FILE);
+    let text = fs::read(&path)?;
+    let mut record: serde_json::Value = serde_json::from_slice(&text).map_err(|e| Error::Disk(e.to_string()))?;
+    record["version"] = version.into();
+    Ok(wusel_files::replace(&path, &serde_json::to_vec_pretty(&record).map_err(|e| Error::Disk(e.to_string()))?)?)
 }
 
 /// A folder in the making; whatever is still in it at the end is thrown away.
@@ -261,6 +464,10 @@ impl Work {
 
 impl Drop for Work {
     fn drop(&mut self) {
+        // (what was to come to a place in a game may be locked already)
+        if self.0.exists() {
+            carry::unlock_all(&self.0);
+        }
         if self.0.exists()
             && let Err(e) = fs::remove_dir_all(&self.0)
         {
@@ -291,7 +498,7 @@ pub(crate) fn read(folder: &Path) -> Result<Installed> {
     // a file the player deleted is not there; the rest still is
     maps.retain(|m| files.contains(&m.file));
     Ok(Installed {
-        version: folder.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+        version: Some(record.version).filter(|v| !v.is_empty()).unwrap_or_else(|| folder.file_name().unwrap_or_default().to_string_lossy().into_owned()),
         folder: folder.to_path_buf(),
         installed: record.installed,
         texts: if record.entry.game == "s2" { mission_texts(folder, &files) } else { BTreeMap::new() },
@@ -471,11 +678,15 @@ pub fn install(folders: &Folders, work: Work, entry: &Entry, version: &str, cont
     if entry.kind.is_files() {
         fs::write(work.path().join(SOURCE_FILE), source_text(entry))?;
     }
-    let record = Record { format: 1, entry: entry.clone(), installed: now, maps, bytes };
+    let placed = folders.place_for(&work, entry).is_some();
+    let record = Record { format: 1, entry: entry.clone(), installed: now, maps, bytes, version: if placed { version.into() } else { String::new() } };
     let mut file = fs::File::create(work.path().join(ENTRY_FILE))?;
     file.write_all(&serde_json::to_vec_pretty(&record).map_err(|e| Error::Disk(e.to_string()))?)?;
     file.sync_all()?;
     drop(file);
+    if placed {
+        seal(work.path(), entry, &content.files)?;
+    }
     read(&folders.commit(work, entry, version)?)
 }
 
