@@ -10,7 +10,7 @@
 
 use crate::gpu::Gpu;
 use crate::landscape::point_pos;
-use crate::objects::{self, OBJECTS_SET, Sets, Shows, TreeFalls};
+use crate::objects::{self, BORDER_JOB, OBJECTS_SET, Sets, Shows, TreeFalls};
 use crate::spots::Spots;
 use crate::worn::Worn;
 use std::ops::Range;
@@ -29,8 +29,6 @@ pub(crate) const BELOW: f32 = 0.2;
 /// people in them.
 const AT_ONCE: f32 = 2.4;
 
-/// The job of the border stones: a picture for each colour.
-const BORDER_JOB: usize = 533;
 /// Directions a job can have.
 const DIRECTIONS: usize = 16;
 

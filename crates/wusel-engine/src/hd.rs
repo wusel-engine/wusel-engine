@@ -31,7 +31,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use wusel_formats::gfx::{GfxFile, is_player_colored, player_color};
@@ -306,7 +306,7 @@ struct Patience {
 impl Patience {
     const LITTLE: Duration = Duration::from_millis(40);
     const JUMP: Duration = Duration::from_millis(400);
-    const FIRST: Duration = Duration::from_secs(3);
+    const FIRST: Duration = Duration::from_secs(8);
     /// Of all the time at most one part of so many is spent with waiting.
     const SHARE: u32 = 4;
 
@@ -697,8 +697,22 @@ struct Plan {
     images: VecDeque<(u32, u32)>,
     sets: VecDeque<u32>,
     jobs: VecDeque<Job>,
+    /// What was already in `jobs`: many things share animations.
+    known: HashSet<Key>,
     /// The store is to have all of its memory before the match begins.
     grow: bool,
+}
+
+impl Plan {
+    /// Animations of a set (first picture, how many), in their small size.
+    fn add(&mut self, set: u32, parts: Vec<(u32, u32)>) {
+        for (first, count) in parts {
+            let key = Key { set, first, full: false };
+            if self.known.insert(key) {
+                self.jobs.push_back(Job { key, count, why: Why::Later });
+            }
+        }
+    }
 }
 
 /// Empty until a thread has read it; `None`: there is no such set.
@@ -743,7 +757,9 @@ pub struct Hd {
     grades: Grades,
     /// The same for the small pictures of all others: what has no room for these either stays as it was.
     small: Grades,
+    /// The pictures that are made now and when this one was begun: who waits begins it again.
     frame: u64,
+    begun: u64,
     now: Instant,
     /// `None`: off. Else whether full pictures are wanted.
     full: Option<bool>,
@@ -803,6 +819,7 @@ impl Hd {
             grades: Grades::default(),
             small: Grades::default(),
             frame: 0,
+            begun: 0,
             now: Instant::now(),
             full: Some(false),
             memory: Watch::default(),
@@ -869,22 +886,27 @@ impl Hd {
     /// A match begins that can show these pictures (set, number) and whole sets, the most important ones first. They
     /// are loaded in their small size while there is room and nothing else to do.
     pub fn expect(&mut self, images: Vec<(u32, u32)>, sets: Vec<u32>) {
-        let all: Vec<u32> = images.first().map(|i| i.0).into_iter().chain(sets.iter().copied()).filter(|s| !self.sets.contains_key(s)).collect();
+        // (switched off, they are read when somebody wants them)
+        let wanted = crate::options::value("hd_graphics") != 0;
+        let all = images.first().map(|i| i.0).into_iter().chain(sets.iter().copied());
+        let all: Vec<u32> = all.filter(|s| wanted && drawn_in_hd(*s) && !self.sets.contains_key(s)).collect();
         let new: Vec<(u32, Lists)> = all.into_iter().map(|set| (set, self.sets.entry(set).or_default().clone())).collect();
         if !new.is_empty() {
             self.read(new);
         }
         let sets = sets.into_iter().filter(|&s| drawn_in_hd(s)).collect();
-        self.plan = Plan { images: images.into(), sets, jobs: VecDeque::new(), grow: true };
+        self.plan = Plan { images: images.into(), sets, grow: true, ..Default::default() };
     }
 
     /// From now on what is asked for is only beside the view: it is loaded in the size it would have there, if there is
     /// room, and [`Self::get`] gives nothing. `again`: it is another look around.
-    pub fn look_ahead(&mut self, on: bool, again: bool) {
-        self.ahead = on && self.full.is_some();
+    /// `false`: no HD graphics are wanted, or there is too little memory.
+    pub fn look_ahead(&mut self, on: bool, again: bool) -> bool {
+        self.ahead = on && self.full.is_some() && !self.memory.little;
         if self.ahead && (again || self.near.is_none()) {
             self.near = Some(Vec::new());
         }
+        self.ahead
     }
 
     /// What was asked for last is not to be drawn in any way in this frame.
@@ -939,15 +961,15 @@ impl Hd {
             // (it is being read)
             let known = known.get()?;
             match image {
-                Some(_) => drop(self.plan.images.pop_front()),
-                None => drop(self.plan.sets.pop_front()),
+                Some(_) => _ = self.plan.images.pop_front(),
+                None => _ = self.plan.sets.pop_front(),
             }
             let Some(known) = known else { continue };
-            let small = |&(first, count): &(u32, u32)| Job { key: Key { set, first, full: false }, count, why: Why::Later };
-            match image {
-                Some(image) => self.plan.jobs.extend(known.families.find(image).iter().flat_map(|f| f.1.parts.iter().map(small))),
-                None => self.plan.jobs.extend(known.families.families.iter().flat_map(|f| f.parts.iter().map(small))),
-            }
+            let parts: Vec<(u32, u32)> = match image {
+                Some(image) => known.families.find(image).map(|f| f.1.parts.clone()).unwrap_or_default(),
+                None => known.families.families.iter().flat_map(|f| f.parts.iter().copied()).collect(),
+            };
+            self.plan.add(set, parts);
         }
     }
 
@@ -980,13 +1002,18 @@ impl Hd {
         self.hand_on(store, true);
         loop {
             let left = until.saturating_duration_since(Instant::now()).min(Duration::from_millis(2));
-            if let Ok(done) = self.results.recv_timeout(left) {
-                self.arrive(done);
+            match self.results.recv_timeout(left) {
+                Ok(done) => self.arrive(done),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
             }
             let new: Vec<Done> = self.results.try_iter().collect();
             new.into_iter().for_each(|done| self.arrive(done));
             self.now = Instant::now();
-            self.put_on(store, device, queue, UPLOAD_WAITING);
+            if self.put_on(store, device, queue, UPLOAD_WAITING) > 0 {
+                // (or all of it would be kept in the machine's memory until the picture is drawn)
+                queue.submit([]);
+            }
             let settled = |k: &Key| self.has(store, *k) || matches!(self.states.get(k), Some(State::Later(_)));
             if self.now >= until || self.urgent.iter().all(settled) && self.sets.values().all(|s| s.get().is_some()) {
                 break;
@@ -1035,7 +1062,7 @@ impl Hd {
             false => (Show::Original, None),
         };
         let comes = ask.is_some() && show != Show::Full && !self.memory.little;
-        let sharper = match (last, show) {
+        let sharper = match (last.filter(|_| just_now), show) {
             (Some(Show::Half), Show::Full) => Some(since.unwrap_or(self.now)),
             (Some(Show::Full), Show::Full) => since.filter(|s| self.now.saturating_duration_since(*s) < SHARPER),
             _ => None,
@@ -1126,7 +1153,7 @@ impl Hd {
     pub fn update(&mut self, store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue, scale: f32) {
         store.begin_frame();
         // what the last frame has shown
-        for t in self.things.values_mut().filter(|t| t.frame == self.frame) {
+        for t in self.things.values_mut().filter(|t| t.frame >= self.begun) {
             if let Some(late) = &mut self.late {
                 late.originals += u32::from(t.show == Show::Original && t.comes);
                 late.small += u32::from(t.show == Show::Half && t.comes);
@@ -1136,6 +1163,7 @@ impl Hd {
         }
         let passed = self.now.elapsed();
         (self.now, self.frame, self.scouting) = (Instant::now(), self.frame + 1, false);
+        self.begun = self.frame;
         self.patience.rest(passed);
         if let Some(line) = self.late.as_mut().and_then(|l| l.frame(self.now)) {
             log::info!("{line}");
@@ -1198,8 +1226,8 @@ impl Hd {
         }
     }
 
-    /// Puts on the card what has arrived, up to about so many bytes: first what is in the view.
-    fn put_on(&mut self, store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue, most: usize) {
+    /// Puts on the card what has arrived, up to about so many bytes: first what is in the view. So many it was.
+    fn put_on(&mut self, store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue, most: usize) -> usize {
         let (mut sent, mut refused) = (0, [false; 2]);
         'all: loop {
             if let Some(mut going) = self.going.take() {
@@ -1258,6 +1286,7 @@ impl Hd {
                 self.no_room(store, full);
             }
         }
+        sent
     }
 
     /// There is no room for what nobody needs yet.
@@ -1278,8 +1307,8 @@ impl Hd {
             self.shared.page.store(usize::MAX, Relaxed);
             (self.plan, self.near) = (Plan::default(), None);
         }
-        if self.crowded.is_some_and(|t| self.now.saturating_duration_since(t) < PAUSE) {
-            self.near = None;
+        if self.crowded.is_some_and(|t| self.now.saturating_duration_since(t) < PAUSE * 5) {
+            self.near = Some(Vec::new());
         }
         // (what threads have read meanwhile is needed for the plan, which needs all of this)
         let (shared, mut plan) = (self.shared.clone(), Vec::new());
@@ -1300,8 +1329,9 @@ impl Hd {
         self.missing.sort_by_key(|j| j.key.full);
         q.jobs.extend(self.missing.drain(..).rev().filter(|j| !self.taken.contains(&j.key)));
         self.offered.extend(q.jobs.iter().map(|j| j.key));
-        if let Some(near) = self.near.take() {
+        if let Some(mut near) = self.near.take() {
             q.later.retain(|j| j.why == Why::Later);
+            near.retain(|j| !self.taken.contains(&j.key) && !self.early.iter().any(|d| d.key == j.key));
             for job in near.into_iter().rev() {
                 q.later.push_front(job);
             }
@@ -1661,6 +1691,56 @@ mod tests {
         assert_eq!((g.limit, g.full), (Some(63), [false, true, true]));
         g.look(100, [20, 0, 0]);
         assert_eq!((g.limit, g.full), (None, [true; 3]));
+    }
+
+    /// Waiting takes a quarter of the time at most, however often somebody jumps about.
+    #[test]
+    fn the_picture_does_not_wait_for_long() {
+        let now = Instant::now();
+        let mut p = Patience { spare: Duration::ZERO, until: None, sharp: false };
+        let waits = |p: &mut Patience, wait| {
+            p.begin(wait, now);
+            p.until.map_or(Duration::ZERO, |t| t - now)
+        };
+        assert_eq!(waits(&mut p, Wait::First), Patience::FIRST);
+        assert!(p.sharp);
+        assert_eq!(waits(&mut p, Wait::Jump), Duration::ZERO, "nothing is spare yet");
+        p.rest(Duration::from_millis(80));
+        assert_eq!(waits(&mut p, Wait::Little), Duration::from_millis(20));
+        assert!(!p.sharp);
+        p.rest(Duration::from_secs(60));
+        assert_eq!(waits(&mut p, Wait::Little), Patience::LITTLE);
+        assert_eq!(waits(&mut p, Wait::Jump), Patience::JUMP);
+        assert_eq!(waits(&mut p, Wait::Not), Duration::ZERO);
+        p.spend(Duration::from_millis(300));
+        assert_eq!(waits(&mut p, Wait::Jump), Duration::from_millis(100));
+        p.spend(Duration::from_secs(9));
+        assert_eq!(p.spare, Duration::ZERO);
+    }
+
+    #[test]
+    fn what_is_shared_is_loaded_ahead_once() {
+        let mut plan = Plan::default();
+        plan.add(10, vec![(1, 1), (2, 8), (0, 1), (1, 1), (2, 8)]);
+        plan.add(11, vec![(1, 1)]);
+        let jobs: Vec<_> = plan.jobs.iter().map(|j| (j.key.set, j.key.first, j.count)).collect();
+        assert_eq!(jobs, [(10, 1, 1), (10, 2, 8), (10, 0, 1), (11, 1, 1)]);
+        assert!(plan.jobs.iter().all(|j| !j.key.full && j.why == Why::Later));
+    }
+
+    #[test]
+    fn late_pictures_are_counted() {
+        let start = Instant::now();
+        let ms = |n| start + Duration::from_millis(n);
+        let mut late = Late::new(start);
+        assert!([0, 16, 41, 91].into_iter().all(|t| late.frame(ms(t)).is_none()));
+        assert_eq!((late.frames, late.slow, late.longest), (3, [2, 1], Duration::from_millis(50)));
+        late.wait(Duration::from_millis(7));
+        late.sent(3 << 20);
+        let line = late.frame(ms(10_000)).unwrap();
+        assert!(line.contains("4 frames, 3 over 20 ms, 2 over 33 ms, longest 9909 ms"), "{line}");
+        assert!(line.contains("1 waits, 7 ms, longest 7 ms; 3 MB to the card, most 3072 KB"), "{line}");
+        assert_eq!((late.frames, late.last, late.since), (0, Some(ms(10_000)), ms(10_000)));
     }
 
     #[test]

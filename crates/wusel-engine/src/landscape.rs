@@ -619,7 +619,7 @@ pub struct LandscapePipeline {
     /// The HD ground that was shown before the one there is now: people go to
     /// and fro between two.
     before: Option<(ground::Look, Pages)>,
-    coming: Option<Receiver<Option<Vec<Vec<u8>>>>>,
+    coming: Option<Receiver<Option<Pages>>>,
     /// Levels of the HD ground's pages that are never seen, see `seen_at`.
     leave_out: u32,
 }
@@ -1014,15 +1014,16 @@ impl LandscapePipeline {
             self.coming = missing.and_then(|look| {
                 let (send, coming) = std::sync::mpsc::channel();
                 let leave_out = self.leave_out;
-                let load = move || drop(send.send(hd_pages(look, leave_out)));
+                // (to put them on the card takes long, too)
+                let (device, queue) = (device.clone(), queue.clone());
+                let on_card = move |pages: Vec<Vec<u8>>| Pages::new(&device, &queue, ground::PAGE >> leave_out, HD_LEVELS - leave_out, &pages);
+                let load = move || drop(send.send(hd_pages(look, leave_out).map(on_card)));
                 std::thread::Builder::new().name("hd-ground".into()).spawn(load).ok().map(|_| coming)
             });
         }
         match self.coming.as_ref().map(|c| c.try_recv()) {
             None | Some(Err(TryRecvError::Empty)) => return,
-            Some(Ok(Some(pages))) => {
-                self.show(device, Some(Pages::new(device, queue, ground::PAGE >> self.leave_out, HD_LEVELS - self.leave_out, &pages)));
-            }
+            Some(Ok(Some(pages))) => self.show(device, Some(pages)),
             Some(_) => {}
         }
         self.coming = None;

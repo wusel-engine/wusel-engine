@@ -94,7 +94,8 @@ models of the 3D view) and `WUSEL_DATA_WL` (the folder `data` of Widelands).
   the land and everybody on it. `--debug` shows times, memory and checksums over a match. Alone, or where the rules allow cheats, it also shows what is
   under the pointer, the other players without fog and what a computer player plans.
   `--repeat 2x3` plays the map that often side by side (`2x3m`: mirrored), `WUSEL_MEMORY=<MB>`
-  tries it with less memory.
+  tries it with less memory. With `WUSEL_LATE=1` the log says every ten seconds how long pictures of Settlers IV took,
+  how long they waited for HD graphics, what had to be drawn without them and what changed before the eye.
 - **What is in the files**: `s1-inspect`, `s2-inspect`, `s3-inspect`, `wl-inspect`, `hd-inspect`,
   `wusel-tool`; `wusel-map` converts and checks maps.
 - **A game without the client**: `s2-sim` and `s3-sim` run maps without a window, `s2-play` and
