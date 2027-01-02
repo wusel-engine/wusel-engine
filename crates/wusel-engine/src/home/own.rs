@@ -30,7 +30,7 @@ use wusel_menu::OwnStep;
 use wusel_menu::world::{Lacks, OwnCopies, OwnCopy, tag};
 
 /// Before the folder of a copy, where the pages want an id to forget it by.
-pub(super) const ID: &str = "own-copy:";
+pub(super) const ID: &str = wusel_menu::world::OWN_COPY;
 
 enum News {
     Rows(Vec<OwnCopy>),
@@ -384,6 +384,10 @@ fn tend(at: &AtomicUsize, watch: &Watch, tell: &Sender<News>) -> Result<()> {
             log::warn!("{}: {} files changed or gone", place.display(), wrong.len());
             if made(place) && or_not(place, again(&wrong))? {
                 other = true;
+                // (they could not play with it, and may have shown where the game is: from now on it is read again)
+                if super::genuine::is_broken(place) {
+                    _ = tell.send(News::Copied(tag.into(), place.to_path_buf()));
+                }
             } else {
                 broken.push((*game, place.to_path_buf(), wrong));
             }
@@ -747,7 +751,12 @@ impl Home {
     /// The games are read from where they were first, then the copies go. `unfinished`: also what
     /// is not complete yet.
     pub(super) fn drop_copies(&mut self, all: Vec<PathBuf>, unfinished: bool) {
-        if self.owning.is_some() {
+        if let Some(w) = &self.owning {
+            // (nobody waits for what is done by itself)
+            if w.unasked {
+                w.watch.stop.store(true, Ordering::Relaxed);
+                self.genuine.to_drop = Some((all, unfinished));
+            }
             return;
         }
         for game in GameId::ALL {
@@ -768,8 +777,9 @@ impl Home {
         hd::look_again();
         self.copy_with(Vec::new(), 0, move |_, _, _| {
             let of = |c: &PathBuf| places().into_iter().find(|p| c.starts_with(p));
-            // (the graphics that were copied with their game go with it, those that were loaded stay)
-            let lent = |c: &PathBuf| Some(hd_of(c)).filter(|hd| carry::origin(hd).is_some_and(|o| o.from.is_dir()));
+            // (the graphics that were copied with their game go with it, those that were loaded stay, and so do all of a damaged
+            // copy: nobody was asked about them)
+            let lent = |c: &PathBuf| Some(hd_of(c)).filter(|hd| !super::genuine::is_broken(c) && carry::origin(hd).is_some_and(|o| o.from.is_dir()));
             let all: Vec<PathBuf> = all.iter().flat_map(|c| lent(c).into_iter().chain([c.clone()])).collect();
             for copy in &all {
                 let Some(place) = of(copy) else { continue };
@@ -816,6 +826,10 @@ impl Home {
                 }
                 News::End(result) => {
                     let unasked = self.owning.take().filter(|w| w.unasked);
+                    if let Some((all, unfinished)) = self.genuine.to_drop.take() {
+                        self.drop_copies(all, unfinished);
+                        continue;
+                    }
                     if unasked.is_none() {
                         let kind = result.as_ref().err().map(std::io::Error::kind);
                         if kind == Some(ErrorKind::InvalidData) {

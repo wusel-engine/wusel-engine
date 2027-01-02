@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The files of the games are looked at beside the menu (`genuine.rs`), and whoever has changed them hears it once. The same
-//! for a copy of ours that is damaged and cannot be put right (`own.rs`).
+//! for a copy of ours that is damaged and cannot be made anew (`own.rs`): nobody plays with it until the game is here again.
 
-use super::Home;
+use super::{Home, gather};
 use crate::edition::HD_PLACE;
 use crate::{genuine, remembered, report, updater};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
-use wusel_match::{GameId, copies};
+use std::sync::{Mutex, PoisonError};
+use wusel_match::{GameId, files};
 use wusel_menu::world::{OddFiles, tag};
 
 /// Whoever wants to may play with an installation with changed files as long as this is tried out: in the versions 0.5. With a
@@ -28,6 +29,25 @@ pub(super) struct Looking {
     to_tell: Vec<(GameId, OddFiles, genuine::Odd)>,
     /// Copies of ours that were not whole the last time.
     broken: Vec<(GameId, PathBuf)>,
+    /// These copies go as soon as they are not looked at any more (`Home::drop_copies`).
+    pub(super) to_drop: Option<(Vec<PathBuf>, bool)>,
+}
+
+/// Copies of ours that nobody can play with, as they were found the last time. (The pages are made anew after each match.)
+static BROKEN: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+pub(super) fn is_broken(copy: &Path) -> bool {
+    BROKEN.lock().unwrap_or_else(PoisonError::into_inner).iter().any(|b| b == copy)
+}
+
+/// What the pages say about this folder of a game if it is such a copy.
+pub(super) fn problem(game: GameId, folder: &Path) -> Option<String> {
+    is_broken(folder).then(|| tr!("page-broken-ask", game = tr!(&format!("page-game-{}", tag(game))).as_str()))
+}
+
+/// The graphics in a copy of Settlers IV.
+fn is_hd(folder: &Path) -> bool {
+    folder.ends_with(HD_PLACE.iter().collect::<PathBuf>())
 }
 
 fn told(game: GameId, files: &OddFiles) -> String {
@@ -81,13 +101,29 @@ impl Home {
         }
     }
 
-    /// These copies of ours are damaged, and no game is here to put them right.
+    /// The files are looked at once more: somebody has installed the game again.
+    pub(super) fn look_at_files_again(&mut self) {
+        self.genuine.folders.clear();
+        if !self.genuine.broken.is_empty() {
+            self.complete_copies();
+        }
+    }
+
+    /// These copies of ours are damaged, and no game is here to make them anew from.
     pub(super) fn copies_broken(&mut self, all: Vec<(GameId, PathBuf, Vec<PathBuf>)>) {
         self.genuine.to_tell.retain(|t| !t.1.copy);
         self.genuine.telling = false;
         self.genuine.broken = all.iter().map(|b| (b.0, b.1.clone())).collect();
         self.menu.world.odd = None;
-        for (game, folder, files) in all {
+        // (Widelands is free, and the graphics of the community are no game: the match is there without them)
+        let bad: Vec<PathBuf> = all.iter().filter(|b| b.0 != GameId::Wl && !is_hd(&b.1)).map(|b| b.1.clone()).collect();
+        let before = std::mem::replace(&mut *BROKEN.lock().unwrap_or_else(PoisonError::into_inner), bad.clone());
+        if before != bad {
+            self.menu.world.games = gather::games();
+        }
+        // (one that is not read holds nobody up)
+        let is_read = |game: GameId, place: &Path| files::folder(game).is_some_and(|f| place.starts_with(f));
+        for (game, folder, files) in all.into_iter().filter(|b| b.0 != GameId::Wl && is_read(b.0, &b.1)) {
             let (there, missing): (Vec<_>, Vec<_>) = files.into_iter().partition(|f| folder.join(f).is_file());
             let changed = there.iter().map(|f| (wusel_files::carry::slashes(f), String::new())).collect();
             let missing = missing.iter().map(|f| wusel_files::carry::slashes(f)).collect();
@@ -98,8 +134,7 @@ impl Home {
     fn tell_of(&mut self, game: GameId, folder: PathBuf, odd: genuine::Odd, copy: bool) {
         let changed = odd.changed.iter().map(|c| c.0.clone()).collect();
         let may_go_on = !copy && updater::VERSION.starts_with(GO_ON);
-        let edition = super::sources::edition(copies::look(game, folder.clone()).edition);
-        let files = OddFiles { tag: tag(game).into(), folder: folder.display().to_string(), changed, missing: odd.missing.clone(), lacks: odd.lacks(game), maps: odd.maps.clone(), may_go_on, copy, hd: copy && folder.ends_with(HD_PLACE.iter().collect::<PathBuf>()), edition };
+        let files = OddFiles { tag: tag(game).into(), folder: folder.display().to_string(), changed, missing: odd.missing.clone(), lacks: odd.lacks(game), maps: odd.maps.clone(), may_go_on, copy, hd: copy && is_hd(&folder) };
         if remembered::get(&told(game, &files)) == odd.sum().as_str() {
             return;
         }

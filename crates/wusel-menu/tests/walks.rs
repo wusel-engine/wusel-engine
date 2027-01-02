@@ -5893,10 +5893,17 @@ fn odd_files_are_told() {
     let mut d = told(&odd);
     // (a story has each `\` twice, and shows it once)
     assert!(d.reads("The Settlers III has been changed") && d.reads(r"In C:\\games\\III files") && d.reads("GameData/file5.xml and 2 more") && !d.reads("file6") && d.reads("Map/a.map") && d.reads("afresh once"));
-    d.click("answer:1");
+    // all of them for whoever wants to see them
+    d.click("show-all");
+    assert!(d.reads("GameData/file7.xml") && !d.reads("and 2 more"));
+    d.click("answer:2");
     assert_eq!((d.asked(|o| *o == Out::OddTold(true)), d.asked(|o| *o == Out::AskReport)), (1, 0));
     d.menu.tell_odd(&mut d.ui);
     assert!(!d.ui.is_open("message"), "once");
+    // the game has been installed afresh meanwhile
+    let mut d = told(&odd);
+    d.click("answer:1");
+    assert_eq!((d.asked(|o| *o == Out::Rescan), d.asked(|o| matches!(o, Out::OddTold(_)))), (1, 0));
     // another copy, or the same one again when it is whole
     let mut d = told(&odd);
     d.click("answer:0");
@@ -5907,7 +5914,7 @@ fn odd_files_are_told() {
     assert!(d.ui.is_open("message"), "nothing has been answered yet");
     // from 0.6 on there is no way round
     let mut d = told(&OddFiles { may_go_on: false, ..odd.clone() });
-    assert_eq!(d.at("answer:1"), None);
+    assert!(d.at("answer:1").is_some() && d.at("answer:2").is_none());
     // one that is only missing: nobody has changed anything, and they read what does not work without it
     let less = OddFiles { changed: Vec::new(), missing: vec!["GameData/less.xml".into()], lacks: vec!["smoke"], ..odd.clone() };
     let d = told(&less);
@@ -5915,20 +5922,55 @@ fn odd_files_are_told() {
     assert!(!d.reads("has been changed") && !d.reads("afresh once") && !d.reads("different from every edition"));
     let d = told(&OddFiles { changed: files(1), ..less });
     assert!(d.reads("has been changed") && d.reads("GameData/file0.xml") && d.reads("GameData/less.xml") && d.reads("smoke and moving parts"));
-    // a copy of ours that is damaged: the way out is to install the game once more
-    let mut d = told(&OddFiles { copy: true, edition: "GOG".into(), missing: vec!["GameData/less.xml".into()], maps: Vec::new(), ..odd.clone() });
-    assert!(d.reads("copy of The Settlers III") && d.reads("GameData/file5.xml and 2 more") && d.reads("GameData/less.xml") && d.reads("GOG") && !d.reads("every edition we know"));
+    // a copy of ours that is damaged: the way out is to install the game once more, and nobody plays all the same
+    let copy = OddFiles { copy: true, may_go_on: false, missing: vec!["GameData/less.xml".into()], maps: Vec::new(), ..odd.clone() };
+    let mut d = told(&copy);
+    assert!(d.reads("The original is missing") && d.reads("copy of The Settlers III") && d.reads("GameData/file5.xml and 2 more") && d.reads("GameData/less.xml") && d.reads("GOG") && !d.reads("every edition we know"));
+    assert_eq!(d.at("answer:2"), None);
+    d.click("answer:0");
+    assert_eq!((d.menu.page(), d.asked(|o| *o == Out::OddTold(false))), ("start", 1), "the other games are there");
+    let mut d = told(&copy);
     d.click("answer:1");
-    assert_eq!(d.asked(|o| matches!(o, Out::OddTold(_))), 1);
-    let d = told(&OddFiles { copy: true, ..odd.clone() });
-    assert!(d.reads("the same edition") && !d.reads("GOG"));
-    let d = told(&OddFiles { copy: true, hd: true, ..odd.clone() });
-    assert!(d.reads("HD patch") && !d.reads("same edition"));
+    assert_eq!((d.menu.page(), d.asked(|o| *o == Out::OddTold(false))), ("files", 1));
+    let mut d = told(&OddFiles { hd: true, ..copy });
+    assert!(d.reads("HD patch") && !d.reads("Ubisoft") && d.at("answer:1").is_none());
+    d.click("answer:0");
+    assert_eq!((d.menu.page(), d.asked(|o| *o == Out::OddTold(false))), ("start", 1));
     // only maps: nothing is wrong with the game
     let mut d = told(&OddFiles { changed: Vec::new(), ..odd });
     assert!(d.reads("Everything else works") && !d.reads("afresh once"));
     d.click("answer:0");
     assert_eq!((d.asked(|o| *o == Out::OddTold(false)), d.asked(|o| *o == Out::AskReport)), (1, 0));
+}
+
+/// A copy of ours is damaged and the game is not here: what can be done about it. The copy goes only after a question, and only
+/// if it is ours.
+#[test]
+fn the_original_is_missing() {
+    let desk_of = |made: bool| {
+        let mut w = sample::full();
+        let g = w.games.iter_mut().find(|g| g.tag == "s3").unwrap();
+        (g.folder, g.problem, g.broken, g.made) = (Some("/games/III".into()), Some("Install the game".into()), true, made);
+        let mut d = desk(w);
+        // (it opens with the game that something is wrong with)
+        d.show("files");
+        d
+    };
+    let mut d = desk_of(true);
+    assert!(d.reads("Install the game") && d.reads("original missing") && d.at("choose").is_some());
+    d.click("rescan");
+    assert_eq!(d.asked(|o| *o == Out::Rescan), 1);
+    d.click("drop-copy");
+    d.wait(0.4);
+    assert!(d.reads("Delete the copy of The Settlers III?") && d.reads("Savegames, settings and your own maps stay"));
+    d.click("answer:0");
+    let gone = |d: &Desk| d.asked(|o| *o == Out::Forget("own-copy:/games/III".into()));
+    assert_eq!(gone(&d), 0);
+    d.click("drop-copy");
+    d.wait(0.4);
+    d.click("answer:1");
+    assert_eq!(gone(&d), 1);
+    assert_eq!(desk_of(false).at("drop-copy"), None, "somebody has put it there");
 }
 
 /// A release that changes much: whoever has played before has to agree to begin with new settings, and nothing else is asked

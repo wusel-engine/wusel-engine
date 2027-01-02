@@ -528,6 +528,9 @@ pub struct Aside {
     pub parts: Vec<String>,
 }
 
+/// So begins what `Out::Forget` calls a copy of a game that the program has made; its folder follows.
+pub const OWN_COPY: &str = "own-copy:";
+
 /// What is odd about the files of a game.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OddFiles {
@@ -547,8 +550,6 @@ pub struct OddFiles {
     pub copy: bool,
     /// Of our copy, the graphics that the community has made.
     pub hd: bool,
-    /// `History Edition`; empty: nobody knows.
-    pub edition: String,
 }
 
 /// Where the files of a game are.
@@ -561,6 +562,10 @@ pub struct GameFiles {
     pub folder: Option<PathBuf>,
     /// Why it cannot be played although it is there, ready to read.
     pub problem: Option<String>,
+    /// It is our copy, and damaged, and the game that it could be made anew from is not here. (`problem` says so.)
+    pub broken: bool,
+    /// The program has made this folder, so it can delete it.
+    pub made: bool,
     /// The film it begins with is there and can be shown.
     pub intro: bool,
     /// So is its manual.

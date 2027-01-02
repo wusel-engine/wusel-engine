@@ -828,9 +828,8 @@ impl Menu {
         if then == Then::Read {
             return self.news_seen();
         }
-        if then == Then::Odd && answer == 0 {
-            self.at.files = format!("folder:{}", tag(GameId::S4));
-            return self.open(ui, "files");
+        if then == Then::Odd {
+            return self.odd_answered(ui, answer);
         }
         if then == Then::StartOver {
             return self.out(Out::StartOver);
@@ -840,17 +839,13 @@ impl Menu {
         }
         let typed = text.trim().to_string();
         match then {
-            Then::Client | Then::Nothing | Then::Away | Then::Cheats | Then::Solid | Then::Buy(..) | Then::Read | Then::StartOver | Then::Desktop => {}
+            Then::Client | Then::Nothing | Then::Away | Then::Cheats | Then::Solid | Then::Buy(..) | Then::Read | Then::StartOver | Then::Desktop | Then::Odd => {}
             Then::Shop(pages) => {
                 if let Some(page) = answer.checked_sub(1).and_then(|n| pages.get(n)) {
                     self.out(Out::Web(page.to_string()));
                 }
             }
             Then::Do(all) => all.into_iter().for_each(|o| self.out(o)),
-            Then::Odd => {
-                self.world.odd = None;
-                self.out(Out::OddTold(true));
-            }
             Then::OddMaps => self.out(Out::AskReport),
             Then::Wrong(text) => self.report_wrong(ui, &text),
             Then::Source(id) => self.show_source(ui, &id),
