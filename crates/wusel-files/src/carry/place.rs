@@ -82,7 +82,11 @@ impl Way {
     /// Gives the new folder its place. What was there before goes, but for what is the player's and what is [`ADDED`].
     fn finish(&self, copies: &Path, place: &Path) -> Result<()> {
         if origin(&self.new).is_some() {
-            if place.exists() {
+            if std::fs::symlink_metadata(place).is_ok() {
+                // (somebody has put something else there since it began: all of it stays where it is until that is gone)
+                if !is_free(place, true) {
+                    return Err(ErrorKind::AlreadyExists.into());
+                }
                 // (from an earlier time)
                 self.rescue(copies, place)?;
                 delete(&self.old)?;
@@ -93,7 +97,7 @@ impl Way {
             there().inspect_err(|_| _ = self.old.exists().then(|| crate::rename(&self.old, place)))?;
         }
         self.rescue(copies, place)?;
-        List::read(place).iter().for_each(|l| l.lock(place));
+        List::read(place).filter(|_| !is_link(place)).iter().for_each(|l| l.lock(place));
         _ = std::fs::remove_file(&self.word);
         // (where somebody still has one of its files open, the next start does it)
         _ = delete(&self.old);
@@ -101,17 +105,18 @@ impl Way {
     }
 
     /// What must not go with the old folder: the player's own files come to the same place in the new one, or into a folder of
-    /// their own if there is none.
+    /// their own if there is none. Nothing comes into a folder that is not ours, or through a link.
     fn rescue(&self, copies: &Path, place: &Path) -> Result<()> {
         if !self.old.exists() {
             return Ok(());
         }
-        let theirs = theirs(&self.old);
-        let to = if theirs.is_empty() || origin(place).is_some() { place.to_path_buf() } else { kept(copies, place) };
-        for file in &theirs {
+        let (is_ours, aside) = (is_free(place, true), kept(copies, place));
+        let to = if is_ours && origin(place).is_some() { place } else { &aside };
+        for file in &theirs(&self.old) {
             move_in(file, &to.join(file.strip_prefix(&self.old).unwrap_or(file)))?;
         }
-        added(&self.old).iter().try_for_each(|a| move_in(&self.old.join(a), &place.join(a)))
+        let to = if is_ours { place } else { &aside };
+        added(&self.old).iter().try_for_each(|a| move_in(&self.old.join(a), &to.join(a)))
     }
 }
 
@@ -484,6 +489,45 @@ mod tests {
                 is_new(&p, &format!("after step {step}"));
             }
         }
+    }
+
+    /// The program ends between the old folder and the new one, and somebody puts a game of their own there: it is not ours.
+    #[test]
+    fn somebody_else_was_faster() {
+        let p = Place::new("faster");
+        let (copies, place) = (p.copies(), p.old_copy());
+        p.plan("new").carry(&copies, "other", &copies.join("other"), &Watch::default()).unwrap();
+        let way = Way::new(&copies, "IV");
+        std::fs::create_dir_all(copies.join(UNFINISHED)).unwrap();
+        crate::rename(&copies.join("other"), &way.new).unwrap();
+        way.begin(&copies, &place).unwrap();
+        crate::rename(&place, &way.old).unwrap();
+        p.write("games/IV/Gfx/1", "theirs");
+        for _ in 0..2 {
+            tidy(&copies, &|_| false);
+            assert_eq!(p.read("games/IV/Gfx/1").as_deref(), Some("theirs"));
+            assert!(!place.join("Map").exists() && way.old.join("Map/mine").is_file() && way.new.join("Map/a").is_file());
+        }
+        // it goes on when that is gone
+        std::fs::remove_dir_all(&place).unwrap();
+        tidy(&copies, &|_| false);
+        is_new(&p, "later");
+    }
+
+    /// A copy was on its way out, and a folder of somebody else is in its place now.
+    #[test]
+    fn a_copy_that_was_going_from_under_another_folder() {
+        let p = Place::new("under");
+        let (copies, place) = (p.copies(), p.old_copy());
+        let way = Way::new(&copies, "gone-1-1");
+        std::fs::create_dir_all(copies.join(UNFINISHED)).unwrap();
+        way.begin(&copies, &place).unwrap();
+        crate::rename(&place, &way.old).unwrap();
+        p.write("games/IV/Gfx/1", "theirs");
+        tidy(&copies, &|_| false);
+        assert!(std::fs::read_dir(&place).unwrap().count() == 1 && p.read("games/IV/Gfx/1").as_deref() == Some("theirs"));
+        assert_eq!((p.read("games/IV (your files)/Map/mine").as_deref(), p.read("games/IV (your files)/Plugins/HDPatch/paks/1").as_deref()), (Some("mine"), Some("fine")));
+        assert!(!copies.join(UNFINISHED).exists());
     }
 
     #[test]
