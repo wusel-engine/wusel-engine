@@ -378,7 +378,7 @@ const TABLE: &[Line] = {
         (A(NormalSpeed), "", "NumpadMultiply", "", ""),
         (A(Chat), "Enter, NumpadEnter", "", "", ""),
         (A(TeamChat), "", "Shift+Enter", "", ""),
-        (A(Ping), "", "KeyJ", "", "PadNorth+PadSouth"),
+        (A(Ping), "", "KeyJ, IntlBackslash", "", "PadNorth+PadSouth"),
         (A(PingAttack), "", "Ctrl+KeyJ", "", "PadNorth+PadWest"),
         (A(PingDefend), "", "Shift+KeyJ", "", "PadNorth+PadEast"),
         (A(Draw), "", "Alt+KeyJ", "", ""),
@@ -563,6 +563,8 @@ pub struct Start {
     pub turn: bool,
     /// On the map, for allies.
     pub draw: bool,
+    /// Shows the allies a place, or opens the wheel with more signals while it is held.
+    pub signal: bool,
     /// Everything else, once: at once, or when it did not drag.
     pub other: Vec<Action>,
 }
@@ -752,6 +754,11 @@ impl Keys {
                 None if action == Action::Draw => start.draw = true,
                 None => start.other.push(action),
             }
+        }
+        // (a button that drags the map, too, gives the plain signal when it did not)
+        if !start.drag && start.other.contains(&Action::Ping) {
+            start.other.retain(|a| *a != Action::Ping);
+            start.signal = true;
         }
         start
     }

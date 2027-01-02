@@ -32,6 +32,8 @@ pub enum Action {
     Hand(MouseButton, bool, Mods),
     /// In a match: something that is done once.
     Do(action::Action),
+    /// In a match: what shows a place to the allies goes down, or up.
+    Signal(bool),
     /// In one of the contexts of [`Pad::before`].
     Before(Act),
     /// The view is pushed to the right and down (-1 to 1): that would be so many pixels of the screen, in so many
@@ -39,7 +41,7 @@ pub enum Action {
     Pan([f32; 2], f32, f32),
     /// In 3D it is turned to the right and further up for so many seconds.
     Turn([f32; 2], f32),
-    /// Where the left stick points while it chooses from the ring of orders ([`Pad::ringing`]).
+    /// Where the left stick points while it chooses from the ring of orders or from the wheel of signals ([`Pad::ringing`]).
     Stick(f32, f32),
     Escape,
     ToggleFullscreen,
@@ -179,6 +181,7 @@ impl Player {
                 A::DragMap if matches!(act.phase, Phase::Down | Phase::Up) => {
                     out.push(Action::Hand(MouseButton::Middle, down, Mods::default()));
                 }
+                A::Ping if matches!(act.phase, Phase::Down | Phase::Up) => out.push(Action::Signal(down)),
                 _ if !down => {}
                 A::ScrollUp | A::ScrollDown | A::ScrollLeft | A::ScrollRight => {}
                 A::TurnLeft | A::TurnRight | A::TiltUp | A::TiltDown => {}

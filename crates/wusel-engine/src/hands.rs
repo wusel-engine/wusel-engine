@@ -4,6 +4,7 @@
 use crate::keys::{Hand, Keys, Rules, Start, held};
 use crate::scene::Scene;
 use crate::scene::hand::{Mods, Pressed};
+use crate::signals::By;
 use crate::ui::zoom::Reach;
 use wusel_game::screen::News;
 use crate::{DEBUG_BUILDINGS, Running, debug_building, game_escape, home, options, outside, quick_load, quick_save, savegame, screenshot, session, toggle_fullscreen, ui_event};
@@ -204,7 +205,7 @@ pub(crate) fn key_down(r: &mut Running, el: &ActiveEventLoop, e: &KeyEvent) {
         return;
     }
     let actions = keys(r).pressed(&inputs, held, e.repeat);
-    let hand = |r: &mut Running, a: Action| keys(r).hand(a).is_some() || matches!(a, Action::DragMap | Action::TurnMap | Action::Draw);
+    let hand = |r: &mut Running, a: Action| keys(r).hand(a).is_some() || matches!(a, Action::DragMap | Action::TurnMap | Action::Draw | Action::Ping);
     let (hands, once): (Vec<Action>, Vec<Action>) = actions.into_iter().partition(|a| hand(r, *a));
     if !hands.is_empty() && let Some(input) = inputs.first() {
         let mut start = Start::default();
@@ -213,6 +214,7 @@ pub(crate) fn key_down(r: &mut Running, el: &ActiveEventLoop, e: &KeyEvent) {
                 Some((Hand::Select, _)) => start.select = true,
                 Some((Hand::Order, _)) => start.order = true,
                 None if a == Action::Draw => start.draw = true,
+                None if a == Action::Ping => start.signal = true,
                 None => (start.drag, start.turn) = (true, a == Action::TurnMap),
             }
         }
@@ -260,6 +262,9 @@ pub(crate) fn let_go(r: &mut Running) {
         if b.start.draw && let Some(sc) = r.scene.as_mut() {
             sc.draw_key(false);
         }
+        if b.start.signal && let Some(sc) = r.scene.as_mut() {
+            sc.drop_wheel();
+        }
         if let (Some(a), Some(sc)) = (b.looked(), r.scene.as_mut()) {
             sc.turn_shown(a);
         }
@@ -305,7 +310,7 @@ pub(crate) fn ring(r: &mut Running, down: bool, opens: bool) -> bool {
         }
         return rings;
     }
-    if !sc.close_ring(size) {
+    if !sc.close_wheel_of_finger() && !sc.close_ring(size) {
         return false;
     }
     // (a finger's button began as every other one does)
@@ -327,6 +332,9 @@ fn begin(r: &mut Running, el: &ActiveEventLoop, input: Input, start: Start, fixe
     }
     if start.draw && let Some(sc) = r.scene.as_mut() {
         sc.draw_key(true);
+    }
+    if start.signal && let Some(sc) = r.scene.as_mut() {
+        sc.signal_key(true, By::Key);
     }
     let select = start.select;
     r.begun.retain(|b| b.input != input);
@@ -386,6 +394,9 @@ fn end(r: &mut Running, el: &ActiveEventLoop, b: Begun, fixed: Option<Mods>) {
     }
     if b.start.draw && let Some(sc) = r.scene.as_mut() {
         sc.draw_key(false);
+    }
+    if b.start.signal && let Some(sc) = r.scene.as_mut() {
+        sc.signal_key(false, By::Key);
     }
     if b.start.select {
         release(r, select);

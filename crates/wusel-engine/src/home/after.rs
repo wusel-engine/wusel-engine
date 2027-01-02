@@ -21,6 +21,8 @@ pub struct After {
     /// How it has ended, and when that was seen.
     seen: Option<(bool, Instant)>,
     asked: bool,
+    /// They have been told that the match in the network goes on without them.
+    pub(super) cut: bool,
 }
 
 /// The match is over, or another one begins: how it ended and the choice over it go with it.
@@ -92,10 +94,10 @@ pub(super) fn look(r: &mut Running) {
     let now = verdict_here(r);
     match (now, r.after.seen) {
         (None, None) => return open_land(r, sees_by_cheat(r)),
-        (None, _) => r.after = After::default(),
+        (None, _) => r.after = After { cut: r.after.cut, ..After::default() },
         (Some(won), Some((before, _))) if won == before => {}
         (Some(won), _) => {
-            r.after = After { seen: Some((won, Instant::now())), asked: false };
+            r.after = After { seen: Some((won, Instant::now())), asked: false, cut: r.after.cut };
         }
     }
     window::follow(r);

@@ -198,6 +198,9 @@ pub(crate) struct Question {
 }
 
 pub(crate) fn question(session: &Session, saved: Saved) -> Question {
+    if session.shows_others() {
+        return Question { note: tr!("save-shows-others"), save: false };
+    }
     if !is_kept(session) {
         return Question::default();
     }
@@ -205,8 +208,36 @@ pub(crate) fn question(session: &Session, saved: Saved) -> Question {
         return Question { note: tr!("save-written"), save: false };
     }
     let lost = lost(session.live(), saved.by_hand);
-    // (one in a network goes on without them: whoever wants to keep it saves it before)
-    Question { note: in_words(lost, saved), save: lost.is_some() && !session.is_multiplayer() }
+    // (one in a network goes on without them: whoever wants to keep it saves it before. Where the
+    // network is gone nothing goes on, and that savegame is all that they have)
+    let ends = !session.is_multiplayer() || session.is_cut_off();
+    Question { note: in_words(lost, saved), save: lost.is_some() && ends }
+}
+
+/// Whoever leaves now loses nothing, and nobody else does: a replay can be watched again.
+pub(crate) fn is_free(session: &Session) -> bool {
+    session.is_replay() && !session.shows_others()
+}
+
+/// The question whether to leave can be read now, wherever that is.
+fn is_asked(r: &Running) -> bool {
+    let views = r.scene.iter().chain(r.views.iter().map(|v| &v.scene));
+    over::asks_to_leave(r) || views.into_iter().any(|sc| sc.ui.asks_to_leave())
+}
+
+/// Before each frame of a match: whoever was sent away from it is asked once, or they would sit
+/// before a match in which nothing happens any more.
+pub(super) fn look(r: &mut Running) {
+    if r.after.cut || !asks() || r.leaving.is_some() || is_asked(r) || after::has_ended(r) {
+        return;
+    }
+    let Some((session, _, saved)) = told(r) else { return };
+    let Some(reason) = session.sent_away() else { return };
+    let why = tr!("net-disconnected", reason = reason);
+    let q = question(session, saved);
+    let note = if q.note.is_empty() { why } else { format!("{why}\n\n{}", q.note) };
+    // (after whatever else is open)
+    r.after.cut = over::ask(r, Goal::Leave { closing: false, note, save: q.save });
 }
 
 /// Somebody wants to leave. False: nobody asks them, they can go.
@@ -217,17 +248,21 @@ pub(crate) fn ask(r: &mut Running) -> bool {
     if after::has_ended(r) {
         return after::ask(r);
     }
+    if told(r).is_none_or(|t| is_free(t.0)) {
+        return false;
+    }
     let Some(q) = told(r).map(|(s, _, saved)| question(s, saved)) else { return false };
     over::ask(r, Goal::Leave { closing: false, note: q.note, save: q.save });
     true
 }
 
-/// The window is about to close. True: they are asked. Whoever closes it once more means it.
+/// The window is about to close. True: they are asked. Whoever closes it once more means it, and so
+/// does whoever closes it instead of answering whether to leave.
 pub(crate) fn ask_closing(r: &mut Running) -> bool {
     if !asks() || r.leaving.is_some() || r.exiting.is_some() || after::has_ended(r) {
         return false;
     }
-    if r.over.as_ref().is_some_and(over::Over::is_closing) {
+    if r.over.as_ref().is_some_and(over::Over::is_closing) || is_asked(r) {
         keep(r);
         return false;
     }

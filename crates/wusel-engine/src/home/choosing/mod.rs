@@ -667,7 +667,11 @@ impl Choosing {
             (What::Undone, page::SAY) => s.writing = None,
             (What::Left, page::SAY) => s.draft = s.writing.take().unwrap_or_default(),
             (What::Done, page::SAY) => {
-                if let Some(text) = s.writing.take().filter(|t| !t.trim().is_empty()) {
+                let text = s.writing.take().filter(|t| !t.trim().is_empty());
+                if text.as_deref().is_some_and(|t| wusel_match::typed::whispered(t).is_some()) {
+                    let local = s.local;
+                    self.say_why(local, Note::Why(tr!("whisper-not-here")));
+                } else if let Some(text) = text {
                     // several people at one screen have one line to the others
                     let several = self.seats.len() > 1;
                     let who = setup.person(room.machine(), self.seats[seat].local).filter(|_| several);

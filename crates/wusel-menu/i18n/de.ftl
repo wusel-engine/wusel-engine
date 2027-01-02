@@ -2320,6 +2320,7 @@ page-typed-help = Diese Übersicht
 page-typed-ff = Aufgeben: Alles fällt, die Einheiten bleiben stehen
 page-typed-delete = Alles von dir weg, auch die Einheiten
 page-typed-p = Verbündeten die Stelle unter dem Mauszeiger zeigen
+page-typed-w = Flüstern: Nur wer genannt ist, liest die Zeile
 page-vote = { $name } möchte Cheats erlauben
 page-vote-help = Nur wenn alle zustimmen. Die Partie zählt dann für keine Rangliste und keinen Erfolg.
 page-vote-left = noch { $seconds } s

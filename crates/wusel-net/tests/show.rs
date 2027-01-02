@@ -467,6 +467,13 @@ fn people_see_where_others_look_and_point() {
     assert_eq!(host.lobby().show.as_ref().unwrap().points, [shown]);
     assert_eq!(a.session().show.as_ref().unwrap().points, [shown]);
     assert_eq!(b.session().show.as_ref().unwrap().points, [shown]);
+    // the newer signals cannot be written: the others see the plain one
+    a.session().show.as_mut().unwrap().point(Point { signal: Signal::Careful, ..point });
+    host.lobby().show.as_mut().unwrap().point(Point { who: Who::default(), signal: Signal::Back, at: [5, 6] });
+    play(&hub, &mut [&mut host, &mut a, &mut b], 40);
+    let mut last: Vec<_> = b.session().show.as_ref().unwrap().points[1..].iter().map(|p| (p.who.machine, p.signal)).collect();
+    last.sort_unstable_by_key(|p| p.0);
+    assert_eq!(last, [(0, Signal::Look), (1, Signal::Look)]);
     // who leaves is not to be seen any more
     hub.borrow_mut().drop_link(1, 2);
     play(&hub, &mut [&mut host, &mut b], 40);

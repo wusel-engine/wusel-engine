@@ -118,10 +118,6 @@ pub trait Timeline {
     }
     /// What can be pressed, side by side.
     fn buttons(&self) -> Vec<Control>;
-    /// A few things to do, below the end of the bar, while somebody has opened that.
-    fn menu(&self) -> Vec<Control> {
-        Vec::new()
-    }
     /// And below each other, while a list is open; what it is for, and which of it counts now.
     fn list(&self) -> Vec<Control>;
     fn title(&self) -> String;
@@ -448,7 +444,6 @@ struct Shown {
     steers: Result<(), String>,
     buttons: Vec<Row>,
     marks: Vec<(f32, [u8; 4])>,
-    menu: Vec<Row>,
     title: String,
     list: Vec<Row>,
     /// What somebody else has just done.
@@ -614,7 +609,7 @@ fn meant(bindings: &Bindings, c: Context, key: Key, ch: Option<char>, mods: Mods
 
 /// All there is to press.
 fn all_of(v: &dyn Timeline) -> Vec<Control> {
-    v.list().into_iter().chain(v.menu()).chain(v.buttons()).collect()
+    v.list().into_iter().chain(v.buttons()).collect()
 }
 
 impl Playback {
@@ -715,7 +710,6 @@ impl Playback {
     }
 
     /// All of it is there, not only a handle.
-    #[cfg(test)]
     pub fn is_shown(&self) -> bool {
         self.shown.as_ref().is_some_and(|s| s.open)
     }
@@ -881,7 +875,7 @@ impl Playback {
             return true;
         }
         if wanted == WHOM {
-            self.choose_whom(v);
+            self.chooses ^= true;
             return true;
         }
         if wanted == CLOSE {
@@ -904,14 +898,6 @@ impl Playback {
         let position = winit::dpi::PhysicalPosition::new(self.pointer.0.into(), self.pointer.1.into());
         self.input.devices.window_event(&WindowEvent::CursorMoved { device_id: winit::event::DeviceId::dummy(), position });
         true
-    }
-
-    /// Opens or closes the list of people to look at: only one thing is open below the bar.
-    fn choose_whom(&mut self, v: &mut dyn Timeline) {
-        self.chooses ^= true;
-        if self.chooses && !v.menu().is_empty() {
-            v.press(Control::Cheats);
-        }
     }
 
     /// Out of the way until somebody wants it again.
@@ -966,7 +952,7 @@ impl Playback {
                     v.open();
                     (self.used, self.away, self.dismissed) = (self.clock, None, false);
                 }
-                What::Press if e.id == WHOM => self.choose_whom(v),
+                What::Press if e.id == WHOM => self.chooses ^= true,
                 What::Press if e.id == CLOSE => self.put_away(v),
                 What::Slide(to) if e.id == TIME => self.goal = Some((to, self.clock)),
                 What::Back => self.close(v),
@@ -1014,7 +1000,7 @@ impl Playback {
     /// The time on the line where the mouse is.
     fn hover(&self, v: &dyn Timeline, length: u64) -> Option<(String, u16)> {
         let line = self.ui.rect(TIME)?;
-        let usable = !v.is_live() && v.bound().is_none() && !self.ui.screen().touch && self.focus.is_none() && !self.chooses && v.menu().is_empty();
+        let usable = !v.is_live() && v.bound().is_none() && !self.ui.screen().touch && self.focus.is_none() && !self.chooses;
         let (x, y) = self.pointer;
         let inside = line.contains(x, y) && !self.pressed;
         let edge = 19.0 * self.ui.screen().unit();
@@ -1037,11 +1023,10 @@ impl Playback {
         let at = self.goal.map_or(at, |(to, _)| to as u64);
         let (list, news) = (v.list(), v.news());
         let touch = self.ui.screen().touch;
-        let menu = v.menu();
         let place = self.place();
         let hover = self.hover(v, length);
         let always = v.always() && !self.dismissed;
-        let stays = always || self.chooses || v.stays() || !list.is_empty() || !menu.is_empty() || !news.is_empty() || self.focus.is_some() || self.goal.is_some();
+        let stays = always || self.chooses || v.stays() || !list.is_empty() || !news.is_empty() || self.focus.is_some() || self.goal.is_some();
         if self.has_pointer() || !self.fingers.is_empty() || self.is_near() || stays {
             self.used = self.clock;
         }
@@ -1080,7 +1065,6 @@ impl Playback {
             steers: v.bound().map_or(Ok(()), Err),
             buttons: v.buttons().into_iter().filter(|_| open).map(row).collect(),
             marks: if open { v.marks() } else { Vec::new() },
-            menu: menu.into_iter().filter(|_| open).map(row).collect(),
             title: if list.is_empty() || !open { String::new() } else { v.title() },
             list: list.into_iter().filter(|_| open).map(row).collect(),
             news,
@@ -1249,9 +1233,6 @@ fn page_of(now: &Shown) -> Page {
     }
     let close = Item { help: tr!("bar-close").as_str().into(), ..Item::new(CLOSE, "") };
     page = page.with("close", Body::Items(Items::new("close", vec![close])));
-    if !now.menu.is_empty() {
-        page = page.with("menu", Body::Items(Items::new("menu", now.menu.iter().map(|r| Item { sign: None, note: "".into(), ..item(r, now.stands) }).collect())));
-    }
     if let Some(whom) = whom(now, &whose) {
         page = page.with("seen", whom);
         if now.chooses && whose.len() > 1 {

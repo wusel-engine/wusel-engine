@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The graphics a match can be shown with, and what they are called: for the choice of them ([`crate::look_choice`])
-//! and for the keys that go on to the next ones. (What is shown, and until when, is kept in [`crate::options`].)
+//! and the parts of which a player can mix their own. (What is shown, and until when, is kept in [`crate::options`].)
 
 use crate::fade::Who;
 use crate::home::into_3d;
@@ -65,6 +65,57 @@ pub enum Look {
     Solid,
     /// Settlers IV, with the HD graphics or without them.
     Fine(bool),
+    /// Flat, and each part as the player wants it.
+    Mixed(Mixture),
+}
+
+/// The options for the parts and their values. (Empty names at the end.)
+pub type Mixture = [(&'static str, i32); PARTS];
+const PARTS: usize = 5;
+
+/// Something that can be shown in several ways, whatever the rest is shown with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Part {
+    /// Its option.
+    key: &'static str,
+    pub title: String,
+    /// What it can be, with the names of that.
+    pub values: Vec<(i32, String)>,
+    /// What it is in the player's own choice: its place among them.
+    own: usize,
+}
+
+impl Part {
+    fn new(kind: Pictures, key: &'static str, title: String, values: Vec<(i32, String)>) -> Part {
+        let chosen = options::others(kind, key);
+        let own = values.iter().position(|v| v.0 == chosen).unwrap_or(0);
+        Part { key, title, values, own }
+    }
+
+    #[cfg(test)]
+    pub fn sample(key: &'static str, values: &[i32]) -> Part {
+        Part { key, title: String::new(), values: values.iter().map(|v| (*v, String::new())).collect(), own: 0 }
+    }
+
+    /// What it is when everything is shown like this: its place among them.
+    pub fn within(&self, look: Look) -> usize {
+        let at = |value: i32| self.values.iter().position(|v| v.0 == value);
+        match look {
+            Look::Land(Shown::Originals) | Look::Fine(false) => at(0).unwrap_or(self.own),
+            Look::Land(Shown::Game(value)) => at(value).unwrap_or(0),
+            Look::Land(Shown::Others) | Look::Fine(true) | Look::Solid => self.own,
+            Look::Mixed(all) => all.iter().find(|p| p.0 == self.key).and_then(|p| at(p.1)).unwrap_or(self.own),
+        }
+    }
+}
+
+/// These parts, each with the value at its place.
+pub fn mix(parts: &[Part], at: &[usize]) -> Look {
+    let mut all: Mixture = [("", 0); PARTS];
+    for (to, (part, at)) in all.iter_mut().zip(parts.iter().zip(at)) {
+        *to = (part.key, part.values.get(*at).map_or(0, |v| v.0));
+    }
+    Look::Mixed(all)
 }
 
 /// Everything a match can be shown with here, and what it is shown with now.
@@ -73,21 +124,25 @@ pub struct Looks {
     /// With their names.
     pub all: Vec<(Look, String)>,
     pub now: usize,
-    /// 3D is switched on, and everything for it is here: nobody has to be asked.
-    pub ready: bool,
     /// If there is only one: what others would need.
     pub alone: Option<String>,
+    /// What can be mixed.
+    pub parts: Vec<Part>,
 }
 
 impl Looks {
-    /// The one after this one, and after the last the first. What still has to be loaded or switched on is passed over.
-    pub fn after(&self, from: usize) -> Option<usize> {
+    /// What comes after what it is shown with now, and after the last the first: where there is no window to
+    /// choose in. `ready`: nothing is missing for 3D.
+    pub fn after(&self, ready: bool) -> Option<Look> {
         let n = self.all.len();
-        (1..n).map(|by| (from + by) % n).find(|&at| self.all[at].0 != Look::Solid || self.ready)
+        (1..n).map(|by| self.all[(self.now + by) % n].0).find(|l| *l != Look::Solid || ready)
     }
 
-    pub fn name(&self, look: Look) -> &str {
-        self.all.iter().find(|l| l.0 == look).map_or("", |l| &l.1)
+    pub fn name(&self, look: Look) -> String {
+        match look {
+            Look::Mixed(_) => tr!("look-mixed"),
+            _ => self.all.iter().find(|l| l.0 == look).map_or_else(String::new, |l| l.1.clone()),
+        }
     }
 }
 
@@ -129,7 +184,13 @@ pub fn of_match(m: &Match) -> Option<Looks> {
         };
     }
     let alone = (all.len() < 2).then(|| tr!(needs));
-    Some(Looks { all, now, ready, alone })
+    let titles = [tr!("look-part-buildings"), tr!("look-part-settlers"), tr!("look-part-goods"), tr!("look-part-nature"), tr!("look-part-ground")];
+    let values = || -> Vec<(i32, String)> { [(0, own_name(&games))].into_iter().chain(there.iter().map(|v| (*v, name(*v)))).collect() };
+    let mut parts: Vec<Part> = options::lands(game).into_iter().zip(titles).map(|(key, title)| Part::new(Pictures::Lands, key, title, values())).collect();
+    if there.is_empty() {
+        parts.clear();
+    }
+    Some(Looks { all, now, alone, parts })
 }
 
 /// There is something else to show in a match of Settlers IV, and nothing is missing for it.
@@ -157,7 +218,23 @@ pub fn of_four(games: &[GameId]) -> Option<Looks> {
         all.push((Look::Solid, tr!("look-3d")));
     }
     let alone = (all.len() < 2).then(|| tr!("look-needs-files"));
-    Some(Looks { all, now, ready, alone })
+    Some(Looks { all, now, alone, parts: if may && fine { parts_of_four() } else { Vec::new() } })
+}
+
+/// What can be mixed in Settlers IV with the HD graphics.
+fn parts_of_four() -> Vec<Part> {
+    let part = |key, title| {
+        // (pictures of half the size stay what whoever has chosen them gets)
+        let fine = Some(options::others(Pictures::Fine, key)).filter(|v| *v != 0).unwrap_or_else(|| options::best(key));
+        Part::new(Pictures::Fine, key, title, vec![(0, tr!("opt-original")), (fine, "HD".into())])
+    };
+    let sharp = vec![(3, tr!("look-sharp-normal")), (4, tr!("look-sharp-strong"))];
+    let strong = matches!(options::value("sharpen"), 2 | 4);
+    vec![
+        part("hd_graphics", tr!("look-part-pictures")),
+        part("hd_ground", tr!("look-part-ground")),
+        Part { key: "sharpen", title: tr!("opt-sharpen"), values: sharp, own: usize::from(strong) },
+    ]
 }
 
 /// The match is shown with these from now on.
@@ -169,6 +246,12 @@ pub fn show(look: Look) {
         Look::Fine(on) => {
             let shown = if on { Shown::Others } else { Shown::Originals };
             options::show_pictures([(Pictures::Solid, Shown::Originals), (Pictures::Fine, shown)]);
+        }
+        // (from now on that is what the player has chosen)
+        Look::Mixed(all) => {
+            options::show_pictures([(Pictures::Solid, Shown::Originals)]);
+            let all: Vec<(&str, i32)> = all.into_iter().filter(|p| !p.0.is_empty()).collect();
+            options::choose_all(&all);
         }
     }
 }
@@ -202,17 +285,21 @@ mod tests {
         assert_eq!([as_guests(S2, &[S3]), as_guests(S1, &[S2]), as_guests(Wl, &[S1]), as_guests(S2, &[S4])], [None; 4]);
         assert_eq!([as_guests(S4, &[S4]), as_guests(S3, &[S3, S4])], [None; 2]);
     }
+
+    /// Whoever marks a whole game sees its parts change along, and can go on from there with one of them.
     #[test]
-    fn the_key_goes_round_and_passes_over_what_is_not_ready() {
-        let land = |v| Look::Land(if v == 0 { Shown::Originals } else { Shown::Game(v) });
-        let all = [land(0), Look::Solid, land(2), land(1)];
-        let from = |at: usize, solid: bool| Looks { all: all.map(|l| (l, String::new())).into(), now: 0, ready: solid, alone: None }.after(at);
-        assert_eq!([0, 1, 2, 3].map(|n| from(n, true)), [Some(1), Some(2), Some(3), Some(0)]);
-        assert_eq!([from(0, false), from(3, false)], [Some(2), Some(0)]);
-        // nothing else is there, or nothing that is ready
-        let one = Looks { all: vec![(land(0), String::new())], ..Looks::default() };
-        let two = Looks { all: vec![(land(0), String::new()), (Look::Solid, String::new())], ..Looks::default() };
-        let ready = Looks { ready: true, ..two.clone() };
-        assert_eq!([one.after(0), two.after(0), ready.after(0)], [None, None, Some(1)]);
+    fn parts_follow_the_whole_and_can_differ() {
+        let part = |key, own| Part { key, title: String::new(), values: vec![(0, String::new()), (2, String::new()), (1, String::new())], own };
+        let parts = [part("look_goods", 0), part("look_ground", 1)];
+        let within = |look| parts.clone().map(|p| p.within(look));
+        assert_eq!(within(Look::Land(Shown::Originals)), [0, 0]);
+        assert_eq!(within(Look::Land(Shown::Game(1))), [2, 2]);
+        assert_eq!([within(Look::Land(Shown::Others)), within(Look::Solid)], [[0, 1]; 2]);
+        let mixed = mix(&parts, &[2, 1]);
+        assert_eq!(mixed, Look::Mixed([("look_goods", 1), ("look_ground", 2), ("", 0), ("", 0), ("", 0)]));
+        assert_eq!(within(mixed), [2, 1]);
+        // there is no sharpness of the original: what the player has chosen stays
+        let sharp = Part { key: "sharpen", title: String::new(), values: vec![(3, String::new()), (4, String::new())], own: 1 };
+        assert_eq!([sharp.within(Look::Fine(false)), sharp.within(Look::Fine(true))], [1, 1]);
     }
 }

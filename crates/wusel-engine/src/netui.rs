@@ -63,6 +63,10 @@ pub fn audience(to: &Hearers) -> crate::ui::news::Audience {
     }
 }
 
+fn across(to: &Hearers, allies: bool) -> Hearers {
+    if *to == Hearers::All && allies { Hearers::Allies } else { Hearers::All }
+}
+
 impl NetUi {
     /// Keyboard in game: a line that is typed. Returns true if the key was used here.
     pub fn key(&mut self, session: &mut Session, key: PhysicalKey, text: Option<&str>) -> bool {
@@ -78,7 +82,7 @@ impl NetUi {
                         (self.refused, self.input) = (Some(why), Some(line));
                     }
                 }
-                PhysicalKey::Code(KeyCode::Tab) => self.next_hearers(session),
+                PhysicalKey::Code(KeyCode::Tab) => self.other_hearers(session),
                 PhysicalKey::Code(KeyCode::Escape) => self.input = None,
                 PhysicalKey::Code(KeyCode::Backspace) => {
                     line.pop();
@@ -111,6 +115,13 @@ impl NetUi {
         if self.input.is_some() && session.is_multiplayer() {
             self.to = Hearers::Allies;
         }
+    }
+
+    /// For everybody or for the allies, if there are any: a key that goes to and fro. (Single ones are named in the line,
+    /// or chosen in front of it.)
+    fn other_hearers(&mut self, session: &Session) {
+        let allies = session.hearers(session.player()).contains(&Hearers::Allies);
+        self.to = across(&self.to, allies);
     }
 
     /// The lines are for the next ones of those one can write to.
@@ -266,6 +277,27 @@ mod tests {
         assert_eq!(net.shown_of(3), [2]);
         net.input = Some(String::new());
         assert_eq!(net.shown_of(3), [0, 1, 2]);
+    }
+
+    /// One press too many must not choose a single person whom nobody meant.
+    #[test]
+    fn tab_goes_to_and_fro() {
+        assert_eq!(across(&Hearers::All, true), Hearers::Allies);
+        assert_eq!(across(&Hearers::Allies, true), Hearers::All);
+        assert_eq!(across(&Hearers::One(3), true), Hearers::All);
+        assert_eq!(across(&Hearers::All, false), Hearers::All);
+    }
+
+    /// What was meant for one must not be read by all, also where it can reach nobody.
+    #[test]
+    fn a_whisper_never_becomes_a_line_for_all() {
+        let mut session = crate::among::placeholder().unwrap();
+        let mut net = NetUi { input: Some("/w Clara our secret".into()), ..NetUi::default() };
+        assert!(net.key(&mut session, PhysicalKey::Code(KeyCode::Enter), None));
+        assert!(session.chat().is_empty() && net.refused.is_some());
+        assert_eq!(net.input.as_deref(), Some("/w Clara our secret"), "it can be put right");
+        session.say("!w Clara our secret");
+        assert!(session.chat().is_empty());
     }
 
     /// Enter sends what is written and closes the line, as in the original; Esc only closes it.

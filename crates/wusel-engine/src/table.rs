@@ -1645,8 +1645,8 @@ impl Play {
             return;
         }
         let Some(player) = player.filter(|_| self.looked.is_none()) else { return };
-        if let Some(order) = self.signals.give(player, signal, at) {
-            self.session.command(player, order);
+        if let Some(orders) = self.signals.give(player, signal, at) {
+            self.session.signal(player, orders);
         }
     }
 

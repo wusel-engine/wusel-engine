@@ -168,7 +168,7 @@ impl Word {
             Hidden => ["Not to be seen in this match", "In dieser Partie nicht einsehbar", "Caché dans cette partie"],
             Thoughts => ["Computer players", "Computerspieler", "Joueurs ordinateur"],
             NoThoughts => ["No computer player is calculated here.", "Hier wird kein Computerspieler berechnet.", "Aucun joueur ordinateur n'est calculé ici."],
-            OtherPictures => ["Other graphics, and back", "Andere Grafik und zurück", "Autres graphismes et retour"],
+            OtherPictures => ["Choose the graphics", "Grafik wählen", "Choisir les graphismes"],
             Settings => ["Settings", "Einstellungen", "Paramètres"],
             Chains => ["Production chains", "Warenketten", "Chaînes de production"],
             ChainsShort => ["Production", "Warenketten", "Production"],
