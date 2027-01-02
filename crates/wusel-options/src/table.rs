@@ -121,6 +121,21 @@ pub const DECIDED: &[(Game, &[(&str, i32)])] = &[(
     ],
 )];
 
+/// What the presets of the releases before [`DECIDED`] said where it was something else: Vanilla, Original, Wusel. Their
+/// matches are compared with it, and what none of them had tells which ones these are.
+pub(crate) const WAS: &[(Game, &[(&str, [i32; 3])])] = &[(
+    S4,
+    &[
+        ("archers_alike", [0; 3]),
+        ("quarter_strength", [0; 3]),
+        ("converted_beside", [0; 3]),
+        ("lasting_ground", [0; 3]),
+        ("level_first", [0; 3]),
+        ("dark_tribe", [0, 0, 1]),
+        ("stone_mine", [0, 0, 1]),
+    ],
+)];
+
 /// An option that goes with a value of another one in every new match of a game: what is carried for trade comes before the
 /// workshops where transport is balanced.
 pub(crate) const WITH: &[(Game, &str, (&str, i32))] = &[(S4, "trade_first", ("transport_order", 1))];

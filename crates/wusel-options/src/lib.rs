@@ -55,7 +55,7 @@ pub mod text;
 pub use preset::{BUILTIN, DEFAULT, Difference, FIRST, Preset, ORIGINALS, RECOMMENDED, VANILLA, VANILLA_PLUS, base_of, by_name, clean_name, former, is_built_in, originals, working, working_id};
 pub use mark::{Mark, clean_group, in_order, short_list};
 pub use store::Store;
-use table::{ROWS, WITH};
+use table::{ROWS, WAS, WITH};
 pub use table::{APART, BECAME, BESIDE, DECIDED, EXPERIMENTAL, GENERAL, GROUPS, Group, MATCH, OPTIONS, QUIET, SCREEN, SETTLED, SOUGHT, SOUND, STEERING, TOGETHER, TOPICS, WAITING, of_game, shared};
 pub use text::Report;
 pub use wusel_stats::{Changes, Stat, Unit};
@@ -354,27 +354,34 @@ pub fn is_sought(key: &str, game: Game) -> bool {
     SOUGHT.iter().any(|s| s.0 == game && s.1.contains(&key))
 }
 
-/// A match as it begins today: the rules that are decided are as they were decided, as far as it has them. One of an older
-/// release is not, or only by chance.
-fn is_as_decided(rules: &[(String, i32)], game: Game) -> bool {
-    let mut all = decided_rules(game).iter().filter(|d| !BESIDE.contains(&d.0)).filter_map(|d| Some((d.1, rules.iter().find(|r| r.0 == d.0)?.1))).peekable();
-    all.peek().is_some() && all.all(|(decided, v)| decided == v)
+/// A match of a release that knows what is decided: it has one of the rules that came with it ([`WAS`]). The others say
+/// nothing: in a mission nobody has agreed on anything, and it is as new.
+fn is_of_today(rules: &[(String, i32)], game: Game) -> bool {
+    rules.iter().any(|r| r.1 != 0 && was(&r.0, game) == Some([0; 3]))
+}
+
+/// What the presets of the releases before said ([`WAS`]); `None`: the same as now.
+fn was(key: &str, game: Game) -> Option<[i32; 3]> {
+    WAS.iter().find(|w| w.0 == game).and_then(|w| w.1.iter().find(|w| w.0 == key)).map(|w| w.1)
 }
 
 /// The built-in preset that these rules of a match are most like, Wusel before the others, and how many
 /// of them are different. What is only [`BESIDE`] them says nothing about it.
 pub fn most_like(rules: &[(String, i32)], game: Game) -> (usize, usize) {
     // (an older match is compared with what the presets said then)
-    let today = is_as_decided(rules, game);
+    let today = is_of_today(rules, game);
     let differs = |(key, v): &(String, i32), base: usize| {
         let Some(o) = find(key).filter(|o| o.scope == Scope::Rule && o.fits(&[game]) && !BESIDE.contains(&o.key)) else { return false };
         let means = |v: i32| match o.kind {
             Kind::Amount(a) if v == 0 => a.original,
             _ => o.in_games(v, &[game]),
         };
-        let usual = || decided(o.key, game, base, |k| find(k).map_or(0, |o| o.presets[base])).filter(|_| today);
+        let usual = match today {
+            true => decided(o.key, game, base, |k| find(k).map_or(0, |o| o.presets[base])),
+            false => was(o.key, game).map(|w| w[base]),
+        };
         // (what is still being tried out is not there unless somebody asks for it)
-        means(*v) != means(usual().unwrap_or(o.presets[base])) && !(*v == 0 && EXPERIMENTAL.contains(&o.key))
+        means(*v) != means(usual.unwrap_or(o.presets[base])) && !(*v == 0 && EXPERIMENTAL.contains(&o.key))
     };
     let odd = |base: usize| (base, rules.iter().filter(|r| differs(r, base)).count());
     [RECOMMENDED, VANILLA_PLUS, VANILLA].map(odd).into_iter().min_by_key(|x| x.1).unwrap_or((RECOMMENDED, 0))

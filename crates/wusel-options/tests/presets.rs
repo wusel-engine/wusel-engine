@@ -379,9 +379,32 @@ fn what_an_own_preset_says_about_it() {
 /// A match of an older release, as its savegame has it, is still called by the preset it began with.
 #[test]
 fn older_matches_are_like_their_preset() {
-    for base in [1, RECOMMENDED] {
-        let rules: Vec<(String, i32)> = OPTIONS.iter().filter(|o| o.in_presets() && o.scope == Scope::Rule && o.fits(&[Game::S4])).map(|o| (o.key.to_string(), o.in_games(o.presets[base], &[Game::S4]))).collect();
+    // (what no release had yet, and what only Wusel had)
+    let (new, other) = (["archers_alike", "quarter_strength", "converted_beside", "lasting_ground", "level_first"], ["dark_tribe", "stone_mine"]);
+    for base in [0, 1, RECOMMENDED] {
+        let then = |key: &str, v: i32| match key {
+            _ if new.contains(&key) => 0,
+            _ if other.contains(&key) => (base == RECOMMENDED).into(),
+            _ => v,
+        };
+        let all = OPTIONS.iter().filter(|o| o.in_presets() && o.scope == Scope::Rule && o.fits(&[Game::S4]));
+        let rules: Vec<(String, i32)> = all.map(|o| (o.key.to_string(), then(o.key, o.in_games(o.presets[base], &[Game::S4])))).collect();
         assert_eq!(most_like(&rules, Game::S4), (base, 0));
+    }
+}
+
+/// In a mission nobody has agreed on anything, and its computer players are those of the original. It is still called by its
+/// preset: the table of its soldiers depends on it, also after a savegame.
+#[test]
+fn missions_are_like_their_preset() {
+    let not_there = [
+        "sturdy_computers", "computer_towers", "computer_provoked", "quarter_strength", "peaceful", "peace_time", "peace_axis", "all_mines", "endless_fish", "ground_stays",
+        "allied_ferries", "leader_for_all", "paths_planted", "statistics_of_others", "giving_up", "beaten_rest", "trades_at_once", "goods_early",
+    ];
+    for base in 0..BUILTIN.len() {
+        let mut rules = Preset::builtin(base).rules(&[Game::S4]);
+        rules.iter_mut().filter(|r| not_there.contains(&&*r.0)).for_each(|r| r.1 = 0);
+        assert_eq!(most_like(&rules, Game::S4).0, base);
     }
 }
 
