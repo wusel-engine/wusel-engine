@@ -392,11 +392,12 @@ def backpackstands(w):
 PILED = {"gold-bar-piled": ingot, "sheep-piled": sheepstands, "goat-piled": goatstands, "goose-piled": goosestands, "sunflowers-piled": sunflowersstand, "backpack-catapult-piled": backpackstands}
 
 
-def main():
+def write(things):
+    """Each of `things` as `wares/<name>.glb`; its dice follow from its place in the list."""
     folder, *wanted = sys.argv[sys.argv.index("--") + 1:]
     # (they are small: a quarter of the picture does)
     pictures = {"grain": glb.png(glb.half(glb.half(grain()))), "dress": glb.png(dress())}
-    for number, (name, build) in enumerate([*WARES.items(), *PILED.items()]):
+    for number, (name, build) in enumerate(things.items()):
         if wanted and name not in wanted:
             continue
         w = Work(0.55, number + 1)
@@ -412,4 +413,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    write(WARES | PILED)

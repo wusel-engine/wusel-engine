@@ -529,6 +529,9 @@ ORANGE = ((44, 22, 8), (152, 98, 48), (244, 190, 118))
 RED = ((50, 22, 8), (166, 92, 46), (246, 176, 112))
 GREY = ((48, 36, 24), (138, 112, 80), (222, 200, 160))
 DARK = ((38, 26, 14), (112, 82, 46), (190, 156, 104))
+IRONWOOD = ((58, 14, 12), (150, 52, 40), (232, 130, 100))
+MILKY = ((74, 66, 54), (176, 164, 140), (244, 236, 214))
+LIGHT = ((104, 92, 62), (206, 190, 148), (255, 246, 214))
 ROSE = ((52, 26, 24), (142, 84, 74), (214, 156, 140))
 
 # Of a leaf: in the shade, as it is, in the light
@@ -680,6 +683,27 @@ def willow(r):
     high = r.uniform(10.8, 12.0)
     crown = Crown(r, high * 0.57, high * 0.42, high * 0.4, 0.22, 1.0)
     return broadleaf(r, high, high * 0.24, crown, 15, 1.7, 0.5, (0.1, 1.1), -0.1, 0.6, 6, 6, 0.3).rooted(0.9, 7)
+
+
+def ironwood(r):
+    """A flat broad crown on a strong trunk."""
+    high = r.uniform(8.4, 9.4)
+    crown = Crown(r, high * 0.72, high * 0.5, high * 0.25, 0.16, 0.6)
+    return broadleaf(r, high, high * 0.46, crown, 13, 1.35, 0.42, (0.1, 0.9), 0.05, 0.5, 6, 5).rooted(1.0, 8, 9.0)
+
+
+def rubber(r):
+    """Tall and narrow, bare up to its middle."""
+    high = r.uniform(10.0, 11.2)
+    crown = Crown(r, high * 0.72, high * 0.22, high * 0.27, 0.16, 0.85)
+    return broadleaf(r, high, high * 0.5, crown, 13, 1.35, 0.25, (0.5, 1.2), 0.0, 0.25, 5, 5).rooted(0.5, 5)
+
+
+def balsa(r):
+    """A smooth straight trunk with few large leaves."""
+    high = r.uniform(8.2, 9.2)
+    crown = Crown(r, high * 0.7, high * 0.33, high * 0.27, 0.2, 0.75)
+    return broadleaf(r, high, high * 0.45, crown, 9, 1.9, 0.33, (0.2, 1.1), 0.05, 0.3, 4, 4).rooted(0.6, 5)
 
 
 def cypress(r):
@@ -1201,6 +1225,10 @@ def species():
     yield leafy("drybush", 25, lambda r, i: twig(r, of("dry"), 150, 4, 2, full=0.6), dry, "bark_brown_02", DARK)
     yield leafy("darktree", 26, lambda r, i: straps(r, [(150, 160, 62), (120, 134, 52), (176, 178, 84)]), haunted, "bark_brown_02", RUST, dark=0.75)
     yield leafy("violettree", 27, lambda r, i: straps(r, [(176, 186, 40), (140, 156, 36), (202, 206, 70)]), haunted, "bark_brown_02", PLUM, dark=0.75)
+    # Those that Widelands' Amazons plant: with red wood and a broad crown; narrow, with bark that is cut for its milk; light ones
+    yield leafy("ironwood", 31, lambda r, i: twig(r, of("blue", "green", "blue"), 116, 7, 4, extra=blossoms(7, 22, [(250, 236, 214)])), ironwood, "bark_brown_02", IRONWOOD)
+    yield leafy("rubber", 32, lambda r, i: twig(r, of("lance2", "lance2", "green"), 156, 6, 4, wide=1.25), rubber, "bark_platanus", MILKY)
+    yield leafy("balsa", 33, lambda r, i: twig(r, of("large3", "pale", "large3"), 150, 5, 4), balsa, "bark_platanus", LIGHT)
     yield "darkfir", lambda: fir(28, BLACK, dark=(0.03, 0.1, 0.11), light_=(0.1, 0.24, 0.22), extra=fruits(4, 44, (244, 120, 66)))
     yield "darkpalm", palm(29, (3.6, 4.1), 9, 1.7, 0.4, lambda r, i: broad(r, OLIVE), 0.2, 0.7)
     yield "fir", fir
