@@ -176,7 +176,7 @@ impl Plan {
         let mut plan = Plan { parts, layout, cells, starts: Vec::new() };
         let of_each = usize::from(key.players) / plan.parts.ways.len();
         let begin = plan.begin(of_each.max(1), chance);
-        plan.land(chance);
+        plan.land(&begin, chance);
         plan.mountains(&begin, chance);
         plan.rest(&begin, chance);
         plan.edges();
@@ -235,10 +235,42 @@ impl Plan {
         self.cells.iter().filter(|c| self.layout.get(**c) == kind).count() as i32
     }
 
-    /// Four cells at once, as in the original.
-    fn land(&mut self, chance: &mut Chance) {
-        let most = self.cells.len() as i32 * self.layout.land / 100 - self.count(START);
+    /// Who begins in the same part begins on the same land: one of them alone on a small island would
+    /// not have the same as the others. Gives the number of new cells.
+    fn bridges(&mut self, begin: &[Cell]) -> i32 {
+        let Some((first, others)) = begin.split_first() else { return 0 };
         let mut made = 0;
+        for other in others {
+            // each cell with the one before it, those near the first start first
+            let mut found: Vec<(Cell, Option<usize>)> = four(*first).into_iter().filter(|c| self.cells.contains(c)).map(|c| (c, None)).collect();
+            let mut next = 0;
+            while let Some(&(c, before)) = found.get(next) {
+                if four(*other).contains(&c) {
+                    let mut way = before;
+                    while let Some((c, before)) = way.map(|at| found[at]) {
+                        if self.layout.get(c) == SEA {
+                            self.layout.set(c, LAND);
+                            made += 1;
+                        }
+                        way = before;
+                    }
+                    break;
+                }
+                for c in [(1, 0), (0, 1), (-1, 0), (0, -1)].map(|d| (c.0 + d.0, c.1 + d.1)) {
+                    if self.cells.contains(&c) && !found.iter().any(|f| f.0 == c) {
+                        found.push((c, Some(next)));
+                    }
+                }
+                next += 1;
+            }
+        }
+        made
+    }
+
+    /// Four cells at once, as in the original.
+    fn land(&mut self, begin: &[Cell], chance: &mut Chance) {
+        let most = self.cells.len() as i32 * self.layout.land / 100 - self.count(START);
+        let mut made = self.bridges(begin);
         while made < most {
             let Some((x, y)) = self.any(SEA, chance) else { return };
             for c in four((x / 2 * 2, y / 2 * 2)) {

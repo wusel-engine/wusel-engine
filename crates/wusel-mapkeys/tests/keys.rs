@@ -253,6 +253,29 @@ fn places_in_equal_parts() {
     }
 }
 
+/// Who begins in the same part as somebody else is not alone on an island, however little land there is.
+#[test]
+fn nobody_is_cut_off_in_a_part() {
+    for (mirror, players) in [(Mirror::HalfTurn, 4), (Mirror::HalfTurn, 8), (Mirror::Cross, 8), (Mirror::Aslant, 8), (Mirror::ThirdTurns, 6)] {
+        for (seed, size) in [(1, 256), (2, 512), (3, 1024), (4, 1024)] {
+            let key = Key { seed: seed * 104_729, size, land: 10 * seed as u8, minerals: 10, mirror, players };
+            let map = s4::generate(&key, &Sizes::all(1, 1));
+            for of_part in map.starts.chunks(usize::from(players / mirror.parts())) {
+                let mut seen = std::collections::HashSet::from([of_part[0]]);
+                let mut next = vec![of_part[0]];
+                while let Some((x, y)) = next.pop() {
+                    for c in [(x + 1, y), (x, y + 1), (x + 1, y + 1), (x - 1, y), (x, y - 1), (x - 1, y - 1)] {
+                        if matches!(map.ground_at(c), 8..=254) && seen.insert(c) {
+                            next.push(c);
+                        }
+                    }
+                }
+                assert!(of_part.iter().all(|s| seen.contains(s)), "{key} {mirror:?}: {of_part:?}");
+            }
+        }
+    }
+}
+
 /// The line between two parts that are mirror images is the mirror.
 #[test]
 fn fields() {
