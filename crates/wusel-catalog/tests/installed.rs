@@ -356,7 +356,8 @@ fn settlers_2_missions_begin_as_the_list_says() {
         }
         for language in [Language::English, Language::German, Language::French] {
             let mut texts = MissionTexts::new(vec![folder.clone()], language);
-            for m in campaigns::of(game, Some(&folder), language).iter().flat_map(|c| &c.missions) {
+            let all = campaigns::of(game, Some(&folder), language);
+            for m in all.iter().filter(|c| c.kind != Kind::Tutorial).flat_map(|c| &c.missions) {
                 let Some(script) = wusel_s2::campaign::find("s2:roman", &m.id) else { continue };
                 let first = &script.events[0];
                 let file = format!("MISS_{:03}", script.id.number);

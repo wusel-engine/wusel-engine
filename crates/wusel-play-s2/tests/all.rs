@@ -7,6 +7,7 @@ mod common;
 
 mod figures;
 mod input;
+mod lesson;
 mod looks;
 mod maps;
 mod mission;

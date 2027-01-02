@@ -62,6 +62,7 @@ pub struct Demo {
     pub build_order: BuildOrder,
     pub goal: Vec<String>,
     pub asked: Option<Asked>,
+    pub lesson: Option<Lesson>,
     /// What a match has that is not The Settlers II's.
     pub kinds: Option<Arc<Kinds>>,
     outline: Arc<Image>,
@@ -190,6 +191,7 @@ impl Demo {
             build_order: BuildOrder::default(),
             goal: Vec::new(),
             asked: None,
+            lesson: None,
             kinds: None,
             outline: Arc::new(outline()),
         }
@@ -236,7 +238,31 @@ impl Demo {
         demo.settings.distribution.extend(more.map(|(good, to, value)| Share { good, to, value }));
         demo.goal = ["Livia: the hill 14:32", "Bjarne: the hill 09:05"].map(String::from).into();
         demo.ask(1);
+        demo.learn(2);
         demo
+    }
+
+    /// A lesson with so many tasks done.
+    pub fn learn(&mut self, done: usize) {
+        let tasks = [
+            "Build a woodcutter at the edge of the forest",
+            "Connect him to the headquarters with a road",
+            "Set another flag on the road, so that two carriers share it",
+            "Wait until the woodcutter is finished",
+            "Build a sawmill beside the headquarters and connect it, too",
+        ]
+        .map(String::from);
+        let over = done >= tasks.len();
+        self.lesson = Some(Lesson {
+            id: done as u64,
+            title: "Lesson 2: wood and roads".into(),
+            done,
+            text: "Between two flags walks one carrier, and he carries one thing at a time. With more flags there are more carriers on the same road, and the goods arrive sooner.".into(),
+            at: (!over).then_some(place::FLAG),
+            show: "Show me".into(),
+            ways: if over { ["Next lesson", "Play again", "To the menu"].map(String::from).into() } else { Vec::new() },
+            tasks: tasks.into(),
+        });
     }
 
     /// With none of the buildings, goods and professions of The Settlers II, and more of them.
@@ -697,6 +723,10 @@ impl Game for Demo {
         self.asked.clone()
     }
 
+    fn lesson(&self) -> Option<Lesson> {
+        self.lesson.clone()
+    }
+
     fn saves(&self) -> Vec<Save> {
         self.saves.clone()
     }
@@ -740,6 +770,7 @@ impl Demo {
             ("help-window", Window::Help(Topic::Number(1003))),
             ("mission", Window::Mission),
             ("asked", Window::Asked),
+            ("lesson", Window::Lesson),
             ("diplomacy", Window::Diplomacy),
             ("letters", Window::Letters),
             ("world", Window::World(1)),

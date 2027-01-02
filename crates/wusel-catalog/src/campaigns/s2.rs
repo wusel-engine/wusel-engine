@@ -4,13 +4,13 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later AND GPL-2.0-or-later
 
-//! Settlers II: ten chapters of the Romans, and the Mission CD's nine
-//! continents.
+//! Settlers II: ten chapters of the Romans, the Mission CD's nine
+//! continents, and lessons that are this program's own.
 
-use super::{Campaign, Kind, Mission, game, map_file, missing, mission};
+use super::{Campaign, Kind, Mission, MissionMap, game, map_file, missing, mission};
 use crate::{Language, Text, files::Files, texts::S2Texts};
 use wusel_formats_s2::map::Header;
-use wusel_match::GameId;
+use wusel_match::{GameId, setup::lessons};
 
 /// Where the game's picture of the world, which is 512 by 340 large, begins on the land that is shown.
 /// (There is less sea around it than on the page of the game: names have more room.)
@@ -85,7 +85,36 @@ pub fn campaigns(mut files: Option<&mut Files>, language: Language) -> Vec<Campa
     let roman = campaign("roman", Kind::Main, 341, chapters);
     let mut world = campaign("world", Kind::MissionCd, 573, world);
     world.story = Some(Text::own("catalog-s2-world-story"));
-    vec![roman, world]
+    vec![roman, world, tutorial(installed)]
+}
+
+/// Free to choose. Their lands are drawn when a lesson begins, but the game's pictures are needed.
+fn tutorial(installed: bool) -> Campaign {
+    let missions = (1..=lessons::COUNT).map(|i| {
+        let path = lessons::path(i);
+        let map = MissionMap { name: path.display().to_string(), path: installed.then_some(path) };
+        Mission {
+            task: Some(Text::own(format!("catalog-s2-lesson-{i}-task"))),
+            after: Vec::new(),
+            tribe: Some("roman".into()),
+            ..mission(i, Text::numbered(format!("catalog-s2-lesson-{i}"), i as u32), map)
+        }
+    });
+    let missions: Vec<Mission> = missions.collect();
+    Campaign {
+        id: lessons::CAMPAIGN.into(),
+        game: GameId::S2,
+        source: "s2".into(),
+        kind: Kind::Tutorial,
+        pack: None,
+        title: Text::own("catalog-s2-tutorial"),
+        story: Some(Text::own("catalog-s2-tutorial-story")),
+        tribe: Some("roman".into()),
+        difficulties: Vec::new(),
+        missing: missing(&missions),
+        missions,
+        installed,
+    }
 }
 
 fn title_in(mission: &Mission) -> Option<String> {

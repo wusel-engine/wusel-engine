@@ -14,6 +14,7 @@ mod goals;
 mod handicap;
 mod houses;
 mod improved;
+mod lessons;
 mod maps;
 mod numbers;
 mod plans;

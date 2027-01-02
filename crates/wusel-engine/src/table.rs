@@ -180,6 +180,10 @@ pub enum Out {
     Report { player: Option<u8>, area: [u32; 4] },
     /// Put the system's pointer here, in pixels of the window.
     Pointer { x: f32, y: f32 },
+    /// All tasks of a lesson are done ([`Table::lesson`]).
+    Learnt,
+    /// From there to the next one, to the same again or to the menu.
+    Onward(crate::ui::lesson_window::Way),
     Leave,
     /// The same, but the client asks first ([`crate::home::saving::ask`]).
     AskToLeave,
@@ -396,6 +400,8 @@ pub trait Table {
     fn entry(&self) -> Option<wusel_input::entry::Field> {
         None
     }
+    /// Before each frame: the campaign and the mission that is played here now, for lessons with tasks.
+    fn lesson(&mut self, _mission: Option<&(String, String)>) {}
     /// A name for a new savegame, for a window that asks for one.
     fn save_name(&mut self, _name: String) {}
     /// What it remembers of the people here and is worth keeping in a savegame,
@@ -1409,6 +1415,8 @@ impl Play {
         self.table.pulse(pulse);
         self.table.keep_below(self.playback.as_ref().map_or(0.0, Playback::lower));
         self.lend_controllers();
+        let learns = !self.session.is_replay() && !self.session.is_back() && self.looked.is_none();
+        self.table.lesson(self.mission.as_ref().filter(|_| learns));
         let m = self.session.running();
         let wishes = self.table.frame(m, dt, part, size);
         self.draw_with_fingers();

@@ -7,6 +7,7 @@
 //! people (split screen), several people can play one tribe together, and
 //! people without a place watch.
 
+pub mod lessons;
 pub mod random;
 
 use crate::ai::{self, Computer, Temper};
@@ -496,7 +497,8 @@ impl MapData {
         Ok(match game {
             // (also a random map, which has no file)
             GameId::S4 => MapData::S4(Box::new(random::settlers_iv(path).map_err(|e| text(&e))?)),
-            GameId::S2 => MapData::S2(Box::new(S2Map::open(path).map_err(|e| text(&e))?)),
+            // (the lands of the lessons have no file either)
+            GameId::S2 => MapData::S2(Box::new(lessons::open(path).unwrap_or_else(|| S2Map::open(path)).map_err(|e| text(&e))?)),
             GameId::S3 => MapData::S3(Box::new(random::settlers_iii(path).map_err(|e| text(&e))?)),
             GameId::Wl => {
                 let mut files = wusel_formats_wl::Files::new();
@@ -713,7 +715,10 @@ impl Setup {
             }
             MapData::S2(m) => {
                 let number = |c: wusel_s2::campaign::Character| S2_NATIONS.iter().position(|n| *n == c.nation()).unwrap_or(0) as u8;
-                if by_players(campaign) {
+                if campaign == lessons::CAMPAIGN {
+                    let number = |n: wusel_s2::data::Nation| S2_NATIONS.iter().position(|s| *s == n).unwrap_or(0) as u8;
+                    lessons::nations(mission)?.into_iter().map(|n| (Tribe { game: GameId::S2, number: number(n) }, None)).collect()
+                } else if by_players(campaign) {
                     // who plays stands in the map; what else its script says is not known here
                     let starts = m.start_positions();
                     let who = |i: usize| m.header.faces.get(i).and_then(|f| wusel_s2::campaign::Character::numbered(*f));
@@ -1840,6 +1845,11 @@ impl Setup {
     fn begin_s2(&self, map: &S2Map, seed: u64) -> Result<Match, String> {
         self.numbers(GameId::S2)?;
         let (players, settings) = (self.s2_players(), self.s2_settings(seed));
+        if let Some((_, mission)) = self.mission.as_ref().filter(|(campaign, _)| self.campaign && campaign == lessons::CAMPAIGN) {
+            let mut m = Match::from(lessons::begin(map, mission, seed)?);
+            m.scenery = Scenery::of(map).map_err(|e| e.to_string())?;
+            return Ok(m);
+        }
         let game = match &self.mission {
             Some((campaign, mission)) if self.campaign && !by_players(campaign) => {
                 wusel_s2::campaign::start_with(map, s2_mission(campaign, mission)?, settings.options, seed)

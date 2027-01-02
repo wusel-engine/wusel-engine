@@ -90,6 +90,7 @@
 //! | [`eyes`], [`doing`], [`terrain`], [`coming`] | from the state to a scene |
 //! | [`answers`], [`letters`], [`mission`], [`names`] | from the state to the windows |
 //! | [`orders`] | from the windows to commands |
+//! | [`lesson`] | what a lesson has to do with the screen |
 //! | [`solid`] | the land in 3D instead of the flat picture |
 //! | [`sounds`], [`words`], [`keys`], [`options`], [`layout`], [`camera`] | as they say |
 //!
@@ -122,6 +123,7 @@ pub mod coming;
 pub mod doing;
 pub mod eyes;
 pub mod keys;
+pub mod lesson;
 pub use wusel_gpu::layout;
 pub mod letters;
 pub mod mission;
