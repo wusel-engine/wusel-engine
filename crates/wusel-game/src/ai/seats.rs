@@ -149,9 +149,11 @@ impl MilAi {
         if let Some((house, (_, next))) = held {
             // (gardeners of a Dark Tribe make no land green)
             let to = if dark { house } else { next };
-            // where they make a way nobody goes far from it, or it would never be whole
-            let far = if to == house { NEAR } else { ROOM as i32 };
-            let strays = |id: Id, at: Pos| to != house && arrived(id) && at.dist(to) > far + ONWARD;
+            // where they make a way nobody goes far from it, or it would never be whole; if it leads past the walls of a
+            // house, that one falls first
+            let way = to != house && g.dark_house_at(player, to).is_none();
+            let far = if way { ROOM as i32 } else { NEAR };
+            let strays = |id: Id, at: Pos| way && arrived(id) && at.dist(to) > far + ONWARD;
             let mut all: Vec<(i32, Id, bool)> = own.iter().map(|&(id, at, idle)| (at.dist(to), id, idle || strays(id, at))).collect();
             all.sort_unstable();
             // (half of its own stay with their work at home)

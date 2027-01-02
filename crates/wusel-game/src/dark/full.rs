@@ -44,8 +44,10 @@ pub const LOAD: u32 = 5;
 const FULL_FARM: u32 = 60;
 /// Ticks between two looks at a farm.
 const FARM_UPDATE: u32 = 14;
-/// A gardener of another tribe who is sent this near to a house is sent to the house.
-const AT_HOUSE: i32 = 12;
+/// A gardener of another tribe who is sent onto a house this near to where it stands, or to open ground this near to its
+/// walls, is sent to the house.
+const IN_HOUSE: i32 = 12;
+const AT_WALLS: i32 = 3;
 /// How far around the start the temple looks for its place, and how far where there is none.
 const START_RING: usize = 40;
 const FAR_RING: usize = SPIRAL_MAX_RING as usize;
@@ -253,17 +255,25 @@ impl Game {
         self.check_collapse(&won, player);
     }
 
+    /// The enemy's house a gardener of `player` is to bring down who is sent to `sent`. Whoever is sent to open ground
+    /// farther from it makes that green, be it the way there.
+    pub(crate) fn dark_house_at(&self, player: u8, sent: Pos) -> Option<Id> {
+        if !self.any_dark_full() {
+            return None;
+        }
+        let theirs = |&h: &Id| self.entities.get(h).is_some_and(|e| self.dark_full(e.owner) && self.enemies(player, e.owner));
+        let onto = self.world.inside(sent) && self.world.blocked(sent);
+        let at = |&h: &Id| onto || self.ground_around(h).iter().any(|c| c.dist(sent) <= AT_WALLS);
+        let reach = if onto { IN_HOUSE } else { IN_HOUSE + AT_WALLS };
+        let houses = self.dark_buildings_near(sent, reach).into_iter().filter(theirs).filter(at);
+        houses.min_by_key(|&h| (self.entity_pos(h).dist(sent), h))
+    }
+
     /// The next cell right at the walls of an enemy's house for a gardener of another tribe who was sent to it:
     /// when the last of them is green, the house falls. Where somebody stands he goes last: people who only stand
     /// about step aside for whoever comes to them, but nobody would come, and the house would stand for ever.
     pub(crate) fn dark_wall_cell(&self, gardener: Id, pos: Pos, sent: Pos) -> Option<Pos> {
-        if !self.any_dark_full() {
-            return None;
-        }
-        let player = self.entities.get(gardener)?.owner;
-        let theirs = |&h: &Id| self.entities.get(h).is_some_and(|e| self.dark_full(e.owner) && self.enemies(player, e.owner));
-        let houses = self.dark_buildings_near(sent, AT_HOUSE).into_iter().filter(theirs);
-        let house = houses.min_by_key(|&h| (self.entity_pos(h).dist(sent), h))?;
+        let house = self.dark_house_at(self.entities.get(gardener)?.owner, sent)?;
         let land = self.tiling().sector(&self.world, pos);
         let cells = self.ground_around(house).into_iter().filter(|&c| self.tiling().sector(&self.world, c) == land);
         let free = |c: Pos| self.gardener_cell_ok(gardener, c).then_some((false, c)).or_else(|| self.gardener_cell_taken(gardener, c).then_some((true, c)));
