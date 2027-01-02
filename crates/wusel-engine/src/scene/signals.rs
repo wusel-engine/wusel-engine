@@ -64,9 +64,7 @@ impl Scene {
             return at.filter(|_| on).is_some_and(|at| v.point(self.place, signal, at));
         }
         let Some(orders) = at.and_then(|at| self.signs.all.give(self.player, signal, at)) else { return false };
-        for order in orders {
-            self.session.command(self.player, order);
-        }
+        self.session.signal(self.player, orders);
         true
     }
 
