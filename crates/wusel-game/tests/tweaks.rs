@@ -141,12 +141,12 @@ fn coal_by_pass(transport_order: u8) -> Option<Vec<(u32, u32)>> {
             g = bincode::deserialize(&bytes).unwrap();
             g.rebuild_derived(rules());
         }
-        // (without ore nobody burns any: what was sent is there or comes)
+        // (what was sent is there or comes: without ore hardly anybody burns any)
         let before = coal_sent(&g, &smelters);
         for _ in 0..16 {
             g.step(&[]);
         }
-        passes.push((coal_sent(&g, &smelters) - before, 96 - before));
+        passes.push((coal_sent(&g, &smelters).saturating_sub(before), 96 - before));
     }
     Some(passes)
 }
