@@ -111,6 +111,10 @@ pub trait Game {
     fn asked(&self) -> Option<Asked> {
         None
     }
+    /// The lesson that is played.
+    fn lesson(&self) -> Option<Lesson> {
+        None
+    }
     fn saves(&self) -> Vec<Save>;
     /// A name for a new saved game that no other has; empty: the newest one's is used again.
     fn save_name(&self) -> String {
@@ -859,6 +863,30 @@ pub struct Asked {
     pub left: Option<u32>,
 }
 
+/// A lesson, with the words of the client: its tasks one after the other, and what the one of now is about.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Lesson {
+    /// Another one whenever there is something new to read.
+    pub id: u64,
+    pub title: String,
+    pub tasks: Vec<String>,
+    /// So many of them are done; all: the lesson is over.
+    pub done: usize,
+    /// Why and how.
+    pub text: String,
+    /// Where the task of now is done, and the name of the button that leads there.
+    pub at: Option<Point>,
+    pub show: String,
+    /// Where one can go from here when it is over: [`Action::Lesson`].
+    pub ways: Vec<String>,
+}
+
+impl Lesson {
+    pub fn is_over(&self) -> bool {
+        self.done >= self.tasks.len()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mission {
     pub text: String,
@@ -1010,6 +1038,8 @@ pub enum Action {
     EnterGate,
     /// One of the answers to a question: see [`Asked`].
     Answer { question: u64, choice: u8 },
+    /// One of the ways on from a lesson: index into [`Lesson::ways`].
+    Lesson(usize),
     /// A sound of the interface.
     Play(Click),
 }

@@ -71,6 +71,7 @@
 //! | Building sequence, trade, economic progress | new | if the [`Rules`](game::Rules) of the match have them; larger pictures, fewer buttons |
 //! | What computer players think | new, for developers | with [`Options::thoughts`], as pages of text |
 //! | Letters on the screen | - | new, for controllers |
+//! | Lesson | - | new, if the client has one ([`Game::lesson`](game::Game::lesson)) |
 //!
 //! Other things that differ or are not certain:
 //!

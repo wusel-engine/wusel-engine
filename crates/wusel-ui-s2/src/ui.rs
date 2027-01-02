@@ -132,6 +132,8 @@ pub struct Ui {
     /// The question that is open, and since when; and the one that was answered last.
     asked: Option<(u64, u64)>,
     answered: Option<u64>,
+    /// What was to be read last in a lesson.
+    lesson: Option<u64>,
     /// Keys or a controller were used last.
     keys: bool,
     bar: Option<usize>,
@@ -206,6 +208,7 @@ impl Ui {
             newest: None,
             asked: None,
             answered: None,
+            lesson: None,
             keys: false,
             bar: None,
             next_id: 0,
@@ -294,7 +297,8 @@ impl Ui {
     /// While this is true, arrow keys and a controller's stick belong to the
     /// interface and not to the map.
     pub fn wants_keys(&self) -> bool {
-        self.bar.is_some() || !self.windows.is_empty()
+        // (the window of a lesson stands beside the match all the time)
+        self.bar.is_some() || self.windows.iter().any(|w| w.window != Window::Lesson || w.chosen.is_some())
     }
 
     /// The point whose window is open, to be marked on the map.
@@ -417,6 +421,8 @@ impl Ui {
                 (if right { x + 40 } else { x - 40 - size.0 }, y - up)
             }
             (Some(at), _) => *at,
+            // At the side: one plays on beside it.
+            _ if window == Window::Lesson => (self.size.0 - size.0 - 24, self.corner.max(24) + 6),
             _ => middle,
         };
         // A second one does not cover the first.
@@ -513,6 +519,7 @@ impl Ui {
             };
             let mut all = state.items(self.panel());
             all.extend(self.reminder(game));
+            all.extend(self.task(game));
             return all;
         }
         let s = self.look.size(Pic::Part(Part::Bar));
@@ -539,6 +546,7 @@ impl Ui {
             item::icon(at, ButtonColor::Green, pic, tip, act).face(Face::Flat(ButtonColor::Green))
         })
         .chain(self.reminder(game))
+        .chain(self.task(game))
         .chain(help)
         .collect()
     }
@@ -557,6 +565,43 @@ impl Ui {
         let bar = if self.is_first() { panel::SIZE.1 } else { self.look.size(Pic::Part(Part::Bar)).h };
         let at = rect((self.size.0 - width) / 2, self.size.1 - bar - high - 6, width, high);
         Some(item::words(at, ButtonColor::Grey, &text, font, Act::Open(Window::Asked)).tip(a.text))
+    }
+
+    /// The same for the window of a lesson, above it: what to do now.
+    fn task(&self, game: &dyn Game) -> Option<Item> {
+        let l = game.lesson().filter(|_| self.windows.iter().all(|w| w.window != Window::Lesson))?;
+        let (words, color) = match l.tasks.get(l.done) {
+            Some(task) => (task, ButtonColor::Grey),
+            None => (&l.title, ButtonColor::Green),
+        };
+        let (font, high) = (Font::Medium, layout::SMALL_BUTTON);
+        let text = self.look.shorten(font, words, (self.size.0 - 60).min(420));
+        let width = self.look.width(font, &text) + 20;
+        let bar = if self.is_first() { panel::SIZE.1 } else { self.look.size(Pic::Part(Part::Bar)).h };
+        let below = self.reminder(game).map_or(self.size.1 - bar - 6, |i| i.at.y - 4);
+        let at = rect((self.size.0 - width) / 2, below - high, width, high);
+        Some(item::words(at, color, &text, font, Act::Open(Window::Lesson)).tip(words.as_str()))
+    }
+
+    /// Something new is to be read in a lesson. Its window opens by itself at the beginning and at the
+    /// end; whoever closes it finds each task above the bar.
+    fn learn(&mut self, game: &dyn Game) -> bool {
+        let lesson = game.lesson();
+        let id = lesson.as_ref().map(|l| l.id);
+        let before = std::mem::replace(&mut self.lesson, id);
+        if id == before {
+            return false;
+        }
+        let Some(lesson) = lesson else {
+            self.shut(Window::Lesson);
+            return false;
+        };
+        let is_open = self.windows.iter().any(|w| w.window == Window::Lesson);
+        let free = self.road.is_none() && self.held.is_none() && !self.is_modal(game);
+        if !is_open && free && (before.is_none() || lesson.is_over()) {
+            self.open(game, Window::Lesson);
+        }
+        true
     }
 
     /// The lines about the goal of the match, with their places in the upper right corner.
@@ -618,7 +663,7 @@ impl Ui {
             }
         }
         let newest = game.messages().last().map(|m| m.id);
-        let came = newest > self.newest || is_new;
+        let came = self.learn(game) || newest > self.newest || is_new;
         self.newest = newest.max(self.newest);
         if came { vec![Action::Play(Click::Pigeon)] } else { Vec::new() }
     }

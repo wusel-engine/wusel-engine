@@ -254,6 +254,7 @@ pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {
         | Window::World(_)
         | Window::Diplomacy
         | Window::Trade(_)
+        | Window::Lesson
         | Window::Economy => {
             s.exit();
             pattern::WAVES

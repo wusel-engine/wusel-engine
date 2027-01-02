@@ -58,6 +58,8 @@ pub enum Window {
     Asked,
     /// What the computer players think.
     Thoughts,
+    /// The tasks of a lesson.
+    Lesson,
     /// Keys on the screen for a text field, for controllers.
     Letters,
     /// What only the first game has.
@@ -140,6 +142,7 @@ impl Window {
             Economy => 31,
             Thoughts => 32,
             Asked => 33,
+            Lesson => 34,
         }
     }
 
@@ -291,6 +294,7 @@ pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {
         Window::Help(topic) => system::help_page(cx, topic),
         Window::Mission => system::mission(cx),
         Window::Asked => system::asked(cx),
+        Window::Lesson => lesson::lesson(cx),
         Window::Letters => system::letters(cx, state),
         Window::Diplomacy => system::diplomacy(cx, state),
         Window::BuildOrder => extras::build_order(cx, state),
