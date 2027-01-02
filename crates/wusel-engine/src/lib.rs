@@ -4544,7 +4544,7 @@ fn debug_ui_event(scene: &mut Scene, ev: Option<ui::UiEvent>) {
         Some(ui::UiEvent::SwitchLook) => {
             // (no window: nobody could choose)
             if let Some(all) = pictures::of_four(&scene.session.running().games())
-                && let Some(look) = all.next()
+                && let Some(look) = all.after(all.now).map(|n| all.all[n].0)
             {
                 pictures::show(look);
                 scene.ui.push_state(tr!("look-now-other", game = all.name(look)));
