@@ -14,7 +14,7 @@ use warpzone_core::accounts::Accounts;
 use warpzone_core::api::Api;
 use warpzone_protocol::api::{BoardResponse, ScoreSubmit};
 use wusel_engine::season::Lists;
-use wusel_engine::updater::sha256_hex;
+use wusel_engine::updater::{sha256_hex, sha256_of};
 use wusel_match::season::{Army, Contest, Entry, List, TRIBES, order, result};
 
 const FAMILY: &str = "season";
@@ -22,7 +22,7 @@ const RULES: &str = "stock";
 /// The seasons are in the boards' names: those of Warpzone have a calendar of their own.
 const ALL_TIME: &str = "all";
 /// A board takes no larger file. (The server does not say how much it takes, this is what it is set to.)
-const LARGEST: u64 = 512 << 10;
+const LARGEST: usize = 512 << 10;
 
 pub struct Boards;
 
@@ -95,16 +95,15 @@ impl Lists for Boards {
 
     fn enter(&self, c: &Contest, armies: &[Army; 2], recording: &Path) -> Result<()> {
         let api = api()?;
-        let size = std::fs::metadata(recording)?.len();
-        let fits = size <= LARGEST;
-        if !fits {
-            log::info!("{}: {size} bytes are too many for the list, it is entered without its recording", recording.display());
+        // (the match may go on meanwhile, and its file with it: the checksum is that of what is sent)
+        let data = Some(std::fs::read(recording)?).filter(|d| d.len() <= LARGEST);
+        if data.is_none() {
+            log::info!("{} is too large for the list, it is entered without its recording", recording.display());
         }
-        let data = fits.then(|| std::fs::read(recording)).transpose()?;
         let score = ScoreSubmit {
             value: result(armies[0].might, armies[1].might).into(),
             ruleset: RULES.into(),
-            replay_hash: fits.then(|| sha256_hex(recording)).transpose()?,
+            replay_hash: data.as_deref().map(sha256_of),
             replay: data.map(|d| base64(&d)),
         };
         api.submit_score(crate::wz::GAME_ID, &board(&c.season, &c.map, c.list, c.tribe), &score)?;
@@ -119,13 +118,10 @@ impl Lists for Boards {
         if sha256_hex(&file).is_ok_and(|s| s == sum) {
             return Ok(file);
         }
-        let data = api()?.get_bytes_public(&format!("/replays/{sum}"), LARGEST)?;
+        let data = api()?.get_bytes_public(&format!("/replays/{sum}"), LARGEST as u64)?;
+        ensure!(sha256_of(&data) == sum, "the recording is damaged (checksum)");
         std::fs::create_dir_all(&folder).with_context(|| folder.display().to_string())?;
         wusel_files::replace(&file, &data).with_context(|| file.display().to_string())?;
-        if sha256_hex(&file)? != sum {
-            _ = std::fs::remove_file(&file);
-            anyhow::bail!("the recording is damaged (checksum)");
-        }
         Ok(file)
     }
 }

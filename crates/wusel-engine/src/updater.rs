@@ -472,6 +472,11 @@ pub fn sha256_hex(path: &Path) -> Result<String> {
     Ok(hex::encode(h.finalize()))
 }
 
+/// The same of what is in memory.
+pub fn sha256_of(data: &[u8]) -> String {
+    hex::encode(Sha256::digest(data))
+}
+
 /// Start the check in the background (once per run). At the first start this waits until somebody
 /// has said whether there are to be updates.
 pub fn start() {
