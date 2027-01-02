@@ -1543,5 +1543,7 @@
  "Widelands: matches have the windows of The Settlers II, with pages for stocks, soldiers, ships, markets and help. The game asks before something is lost, such as a building taken down or a ship sunk.": "Widelands：对局使用工人物语2的窗口，库存、士兵、船只、市场和帮助各有页面。在拆除建筑或凿沉船只等造成损失之前，游戏会先询问。",
  "3D: Phones and computers with little memory begin with fewer details and smaller pictures; a new lowest choice for the detail draws no shadows and is taken by itself where the others are too slow.": "3D：手机和内存较小的电脑一开始会使用较少的细节和较小的图像；细节新增的“最低”一档不绘制阴影，其他档位太慢时会自动选用。",
  "3D: The light no longer glares, beaches and roads of The Settlers II are pale instead of orange, and roads are as narrow as in the flat picture. Unknown land and sea fade into haze in the distance.": "3D：光线不再刺眼，工人物语2的沙滩和道路是浅色而不是橙色，道路与平面画面中一样窄。未知的陆地和海洋在远处隐入薄雾。",
- "3D: Buildings of The Settlers I no longer hang in the air on a slope, bowmen of The Settlers IV look like soldiers instead of hunters, and the stones of ruins no longer change while the camera turns.": "3D：工人物语1的建筑建在山坡上时不再悬空，工人物语4的弓箭手看起来是士兵而不是猎人，镜头旋转时废墟的石块也不再变化。"
+ "3D: Buildings of The Settlers I no longer hang in the air on a slope, bowmen of The Settlers IV look like soldiers instead of hunters, and the stones of ruins no longer change while the camera turns.": "3D：工人物语1的建筑建在山坡上时不再悬空，工人物语4的弓箭手看起来是士兵而不是猎人，镜头旋转时废墟的石块也不再变化。",
+ "The menu of one game no longer tells you to remove a filter when nothing of this game is saved yet.": "某一款游戏还没有任何存档时，它的菜单不再提示你去掉筛选条件。",
+ "In a small window all buttons of a recording's bar are on the bar, and its labels are no longer cut off.": "在小窗口中，录像控制条的所有按钮都在控制条之内，文字也不再被截断。"
 }
