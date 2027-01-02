@@ -111,7 +111,7 @@ impl Ui {
         }
     }
 
-    /// A "?": for all help or for what one building needs.
+    /// The "?" for all help.
     pub(super) fn draw_question(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, cache: &mut SpriteCache, batch: &mut Batch, e: &Extra) {
         // (drawn in twice the size: the interface may be shown larger)
         const LARGE: u32 = 2 * PLACE[2] as u32;
@@ -131,23 +131,20 @@ impl Ui {
             return;
         }
         let sign = *self.relief[on].get_or_insert_with(|| cache.atlas.add(device, queue, LARGE, LARGE, &relief(LARGE, on == 1), [0.0; 2]));
-        // (that of a building is smaller than its name is high; a finger may be a little beside it)
-        let edge = if matches!(e.local, Some(Local::Chains(_))) { 3.0 } else { 0.0 };
-        batch.push_rect(&sign, [x + edge, y + edge, w - 2.0 * edge, h - 2.0 * edge], [255; 4]);
+        batch.push_rect(&sign, [x, y, w, h], [255; 4]);
     }
 
     /// The kind of the chosen building, and where its panel is. Nothing: that is not open.
     pub fn house(&self) -> Option<(u16, [f32; 4])> {
-        let ours = |e: &Extra| if let Some(Local::Chains(kind)) = e.local { Some((kind, e.rect)) } else { None };
-        let (kind, [bx, by, ..]) = self.extras.iter().find_map(ours)?;
-        let all = self.open.iter().filter_map(|d| self.container(d.container)).map(|c| [c.x, c.y, c.width, c.height].map(f32::from));
-        Some((kind, all.filter(|[x, y, w, h]| bx >= *x && bx < x + w && by >= *y && by < y + h).last()?))
+        let ctx = &self.snap.ctx;
+        let here = self.building_shown() == Some(ctx.id) && ctx.container != super::crush::PAGE && self.is_open(ctx.container);
+        let page = self.container(ctx.container).filter(|_| here && crate::options::may_open_chains())?;
+        Some((building::canonical(ctx.btype), [page.x, page.y, page.width, page.height].map(f32::from)))
     }
 
     /// What our own buttons are called that are no more than a sign.
     pub(super) fn name_of_button(&self, local: Local) -> Option<String> {
         match local {
-            Local::Chains(_) => Some(tr!("ui-chains-house")),
             Local::Help => Some(tr!("ui-help")),
             _ => None,
         }

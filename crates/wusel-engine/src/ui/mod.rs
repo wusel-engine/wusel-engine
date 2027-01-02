@@ -167,8 +167,6 @@ pub(super) enum Local {
     Fine,
     /// The next of the choices how sharp the land is drawn.
     Sharper,
-    /// The chains of goods, from this kind of building.
-    Chains(u16),
     /// The panel for trying things in the match.
     TryThings,
     /// Everybody in the match compared, over it.
@@ -471,6 +469,8 @@ pub struct Ui {
     expected: Option<reasons::Known>,
     /// How much was worked in the player's houses lately (`reasons.rs`).
     worked: reasons::Worked,
+    /// Who became a soldier lately (`reasons.rs`).
+    recruits: reasons::Recruits,
     good_button: HashMap<u8, (u16, u16)>,
     button_good: HashMap<u16, u8>,
     static_good: HashMap<u16, u8>,
@@ -664,6 +664,7 @@ impl Ui {
         sites::add(&mut dat);
         settings_pages::add(&mut dat);
         match_page::add(&mut dat);
+        units::tidy(&mut dat);
         let (texts, tooltip_names) = crate::settings::load_texts(game_dir);
         let tname = |id: u16| -> &str {
             tooltip_names
@@ -792,6 +793,7 @@ impl Ui {
             good_icon,
             expected: None,
             worked: Default::default(),
+            recruits: Default::default(),
             good_button,
             button_good,
             static_good,
@@ -1479,7 +1481,6 @@ impl Ui {
                     let next = crate::options::sharper(crate::options::value("sharpen"), crate::hd::on());
                     crate::options::choose([("sharpen", next)]);
                 }
-                Some(Local::Chains(house)) => return Some(UiEvent::Chains(Some(house))),
                 Some(Local::ToolSooner(sooner)) => self.move_tool(sooner),
                 Some(Local::TryThings) => return Some(UiEvent::TryThings),
                 Some(Local::Standing) => {
@@ -1900,11 +1901,6 @@ impl Ui {
                     };
                     if img > 0 || (zero_ok && st.pressed) {
                         let gfx = sets.get(set).unwrap();
-                        // (our own magnifier is that of the original, smaller than its smallest)
-                        let (at, times) = match k.id == tables::WINDOW_FARTHER.0 && ci == tables::WINDOW {
-                            true => ([at[0] + 15.0 * (1.0 - in_land::SMALLER), at[1] + 15.0 * (1.0 - in_land::SMALLER)], in_land::SMALLER),
-                            false => (at, times),
-                        };
                         if let Some(s) = self.image(device, queue, cache, gfx, img, variant) {
                             batch.push_scaled(&s, at, times, [255; 4]);
                         }
@@ -2272,32 +2268,6 @@ mod tests {
             let page: std::collections::BTreeSet<String> = page.houses.iter().map(|h| h.name.clone()).collect();
             let (more, less): (Vec<_>, Vec<_>) = (page.difference(&menu).collect(), menu.difference(&page).collect());
             assert!(more.is_empty() && less.is_empty(), "tribe {number}: only on the page {more:?}, only in the menu {less:?}");
-        }
-    }
-
-    /// The way to the chains covers nothing of the original in the panel of any building
-    /// (with the installed game only).
-    #[test]
-    fn the_way_to_the_chains_has_room() {
-        let Some(dir) = wusel_formats::install::find() else { return };
-        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
-        for tribe in [0, 1, 2, 4] {
-            let ui = Ui::new(&dir, tribe, rules.names()).unwrap();
-            for n in 14..=24 {
-                let c = ui.container(n).unwrap();
-                let [x, y, w, h] = panels::chains_place(c).map(|v| v as i32);
-                // (the name of the building makes room for it: `name_house`)
-                let name = c.controls.iter().find(|k| k.kind == 4 && k.font == 4 && k.width >= 150 && k.y < 20).unwrap();
-                for k in c.controls.iter().filter(|k| k.id != name.id) {
-                    let (kx, ky) = (i32::from(c.x) + i32::from(k.x), i32::from(c.y) + i32::from(k.y));
-                    let apart = kx >= x + w || kx + i32::from(k.width) <= x || ky >= y + h || ky + i32::from(k.height) <= y;
-                    assert!(apart, "tribe {tribe}, panel {n}: {} at {kx},{ky} lies under {x},{y}", ui.tname(k.tooltip));
-                }
-                // (in the line of the name)
-                let line = i32::from(c.y) + i32::from(name.y);
-                assert!(y <= line && y + h >= line + i32::from(name.height), "tribe {tribe}, panel {n}: {x},{y}");
-                assert!(x + w <= i32::from(c.x) + i32::from(c.width), "tribe {tribe}, panel {n}: {x},{y}");
-            }
         }
     }
 

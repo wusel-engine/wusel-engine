@@ -771,6 +771,7 @@ fn options(treaties: bool) -> s3::Options {
         panel_size: crate::panel_size::percent(),
         zoom: if free { (0.125, 4.0) } else { (1.0, 1.0) },
         free_zoom: free,
+        zoom_to_pointer: on("zoom_to_pointer"),
         sharpen: crate::options::sharpen(false),
         smooth: on("smooth_pixels"),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },

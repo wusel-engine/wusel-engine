@@ -538,6 +538,7 @@ fn options() -> wl::Options {
         // (the original zooms freely, but not as far out)
         zoom: if on("free_zoom") { (0.125, 4.0) } else { (0.25, 4.0) },
         free_zoom: on("free_zoom"),
+        zoom_to_pointer: on("zoom_to_pointer"),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
         hide_dragging: crate::options::dragging() == crate::options::Dragging::Hidden,
         edge_scroll: on("edge_scroll"),

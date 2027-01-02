@@ -9,7 +9,7 @@ use crate::keys::Own as Mine;
 use crate::layout::Area;
 use crate::marks::SiteMarks;
 use crate::names;
-use crate::options::{Drag, PadStyle};
+use crate::options::{Drag, Options, PadStyle};
 use crate::out::Out;
 use crate::selection::{Class, GROUPS, Selection, middle, near};
 use crate::shared::Shared;
@@ -730,7 +730,7 @@ impl Place {
             }
             _ if !down => {}
             Do::Draw => self.draws = true,
-            Do::ZoomReset if a.shared.options.free_zoom => self.me.eye.zoom_to(1.0, self.local()),
+            Do::ZoomReset if a.shared.options.free_zoom => self.me.eye.zoom_to(1.0, self.kept(&a.shared.options)),
             Do::Halt => self.todo.push(Action::Do(Task::HoldPosition)),
             Do::SelectSoldiers => self.choose_soldiers(a),
             Do::NextOfKind => self.choose_next(a, false),
@@ -817,6 +817,12 @@ impl Place {
         }
     }
 
+    /// The place of the view that stays where it is while it zooms.
+    fn kept(&self, options: &Options) -> [f32; 2] {
+        // (two fingers hold what is between them)
+        if self.touch || options.zoom_to_pointer { self.local() } else { self.me.eye.centre() }
+    }
+
     fn wheel(&mut self, a: Around, input: Input, way: f32, list: bool) {
         let by = way * input.amount.abs();
         if self.touch && !list && input.phase == Phase::Step && self.ui.pinch_map(&self.me.answers(a.shared, a.state), by) {
@@ -827,7 +833,7 @@ impl Place {
             return;
         }
         if a.shared.options.free_zoom {
-            self.me.eye.zoom_by(&a.shared.options, 1.15f32.powf(by), self.local());
+            self.me.eye.zoom_by(&a.shared.options, 1.15f32.powf(by), self.kept(&a.shared.options));
         }
     }
 
@@ -853,7 +859,7 @@ impl Place {
             self.move_pointer(a);
         }
         if zoom != 0.0 && options.free_zoom {
-            self.me.eye.zoom_by(options, (zoom * dt * 1.5).exp(), self.local());
+            self.me.eye.zoom_by(options, (zoom * dt * 1.5).exp(), self.kept(options));
         }
         if self.corner.1 && ((x, y) != (0.0, 0.0) || zoom != 0.0) {
             self.keep_corner(a);

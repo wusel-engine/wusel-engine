@@ -19,6 +19,8 @@ use wusel_game::{animals, barracks, production, workshop};
 
 /// Ticks of a round of rest.
 const REST: u32 = 14;
+/// Fields to the next piece for somebody who works outside and could not have it better.
+const NEAR: u32 = 5;
 /// Building types end before this one.
 const TYPES: u16 = 87;
 
@@ -65,6 +67,57 @@ pub fn economy(rules: &Rules, tribe: u8) -> Option<Economy> {
     };
     let chains = layout::chains(&houses, &topics::of_s4);
     Some(Economy { houses, chains })
+}
+
+/// So many pieces a house makes in ten minutes (in one, with a digit more) if nothing is ever missing, there is always
+/// room, and whoever works outside finds what he wants near his door: what 100 % means for it. Reckoned from the rules in
+/// force. For a small temple it is mana, for a forester trees, for barracks soldiers. `None`: it makes nothing that could be
+/// counted so; for workshops see [`vehicle_at_best`].
+pub fn at_best(rules: &Rules, tribe: u8, btype: u16) -> Option<u32> {
+    let info = rules.data.buildings.get(usize::from(tribe))?.get(&btype.into())?;
+    let house = Reader { rules, tribe, btype, info };
+    let n = &rules.numbers;
+    let round = || production::round_ticks(rules, tribe, btype);
+    let (own, person) = house.lists();
+    let outdoor = person.get(1).or(own.first());
+    let way = 2 * NEAR * u32::from(n.step_ticks(info.inhabitant.max(0) as u16, false));
+    let trip = |list| house.ticks_of(list) + house.rest() + way;
+    let (ticks, pieces) = match info.house_kind {
+        house::WORKUP | house::PRODUCTION | house::MINE => (round()?, house.output()),
+        house::SMALLTEMPLE => (round()?, rules.config.int("MAGIC", "ManaPerDonation", 1).clamp(1, 99) as u32),
+        // (one more is there only now and then when they were fed, and once the pen is full a donkey leaves and the next one
+        // takes its place)
+        house::ANIMALRANCH if btype == building::DONKEYRANCH => (round()? * 200 / (n.donkey_chance.clamp(0, 100) as u32).max(1), 1),
+        // (a sheep or a pig after 77 of 100 feedings, and a moment until it is outside)
+        house::ANIMALRANCH => (round()? * 100 / 77 + 31, house.output()),
+        house::GATHER => {
+            let miss = if btype == building::FISHERHUT { n.fisher_miss.clamp(0, 99) as u32 } else { 0 };
+            (trip(outdoor) * 100 / (100 - miss), house.output())
+        }
+        house::FARM => (trip(outdoor) + trip(person.get(2)), house.output()),
+        house::SIMPLE if house.plants_trees() => (trip(outdoor), 1),
+        // (one look whether somebody can go, and most of the time a tick more)
+        _ if btype == bt::BARRACKS => (n.barracks_ticks.max(0) as u32 + 1, 1),
+        _ => return None,
+    };
+    in_ten_minutes(ticks, pieces)
+}
+
+/// The same for a workshop that builds only vehicles of this kind.
+pub fn vehicle_at_best(rules: &Rules, tribe: u8, btype: u16, vehicle: u8) -> Option<u32> {
+    let info = rules.data.buildings.get(usize::from(tribe))?.get(&btype.into())?;
+    let needs = rules.data.vehicles.get(usize::from(tribe))?.get(&vehicle.into())?;
+    let rest = Reader { rules, tribe, btype, info }.rest();
+    let mut ticks = 0;
+    // (it is built piece by piece, and there is a list for the boards and one for the iron)
+    for (pieces, list) in [needs.boards, needs.iron].into_iter().zip(&info.anim_lists).filter(|(n, _)| *n > 0) {
+        ticks += pieces as u32 * (wusel_game::job::list_ticks(rules, tribe, *list, info.door)? + rest + 2);
+    }
+    in_ten_minutes(ticks, 1)
+}
+
+fn in_ten_minutes(ticks: u32, pieces: u32) -> Option<u32> {
+    (ticks > 0).then(|| (BEAT.minutes(10) * pieces + ticks / 2) / ticks)
 }
 
 struct Reader<'a> {
@@ -116,9 +169,13 @@ impl Reader<'_> {
 
     /// Milliseconds of a list of jobs, without the ways to other places.
     fn work(&self, list: Option<&i32>) -> u32 {
+        BEAT.ms(self.ticks_of(list)) as u32
+    }
+
+    fn ticks_of(&self, list: Option<&i32>) -> u32 {
         let jobs = self.rules.data.jobs.get(usize::from(self.tribe));
         let nodes = list.and_then(|l| jobs?.get(l)).map_or(&[][..], |l| &l[..]);
-        BEAT.ms(nodes.iter().map(|n| self.ticks(n)).sum::<u32>()) as u32
+        nodes.iter().map(|n| self.ticks(n)).sum()
     }
 
     fn ticks(&self, node: &JobNode) -> u32 {
@@ -147,8 +204,13 @@ impl Reader<'_> {
 
     /// The rest between two pieces of work, in milliseconds.
     fn pause(&self) -> u32 {
+        BEAT.ms(self.rest()) as u32
+    }
+
+    /// The same in ticks.
+    fn rest(&self) -> u32 {
         // see `wusel_game::numbers`: two rounds more than the file says
-        BEAT.ms((self.info.production_delay.max(0) as u32 + 2) * REST) as u32
+        (self.info.production_delay.max(0) as u32 + 2) * REST
     }
 
     fn recipes(&self) -> Vec<Recipe> {

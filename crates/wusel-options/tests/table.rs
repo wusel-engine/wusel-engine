@@ -82,6 +82,7 @@ fn round_and_round() {
 fn shared_or_personal() {
     let rule = [
         "transport_order",
+        "transport_limit_grows",
         "settler_limit",
         "big_selection",
         "make_way",
@@ -383,6 +384,13 @@ fn nothing_released_changes() {
         let o = find(choice).unwrap();
         assert!(find(switch).is_none() && matches!(o.kind, Kind::Choice(words) if words.get(*v as usize).is_some()), "{switch}");
     }
+}
+
+/// The wheel of the mouse zooms from the middle of the picture in every game, until somebody chooses the pointer.
+#[test]
+fn the_wheel_zooms_from_the_middle() {
+    let o = find("zoom_to_pointer").unwrap();
+    assert_eq!((o.presets, o.games), ([0, 0, 0], find("free_zoom").unwrap().games));
 }
 
 #[test]

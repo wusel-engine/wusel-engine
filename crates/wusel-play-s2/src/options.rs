@@ -73,6 +73,8 @@ pub struct Options {
     /// Mouse wheel, stick and fingers zoom; otherwise only the original's
     /// switch between small and large.
     pub free_zoom: bool,
+    /// The mouse wheel zooms towards the pointer, not from the middle of the picture.
+    pub zoom_to_pointer: bool,
     pub drag: Drag,
     /// No pointer is seen while the mouse drags the map.
     pub hide_dragging: bool,
@@ -132,6 +134,7 @@ impl Options {
             soft_fog: false,
             zoom: (1.0, 2.0),
             free_zoom: false,
+            zoom_to_pointer: false,
             drag: Drag::View,
             hide_dragging: false,
             edge_scroll: false,

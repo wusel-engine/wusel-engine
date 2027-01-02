@@ -345,6 +345,46 @@ mod tests {
         assert_eq!(layout, 76);
     }
 
+    /// Two triangles with an edge in common: there they have the same place and light, and where the picture goes on,
+    /// it is read at the same places from both sides. Everything else is a cut, and drawn over.
+    #[test]
+    fn neighbours_agree_at_their_edge() {
+        let grounds = [GRASS, 17, 33, 32, 35, 48, 0, 1, 7, 96, DUSTY, PAVED, 20, 64];
+        let (w, h) = (40, 40);
+        let mut l = land(w, h, |x, y| grounds[((x / 3 + y / 2 * 5) % 14) as usize]);
+        for (i, t) in l.tiles.iter_mut().enumerate() {
+            (t.height, t.sub) = ((i * 7 % 31) as u8, (i * 5 % 16) as u8 | if i % 11 == 0 { 0x40 } else { 0 });
+        }
+        let corners = |x: i32, y: i32, which: usize| {
+            let (pts, odd) = triangles(x as u32, y as u32)[which];
+            let mut all = Vec::new();
+            super::super::triangle(&l, x as u32, pts, odd, &mut all);
+            (pts, all)
+        };
+        let near = Pieces::new(&l, [0, 0], [w, h]);
+        let (mut on, mut cut) = ([0; 2], 0);
+        for (x, y, which, third) in (1..38).flat_map(|y| (1..38).flat_map(move |x| (0..6).map(move |n| (x, y, n / 3, n % 3)))) {
+            let here = (x, y, which);
+            let other = beside(x, y, which, third);
+            let ((pts, own), (others, theirs)) = (corners(x, y, which), corners(other.0, other.1, other.2));
+            let me = near.at(here).unwrap();
+            let goes_on = !near.cut[near.number(here).unwrap()][third];
+            // (from the other side it is the same)
+            let back = (0..3).find(|&n| !pts.contains(&others[n])).unwrap();
+            assert_eq!(goes_on, !near.cut[near.number(other).unwrap()][back], "{here:?} {third}");
+            for n in (0..3).filter(|&n| n != third) {
+                let m = others.iter().position(|p| *p == pts[n]).expect("a corner of both");
+                let (a, b) = (&own[n], &theirs[m]);
+                assert_eq!((a.pos, a.diffuse, a.spec), (b.pos, b.diffuse, b.spec), "{here:?} {n}");
+                if goes_on {
+                    assert_eq!((a.page, a.uv), (b.page, b.uv), "{here:?} {n}");
+                }
+            }
+            if goes_on { on[usize::from(me.cell > 0)] += 1 } else { cut += 1 }
+        }
+        assert!(on[0] > 100 && on[1] > 100 && cut > 100, "{on:?} {cut}");
+    }
+
     /// Whatever changes: the rows that are told to be out of date are all that look different.
     #[test]
     fn what_changes_is_made_anew() {

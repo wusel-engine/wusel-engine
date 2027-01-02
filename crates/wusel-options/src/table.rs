@@ -379,8 +379,8 @@ pub const OPTIONS: &[Opt] = &[
     local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
     local("stones_in_fog", C::Display, &[S4], Kind::Switch, [0, 0, 0]),
     local("free_zoom", C::Display, ALL, Kind::Switch, [0, 1, 1]),
-    // (those of the other games know nothing else)
-    local("zoom_to_pointer", C::Display, &[S4], Kind::Switch, [0, 1, 1]),
+    // (from the middle of the picture, unless somebody wants it otherwise)
+    local("zoom_to_pointer", C::Display, ALL, Kind::Switch, [0, 0, 0]),
     local("match_settings", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("chains_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("match_statistics", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
@@ -653,6 +653,8 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 2, 1],
     ),
+    // (off everywhere: only the original's order of transports has a limit that could grow)
+    rule("transport_limit_grows", C::Gameplay, &[S4], Kind::Switch, [0, 0, 0]),
     // (where the original's memory ended; nobody has met such an end in the others)
     rule(
         "settler_limit",

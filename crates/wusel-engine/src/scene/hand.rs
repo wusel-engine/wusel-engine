@@ -314,6 +314,16 @@ impl Scene {
             }
             return;
         }
+        if let Some(mut all) = crate::ui::Ui::of_kind(self.session.game(), self.player, n) {
+            // (a number of the overview: as with a group the second click goes there)
+            all.truncate(self.session.game().max_group());
+            if same_members(&self.mil.selected, &all) {
+                self.look_at_all(&all);
+            } else if !all.is_empty() {
+                self.set_selection(all);
+            }
+            return;
+        }
         let free = self.group(n).is_empty() && crate::options::value("side_columns") != 0;
         if !(make || free) {
             // (as its number does when it is pressed twice; here it may take longer)
@@ -364,8 +374,14 @@ impl Scene {
 
     /// The view goes to the middle of control group `n`.
     fn look_at_group(&mut self, n: u8) {
+        let ids = self.group(n);
+        self.look_at_all(&ids);
+    }
+
+    /// The view goes to the middle of these.
+    fn look_at_all(&mut self, ids: &[Id]) {
         let g = self.session.game();
-        let at: Vec<Pos> = self.group(n).into_iter().filter_map(|id| Some(g.entities.get(id)?.pos)).collect();
+        let at: Vec<Pos> = ids.iter().filter_map(|id| Some(g.entities.get(*id)?.pos)).collect();
         let Ok(count @ 1..) = i32::try_from(at.len()) else { return };
         let sum = |of: fn(&Pos) -> i32| at.iter().map(of).sum::<i32>() / count;
         self.center_on(Pos::new(sum(|p| p.x), sum(|p| p.y)));
@@ -496,6 +512,7 @@ impl Scene {
             match self.ui.right_click(self.session.game(), x, y, held.ctrl) {
                 Some(Jump::Window) => self.go_to_window(),
                 Some(Jump::To(at)) => self.center_on(at),
+                Some(Jump::Unit(id, at)) => self.show_unit(id, at),
                 Some(Jump::Open(id, at)) => {
                     self.center_on(at);
                     self.select(id);

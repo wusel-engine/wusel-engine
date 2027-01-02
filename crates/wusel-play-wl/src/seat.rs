@@ -1526,7 +1526,11 @@ impl Place {
         // (as good as 1 is 1, where the pictures are sharp)
         let zoom = if (zoom - 1.0).abs() < 0.04 { 1.0 } else { zoom };
         let [x, y] = self.local();
-        let at = [x - self.area.w as f32 / 2.0, y - self.area.h as f32 / 2.0];
+        // (two fingers hold what is between them)
+        let at = match self.touch || a.options.zoom_to_pointer {
+            true => [x - self.area.w as f32 / 2.0, y - self.area.h as f32 / 2.0],
+            false => [0.0; 2],
+        };
         self.eye.zoom_to(a.land, self.near, zoom, at);
     }
 
