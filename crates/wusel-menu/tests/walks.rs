@@ -835,7 +835,7 @@ fn guests_read_what_the_rules_are_called() {
     assert_eq!((g.menu.page(), setup(&g)), ("free", &before), "there is nothing to choose for a guest");
     // a balance: with its version, because the newest one may be another where they are
     let ubo = wusel_options::balances::of("ubo").unwrap().0;
-    let name = format!("UBO {}", ubo.version);
+    let name = format!("Wusel (Preseason) {}", ubo.version);
     d.menu.world.presets.extend(sample::many().presets.into_iter().filter(|p| p.id == "ubo"));
     d.show("numbers");
     d.say("preset", What::Press);
@@ -945,24 +945,22 @@ fn the_rules_of_a_match_are_only_its_rules() {
     assert_eq!(rules_said(&d), "Rules: Modern", "a preset for everything is one for matches, too");
 }
 
-/// The balance that others made and the one to come are one press away in a match, too; older ones and those
-/// of others are where all versions are.
+/// The balance that others made is one press away in a match, too; older ones and those of others are where all
+/// versions are.
 #[test]
 fn a_match_with_the_balance_of_others() {
     use wusel_options::balances::{self, KEY};
     let mut d = first_match();
     d.menu.world.presets.extend(sample::many().presets.into_iter().filter(|p| balances::of(&p.id).is_some()));
-    let name = |id: &str| format!("{} {}", if id == "ubo" { "UBO" } else { "UBO Preview" }, balances::of(id).unwrap().0.version);
+    let name = |id: &str| format!("Wusel (Preseason) {}", balances::of(id).unwrap().0.version);
     let number = |d: &Desk| setup(d).changes.iter().find_map(|c| c.1.0.get(KEY).copied());
     d.say("rules-preset", What::Press);
-    assert_eq!(rows(&d), ["Classic".into(), "Modern".into(), name("ubo"), name("ubo-test")]);
-    for id in ["ubo", "ubo-test"] {
-        d.click(&format!("preset:{id}"));
-        assert_eq!((d.menu.page(), rules_said(&d), rules_noted(&d)), ("free", format!("Rules: {}", name(id)), String::new()));
-        assert_eq!(number(&d), Some(balances::of(id).unwrap().0.number));
-        assert_eq!(d.menu.world.preset, 2, "nothing of the player's own is touched");
-        d.say("rules-preset", What::Press);
-    }
+    assert_eq!(rows(&d), ["Classic".into(), "Modern".into(), name("ubo")]);
+    d.click("preset:ubo");
+    assert_eq!((d.menu.page(), rules_said(&d), rules_noted(&d)), ("free", format!("Rules: {}", name("ubo")), String::new()));
+    assert_eq!(number(&d), Some(balances::of("ubo").unwrap().0.number));
+    assert_eq!(d.menu.world.preset, 2, "nothing of the player's own is touched");
+    d.say("rules-preset", What::Press);
     // one of the many, and then it is at hand as well
     let other = balances::versions().find(|p| p.id.starts_with("community")).unwrap();
     let b = balances::of(&other.id).unwrap().0;
@@ -973,9 +971,40 @@ fn a_match_with_the_balance_of_others() {
     assert_eq!((d.menu.page(), number(&d)), ("free", Some(b.number)));
     assert!(rules_said(&d).starts_with("Rules: Community patch"), "{}", rules_said(&d));
     d.say("rules-preset", What::Press);
-    assert_eq!((rows(&d).len(), rows(&d).iter().filter(|n| n.starts_with("Community patch")).count()), (5, 1));
+    assert_eq!((rows(&d).len(), rows(&d).iter().filter(|n| n.starts_with("Community patch")).count()), (4, 1));
     d.click("preset:recommended");
     assert_eq!((rules_said(&d).as_str(), number(&d)), ("Rules: Modern", None));
+}
+
+/// In our menus for the games the balance is a line of its own: the newest on top, the original at the bottom.
+#[test]
+fn the_balances_stand_in_their_order() {
+    use wusel_options::balances::{self, KEY};
+    let mut d = first_match();
+    d.menu.world.presets.extend(sample::many().presets.into_iter().filter(|p| balances::of(&p.id).is_some()));
+    d.menu.world.only = Some(GameId::S4);
+    let line = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Options(all)) = page.part("rules") else { panic!("no rules") };
+        let e = all.iter().find(|e| *d.menu.name_of(e.id) == *"rules-balance").expect("a balance");
+        let wusel_ui::page::Value::Choice { names, at } = &e.value else { panic!("no choice") };
+        (names.iter().map(|n| n.to_string()).collect::<Vec<_>>(), *at, e.help.to_string())
+    };
+    let number = |d: &Desk| setup(d).changes.iter().find_map(|c| c.1.0.get(KEY).copied());
+    let ubo = balances::of("ubo").unwrap().0;
+    let names = [format!("Wusel (Preseason) {}", ubo.version), "Original (History Edition, with multiplayer bows)".into()];
+    let (all, at, help) = line(&d);
+    assert_eq!((&all[..], at, number(&d)), (&names[..], 1, None));
+    assert!(!help.contains("UBO"), "{help}");
+    d.say("rules-balance", What::Choose(0));
+    let (all, at, help) = line(&d);
+    assert_eq!((&all[..], at, number(&d)), (&names[..], 0, Some(ubo.number)));
+    assert!(help.contains("formerly UBO"), "{help}");
+    d.say("rules-balance", What::Choose(1));
+    assert_eq!((line(&d).1, number(&d)), (1, None));
+    // Original has no other balance
+    d.say("rules-preset", What::Choose(0));
+    assert_eq!(line(&d).0, names[1..]);
 }
 
 /// How a match is won: a list in which each goal says what it means, and that stays below the chosen one.
@@ -2908,12 +2937,12 @@ fn a_balance_of_others() {
     let id = |d: &Desk| d.menu.world.presets[d.menu.world.preset].id.clone();
     let numbers = |d: &Desk| d.menu.world.presets[d.menu.world.preset].numbers.get("s4").cloned().unwrap_or_default().0;
     let ubo = balances::of("ubo").unwrap().0;
-    let name = format!("UBO {}", ubo.version);
+    let name = format!("Wusel (Preseason) {}", ubo.version);
     d.show("numbers");
     d.say("preset", What::Press);
-    // one press away, and so is the one to come; nothing else of others
-    let test = balances::of("ubo-test").unwrap().0;
-    assert_eq!(rows(&d)[..4], ["Classic".into(), "Modern".into(), name.clone(), format!("UBO Preview {}", test.version)]);
+    // one press away, and nothing else of others
+    assert_eq!(rows(&d)[..3], ["Classic".into(), "Modern".into(), name.clone()]);
+    assert!(rows(&d).iter().all(|n| !n.contains("vNext")), "what was only tried out is not offered: {:?}", rows(&d));
     assert!(rows(&d).iter().all(|n| !n.contains("Community")), "{:?}", rows(&d));
     d.click("preset:ubo");
     assert_eq!((id(&d).as_str(), numbers(&d).into_iter().collect::<Vec<_>>()), ("ubo", vec![(KEY.to_string(), ubo.number)]));
@@ -2943,13 +2972,13 @@ fn a_balance_of_others() {
     assert_eq!(numbers(&d).into_iter().collect::<Vec<_>>(), [(KEY.to_string(), ubo.number)], "the balance stays");
     // another one at the same place, and none
     other(&mut d, 1);
-    d.click("choice:0");
+    assert!(d.at("choice:1").is_some() && d.at("choice:2").is_none(), "there is one, and the original below it");
+    d.click("choice:1");
     assert!(!numbers(&d).contains_key(KEY));
-    says(&mut d, "Original");
+    says(&mut d, "Original (History Edition, with multiplayer bows)");
     other(&mut d, 1);
-    assert!(d.at("choice:2").is_some() && d.at("choice:3").is_none(), "there are two");
-    d.click("choice:2");
-    assert_eq!(numbers(&d)[KEY], test.number);
+    d.click("choice:0");
+    assert_eq!(numbers(&d)[KEY], ubo.number);
     // every version is behind a tab of its own, and a search finds it from anywhere
     d.show("presets");
     let all = balances::versions().count();
@@ -2964,7 +2993,7 @@ fn a_balance_of_others() {
     d.say("which", What::Choose(0));
     let first = wusel_options::balances::versions().filter(|p| balances::of(&p.id).unwrap().0.family == Family::Ubo).last().unwrap();
     d.say("search", What::Text(format!("ubo {}", balances::of(&first.id).unwrap().0.date)));
-    assert!(!rows(&d).is_empty() && rows(&d).iter().all(|n| n.contains("UBO")), "{:?}", rows(&d));
+    assert!(!rows(&d).is_empty() && rows(&d).iter().all(|n| n.contains("Wusel (Preseason)")), "{:?}", rows(&d));
     d.show("numbers");
     d.say("preset", What::Press);
     d.click("all-presets");
@@ -2975,7 +3004,7 @@ fn a_balance_of_others() {
     // what counts is at hand, also if it is one of the many older ones
     d.show("numbers");
     d.say("preset", What::Press);
-    assert!(rows(&d).iter().any(|n| n.contains("UBO")), "{:?}", rows(&d));
+    assert!(rows(&d).iter().any(|n| n.contains("Wusel (Preseason)")), "{:?}", rows(&d));
 }
 
 /// A number that somebody changed on top of a balance is not as in that balance, whatever the game

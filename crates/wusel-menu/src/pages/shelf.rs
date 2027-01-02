@@ -19,7 +19,7 @@ use std::{
 };
 use wusel_catalog::fold;
 use wusel_input::action::Action;
-use wusel_options::{BUILTIN, VANILLA, balances::{self, Balance}, former, in_order, originals, short_list, working};
+use wusel_options::{BUILTIN, VANILLA, balances::{self, Balance, Family}, former, in_order, originals, short_list, working};
 use wusel_ui::{
     node::{Id, Sign},
     page::*,
@@ -202,7 +202,7 @@ impl Menu {
         }
     }
 
-    /// "UBO 4.0.6". `dated`: and from when it is, because there may be two with this name.
+    /// "Wusel (Preseason) 4.0.6". `dated`: and from when it is, because there may be two with this name.
     pub(crate) fn balance_name(&self, b: &Balance, dated: bool) -> String {
         let name = self.t(&format!("preset-{}", b.family.tag()));
         let words = if b.version.is_empty() { name } else { format!("{name} {}", b.version) };
@@ -269,6 +269,10 @@ impl Menu {
         for more in std::iter::once(&p.author).chain(&p.mark.groups).chain(&mine).filter(|t| !t.is_empty()) {
             who.push('\n');
             who.push_str(&fold(more));
+        }
+        // (the name that these balances had before: whoever looks for it finds them)
+        if balances::of(&p.id).is_some_and(|(b, _)| b.family != Family::Community) {
+            who.push_str("\nubo");
         }
         let line = if by.is_empty() { line } else { Menu::line(&[&line, &by]).into() };
         let f = Arc::new(Facts { said: self.said, key: in_order(&fold(&name)), name: name.into(), line, who, what, games });

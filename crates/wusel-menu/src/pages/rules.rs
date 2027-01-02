@@ -542,14 +542,16 @@ impl Menu {
         (ways, at)
     }
 
-    /// With which numbers that goes, and which of them count: first those of the original. Only the recommended way has others.
+    /// With which numbers that goes, and which of them count: last those of the original. Only the recommended way has others.
+    /// The newest stands on top: that is the place of the next one.
     fn balances_to_play(&self, s: &Setup) -> (Vec<Rules>, usize) {
         let (all, at) = self.rules_at_hand(s);
         let (ways, way) = self.ways_to_play(s);
         let Some(first) = ways.get(way).copied() else { return (Vec::new(), 0) };
         let others = all.iter().filter(|r| self.is_balance(r)).copied();
-        let out: Vec<Rules> = std::iter::once(first).chain(others.filter(|_| self.rules_at(BUILTIN[RECOMMENDED]).map(Rules::Like) == Some(first))).collect();
-        let at = out.iter().position(|r| all.get(at) == Some(r)).unwrap_or(0);
+        let others = others.filter(|_| self.rules_at(BUILTIN[RECOMMENDED]).map(Rules::Like) == Some(first));
+        let out: Vec<Rules> = others.chain([first]).collect();
+        let at = out.iter().position(|r| all.get(at) == Some(r)).unwrap_or(out.len() - 1);
         (out, at)
     }
 
@@ -581,14 +583,20 @@ impl Menu {
             let (all, at) = self.balances_to_play(s);
             let name = |(n, r): (usize, &Rules)| {
                 let own = match r {
-                    _ if n > 0 => Some(self.name_of_rules(*r)),
+                    _ if n + 1 < all.len() => Some(self.name_of_rules(*r)),
                     Rules::Like(n) => balances::chosen(&self.world.presets[*n].numbers).map(|b| self.balance_name(b, false)),
                     Rules::Own => Some(self.t("rules-own")),
                 };
-                own.unwrap_or_else(|| self.t("original")).into()
+                own.unwrap_or_else(|| self.t("balance-original")).into()
             };
             let value = Value::Choice { names: all.iter().enumerate().map(name).collect(), at };
-            out.push(Entry { off: all.len() < 2, ..Entry::new(self.id("rules-balance"), &self.t("numbers-balance"), &self.t("rules-balance-help"), value) });
+            let help = self.t("rules-balance-help");
+            // (what it was called before)
+            let help = match all.get(at) {
+                Some(Rules::Like(n)) if self.is_balance(&all[at]) => Self::line(&[&help, &self.short_text(&self.world.presets[*n])]),
+                _ => help,
+            };
+            out.push(Entry { off: all.len() < 2, ..Entry::new(self.id("rules-balance"), &self.t("numbers-balance"), &help, value) });
         }
         out
     }
