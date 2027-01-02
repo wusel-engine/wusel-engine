@@ -238,6 +238,8 @@ pub struct Site {
     pub piles: [Id; 3],
     /// A digger was ever assigned (material ordering starts then).
     pub digger_came: bool,
+    /// For now its ground is levelled and nothing else happens ([`Command::LevelOnly`](crate::game::Command)).
+    pub only_level: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

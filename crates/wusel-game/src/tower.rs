@@ -802,8 +802,7 @@ impl Game {
             };
             let tp = self.entities.get(t).unwrap().pos;
             let dir = crate::grid::direction_of(tp.x - door.x, tp.y - door.y);
-            let (p, f) = self.part_frames(tribe, part, dir);
-            let f = self.numbers().attack_ticks(stype, f);
+            let (p, f) = self.attack_frames(tribe, stype, part, dir);
             if let Some(s) = self.entities.settler_mut(g) {
                 s.anim = p;
                 s.anim_start = tick;
@@ -973,8 +972,7 @@ impl Game {
                             Some(spot) if stone => spot.direction.rem_euclid(6) as u8,
                             _ => crate::grid::direction_of(tp.x - at.x, tp.y - at.y),
                         };
-                        let (part, f) = self.part_frames(tribe, &part, dir);
-                        let f = self.numbers().attack_ticks(stype, f);
+                        let (part, f) = self.attack_frames(tribe, stype, &part, dir);
                         if let Some(s) = self.entities.settler_mut(s) {
                             s.anim = part;
                             s.anim_start = tick;

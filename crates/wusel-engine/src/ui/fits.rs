@@ -321,6 +321,7 @@ fn look_at_all(modern: bool) {
             g = dark;
         }
         g.tweaks.stock_targets = true;
+        g.tweaks.level_first = true;
         let (houses, groups) = everything(&mut g);
         g.mil.players[0].groups.resize(10, Vec::new());
         for (n, units) in groups.iter().take(9).enumerate() {
@@ -402,6 +403,7 @@ fn a_site_shows_what_can_be_set() {
         let mut land = Game::from_map(&map, rules.clone()).unwrap();
         land.players[0].tribe = tribe;
         land.tweaks.priests_place = true;
+        land.tweaks.level_first = true;
         let start = land.players[0].start;
         let mut ui = Ui::new(&dir, tribe, rules.names()).unwrap();
         for &name in &kinds {
@@ -570,6 +572,52 @@ fn who_stays_a_carrier_is_said() {
         crate::options::EVERY.set(Some(1));
         ui.sel.basic = 0;
         assert!(told(&mut ui, &g, 32).is_empty());
+    }
+}
+
+/// A site with something to level has a button for only that, which stays pressed until the house shall
+/// be built after all; a site that is level has none.
+#[test]
+fn a_site_can_be_levelled_first() {
+    let Some(dir) = wusel_formats::install::find() else { return };
+    let Ok(map) = wusel_formats::map::MapFile::open(&dir.join("Map/Multiplayer/Arena.map")) else { return };
+    let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&dir, false).unwrap());
+    let sound = crate::audio::Settings::default();
+    let btype = rules.names().g("BUILDING_MARKETPLACE") as u16;
+    for tribe in [0, 1, 2, 4] {
+        let mut g = Game::from_map(&map, rules.clone()).unwrap();
+        g.players[0].tribe = tribe;
+        let start = g.players[0].start;
+        let near = wusel_game::grid::Spiral::get().up_to(45).iter().map(|s| start.offset(s.dx.into(), s.dy.into()));
+        let place = near.into_iter().find(|&p| g.world.inside(p) && g.check_build(1, btype, p).is_some());
+        let id = g.place_site(1, btype, place.expect("room for a market place")).unwrap();
+        let mut ui = Ui::new(&dir, tribe, rules.names()).unwrap();
+        // the button: pressed or not, and what it orders
+        let button = |ui: &mut Ui, g: &Game| -> Option<(bool, Extra)> {
+            (0..2).for_each(|_| ui.update(g, 1, &sound));
+            let of = |c: &Command| matches!(c, Command::LevelOnly { .. });
+            ui.extras.iter().find(|e| e.act.iter().any(of)).map(|e| (e.on, e.clone()))
+        };
+        ui.show_building(id);
+        g.entities.building_mut(id).unwrap().site.as_mut().unwrap().level_left = 40;
+        assert!(button(&mut ui, &g).is_none(), "tribe {tribe}: in a match without the rule");
+        g.tweaks.level_first = true;
+        for on in [false, true] {
+            let site = g.entities.building_mut(id).unwrap().site.as_mut().unwrap();
+            site.only_level = on;
+            // (level by now)
+            site.level_left = if on { 0 } else { 40 };
+            for (lang, _) in crate::tr::CATALOGS {
+                crate::tr::SPOKEN.set(Some(lang));
+                let (pressed, e) = button(&mut ui, &g).expect("a button");
+                assert_eq!(pressed, on, "{lang}, tribe {tribe}");
+                assert_eq!(e.act, [Command::LevelOnly { id, on: !on }]);
+                assert_eq!(ui.faults(), Vec::<String>::new(), "{lang}, tribe {tribe}, {on}");
+            }
+            crate::tr::SPOKEN.set(None);
+        }
+        g.entities.building_mut(id).unwrap().site.as_mut().unwrap().only_level = false;
+        assert!(button(&mut ui, &g).is_none(), "tribe {tribe}: nothing left to level");
     }
 }
 
