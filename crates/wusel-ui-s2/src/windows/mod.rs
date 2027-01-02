@@ -5,6 +5,7 @@
 
 pub mod extras;
 pub mod house;
+pub mod lines;
 pub mod map;
 pub mod menu;
 pub mod node;

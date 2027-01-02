@@ -68,7 +68,7 @@ fn group(window: Window) -> Group {
 
 /// Whether the player's castle stands at this place.
 fn is_castle(game: &dyn Game, at: Point) -> bool {
-    use wusel_formats_s2::content::Building;
+    use crate::kinds::Building;
     game.house(at).is_some_and(|h| h.kind == Building::Headquarters && matches!(h.inside, Inside::Store(_)))
 }
 

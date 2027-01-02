@@ -17,7 +17,10 @@ use crate::{
     look::{Font, Pic},
     paint::{GREEN, ORANGE, RED, ink},
     window::{Ctx, Topic, Window, game, help},
-    windows::stock::{cells, page_items, wider},
+    windows::{
+        lines,
+        stock::{cells, page_items, wider},
+    },
     words::Word,
 };
 use wusel_formats_s2::content::{
@@ -30,7 +33,8 @@ use wusel_formats_s2::content::{
 
 /// Who works in a building and what comes out of it.
 fn trade(b: Building) -> (Option<Job>, Option<Good>) {
-    use Building::*;
+    use wusel_formats_s2::content::Building::*;
+    let Some(b) = b.own() else { return (None, None) };
     let (job, good) = match b {
         Woodcutter => (Job::Woodcutter, Some(Good::Wood)),
         Forester => (Job::Forester, None),
@@ -78,7 +82,17 @@ pub fn house(cx: &Ctx, at: Point, state: &State) -> Layout {
     };
     let name = cx.texts().building(h.kind);
     match &h.inside {
-        Inside::Site { boards, stones } => site(cx, &h, name, [*boards, *stones]),
+        // The next pages are those of the match.
+        Inside::Work(_) | Inside::Soldiers(_) | Inside::Materials(_) if state.tab > 0 => {
+            let more = cx.game.more(at);
+            let pages = more.len() + 1;
+            match (state.tab % pages).checked_sub(1).and_then(|n| more.into_iter().nth(n)) {
+                Some(page) => lines::house(cx, &h, page, (state.tab + 1) % pages, state),
+                None => house(cx, at, &State { tab: 0, ..state.clone() }),
+            }
+        }
+        Inside::Site { boards, stones } => site(cx, &h, name, &[(Good::Boards, *boards), (Good::Stones, *stones)]),
+        Inside::Materials(goods) => site(cx, &h, name, goods),
         Inside::Work(w) => work(cx, &h, name, w),
         Inside::Soldiers(g) => soldiers(cx, &h, name, g),
         Inside::Store(s) => store(cx, &h, name, s, state),
@@ -90,7 +104,8 @@ fn feet(l: &mut Layout, cx: &Ctx, h: &House) {
     let place = |w| rect(0, 0, w, SMALL_BUTTON_H);
     let demolish = Act::Open(Window::Demolish(h.at));
     l.foot(16, 147, 30, 32).add(help(cx, 0, 0, 30, 32, Topic::Building(h.kind)));
-    l.foot(50, 147, 34, 32).add(icon(place(34), Grey, io::DEMOLISH, cx.t(503), demolish));
+    let stays = !cx.game.may_demolish(h.at);
+    l.foot(50, 147, 34, 32).add(icon(place(34), Grey, io::DEMOLISH, cx.t(503), demolish).off_if(stays));
     if cx.opt.chains {
         // (soldiers can be sent home from the place above the other)
         let y = if matches!(h.inside, Inside::Soldiers(_)) { 83 } else { 115 };
@@ -99,7 +114,10 @@ fn feet(l: &mut Layout, cx: &Ctx, h: &House) {
     }
     let go = game(Action::GoTo(h.at));
     l.foot(179, 147, 30, 32).add(icon(place(30), Grey, io::GO_TO_PLACE, cx.t(460), go));
-    if cx.opt.next_building && !matches!(h.inside, Inside::Site { .. }) {
+    if h.kind.own().is_none() && !cx.game.more(h.at).is_empty() {
+        l.foot(126, 147, 32, 32).add(icon(place(32), Grey, io::NEXT_PAGE, cx.t(502), Act::Tab(1)));
+    }
+    if cx.opt.next_building && !matches!(h.inside, Inside::Site { .. } | Inside::Materials(_)) {
         let next = cx.game.next_house(h.at).filter(|p| *p != h.at);
         let act = next.map_or(Act::Nothing, |p| {
             Act::All(vec![Act::Close, Act::Open(Window::House(p)), game(Action::GoTo(p))])
@@ -146,35 +164,45 @@ fn row(l: &mut Layout, p: Pic, tip: &str, x: i32, y: i32, step: i32, there: u8, 
     }
 }
 
-fn site(cx: &Ctx, h: &House, name: &str, material: [Material; 2]) -> Layout {
+fn site(cx: &Ctx, h: &House, name: &str, material: &[(Good, Material)]) -> Layout {
     let mut l = Layout::new(name, (226, 194), WINDOW);
     portrait(cx, &mut l, h, 113, 130);
     l.group(13, 42, 200, 13).add(text(rect(0, 0, 200, 13), cx.t(505), Font::Medium).center());
     let mut y = 60;
-    for (m, good) in material.into_iter().zip([Good::Boards, Good::Stones]) {
+    let mut lower = 0;
+    for &(good, m) in material {
         // The original does not tell what is there.
         if m.needed == 0 || !cx.opt.building_counts {
             continue;
         }
         let tip = cx.texts().good(good);
         let count = Some(format!("{}/{}", m.stored + m.used, m.needed));
-        row(&mut l, cx.good(good), tip, 113, y, 24, m.stored + m.used, m.needed, count);
+        let step = step(m.needed);
+        row(&mut l, cx.good(good), tip, 113, y, step, m.stored + m.used, m.needed, count);
         // What is already built in has a hammer over it.
         if let Some(g) = l.groups.last_mut() {
             for i in 0..m.used.min(m.needed) {
-                g.add(pic(rect(i as i32 * 24, 0, 24, 24), Pic::good(Good::Hammer)));
+                g.add(pic(rect(i as i32 * step, 0, step, 24), Pic::good(Good::Hammer)));
             }
         }
         y += 29;
+        // (there is room for two)
+        lower = (y - 118).max(0);
     }
     feet(&mut l, cx, h);
+    taller(&mut l, lower);
     l
+}
+
+/// How far the goods in a row are from each other: so that all of them fit into the window.
+fn step(room: u8) -> i32 {
+    (200 / i32::from(room.max(1))).min(24)
 }
 
 fn work(cx: &Ctx, h: &House, name: &str, w: &Work) -> Layout {
     let mut l = Layout::new(name, (226, 194), WINDOW);
     portrait(cx, &mut l, h, 119, 111);
-    let (job, product) = trade(h.kind);
+    let (job, product) = if h.kind.own().is_some() { trade(h.kind) } else { (w.worker, w.makes) };
     if let Some(job) = job {
         framed(&mut l, 28, 39, Pic::job(job), cx.texts().job(job));
     }
@@ -207,7 +235,7 @@ fn work(cx: &Ctx, h: &House, name: &str, w: &Work) -> Layout {
     let mut place = (if mine { 64 } else { 113 }, 60);
     for (i, n) in w.needs.iter().enumerate() {
         let count = (cx.opt.building_counts && !mine).then(|| format!("{}/{}", n.stored, n.room));
-        row(&mut l, cx.good(n.good), cx.texts().good(n.good), place.0, place.1, 24, n.stored, n.room, count);
+        row(&mut l, cx.good(n.good), cx.texts().good(n.good), place.0, place.1, step(n.room), n.stored, n.room, count);
         if mine {
             // Food is one strip: any kind of it will do.
             place.0 += 48;
@@ -273,26 +301,30 @@ fn soldiers(cx: &Ctx, h: &House, name: &str, garrison: &Garrison) -> Layout {
     framed(&mut l, 28, 39, Pic::good(Good::Sword), cx.texts().good(Good::Sword));
     framed(&mut l, 196, 39, cx.good(Good::ShieldRomans), cx.texts().good(Good::ShieldRomans));
     let coins = garrison.coins;
-    row(&mut l, Pic::good(Good::Coins), cx.texts().good(Good::Coins), 113, 60, 22, coins, garrison.coin_room, None);
-    if let Some(g) = l.groups.last_mut() {
-        g.under = false;
+    let own = h.kind.own().is_some();
+    if own {
+        row(&mut l, Pic::good(Good::Coins), cx.texts().good(Good::Coins), 113, 60, 22, coins, garrison.coin_room, None);
+        if let Some(g) = l.groups.last_mut() {
+            g.under = false;
+        }
     }
     if let Some(armor) = garrison.armor {
         more += 27;
         let tip = cx.texts().good(Good::Armor);
         row(&mut l, Pic::good(Good::Armor), tip, 113, 87, 22, armor.stored, armor.room, None);
     }
-    let w = 22 * garrison.room as i32;
+    // Nine in a row: the houses of The Settlers II have no more.
+    let (rows, w) = (i32::from(garrison.room.div_ceil(9).max(1)), 22 * garrison.room.min(9) as i32);
     let health = if cx.opt.soldier_health { 13 } else { 0 };
-    let g = l.group(113 - w / 2, 91 + more, w, 24 + health);
+    let g = l.group(113 - w / 2, 91 + more, w, rows * (24 + health));
     g.under = true;
-    g.add(fill(rect(0, 0, w, 24 + health), [0, 0, 0, 150]));
+    g.add(fill(rect(0, 0, w, rows * (24 + health)), [0, 0, 0, 150]));
     let mut soldiers = garrison.soldiers.clone();
     soldiers.sort_unstable_by_key(|s| (s.rank, s.health));
     soldiers.truncate(garrison.room as usize);
     for (i, s) in soldiers.into_iter().enumerate() {
         let job = SOLDIERS[s.rank.min(4) as usize];
-        let x = 22 * i as i32;
+        let (x, y) = (22 * (i as i32 % 9), i as i32 / 9 * (24 + health));
         let mut tip = cx.texts().job(job).to_string();
         if health > 0 {
             tip += &format!(" {}/{}", s.health, s.full_health);
@@ -302,16 +334,16 @@ fn soldiers(cx: &Ctx, h: &House, name: &str, garrison: &Garrison) -> Layout {
                 _ => RED,
             };
             let line = format!("{}{}", s.health, if s.armor { "+" } else { "" });
-            g.add(text(rect(x, 1, 24, 12), line, Font::Medium).center().ink(ink(color)));
+            g.add(text(rect(x, y + 1, 24, 12), line, Font::Medium).center().ink(ink(color)));
         }
         if s.armor {
             tip += &format!(", {}", cx.texts().good(Good::Armor));
             let back = Kind::Pic { pic: Pic::good(Good::Armor), tint: [0xA0; 3] };
-            g.add(Item::new(rect(x, health, 24, 24), back));
+            g.add(Item::new(rect(x, y + health, 24, 24), back));
         }
-        g.add(pic(rect(x, health, 24, 24), Pic::job(job)).tip(tip));
+        g.add(pic(rect(x, y + health, 24, 24), Pic::job(job)).tip(tip));
     }
-    more += health;
+    more += health + (rows - 1) * (24 + health);
     if troops == Troops::Ranks {
         for (rank, job) in SOLDIERS.into_iter().enumerate() {
             let g = l.group(52, 120 + more + 26 * rank as i32, 122, 26);
@@ -332,7 +364,9 @@ fn soldiers(cx: &Ctx, h: &House, name: &str, garrison: &Garrison) -> Layout {
     feet(&mut l, cx, h);
     let act = game(Action::GoldDelivery { at: h.at, on: !garrison.gold });
     let pic = if garrison.gold { 227 } else { 226 };
-    l.foot(90, 147, 32, 32).add(icon(rect(0, 0, 32, 32), Grey, pic, cx.t(273), act));
+    if own {
+        l.foot(90, 147, 32, 32).add(icon(rect(0, 0, 32, 32), Grey, pic, cx.t(273), act));
+    }
     if let Some(armor) = garrison.armor {
         let act = game(Action::ArmorDelivery { at: h.at, on: !armor.wanted });
         // As with the coins the picture says what the button does.
@@ -362,8 +396,13 @@ fn store(cx: &Ctx, h: &House, name: &str, s: &Store, state: &State) -> Layout {
     l.names_at = Some(317);
     // In the original an expedition begins with a button beside those for the goods.
     let beside = s.expedition.filter(|_| !cx.opt.collect_goods && !cx.opt.exploration);
-    let pages = 2 + s.reserve.is_some() as usize + (s.expedition.is_some() && beside.is_none()) as usize;
+    let own = 2 + s.reserve.is_some() as usize + (s.expedition.is_some() && beside.is_none()) as usize;
+    let more = cx.game.more(h.at);
+    let pages = own + more.len();
     let page = state.tab % pages;
+    if let Some(more) = page.checked_sub(own).and_then(|n| more.into_iter().nth(n)) {
+        return lines::house(cx, h, more, (page + 1) % pages, state);
+    }
     // What pressing a good or job orders.
     let mode = match state.sub {
         0 => StoreCommand::TakeOut,
@@ -409,7 +448,7 @@ fn store(cx: &Ctx, h: &House, name: &str, s: &Store, state: &State) -> Layout {
         _ => expedition(&mut l, cx, h, s),
     }
     l.foot(15, 370, 30, 32).add(help(cx, 0, 0, 30, 32, Topic::Building(h.kind)));
-    let home = h.kind == Building::Headquarters;
+    let home = h.kind == Building::Headquarters || !cx.game.may_demolish(h.at);
     if !home {
         let act = Act::Open(Window::Demolish(h.at));
         l.foot(49, 370, 34, 32).add(icon(rect(0, 0, 34, 32), Grey, io::DEMOLISH, cx.t(503), act));

@@ -20,7 +20,7 @@ use crate::ask::Ask;
 use crate::node::*;
 use wusel_wl::Order;
 
-pub use news::{Paper, goals, key, paper};
+pub use news::{Paper, Sort, goals, key, paper};
 
 pub struct Page {
     pub title: String,
