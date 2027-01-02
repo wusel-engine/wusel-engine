@@ -322,7 +322,8 @@ impl Ui {
     /// The selected units hold the places where they stand (flag 8).
     pub fn stand(&mut self) {
         let player = self.player;
-        for &(id, pos) in &self.snap.units_pos {
+        // (the list is from when soldiers were last selected, and that may be over)
+        for &(id, pos) in self.snap.units_pos.iter().filter(|(id, _)| self.units.contains(id)) {
             self.commands.push(wusel_game::game::Command::MoveUnits { player, ids: vec![id], to: pos, flags: 8 });
         }
     }

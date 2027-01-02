@@ -428,6 +428,21 @@ pub(super) mod tests {
         crate::options::EVERY.set(None);
     }
 
+    /// Whoever was selected before is not called back when a cart stops.
+    #[test]
+    fn only_the_selected_ones_hold_their_places() {
+        let Some((mut ui, g, soldiers)) = some() else { return };
+        ui.player = 1;
+        let cart = all(&g, 1, VEHICLES + u16::from(vt::CART))[0];
+        choose(&mut ui, &g, &[&soldiers]);
+        ui.stand();
+        assert_eq!(std::mem::take(&mut ui.commands).len(), soldiers.len());
+        choose(&mut ui, &g, &[&vec![cart]]);
+        assert_eq!(ui.snap.units_pos.len(), soldiers.len(), "the list is still that of the soldiers");
+        ui.stand();
+        assert!(ui.commands.is_empty(), "{} orders", ui.commands.len());
+    }
+
     #[test]
     fn some_of_the_chosen_ones_stay() {
         use crate::keys::Which;
