@@ -77,12 +77,21 @@ pub fn game_menu(cx: &Ctx) -> Layout {
             g.add(slider(cx, rect(121, 0, 90, 20), 0, ends, setting, value.min(100), 100));
         }
     }
-    let up = if quiet { up + 105 } else { up };
+    // (the room of the sounds is free for it)
+    let leaves = cx.game.gives_up().filter(|_| quiet);
+    let free = if leaves.is_some() { 105 - 44 } else { 105 };
+    if let Some(e) = leaves {
+        let g = l.group(16, 276 - up, w - 32, 36);
+        g.add(icon(rect(0, 0, 36, 36), Grey, e.pic, &e.name, Act::Open(Window::Extra(e.page))));
+        let name = cx.look.shorten(Font::Medium, &e.name, w - 76);
+        g.add(text(rect(40, 1, w - 76, 36), name, Font::Medium).center());
+    }
+    let up = if quiet { up + free } else { up };
     let g = l.group(38, 385 - up, 168, 23);
     g.add(words(rect(0, 0, 168, 23), Red, cx.t(125), Font::Medium, Act::Open(Window::EndGame)));
     g.under = true;
     if quiet {
-        l.size.1 -= 105;
+        l.size.1 -= free;
     }
     l
 }

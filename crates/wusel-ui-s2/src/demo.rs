@@ -3,7 +3,7 @@
 
 use crate::{game::*, item::Act, look::Pic};
 use std::sync::Arc;
-use wusel_formats_s2::{Image, map::Resource};
+use wusel_formats_s2::{Image, content::io, map::Resource};
 
 /// Points of the demo map with something to see.
 pub mod place {
@@ -62,6 +62,7 @@ pub struct Demo {
     pub build_order: BuildOrder,
     pub goal: Vec<String>,
     pub asked: Option<Asked>,
+    pub lesson: Option<Lesson>,
     /// What a match has that is not The Settlers II's.
     pub kinds: Option<Arc<Kinds>>,
     outline: Arc<Image>,
@@ -190,6 +191,7 @@ impl Demo {
             build_order: BuildOrder::default(),
             goal: Vec::new(),
             asked: None,
+            lesson: None,
             kinds: None,
             outline: Arc::new(outline()),
         }
@@ -236,7 +238,31 @@ impl Demo {
         demo.settings.distribution.extend(more.map(|(good, to, value)| Share { good, to, value }));
         demo.goal = ["Livia: the hill 14:32", "Bjarne: the hill 09:05"].map(String::from).into();
         demo.ask(1);
+        demo.learn(2);
         demo
+    }
+
+    /// A lesson with so many tasks done.
+    pub fn learn(&mut self, done: usize) {
+        let tasks = [
+            "Build a woodcutter at the edge of the forest",
+            "Connect him to the headquarters with a road",
+            "Set another flag on the road, so that two carriers share it",
+            "Wait until the woodcutter is finished",
+            "Build a sawmill beside the headquarters and connect it, too",
+        ]
+        .map(String::from);
+        let over = done >= tasks.len();
+        self.lesson = Some(Lesson {
+            id: done as u64,
+            title: "Lesson 2: wood and roads".into(),
+            done,
+            text: "Between two flags walks one carrier, and he carries one thing at a time. With more flags there are more carriers on the same road, and the goods arrive sooner.".into(),
+            at: (!over).then_some(place::FLAG),
+            show: "Show me".into(),
+            ways: if over { ["Next lesson", "Play again", "To the menu"].map(String::from).into() } else { Vec::new() },
+            tasks: tasks.into(),
+        });
     }
 
     /// With none of the buildings, goods and professions of The Settlers II, and more of them.
@@ -275,9 +301,22 @@ impl Demo {
                     (format!("{n}/{}", n + 40), less, order(u32::from(n), 1))
                 }),
                 presses: (0..n % 4).map(|i| press(196 + i, i == 1, if i == 2 { Act::Nothing } else { order(u32::from(i), 0) })).collect(),
+                write: None,
             });
         }
         Page { title: "More".into(), lines }
+    }
+
+    /// A question of a window.
+    fn question(at: Point) -> Page {
+        let yes = Act::All(vec![Act::Close, Act::Game(Action::Other(Order { kind: 2, at, what: 0, value: 0 }))]);
+        let press = |pic, name: &str, act| Press { pic: Pic::io(pic), name: name.into(), on: false, act };
+        let lines = vec![
+            Line { pic: Some(Pic::good(Good::Other(1))), name: "Take down".into(), ..Line::default() },
+            Line { words: "Shall the building be taken down? A builder comes and saves a part of the material. This cannot be undone.".into(), ..Line::default() },
+            Line { presses: vec![press(io::YES, "Yes", yes), press(io::NO, "No", Act::Close)], ..Line::default() },
+        ];
+        Page { title: "A house".into(), lines }
     }
 
     /// The match asks something.
@@ -398,11 +437,27 @@ impl Game for Demo {
     }
 
     fn extra(&self, page: Extra) -> Option<Page> {
-        self.kinds.as_ref().map(|_| Self::page(page.at))
+        self.kinds.as_ref()?;
+        if page.kind == Extra::QUESTION + 1 {
+            let line = Line { name: "Rename".into(), words: "Livia".into(), write: Some(Order { kind: 3, at: page.at, ..Order::default() }), ..Line::default() };
+            return Some(Page { title: "A ship".into(), lines: vec![line] });
+        }
+        // (there is nothing to ask about beside the map)
+        if page.is_question() { (page.at.x < 1000).then(|| Self::question(page.at)) } else { Some(Self::page(page.at)) }
     }
 
     fn more(&self, at: Point) -> Vec<Page> {
         if self.kinds.is_some() { vec![Self::page(at), Page::default()] } else { Vec::new() }
+    }
+
+    fn besides(&self, at: Point) -> Vec<Press> {
+        let act = Act::All(vec![Act::Close, Act::Game(Action::Other(Order { kind: 4, at, ..Order::default() }))]);
+        self.kinds.iter().map(|_| Press { pic: Pic::io(io::DEMOLISH), name: "With its dead ends".into(), on: false, act: act.clone() }).collect()
+    }
+
+    fn gives_up(&self) -> Option<Entry> {
+        let page = Extra { kind: Extra::QUESTION, ..Extra::default() };
+        self.kinds.as_ref().map(|_| Entry { pic: io::DEMOLISH, name: "Give up this match".into(), page })
     }
 
     fn attackers(&self, at: Point) -> Option<Entry> {
@@ -668,6 +723,10 @@ impl Game for Demo {
         self.asked.clone()
     }
 
+    fn lesson(&self) -> Option<Lesson> {
+        self.lesson.clone()
+    }
+
     fn saves(&self) -> Vec<Save> {
         self.saves.clone()
     }
@@ -711,6 +770,7 @@ impl Demo {
             ("help-window", Window::Help(Topic::Number(1003))),
             ("mission", Window::Mission),
             ("asked", Window::Asked),
+            ("lesson", Window::Lesson),
             ("diplomacy", Window::Diplomacy),
             ("letters", Window::Letters),
             ("world", Window::World(1)),

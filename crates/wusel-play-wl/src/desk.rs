@@ -8,6 +8,7 @@ use crate::art::{Art, Image, Pen, Rect};
 use crate::node::{self, Frame, Kind, Node, Placed, Scroller, YELLOW, edges, holds, place as lay, plate, row};
 use crate::pages;
 use crate::seat::{Around, Place};
+use crate::solid::Seen as Seen3;
 use crate::window::{Seen, Window};
 use wusel_view_wl::view;
 
@@ -209,15 +210,24 @@ pub fn paint(place: &Place, a: Around, pen: &mut Pen, banner: Option<&str>, belo
 
 /// The place the pointer is at.
 fn field(place: &Place, a: Around, pen: &mut Pen) {
-    let camera = place.camera();
-    let (x, y) = a.land.node_at(view::land_at(&camera, place.area.size(), place.local()));
-    let at = crate::overlay::screen(place, &camera, a.land.place(x, y));
+    let (at, zoom) = match a.solid {
+        Some(played) => {
+            let there = place.node(a).and_then(|p| Seen3::new(place, a.land, played).spots(p).next());
+            let Some((at, zoom)) = there else { return };
+            (crate::overlay::in_window(place, at), zoom)
+        }
+        None => {
+            let camera = place.camera();
+            let (x, y) = a.land.node_at(view::land_at(&camera, place.area.size(), place.local()));
+            (crate::overlay::screen(place, &camera, a.land.place(x, y)), camera.zoom)
+        }
+    };
     let image = Image::file(match &place.road {
         Some(r) if r.water.is_some() => "images/ui_basic/fsel_waterwaybuilding.png",
         Some(_) => "images/ui_basic/fsel_roadbuilding.png",
         None => "images/ui_basic/fsel.png",
     });
-    let size = pen.art.size(&image).map(|v| (v * camera.zoom).round());
+    let size = pen.art.size(&image).map(|v| (v * zoom).round());
     pen.image(&image, [(at[0] - size[0] / 2.0).round(), (at[1] - size[1] / 2.0).round(), size[0], size[1]], 255);
 }
 

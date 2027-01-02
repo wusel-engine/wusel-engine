@@ -107,8 +107,9 @@ impl Set {
         Self::new("s4", "keys-s4", keys.actions.clone(), keys.bindings.clone(), has)
     }
 
-    fn wl(changes: &Controls, layout: Layout) -> Self {
-        let keys = wusel_play_wl::keys::Keys::new(layout, changes.clone());
+    fn wl(changes: &Controls, layout: Layout, solid: bool) -> Self {
+        let mut keys = wusel_play_wl::keys::Keys::new(layout, changes.clone());
+        keys.solid = solid;
         let bindings = keys.bindings(pad_style(), options::on("quick_orders"), false);
         Self::new("wl", "keys-wl", keys.actions.clone(), bindings, |i| i.context == Context::Match && keys.has(i.action))
     }
@@ -119,7 +120,7 @@ impl Set {
             GameId::S1 | GameId::S2 => Self::s2(changes, layout, solid),
             GameId::S3 => Self::s3(changes, layout, solid),
             GameId::S4 => Self::s4(changes, layout, solid),
-            GameId::Wl => Self::wl(changes, layout),
+            GameId::Wl => Self::wl(changes, layout, solid),
         };
         games.iter().map(set).collect()
     }
@@ -372,10 +373,10 @@ pub fn help_of_s2() -> Option<Arc<str>> {
     help_of(&KNOWN, || Set::s2(&read(), options::keys(), options::wants_solid()))
 }
 
-/// The same for that window in a match of Widelands.
-pub fn help_in_second() -> Option<Arc<str>> {
-    static KNOWN: Help = Mutex::new(None);
-    help_of(&KNOWN, || Set::wl(&read(), options::keys()))
+/// The same for that window in a match of Widelands. `solid`: its land can be seen in 3D.
+pub fn help_in_second(solid: bool) -> Option<Arc<str>> {
+    static KNOWN: [Help; 2] = [Mutex::new(None), Mutex::new(None)];
+    help_of(&KNOWN[usize::from(solid)], || Set::wl(&read(), options::keys(), solid))
 }
 
 fn labels_of(games: &[Set]) -> Vec<(&'static str, String)> {

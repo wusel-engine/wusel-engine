@@ -130,6 +130,12 @@ impl Menu {
             match t {
                 // (not one of the games that are played: it lies among the other things that somebody can add)
                 TENTH => self.show_source(ui, TENTH),
+                // (nothing of it can be seen before the system allows that: there is the button for it)
+                _ if self.world.no_access => {
+                    self.open(ui, "files");
+                    self.at.files = format!("folder:{t}");
+                    self.refresh(ui);
+                }
                 _ if self.world.can.folders => self.out(Out::ChooseFolder(t.into())),
                 _ => self.type_folder(ui, t),
             }
@@ -283,7 +289,7 @@ impl Menu {
                 let games = std::mem::take(&mut self.world.to_confirm);
                 self.copy_these(games);
                 if self.world.installed("s4") && self.world.getting.finer == Some(Fetch::Away) && self.at.bought.finer.is_none() {
-                    self.ask_finer(ui);
+                    self.ask_finer(ui, None);
                 }
                 self.refresh(ui);
             }
@@ -317,8 +323,9 @@ impl Menu {
 
     // ---- the finer pictures of Settlers IV ----
 
-    /// The one thing that is asked about: gigabytes, and the game can be played without them.
-    pub(crate) fn ask_finer(&mut self, ui: &mut Ui) {
+    /// The one thing that is asked about: gigabytes, and the game can be played without them. `step`: how fine they shall be
+    /// then, for whoever has chosen that in the settings.
+    pub(crate) fn ask_finer(&mut self, ui: &mut Ui, step: Option<usize>) {
         let size = self.in_gigabytes(self.world.getting.finer_bytes);
         let mut lines = vec![self.t("settle-finer-long"), self.t("settle-finer-who"), self.tw("settle-finer-size", &[("size", &size)])];
         // (together with the copies that are still to come)
@@ -330,7 +337,7 @@ impl Menu {
         let text = lines.join("\n\n");
         let mut q = Question { text, ..self.question("settle-finer-ask", "", &["settle-finer-no", "settle-finer-yes"]) };
         q.answers.insert(1, "settlers4-hd.com".into());
-        self.over(ui, None, Place::Center, Over::Ask(q, Then::Finer));
+        self.over(ui, None, Place::Center, Over::Ask(q, Then::Finer(step)));
     }
 
     /// Also to whether it is tried once more.
@@ -354,23 +361,23 @@ impl Menu {
         if self.world.getting == now {
             return;
         }
-        let failed = |g: &Getting| matches!(g.finer, Some(Fetch::Failed(_)));
-        let fails = failed(&now) && !failed(&self.world.getting);
+        let failed = |g: &Getting| if let Some(Fetch::Failed(why)) = &g.finer { Some(why.clone()) } else { None };
+        let fails = failed(&now).filter(|_| failed(&self.world.getting).is_none());
         self.world.getting = now;
         let page = self.page();
         self.ask_finer_once(ui);
-        if fails && self.sheets.is_empty() && [KIND, "games", super::which_ground::KIND].contains(&page) {
-            let text = [self.t("finer-failed-text"), self.t("finer-failed-play")].join("\n\n");
+        if let Some(why) = fails.filter(|_| self.sheets.is_empty() && [KIND, "games", super::which_ground::KIND, "options", "topic"].contains(&page)) {
+            let text = [why, self.t("finer-failed-play")].join("\n\n");
             let q = Question { text, ..self.question("finer-failed", "", &["settle-finer-no", "setup-once-more"]) };
             self.over(ui, None, Place::Center, Over::Ask(q, Then::FinerAgain));
         }
-        if [KIND, "anew", "missing", super::which_ground::KIND].contains(&page) {
+        if [KIND, "anew", "missing", super::which_ground::KIND, "options", "topic"].contains(&page) {
             self.refresh(ui);
         }
     }
 
     /// The games were looked for again, or one was shown.
-    pub(super) fn look_at_copies(&mut self) {
+    pub(crate) fn look_at_copies(&mut self) {
         if self.page() == KIND {
             self.out(Out::Own(OwnStep::Look));
         }

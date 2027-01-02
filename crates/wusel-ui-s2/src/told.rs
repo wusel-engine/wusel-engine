@@ -54,6 +54,10 @@ pub fn told(ui: &Ui, game: &dyn Game) -> (String, Vec<Told>) {
         // (the first game's buttons have no names)
         let about = match (n, &i.act) {
             (_, Act::Game(Action::Help)) => continue,
+            (_, Act::Open(Window::Lesson)) => {
+                add(i.at, &i.tip, "");
+                continue;
+            }
             (_, Act::Game(Action::ToggleAid)) => (Word::PlacesButton, Word::PlacesNote),
             _ if !i.tip.is_empty() => match &i.act {
                 Act::Open(Window::Map) => (Word::MapButton, Word::MapNote),

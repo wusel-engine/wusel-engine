@@ -4,6 +4,8 @@
 //! together with the client's match, settings, savegames and sound. Players
 //! count from 1 in a match, from 0 there.
 
+mod lesson;
+
 use super::{Land, Mode, Out, Seat, Table, Volumes, player_at};
 use crate::among;
 use crate::fingers::{Area, Button};
@@ -74,6 +76,9 @@ pub struct Screen {
     solid_failed: bool,
     /// Seconds since then in which it was not there yet; whoever waits for longer than one is told.
     solid_waits: f32,
+    /// What is learnt here, and whether it goes on now.
+    lesson: Option<lesson::Lesson>,
+    learns: bool,
 }
 
 /// Settlers I or II.
@@ -185,6 +190,8 @@ impl Screen {
             solid: false,
             solid_failed: false,
             solid_waits: 0.0,
+            lesson: None,
+            learns: false,
         };
         screen.list_saves();
         screen.tell_solid();
@@ -289,6 +296,7 @@ impl Screen {
                 }
             }
             s2::Out::Answer { player, question, choice } => Out::Order(player + 1, crate::told::answer(question, choice)),
+            s2::Out::Lesson(way) => Out::Onward(self.lesson.as_ref()?.way(way)?),
             s2::Out::Pause(on) => Out::Pause(on),
             s2::Out::Speed(speed) => Out::Speed(speed),
             s2::Out::SkipMinute => Out::Skip(60_000.0),
@@ -519,10 +527,14 @@ impl Table for Screen {
         if self.table.solid() == Solid::Coming {
             self.solid_waits += dt;
         }
+        let learnt = self.learns && self.lesson.as_mut().is_some_and(|l| l.follow(&mut self.table, state, dt));
         self.table.client().compares = m.tells_all_numbers(self.alone);
         let wanted = self.table.frame(state, m.s2_news(self.seen), dt, part, size);
         self.seen = m.tick();
-        let out = wanted.into_iter().filter_map(|o| self.translate(o)).collect();
+        let mut out: Vec<Out> = wanted.into_iter().filter_map(|o| self.translate(o)).collect();
+        if learnt {
+            out.insert(0, Out::Learnt);
+        }
         self.levels_in -= dt;
         if self.levels_in <= 0.0 {
             self.levels();
@@ -600,8 +612,21 @@ impl Table for Screen {
         }
     }
 
+    fn lesson(&mut self, mission: Option<&(String, String)>) {
+        self.learns = mission.is_some();
+        let Some((campaign, mission)) = mission else {
+            self.table.client().lesson = None;
+            return;
+        };
+        if self.lesson.is_none() {
+            self.lesson = lesson::Lesson::new(campaign, mission);
+        }
+    }
+
     fn reset(&mut self, m: &Match) {
         self.seen = m.tick();
+        // (it finds out by itself how far this one is)
+        self.lesson = None;
         if let Some(state) = m.s2() {
             self.table.reset(state);
         }
@@ -817,7 +842,7 @@ pub(crate) fn styles(game: GameId) -> [Style; 6] {
 }
 
 /// The land is seen in 3D in a match with these games, not only now and then.
-fn shows_solid(games: &[GameId]) -> bool {
+pub(super) fn shows_solid(games: &[GameId]) -> bool {
     wants_solid() && on("view_3d") && crate::solid::suits(games)
 }
 

@@ -6,7 +6,7 @@
 use crate::fade::Who;
 use crate::home::into_3d;
 use crate::options::{self, Game, Pictures, Shown, Stage};
-use wusel_match::{GameId, files};
+use wusel_match::{GameId, Match, files};
 
 /// The game with this value of the options for pictures.
 fn name(value: i32) -> String {
@@ -94,27 +94,28 @@ impl Looks {
 /// What the graphics of the match are called for whoever asks here; `None`: the option for it is off.
 pub(crate) fn of(r: &crate::Running, who: Who) -> Option<Looks> {
     match who {
-        Who::Table => of_match(&r.table.as_ref()?.session.running().games()),
-        Who::Beside => of_match(&r.scene.as_ref()?.session.running().games()),
+        Who::Table => of_match(r.table.as_ref()?.session.running()),
+        Who::Beside => of_match(r.scene.as_ref()?.session.running()),
         Who::Scene => of_four(&r.scene.as_ref()?.session.running().games()),
     }
 }
 
-/// In a match with these games: Settlers I, II and III and Widelands can have the pictures of others, as far as those
-/// games are here, and Settlers I to IV can be seen in 3D. That stands there also while something for it is missing:
-/// whoever takes it is asked then.
-pub fn of_match(games: &[GameId]) -> Option<Looks> {
-    let (solid, ready) = (into_3d::is_possible(games), into_3d::is_ready(games));
+/// In a match: Settlers I, II and III and Widelands can have the pictures of others, as far as those games are here,
+/// and Settlers I to IV can be seen in 3D, also with the rules of Widelands on a map of Settlers II. That stands there
+/// also while something for it is missing: whoever takes it is asked then.
+pub fn of_match(m: &Match) -> Option<Looks> {
+    let (games, kind) = (m.games(), into_3d::kind(m));
+    let (solid, ready) = (into_3d::is_possible(&kind), into_3d::is_ready(&kind));
     if !options::may_switch_pictures() && !(solid && options::wants_solid()) {
         return None;
     }
-    let (game, most, needs) = borrower(games);
+    let (game, most, needs) = borrower(&games);
     // (Settlers II after its own pictures, then III, then IV)
     let there: Vec<i32> = (1..=most).rev().filter(|v| options::may_switch_pictures() && files::folder(LENDERS[*v as usize - 1]).is_some()).collect();
     let stage = Stage { kind: Pictures::Lands, game, there: &there };
     let (round, mut now) = stage.all();
     let called = |shown: Shown| match shown {
-        Shown::Originals => own_name(games),
+        Shown::Originals => own_name(&games),
         Shown::Game(value) => name(value),
         Shown::Others => stage.chosen_game().map_or_else(|| tr!("look-mixed"), name),
     };

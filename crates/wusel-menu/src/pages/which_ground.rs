@@ -181,6 +181,8 @@ impl Menu {
             // (whoever comes for the first time has the pointer, until they say something else)
             pointer: zooms || g == GameId::S4 && new.is_some(),
             was: LOUD.map(|key| self.option(key).map_or(0, |o| self.option_value(o))),
+            // (said before they went to another game, while the pictures were still on their way)
+            graphics: self.at.settling.graphics,
             ..Settling::default()
         };
         if let Some(g) = new {
@@ -193,7 +195,7 @@ impl Menu {
     pub(super) fn ask_finer_once(&mut self, ui: &mut Ui) {
         let asks = self.page() == KIND && self.world.settling.is_some() && self.about() == GameId::S4 && self.sheets.is_empty();
         if asks && !self.world.can.phone && self.world.getting.finer == Some(Fetch::Away) && !self.finer_was_asked() {
-            self.ask_finer(ui);
+            self.ask_finer(ui, None);
         }
     }
 
@@ -207,7 +209,7 @@ impl Menu {
         match self.at.settling.graphics {
             Some(n) => n,
             None if there => self.option(FINE).map_or(0, |hd| self.graphics_step(hd) as u8),
-            None => 2,
+            None => self.option(FINE).map_or(2, |_| self.graphics_then() as u8),
         }
     }
 
@@ -224,7 +226,7 @@ impl Menu {
             Some(Fetch::Here) => self.settle_graphics(ui),
             // (this is how one does without them after all)
             Some(Fetch::Coming(_)) if n == 0 => self.finer_answered(ui, false),
-            Some(Fetch::Away | Fetch::Failed(_)) if n > 0 => self.ask_finer(ui),
+            Some(Fetch::Away | Fetch::Failed(_)) if n > 0 => self.ask_finer(ui, None),
             _ => {}
         }
     }

@@ -8,7 +8,7 @@
 //! being built.
 
 use crate::{
-    game::{Action, Building, Node, Point, Size},
+    game::{Action, Building, Node, Point, Press, Size},
     geom::{Rect, rect},
     item::{Act, Face, Item, Kind, Show, State, button, icon, text},
     layout::Layout,
@@ -225,6 +225,15 @@ pub fn node(cx: &Ctx, at: Point, state: &State) -> Layout {
             let tip = cx.own(Word::DonkeyRoad);
             g.add(icon(rect(90, 0, 90, 36), Grey, io::SET_FLAG, tip, and_close(Action::DonkeyRoad(at))));
         }
+        Tab::Road if !cx.game.besides(at).is_empty() => {
+            let more = cx.game.besides(at);
+            let w = 180 / (more.len() as i32 + 1);
+            let g = l.group(11, 65, 180, 36);
+            g.add(icon(rect(0, 0, w, 36), Grey, 32, cx.t(235), and_close(Action::DigUpRoad(at))));
+            for (i, p) in (1..).zip(more) {
+                g.add(press(rect(i * w, 0, w, 36), p));
+            }
+        }
         Tab::Road => wide(&mut l, cx, 32, 235, and_close(Action::DigUpRoad(at))),
         Tab::Headquarters => {
             let button = icon(rect(0, 0, 180, 36), Grey, HEADQUARTERS, cx.own(Word::PlaceHeadquarters), and_close(Action::Headquarters(at)));
@@ -266,6 +275,12 @@ const HEADQUARTERS: usize = 18;
 
 /// The interface replaces this by a number that is not used yet.
 pub const NEW_WORLD: u32 = u32::MAX;
+
+/// A button that only the match knows.
+fn press(at: Rect, p: Press) -> Item {
+    let off = p.act == Act::Nothing;
+    button(at, Grey, Show::Pic(p.pic), &p.name, p.act).on_if(p.on).off_if(off)
+}
 
 /// A page with one wide button.
 fn wide(l: &mut Layout, cx: &Ctx, pic: usize, tip: usize, act: Act) {
@@ -318,10 +333,15 @@ fn flag(l: &mut Layout, cx: &Ctx, at: Point, n: &Node) {
         buttons.push((io::GEOLOGIST, 254, and_close(Action::CallGeologist(at))));
         buttons.push((io::SCOUT, 255, and_close(Action::SendScout(at))));
     }
-    let w = 180 / buttons.len() as i32;
+    let more = cx.game.besides(at);
+    let w = 180 / (buttons.len() + more.len()) as i32;
     let g = l.group(11, 65, 180, 36);
+    let own = buttons.len() as i32;
     for (i, (pic, tip, act)) in buttons.into_iter().enumerate() {
         g.add(icon(rect(i as i32 * w, 0, w, 36), Grey, pic, cx.t(tip), act));
+    }
+    for (i, p) in (own..).zip(more) {
+        g.add(press(rect(i * w, 0, w, 36), p));
     }
 }
 

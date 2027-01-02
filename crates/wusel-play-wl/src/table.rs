@@ -21,6 +21,7 @@ use crate::seat::{Around, Place, Seat};
 use crate::second::Second;
 use crate::second::answers::Stand;
 use crate::second::overlay::Above;
+use crate::solid::{self, Find, Scenery, Seen, Solid, Work};
 use crate::window::Window;
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
@@ -45,6 +46,7 @@ use wusel_input::seat::{KeyboardMouse, SeatEvent};
 use wusel_looks::wardrobe::Folders;
 use wusel_players::marks::Mark;
 use wusel_s2::geometry::{Dir, Pt};
+use wusel_view_3d::view::Played;
 use wusel_view_wl::pictures::{Index, Sign};
 use wusel_view_wl::scene::{Scene, road};
 use wusel_view_wl::second::MapLook;
@@ -53,9 +55,9 @@ use wusel_wl::player::News;
 use wusel_wl::{Note, STEP_MS, State};
 
 /// What one player, or somebody who watches, can see.
-struct Viewer {
+pub(crate) struct Viewer {
     player: Option<u8>,
-    eyes: Eyes,
+    pub eyes: Eyes,
     /// What allies show.
     marks: Vec<Mark>,
     /// With the pictures of other games, once somebody has wanted them.
@@ -64,6 +66,19 @@ struct Viewer {
     colors: Vec<[u8; 3]>,
     /// The ground as it is seen now, for the small maps in the windows of Settlers II.
     terrain: Vec<[u8; 3]>,
+    /// The land in 3D, once somebody has wanted it and it is ready.
+    pub solid: Option<Scenery>,
+}
+
+impl Viewer {
+    fn solid(&self, wanted: bool) -> Option<&Scenery> {
+        self.solid.as_ref().filter(|_| wanted)
+    }
+}
+
+/// Is the land to be seen in 3D as soon as it can be? `stays`: [`Table::solid_stays`].
+fn wants_solid(options: &Options, stays: bool, bare: bool, blind: bool) -> bool {
+    (options.solid || stays) && !bare && !blind
 }
 
 /// What the table needs besides the state.
@@ -95,6 +110,9 @@ macro_rules! around {
             options: &$table.options,
             keys: &$table.keys,
             clock: $table.clock,
+            solid: $table.viewers[$viewer]
+                .solid(wants_solid(&$table.options, $table.solid_stays, $table.bare, $table.blind))
+                .map(|s| &s.played),
             second: $table.second.as_ref().map(|s| {
                 let Viewer { eyes, marks, colors, terrain, .. } = &$table.viewers[$viewer];
                 Stand { book: &s.book, eyes, terrain, colors, index: &$table.index, marks, beat: beat(marks, $table.clock) }
@@ -126,6 +144,10 @@ pub struct Table {
     art: Art,
     /// The windows of Settlers II, for the whole match.
     second: Option<Second>,
+    /// Gets the land in 3D ready.
+    solid: solid::Builder,
+    /// Nobody wants it in 3D any more, but the flat pictures for the next picture are not there yet.
+    solid_stays: bool,
     batch: Batch,
     cuts: Vec<Cut>,
     banner: Option<String>,
@@ -196,6 +218,8 @@ impl Table {
             view,
             closet,
             second,
+            solid: Default::default(),
+            solid_stays: false,
             batch: Batch::default(),
             cuts: Vec::new(),
             banner: None,
@@ -232,8 +256,67 @@ impl Table {
     /// The keys the players have changed.
     pub fn set_controls(&mut self, changes: wusel_input::controls::Controls) {
         self.keys.changes = changes;
+        self.bind();
+    }
+
+    fn bind(&mut self) {
         for (i, place) in self.places.iter().enumerate() {
             self.input.player_mut(i).bindings = self.keys.bindings(self.options.pad, self.options.quick_orders, place.alone);
+        }
+    }
+
+    /// Who finds the models with which the land is shown in 3D while [`Options::solid`] is on; `None`: it
+    /// stays flat. Only for a match on a map of Settlers II. Until they are ready, seconds later, the
+    /// flat picture is shown, and nobody is asked before somebody wants that. After [`Solid::Failed`] this
+    /// tries it again.
+    pub fn set_solid(&mut self, find: Option<Find>) {
+        self.solid.set_find(find);
+    }
+
+    /// How much there is to be seen of it.
+    pub fn set_solid_detail(&mut self, detail: solid::Detail) {
+        self.solid.set_detail(detail);
+    }
+
+    /// What this card has time for, if that has been found out: something for [`solid::Detail::known`].
+    pub fn solid_level(&self) -> Option<usize> {
+        self.solid.found(&self.viewers)
+    }
+
+    /// Is the land shown in 3D?
+    pub fn solid(&self) -> Solid {
+        self.solid.state(&self.viewers, wants_solid(&self.options, self.solid_stays, self.bare, self.blind))
+    }
+
+    /// The land in 3D for somebody's eyes, if that is what they see.
+    fn shown(&self, viewer: usize) -> Option<&Scenery> {
+        self.viewers.get(viewer)?.solid(wants_solid(&self.options, self.solid_stays, self.bare, self.blind))
+    }
+
+    /// The part of the window's size the land in 3D is drawn in, each way, and the milliseconds the card took
+    /// for the last picture it has told of.
+    pub fn solid_size(&self) -> Option<(f32, f32)> {
+        let shown = self.places.iter().find_map(|p| self.shown(p.viewer))?;
+        let pace = &shown.played.show.renderer.pace;
+        Some((pace.part(), pace.last))
+    }
+
+    /// Where something grows or lies that is missing in 3D because nobody has a model of it.
+    pub fn solid_gaps(&self) -> Vec<(u16, u16)> {
+        self.places.iter().filter_map(|p| self.shown(p.viewer)).flat_map(|solid| solid.played.realm.gaps()).collect()
+    }
+
+    /// Waits until it can be shown in 3D, if it shall be: for pictures and tests.
+    pub fn finish_solid(&mut self, gpu: &Gpu, state: &State) {
+        self.solid_goes_on(gpu, state, true);
+    }
+
+    fn solid_goes_on(&mut self, gpu: &Gpu, state: &State, wait: bool) {
+        let wanted = wants_solid(&self.options, self.solid_stays, self.bare, self.blind);
+        self.solid.go_on(&mut Work { gpu, viewers: &mut self.viewers, closet: &self.closet, state, wanted, wait });
+        let turns = matches!(self.solid(), Solid::Coming | Solid::On);
+        if std::mem::replace(&mut self.keys.solid, turns) != turns {
+            self.bind();
         }
     }
 
@@ -254,7 +337,7 @@ impl Table {
         }
         let colors = self.who.iter().map(|w| w.color).collect();
         let (eyes, terrain) = (Eyes::new(state, self.index.clone(), player), self.view.colors().to_vec());
-        self.viewers.push(Viewer { player, eyes, marks: Vec::new(), dressed: None, colors, terrain });
+        self.viewers.push(Viewer { player, eyes, marks: Vec::new(), dressed: None, colors, terrain, solid: None });
         self.viewers.len() - 1
     }
 
@@ -315,6 +398,8 @@ impl Table {
         // the eyes that nobody uses any more
         let used: Vec<bool> = (0..self.viewers.len()).map(|n| self.places.iter().any(|p| p.viewer == n)).collect();
         let place_of: Vec<usize> = used.iter().scan(0, |n, u| Some(std::mem::replace(n, *n + usize::from(*u)))).collect();
+        solid::hand_on(&mut self.viewers, &used);
+        self.solid.renumber(|n| used.get(n).is_some_and(|used| *used).then(|| place_of[n]));
         for (viewer, _) in self.viewers.iter_mut().zip(&used).filter(|(_, used)| !**used) {
             // (whoever comes next gets its pictures)
             viewer.dressed.take().into_iter().for_each(|d| self.closet.put_back(d));
@@ -381,6 +466,9 @@ impl Table {
             if let Some(dressed) = &mut v.dressed {
                 self.closet.reset(dressed, state, &v.eyes);
             }
+            if let Some(solid) = &mut v.solid {
+                solid.reset(&self.closet, state, &v.eyes);
+            }
         }
         for place in &mut self.places {
             place.road = None;
@@ -415,6 +503,7 @@ impl Table {
     /// the first time they are wanted. The others stay until those for the next picture are ready
     /// (or [`Self::finish_looks`]). The keys follow with [`Self::set_controls`].
     pub fn set_options(&mut self, gpu: &Gpu, state: &State, options: Options) {
+        let solid = self.solid() == Solid::On;
         let old = std::mem::replace(&mut self.options, options);
         if old == self.options {
             return;
@@ -423,11 +512,11 @@ impl Table {
             self.places.iter_mut().filter_map(|p| p.second.as_mut()).for_each(|p| p.set_options(windows));
         }
         self.keys.layout = self.options.keys;
-        for (i, place) in self.places.iter().enumerate() {
-            self.input.player_mut(i).bindings = self.keys.bindings(self.options.pad, self.options.quick_orders, place.alone);
-        }
+        self.bind();
         let mut all: Vec<&mut Dressed> = self.viewers.iter_mut().filter_map(|v| v.dressed.as_mut()).collect();
         self.closet.change(gpu, state, &self.options, &mut all);
+        // (or the flat pictures from before would be seen until the others are there)
+        self.solid_stays = solid && !self.options.solid && self.closet.is_changing();
     }
 
     /// How large the interface of the first view would be with so many percent: another number wherever it looks different.
@@ -449,13 +538,16 @@ impl Table {
 
     /// Finer pictures of what was seen last are on their way.
     pub fn is_loading(&self) -> bool {
-        self.viewers.iter().filter_map(|v| v.dressed.as_ref()).any(Dressed::is_loading)
+        let solid = self.solid() == Solid::On;
+        let unsettled = |solid: &Scenery| !solid.played.show.settled();
+        self.viewers.iter().any(|v| v.dressed.as_ref().is_some_and(Dressed::is_loading) || v.solid(solid).is_some_and(unsettled))
     }
 
     /// Waits until the pictures of [`Self::set_options`] are there: for pictures and tests.
     pub fn finish_looks(&mut self, gpu: &Gpu, state: &State) {
         let mut all: Vec<&mut Dressed> = self.viewers.iter_mut().filter_map(|v| v.dressed.as_mut()).collect();
         self.closet.finish(gpu, state, &self.options, &mut all);
+        self.solid_stays = false;
         self.forget_maps();
     }
 
@@ -483,8 +575,10 @@ impl Table {
     fn go_on_dressing(&mut self, gpu: &Gpu, state: &State) {
         let mut all: Vec<&mut Dressed> = self.viewers.iter_mut().filter_map(|v| v.dressed.as_mut()).collect();
         if self.closet.go_on(gpu, state, &self.options, &mut all, !self.view.is_waiting()) {
+            self.solid_stays = false;
             self.forget_maps();
         }
+        self.solid_stays &= self.closet.is_changing();
     }
 
     /// Something to read for everybody here, such as chat.
@@ -494,10 +588,10 @@ impl Table {
     }
 
     /// Asks whether to load the game saved last: the question, what it is about, and the keys for
-    /// the answer. Yes is [`Out::LoadNow`]. `false`: the windows here have no such question, and it
-    /// is loaded at once.
-    pub fn ask_to_load(&mut self, words: [String; 3]) -> bool {
-        if self.second.is_some() {
+    /// the answer. Yes is [`Out::LoadNow`]. `kept`: the running match writes itself down, so that it
+    /// is not lost. `false`: the windows of Settlers II do not ask then, and it is loaded at once.
+    pub fn ask_to_load(&mut self, words: [String; 3], kept: bool) -> bool {
+        if kept && self.second.is_some() {
             return false;
         }
         self.question = Some(words);
@@ -710,6 +804,9 @@ impl Table {
         if self.second.is_some() {
             for i in 0..self.places.len() {
                 let a = around!(self, state, self.places[i].viewer);
+                if let Some(words) = self.question.take() {
+                    self.places[i].with_second(a, |panel, place, h| panel.ask_to_load(place, h, words));
+                }
                 self.places[i].with_second(a, |panel, place, h| panel.frame(place, h, can_warp));
                 self.take_pointer(i, can_warp);
             }
@@ -822,6 +919,10 @@ impl Table {
             }
         });
         let all: Vec<input::View> = all.collect();
+        // (two fingers turn the view)
+        for (i, place) in self.places.iter().enumerate() {
+            self.input.player_mut(i).touch.turns = self.shown(place.viewer).is_some();
+        }
         let clock = self.clock;
         let left = |a| match a {
             Do::Select | Do::Click => Some(true),
@@ -853,10 +954,10 @@ impl Table {
         }
         let only = self.places.len() == 1 && self.area.is_none();
         for i in 0..self.places.len() {
-            let (scroll, zoom) = (self.input.scroll(i), self.input.zoom(i));
+            let (scroll, zoom, turn) = (self.input.scroll(i), self.input.zoom(i), self.input.turn(i));
             let a = around!(self, state, self.places[i].viewer);
             let place = &mut self.places[i];
-            place.glide(a, scroll, zoom, dt, only);
+            place.glide(a, scroll, zoom, turn, dt, only);
             place.draw_on(a);
             place.mark_places(a.options.places);
             place.end_frame(self.input.can_warp);
@@ -1020,6 +1121,7 @@ impl Table {
             self.closet.take(gpu, state, &self.options, &mut all, false);
         }
         self.dress(gpu, state);
+        self.solid_goes_on(gpu, state, false);
         // (the original draws at most so often)
         self.listen = !self.bare && !self.mode.paused && self.clock - self.listened >= 0.03;
         if self.listen {
@@ -1029,12 +1131,20 @@ impl Table {
         // the worlds goes on with the interface.
         let goes_on = !self.bare;
         let mut from = 0;
+        let solids = self.places.iter().filter(|p| self.shown(p.viewer).is_some()).count();
         for i in 0..self.places.len() {
             let Area { x, y, w, h } = self.places[i].area;
             let camera = self.places[i].camera();
             let area = [x, y, w, h];
-            let ready = self.ready_world(gpu, state, i, camera, area);
-            let last = goes_on && i + 1 == self.places.len();
+            let (viewer, last) = (self.places[i].viewer, goes_on && i + 1 == self.places.len());
+            if let Some(solid) = &mut self.viewers[viewer].solid {
+                let show = &mut solid.played.show;
+                // (the size of the land in 3D goes by all that is drawn, the interface as well)
+                (show.whole, show.days) = (last, self.options.days);
+                // (they share the time)
+                show.renderer.pace.aim(solid::GOAL / solids.max(1) as f32);
+            }
+            let ready = self.ready_world(gpu, state, i, camera, area, false);
             if last && self.second.is_some() {
                 self.second_interfaces(gpu, state);
             } else if last {
@@ -1043,9 +1153,10 @@ impl Table {
             }
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             {
-                let mut pass = pass(&mut encoder, target, load);
+                let watch = self.shown(viewer).filter(|_| last).and_then(|solid| solid.played.show.renderer.last());
+                let mut pass = watched(&mut encoder, target, load, watch);
                 if ready {
-                    self.paint_world(&mut pass, i, area);
+                    self.paint_world(&mut pass, i, area, false);
                 }
                 let second = self.second.as_ref().filter(|_| last);
                 if from > 0 || second.is_some() {
@@ -1059,7 +1170,15 @@ impl Table {
                     self.art.draw(&mut pass, &self.batch, 0..from);
                 }
             }
-            gpu.queue.submit([encoder.finish()]);
+            let solid = &mut self.viewers[viewer].solid;
+            if let Some(solid) = solid.as_mut().filter(|_| last) {
+                solid.played.show.renderer.done(&mut encoder);
+            }
+            let orders = encoder.finish();
+            if let Some(solid) = solid {
+                solid.played.show.handed();
+            }
+            gpu.queue.submit([orders]);
             load = wgpu::LoadOp::Load;
         }
         if self.bare {
@@ -1076,9 +1195,9 @@ impl Table {
             let place = &self.places[cut.seat];
             if let Some(world) = place.worlds.get(&cut.window) {
                 let camera = world.eye.camera(place.k);
-                if self.ready_world(gpu, state, cut.seat, camera, cut.rect) {
+                if self.ready_world(gpu, state, cut.seat, camera, cut.rect, true) {
                     let mut encoder = gpu.device.create_command_encoder(&Default::default());
-                    self.paint_world(&mut pass(&mut encoder, target, wgpu::LoadOp::Load), cut.seat, cut.rect);
+                    self.paint_world(&mut pass(&mut encoder, target, wgpu::LoadOp::Load), cut.seat, cut.rect, true);
                     gpu.queue.submit([encoder.finish()]);
                 }
             }
@@ -1101,10 +1220,10 @@ impl Table {
             let Some(world) = second.renderer.world(layer) else { continue };
             let seen = self.places.get(world.player).and_then(|p| Some(p.worlds.get(&world.window)?.eye.camera(p.k)));
             if let Some(camera) = seen
-                && self.ready_world(gpu, state, world.player, camera, world.area)
+                && self.ready_world(gpu, state, world.player, camera, world.area, true)
             {
                 let mut encoder = gpu.device.create_command_encoder(&Default::default());
-                self.paint_world(&mut pass(&mut encoder, target, wgpu::LoadOp::Load), world.player, world.area);
+                self.paint_world(&mut pass(&mut encoder, target, wgpu::LoadOp::Load), world.player, world.area, true);
                 gpu.queue.submit([encoder.finish()]);
             }
         }
@@ -1158,16 +1277,18 @@ impl Table {
     }
 
     /// Prepares a view of the land for a seat, in a part of the target. False: nothing of it can
-    /// be seen (a window can be partly outside while the screen changes its size).
-    fn ready_world(&mut self, gpu: &Gpu, state: &State, i: usize, camera: Camera, [x, y, w, h]: [u32; 4]) -> bool {
+    /// be seen (a window can be partly outside while the screen changes its size). `window`: it is an
+    /// observation window, which is always flat.
+    fn ready_world(&mut self, gpu: &Gpu, state: &State, i: usize, camera: Camera, [x, y, w, h]: [u32; 4], window: bool) -> bool {
         if x >= self.size.0 || y >= self.size.1 || w == 0 || h == 0 {
             return false;
         }
         let place = &self.places[i];
         self.index.wear(&self.viewers[place.viewer].colors);
-        let plan = if self.bare { HashMap::new() } else { plan(state, place, &self.viewers[place.viewer].eyes, &self.options) };
+        let plan = if self.bare { HashMap::new() } else { plan(state, place, &self.viewers[place.viewer].eyes, self.shown(place.viewer).map(|s| &s.played)) };
         let signs = if self.bare { Vec::new() } else { signs(state, place, &self.options) };
-        let Viewer { eyes, dressed, .. } = &mut self.viewers[place.viewer];
+        let wanted = !window && wants_solid(&self.options, self.solid_stays, self.bare, self.blind);
+        let Viewer { eyes, dressed, solid, .. } = &mut self.viewers[place.viewer];
         eyes.show.places = place.shown.places && !self.bare;
         eyes.show.soldiers = place.shown.soldiers && !self.bare;
         eyes.signs = signs;
@@ -1177,14 +1298,22 @@ impl Table {
             if let Some(dressed) = dressed {
                 dressed.look(state, eyes);
             }
+            if let Some(solid) = solid {
+                solid.look(state, eyes);
+            }
         }
+        if let Some(solid) = solid.as_mut().filter(|_| !window && !wanted) {
+            solid.forget();
+        }
+        let solid = solid.as_mut().filter(|_| wanted);
         let ahead = (self.part.clamp(0.0, 1.0) * STEP_MS as f32) as u32;
         let size = (w, h);
         // The own view shows everything, or only the land; or it gets ready to do so.
         let is_plain = self.closet.is_plain();
         let mut behind = None;
         let mut shown = None;
-        let blind = self.blind;
+        // (behind the land in 3D the flat pictures get ready that come after it)
+        let blind = self.blind || solid.is_some() && !self.closet.is_changing();
         if let Some(dressed) = dressed.as_mut().filter(|_| !blind) {
             match is_plain {
                 false => {
@@ -1204,6 +1333,10 @@ impl Table {
         if let Some(dressed) = behind {
             dressed.prepare_behind(gpu, size, state, eyes, &camera, ahead);
         }
+        if let Some(solid) = solid {
+            let marks = solid.prepare(gpu, &self.closet, state, eyes, place, ahead);
+            self.places[i].near_marks = marks;
+        }
         if self.listen {
             self.noises(i, &scene);
         }
@@ -1211,12 +1344,15 @@ impl Table {
     }
 
     /// What was prepared last.
-    fn paint_world(&self, pass: &mut wgpu::RenderPass, i: usize, [x, y, w, h]: [u32; 4]) {
+    fn paint_world(&self, pass: &mut wgpu::RenderPass, i: usize, [x, y, w, h]: [u32; 4], window: bool) {
         if self.blind {
             return;
         }
         pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
         pass.set_scissor_rect(x, y, (x + w).min(self.size.0) - x, (y + h).min(self.size.1) - y);
+        if let Some(solid) = self.shown(self.places[i].viewer).filter(|_| !window) {
+            return solid.paint(pass);
+        }
         match self.viewers[self.places[i].viewer].dressed.as_ref().filter(|_| !self.closet.is_plain()) {
             None => self.view.paint(pass),
             Some(dressed) => {
@@ -1265,6 +1401,9 @@ impl Table {
     pub fn screen(&self, seat: usize, node: Pt) -> [f32; 2] {
         let place = &self.places[seat];
         let land = &self.viewers[place.viewer].eyes.land;
+        if let Some(at) = self.shown(place.viewer).and_then(|solid| Seen::new(place, land, &solid.played).spot(node)) {
+            return crate::overlay::in_window(place, at);
+        }
         crate::overlay::screen(place, &place.camera(), land.place(node.x.into(), node.y.into()))
     }
 
@@ -1275,7 +1414,7 @@ impl Table {
 }
 
 /// The road that is being planned, and the way from its end to the pointer.
-fn plan(state: &State, place: &Place, eyes: &Eyes, _: &Options) -> HashMap<Pt, u8> {
+fn plan(state: &State, place: &Place, eyes: &Eyes, solid: Option<&Played>) -> HashMap<Pt, u8> {
     let mut all = HashMap::new();
     let (Some(road), Some(player)) = (&place.road, place.seat.player) else { return all };
     let mut lay = |mut at: Pt, dirs: &[Dir], kind: u8| {
@@ -1299,7 +1438,7 @@ fn plan(state: &State, place: &Place, eyes: &Eyes, _: &Options) -> HashMap<Pt, u
     // (a window between its buttons is no place for a way with Settlers II's)
     let covered = if place.second.is_some() { place.covers(place.local()) } else { place.item(place.local()).is_some() };
     if !place.touch && !covered {
-        let way = road.way(state, player, place.node(&eyes.land));
+        let way = place.node_of(&eyes.land, solid, place.local()).and_then(|to| road.way(state, player, to));
         lay(road.end(), &way.unwrap_or_default(), kinds[1]);
     }
     all
@@ -1347,6 +1486,16 @@ fn border(place: &Place, pen: &mut crate::art::Pen) {
 }
 
 fn pass<'a>(encoder: &'a mut wgpu::CommandEncoder, target: &wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>) -> wgpu::RenderPass<'a> {
+    watched(encoder, target, load, None)
+}
+
+/// One that tells when it is over.
+fn watched<'a>(
+    encoder: &'a mut wgpu::CommandEncoder,
+    target: &wgpu::TextureView,
+    load: wgpu::LoadOp<wgpu::Color>,
+    timestamp_writes: Option<wgpu::RenderPassTimestampWrites>,
+) -> wgpu::RenderPass<'a> {
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("table"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1355,6 +1504,7 @@ fn pass<'a>(encoder: &'a mut wgpu::CommandEncoder, target: &wgpu::TextureView, l
             resolve_target: None,
             ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
         })],
+        timestamp_writes,
         ..Default::default()
     })
 }

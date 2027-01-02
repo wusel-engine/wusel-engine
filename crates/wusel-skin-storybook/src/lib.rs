@@ -64,11 +64,12 @@ use wusel_ui::{
 };
 
 /// Campaigns that have their own landmark. Others get one by their name.
-const LANDMARKS: [(&str, &str); 39] = [
+const LANDMARKS: [(&str, &str); 40] = [
     ("s1:missions", "castle"),
     ("s1:training", "treehouse"),
     ("s2:roman", "gate"),
     ("s2:world", "ship"),
+    ("s2:tutorial", "treehouse"),
     ("s3:tutorial", "hut"),
     ("s3:roman", "aqueduct"),
     ("s3:egyptian", "pyramid"),

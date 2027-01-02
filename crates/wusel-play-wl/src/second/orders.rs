@@ -3,12 +3,14 @@
 //! From what somebody does in the windows to an order for the rules of Widelands.
 
 use super::{Memo, pt};
+use crate::act::Draft;
 use std::cmp::Reverse;
 use wusel_formats_wl::model::{BuildingId, Item, WareId, WorkerId};
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_ui_s2::game::{self, Action, Direction, Kept, Point, StoreCommand};
 use wusel_ui_s2::item::Act;
 use wusel_wl::economy::{Policy, Priority};
+use wusel_wl::market::{Deal, MOST};
 use wusel_wl::ship::Goal;
 use wusel_wl::soldier::Preference;
 use wusel_wl::{Id, Order, State};
@@ -46,6 +48,51 @@ pub const CHOOSE: u16 = 21;
 /// `value`: everybody or nobody.
 pub const CHOOSE_ALL: u16 = 22;
 pub const DESTROY: u16 = 23;
+/// Yes, load the match saved last.
+pub const LOAD: u16 = 24;
+/// `value`: whether the wares in the house at `at` are saved before it is taken down or rebuilt.
+pub const KEEP: u16 = 25;
+// Orders again.
+pub const RESIGN: u16 = 26;
+/// A flag or a road with its dead ends.
+pub const CLEAR: u16 = 27;
+/// `what`, `value`: which, `at.x`: how many.
+pub const FLEET: u16 = 28;
+pub const FERRIES: u16 = 29;
+/// A ship to another one: `at.x` is its place in [`ships`].
+pub const FOLLOW: u16 = 30;
+/// Or nowhere.
+pub const NOT_THERE: u16 = 31;
+/// With a name: a ship, see [`who`], or the building at `at`.
+pub const NAME_SHIP: u16 = 32;
+pub const NAME_HOUSE: u16 = 33;
+/// What [`Memo::draft`] says, from the market at `at`.
+pub const OFFER: u16 = 34;
+/// `what`: the trade, `at`: a market of one's own.
+pub const ACCEPT: u16 = 35;
+pub const MOVE: u16 = 36;
+/// `what`: the trade, `value`: one of those below.
+pub const DEAL: u16 = 37;
+pub const REJECT: i32 = 0;
+pub const RETRACT: i32 = 1;
+pub const CANCEL: i32 = 2;
+pub const PAUSE: i32 = 3;
+pub const RESUME: i32 = 4;
+/// `what`: the trade, `value`: how many times more (0: without end), `at.x`: one of those below.
+pub const LONGER: u16 = 38;
+pub const PROPOSE: u16 = 0;
+pub const AGREE: u16 = 1;
+pub const REFUSE: u16 = 2;
+pub const TAKE_BACK: u16 = 3;
+/// `what`: the trade, `at`: the item, `value`: how much of it waits at the market.
+pub const SHARE: u16 = 39;
+// Notes again, for [`Memo::draft`].
+/// `what`: the player.
+pub const DRAFT_TO: u16 = 40;
+/// `what`: the ware, `value`: how much is given, or wanted if it is less than nothing.
+pub const DRAFT_WARE: u16 = 41;
+/// `value`: how many times; 0: without end, or as often as before.
+pub const DRAFT_TIMES: u16 = 42;
 
 /// A button that gives such an order.
 pub fn act(kind: u16, at: Point, what: u32, value: i32) -> Act {
@@ -65,6 +112,17 @@ pub fn code(item: Item) -> u32 {
     }
 }
 
+/// Who can be sent an offer: everybody else who plays.
+pub fn partners(state: &State, player: u8) -> Vec<u8> {
+    (1u8..).zip(state.players.iter().skip(1)).filter(|(n, p)| *n != player && p.plays).map(|p| p.0).collect()
+}
+
+/// The one that an offer is being written for.
+pub fn partner(state: &State, player: u8, memo: &Memo) -> Option<u8> {
+    let all = partners(state, player);
+    all.iter().find(|p| **p == memo.draft.to).or(all.first()).copied()
+}
+
 fn item(code: u32) -> Item {
     if code >> 16 == 0 { Item::Ware(WareId(code as u16)) } else { Item::Worker(WorkerId(code as u16)) }
 }
@@ -79,6 +137,17 @@ pub fn spot(item: Item) -> Point {
 pub fn who(id: Id) -> (u32, i32) {
     let n = id.packed();
     (n as u32, (n >> 32) as i32)
+}
+
+/// Somebody as `number` and `at` of a page about them.
+pub fn about(id: Id) -> (u32, Point) {
+    let (what, value) = who(id);
+    (what, Point { x: value as u16, y: (value as u32 >> 16) as u16 })
+}
+
+/// The same back.
+pub fn meant(number: u32, at: Point) -> Id {
+    id(number, (u32::from(at.y) << 16 | u32::from(at.x)) as i32)
 }
 
 fn id(what: u32, value: i32) -> Id {
@@ -155,6 +224,18 @@ pub fn attackers(state: &State, player: u8, target: Id) -> Vec<Id> {
     all
 }
 
+/// What has to be done first: a trade goes on only when everything for it is asked for again.
+pub fn before(state: &State, player: u8, action: &Action) -> Vec<Order> {
+    let trade = match action {
+        Action::Other(o) if o.kind == DEAL && o.value == RESUME => state.trade(o.what),
+        _ => None,
+    };
+    let here = trade.and_then(|t| Some((t.id, t.markets[t.side(player)?]?)));
+    let Some((trade, market, b)) = here.and_then(|(t, m)| Some((t, m, state.as_building(m)?))) else { return Vec::new() };
+    let short = b.queues.iter().filter(|q| q.trade == Some(trade) && q.wanted < q.size);
+    short.map(|q| Order::Share { market, trade, item: q.item, wanted: q.size }).collect()
+}
+
 /// What the rules have to do, if that is possible here.
 pub fn order(state: &State, player: u8, memo: &Memo, action: &Action) -> Option<Order> {
     let mine = |id: &Id| state.owner(*id) == player;
@@ -195,13 +276,16 @@ pub fn order(state: &State, player: u8, memo: &Memo, action: &Action) -> Option<
         Action::Expedition { at, .. } => Order::Expedition(house(*at)?),
         Action::ShipWay { ship, way } => Order::Course { ship: *ships(state, player).get(*ship)?, dir: Some(*WAYS.get(usize::from(*way))?) },
         Action::ShipLand { ship } => Order::Land(*ships(state, player).get(*ship)?),
-        Action::ShipCancel { ship } => Order::Return(*ships(state, player).get(*ship)?),
         // (one gives peace or takes it back; who is in a team with whom stays as it is)
         Action::Treaty { player: with, alliance: false, .. } => {
             let with = *playing(state).get(*with)?;
             Order::Peace { player: with, on: !state.players[usize::from(player)].peace.contains(&with) }
         }
         Action::Other(o) => return own(state, player, memo, o),
+        Action::Named(o, name) => {
+            let id = if o.kind == NAME_HOUSE { house(o.at)? } else { id(o.what, o.value) };
+            Order::Rename { id, name: name.clone() }
+        }
         _ => return None,
     })
 }
@@ -209,6 +293,7 @@ pub fn order(state: &State, player: u8, memo: &Memo, action: &Action) -> Option<
 fn own(state: &State, player: u8, memo: &Memo, o: &game::Order) -> Option<Order> {
     let building = || house_at(state, pt(o.at)).filter(|id| state.owner(*id) == player);
     let (this, amount) = (id(o.what, o.value), o.value.max(0) as u32);
+    let market = || building().filter(|id| state.as_market(*id).is_some());
     Some(match o.kind {
         TARGET => {
             let economy = state.economies(player).find(|e| e.0.number == o.what)?.0;
@@ -217,8 +302,8 @@ fn own(state: &State, player: u8, memo: &Memo, o: &game::Order) -> Option<Order>
         QUEUE => Order::Queue { building: building()?, item: item(o.what), wanted: amount },
         PRIORITY => Order::Priority { building: building()?, ware: WareId(o.what as u16), priority: *PRIORITIES.get(amount as usize)? },
         ENDLESS => Order::Endless { building: building()?, on: o.value != 0 },
-        ENHANCE => Order::Enhance { building: building()?, into: BuildingId(o.what as u16), keep: true },
-        DISMANTLE => Order::Dismantle { building: building()?, keep: true },
+        ENHANCE => Order::Enhance { building: building()?, into: BuildingId(o.what as u16), keep: memo.keeps(pt(o.at)) },
+        DISMANTLE => Order::Dismantle { building: building()?, keep: memo.keeps(pt(o.at)) },
         SOLDIERS => Order::Soldiers { building: building()?, wanted: amount },
         PREFER => Order::Prefer { building: building()?, preference: *PREFERENCES.get(amount as usize)? },
         DROP_SOLDIER => Order::DropSoldier { building: building()?, soldier: this },
@@ -231,6 +316,55 @@ fn own(state: &State, player: u8, memo: &Memo, o: &game::Order) -> Option<Order>
         SAIL => {
             let port = building().and_then(|port| state.dock_of(port));
             Order::Sail { ship: this, goal: Some(port.map_or(Goal::Space(pt(o.at)), Goal::Dock)) }
+        }
+        FOLLOW => {
+            let other = *ships(state, player).get(usize::from(o.at.x))?;
+            Order::Sail { ship: this, goal: Some(Goal::Ship(other)) }
+        }
+        NOT_THERE => Order::Sail { ship: this, goal: None },
+        RESIGN => Order::GiveUp,
+        CLEAR => {
+            let id = state.thing_at(pt(o.at))?.0;
+            (state.as_road(id).is_some() || state.as_flag(id).is_some()).then_some(())?;
+            Order::Remove { id, all: true }
+        }
+        FLEET => Order::Fleet { fleet: this, ships: o.at.x.into() },
+        FERRIES => Order::Ferries { boats: this, ferries: o.at.x.into() },
+        OFFER => {
+            let d = &memo.draft;
+            Order::Offer { market: market()?, to: partner(state, player, memo)?, gives: d.gives.clone(), wants: d.wants.clone(), batches: d.batches() }
+        }
+        ACCEPT => {
+            let (market, there) = (market()?, state.trade(o.what)?.markets[0]?);
+            state.can_trade(market, there).then_some(Order::Deal { trade: o.what, deal: Deal::Accept(market) })?
+        }
+        MOVE => Order::Deal { trade: o.what, deal: Deal::Move(market()?) },
+        DEAL => {
+            let deal = match o.value {
+                REJECT => Deal::Reject,
+                RETRACT => Deal::Retract,
+                CANCEL => Deal::Cancel,
+                PAUSE => Deal::Pause(true),
+                RESUME => Deal::Pause(false),
+                _ => return None,
+            };
+            Order::Deal { trade: o.what, deal }
+        }
+        LONGER => {
+            let more = Some(amount).filter(|n| *n > 0);
+            let deal = match o.at.x {
+                PROPOSE => Deal::Extend(more),
+                AGREE => Deal::AcceptMore(more),
+                REFUSE => Deal::RejectMore(more),
+                TAKE_BACK => Deal::RetractMore(more),
+                _ => return None,
+            };
+            Order::Deal { trade: o.what, deal }
+        }
+        SHARE => {
+            let trade = state.trade(o.what)?;
+            let market = trade.markets[trade.side(player)?]?;
+            Order::Share { market, trade: o.what, item: item(u32::from(o.at.y) << 16 | u32::from(o.at.x)), wanted: amount }
         }
         EXPEDITION => Order::Expedition(building()?),
         LUGGAGE => Order::Luggage { port: building()?, item: item(o.what), add: o.value != 0 },
@@ -247,8 +381,9 @@ fn own(state: &State, player: u8, memo: &Memo, o: &game::Order) -> Option<Order>
 /// What a note changes.
 pub fn remember(state: &State, player: u8, memo: &mut Memo, o: &game::Order) {
     let at = pt(o.at);
-    if memo.target != Some(at) {
-        *memo = Memo { target: Some(at), ..Memo::default() };
+    if matches!(o.kind, CHOOSE | CHOOSE_ALL | DESTROY) && memo.target != Some(at) {
+        (memo.target, memo.destroy) = (Some(at), false);
+        memo.chosen.clear();
     }
     match o.kind {
         CHOOSE => {
@@ -262,13 +397,47 @@ pub fn remember(state: &State, player: u8, memo: &mut Memo, o: &game::Order) {
             memo.chosen = all.iter().map(|id| id.number).collect();
         }
         DESTROY => memo.destroy = o.value != 0,
+        KEEP => memo.lose = (o.value == 0).then_some(at),
+        // (another tribe may not know all of these wares)
+        DRAFT_TO if partner(state, player, memo) != Some(o.what as u8) => {
+            let Draft { count, endless, .. } = memo.draft;
+            memo.draft = Draft { to: o.what as u8, count, endless, ..Draft::default() };
+        }
+        DRAFT_WARE => write_down(&mut memo.draft, WareId(o.what as u16), o.value),
+        DRAFT_TIMES if o.value > 0 => (memo.draft.count, memo.draft.endless) = ((o.value as u32).min(MOST), false),
+        DRAFT_TIMES => memo.draft.endless = !memo.draft.endless,
         _ => {}
+    }
+}
+
+/// So much of a ware belongs to an offer now, on one of its sides.
+fn write_down(draft: &mut Draft, ware: WareId, n: i32) {
+    for (all, n) in [(&mut draft.gives, n), (&mut draft.wants, -n)] {
+        all.retain(|x| x.0 != ware);
+        if n > 0 {
+            all.push((ware, (n as u32).min(MOST)));
+        }
+        all.sort_unstable();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn goods_of_an_offer() {
+        let mut d = Draft::default();
+        let (a, b) = (WareId(4), WareId(2));
+        write_down(&mut d, a, 3);
+        write_down(&mut d, b, 200);
+        assert_eq!((&d.gives, d.wants.len()), (&vec![(b, MOST), (a, 3)], 0));
+        // never on both sides
+        write_down(&mut d, a, -5);
+        assert_eq!((&d.gives, &d.wants), (&vec![(b, MOST)], &vec![(a, 5)]));
+        write_down(&mut d, a, 0);
+        assert!(d.wants.is_empty());
+    }
 
     #[test]
     fn numbers_and_back() {
@@ -280,6 +449,14 @@ mod tests {
         let somebody = Id::unpacked(0x0000_0102_0000_0304);
         let (what, value) = who(somebody);
         assert_eq!(id(what, value), somebody);
+        for n in [0x0000_0102_0000_0304, 0xfedc_ba98_7654_3210] {
+            let (number, at) = about(Id::unpacked(n));
+            assert_eq!(meant(number, at), Id::unpacked(n));
+        }
+        let mut memo = Memo::default();
+        assert!(memo.keeps(Pt::new(3, 4)));
+        memo.lose = Some(Pt::new(3, 4));
+        assert!(!memo.keeps(Pt::new(3, 4)) && memo.keeps(Pt::new(4, 4)));
         for d in Dir::ALL {
             assert_eq!(dir(direction(d)), d);
             assert!(WAYS.contains(&d));

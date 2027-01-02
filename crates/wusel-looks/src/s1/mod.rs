@@ -174,7 +174,7 @@ impl Look for S1Look {
 
     fn mark(&self, what: MarkInfo, out: &mut Parts) -> bool {
         // Not in this game's files.
-        if matches!(what, MarkInfo::Military | MarkInfo::Target | MarkInfo::Armor) {
+        if matches!(what, MarkInfo::Military | MarkInfo::Target | MarkInfo::Armor | MarkInfo::Own) {
             return false;
         }
         let site = |s: Site| match s {
@@ -187,7 +187,7 @@ impl Look for S1Look {
             MarkInfo::Site(s) | MarkInfo::Cursor(Some(s)) => site(s),
             // (The files also have a dashed square; the original never shows it.)
             MarkInfo::Cursor(None) | MarkInfo::Selected | MarkInfo::RoadEnd => pointer::NOTHING,
-            MarkInfo::Range | MarkInfo::Military | MarkInfo::Target | MarkInfo::Armor => pointer::DOT,
+            MarkInfo::Range | MarkInfo::Military | MarkInfo::Target | MarkInfo::Armor | MarkInfo::Own => pointer::DOT,
             MarkInfo::RoadNext(slope) => {
                 (pointer::SLOPE as i32 + 4 + slope.clamp(-4, 4) as i32) as usize
             }

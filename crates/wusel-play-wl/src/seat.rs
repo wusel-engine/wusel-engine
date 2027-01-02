@@ -29,6 +29,8 @@ use wusel_input::entry::{Entry, Field};
 use wusel_input::hints::Hints;
 use wusel_input::mapper::{Act as Input, Phase};
 use wusel_s2::geometry::{Dir, Pt};
+use wusel_view_3d::pose::Pose;
+use wusel_view_3d::view::Played;
 use wusel_view_wl::scene::Land;
 use wusel_view_wl::view;
 use wusel_wl::ground::{Steps, Wish, caps};
@@ -113,6 +115,8 @@ pub struct World {
 enum Held {
     /// The land. `origin`: where the pointer goes back to.
     Land { last: (f32, f32), origin: (f32, f32), follows: bool },
+    /// The view turns around the land: only in 3D. `moved`: it has done so.
+    Turn { last: (f32, f32), origin: (f32, f32), moved: bool },
     /// A window; the place in it where it was taken.
     Window { id: u32, grab: [f32; 2] },
     /// Something that is pressed, in a window or (nothing) in the toolbar.
@@ -167,6 +171,10 @@ pub struct Place {
     /// Whose eyes it sees with, see [`crate::table::Table`].
     pub viewer: usize,
     pub eye: Eye,
+    /// From where they look in 3D, as soon as they have.
+    pub(crate) pose: Option<Pose>,
+    /// Where marks were in the last picture in 3D that one gets at through a house.
+    pub(crate) near_marks: HashSet<(u16, u16)>,
     pub area: Area,
     /// Pixels of the screen for one of the interface.
     pub k: f32,
@@ -253,6 +261,8 @@ pub struct Around<'a> {
     pub options: &'a Options,
     pub keys: &'a Keys,
     pub clock: f64,
+    /// The land as it is shown in 3D, if it is.
+    pub solid: Option<&'a Played>,
     /// The windows of Settlers II, if they are shown.
     pub second: Option<Stand<'a>>,
 }
@@ -283,6 +293,8 @@ impl Place {
             seat,
             viewer,
             eye: Eye::new(a.land, start),
+            pose: None,
+            near_marks: HashSet::new(),
             area: Area { x: 0, y: 0, w: 640, h: 480 },
             k: 1.0,
             usual: 1.0,
@@ -381,9 +393,17 @@ impl Place {
         self.eye.camera(self.near)
     }
 
-    /// The node below the pointer.
-    pub fn node(&self, land: &Land) -> Pt {
-        node_at(land, &self.camera(), self.area.size(), self.local())
+    /// The node below the pointer; in 3D there may be only sky.
+    pub fn node(&self, a: Around) -> Option<Pt> {
+        self.node_of(a.land, a.solid, self.local())
+    }
+
+    /// The same at a point of the view.
+    pub(crate) fn node_of(&self, land: &Land, solid: Option<&Played>, at: [f32; 2]) -> Option<Pt> {
+        match solid {
+            Some(played) => self.node_below(land, played, at),
+            None => Some(node_at(land, &self.camera(), self.area.size(), at)),
+        }
     }
 
     pub fn unsay(&mut self, text: &str) {
@@ -673,9 +693,9 @@ impl Place {
             Act::ZoomBy(by) => {
                 let (low, high) = self.zooms(a);
                 let zoom = (self.eye.zoom * by).clamp(low, high);
-                self.eye.zoom_to(a.land, self.near, zoom, [0.0; 2]);
+                self.zoom_land(a, zoom, by, [0.0; 2]);
             }
-            Act::ZoomReset => self.eye.zoom_to(a.land, self.near, 1.0, [0.0; 2]),
+            Act::ZoomReset => self.zoom_usual(a),
             Act::Toggle(s) => {
                 let on = self.shown.switch(s);
                 *on = !*on;
@@ -897,7 +917,7 @@ impl Place {
         if self.road.take().is_some() {
             return;
         }
-        let p = self.node(a.land);
+        let Some(p) = self.node(a) else { return };
         if a.state.ground.flag(p).is_some_and(|f| a.state.owner(f) == player) {
             self.begin_road(p);
         } else if a.state.ground.caps_for(player, p) & caps::FLAG != 0 {
@@ -971,7 +991,7 @@ impl Place {
             return panel.sign();
         }
         match &self.held {
-            Some(Held::Land { .. } | Held::Map { .. } | Held::World { .. }) => Sign::Scroll,
+            Some(Held::Land { .. } | Held::Turn { .. } | Held::Map { .. } | Held::World { .. }) => Sign::Scroll,
             Some(_) => Sign::Hand,
             _ if self.road.is_some() => Sign::Road,
             _ => Sign::Arrow,
@@ -1010,10 +1030,13 @@ impl Place {
         let ui = self.local().map(|v| v / self.k);
         match &mut self.held {
             Some(Held::Land { last, follows, .. }) => {
-                let by = [x - last.0, y - last.1];
-                *last = (x, y);
-                let by = if *follows { by.map(|v| -v) } else { by };
-                self.eye.scroll(a.land, self.near, by);
+                let (from, follows) = (std::mem::replace(last, (x, y)), *follows);
+                self.drag_land(a, from, follows, 1.0);
+            }
+            Some(Held::Turn { last, moved, .. }) => {
+                let from = std::mem::replace(last, (x, y));
+                *moved |= from != (x, y);
+                self.turn(a, [x - from.0, y - from.1]);
             }
             Some(Held::Window { id, grab }) => {
                 let (id, at) = (*id, [ui[0] - grab[0], ui[1] - grab[1]]);
@@ -1263,8 +1286,7 @@ impl Place {
             return;
         }
         let Some((s, at)) = self.hit(local) else {
-            let p = self.node(a.land);
-            return self.press_place(a, p);
+            return self.node(a).into_iter().for_each(|p| self.press_place(a, p));
         };
         let (id, rect, framed) = (s.id, s.rect, s.framed);
         let is_bar = self.bar.as_ref().is_some_and(|b| std::ptr::eq(b, s));
@@ -1379,7 +1401,7 @@ impl Place {
             return panel.drags_map().filter(|_| !self.touch);
         }
         match self.held {
-            Some(Held::Land { origin, .. }) if !self.touch => Some(origin),
+            Some(Held::Land { origin, .. } | Held::Turn { origin, .. }) if !self.touch => Some(origin),
             _ => None,
         }
     }
@@ -1408,6 +1430,20 @@ impl Place {
             Do::Order | Do::RightClick if down => self.press_other(a),
             Do::DragMap if down => self.begin_drag(a),
             Do::DragMap if up => self.held = None,
+            Do::TurnMap if down => {
+                self.begin_drag(a);
+                if let Some(Held::Land { last, origin, .. }) = self.held {
+                    self.held = Some(Held::Turn { last, origin, moved: false });
+                }
+            }
+            Do::TurnMap if up => {
+                // (only pressed: back to how the flat picture shows it)
+                if let Some(Held::Turn { moved: false, .. }) = self.held.take() {
+                    self.straighten(a);
+                }
+            }
+            Do::Walk if down => self.stand(a),
+            Do::TurnLeft | Do::TurnRight | Do::TiltUp | Do::TiltDown if input.phase == Phase::Step => self.turn_step(a, input),
             Do::ZoomIn | Do::ZoomOut | Do::ListUp | Do::ListDown => {
                 let more = matches!(input.action, Do::ZoomIn | Do::ListUp);
                 let list = matches!(input.action, Do::ListUp | Do::ListDown);
@@ -1428,8 +1464,7 @@ impl Place {
     /// For every picture: what somebody draws goes on to where the pointer is.
     pub fn draw_on(&mut self, a: Around) {
         if self.draws && !self.covers(self.local()) {
-            let at = self.node(a.land);
-            self.out.push(Out::Signal { seat: self.number, what: Do::Draw, at: (at.x, at.y) });
+            self.signal_here(a, Do::Draw);
         }
     }
 
@@ -1507,16 +1542,16 @@ impl Place {
             Do::ZoomReset => return self.act(a, None, Act::ZoomReset),
             Do::Ping | Do::PingAttack | Do::PingDefend => {
                 if self.hit(self.local()).is_none() {
-                    let at = self.node(a.land);
-                    self.out.push(Out::Signal { seat: self.number, what: action, at: (at.x, at.y) });
+                    self.signal_here(a, action);
                 }
                 return;
             }
             Do::NextOfKind | Do::PreviousOfKind => return self.next_building(a, action == Do::PreviousOfKind),
             Do::StopWork | Do::StopWorkOfKind => return self.stop_work(a, action == Do::StopWorkOfKind),
             Do::RepeatBuilding => {
-                if let Some(kind) = self.placed.filter(|_| self.hit(self.local()).is_none()) {
-                    self.order(Order::Build { at: self.node(a.land), kind });
+                let kind = self.placed.filter(|_| self.hit(self.local()).is_none());
+                if let Some((kind, at)) = kind.zip(self.node(a)) {
+                    self.order(Order::Build { at, kind });
                 }
                 return;
             }
@@ -1610,14 +1645,20 @@ impl Place {
             true => [x - self.area.w as f32 / 2.0, y - self.area.h as f32 / 2.0],
             false => [0.0; 2],
         };
-        self.eye.zoom_to(a.land, self.near, zoom, at);
+        self.zoom_land(a, zoom, by, at);
     }
 
-    /// With every picture: held keys, sticks and buttons.
-    pub fn glide(&mut self, a: Around, scroll: (f32, f32), zoom: f32, dt: f32, only: bool) {
+    /// The land as large as its pictures are.
+    pub(crate) fn zoom_usual(&mut self, a: Around) {
+        self.zoom_land(a, 1.0, 1.0 / self.eye.zoom, [0.0; 2]);
+    }
+
+    /// With every picture: held keys, sticks and buttons. `turn`: of those that turn the view in 3D.
+    pub fn glide(&mut self, a: Around, scroll: (f32, f32), zoom: f32, turn: (f32, f32), dt: f32, only: bool) {
         let options = a.options;
         let (mut x, mut y) = scroll;
-        let mouse = self.hints == Hints::None && !self.touch;
+        self.swing(a, turn, dt);
+        let mouse = self.hints == Hints::None && !self.touch && !self.walks(a);
         if options.edge_scroll && only && mouse && !self.outside && !self.is_dragging() && !a.mode.paused {
             let [px, py] = self.local();
             let edge = |at: f32, size: u32| (at >= size as f32 - EDGE) as i8 - (at < EDGE) as i8;
@@ -1626,7 +1667,7 @@ impl Place {
         }
         if (x, y) != (0.0, 0.0) {
             let way = options.scroll_speed * self.near * dt;
-            self.eye.scroll(a.land, self.near, [x.clamp(-1.0, 1.0) * way, y.clamp(-1.0, 1.0) * way]);
+            self.steer(a, [x, y].map(|v| v.clamp(-1.0, 1.0)), way, dt);
         }
         if zoom != 0.0 {
             self.zoom(a, (zoom * dt * 1.5).exp());
@@ -1670,7 +1711,7 @@ impl Place {
         {
             (self.pointer, self.warp) = (origin, Some(origin));
         }
-        if let Some(Held::Land { last, origin, .. }) = &mut self.held
+        if let Some(Held::Land { last, origin, .. } | Held::Turn { last, origin, .. }) = &mut self.held
             && can_warp
             && !self.touch
             && *last != *origin

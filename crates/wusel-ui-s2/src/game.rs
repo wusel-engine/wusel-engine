@@ -62,6 +62,14 @@ pub trait Game {
     fn more(&self, _at: Point) -> Vec<Page> {
         Vec::new()
     }
+    /// More that can be done with a flag or a road, beside the original's buttons for it.
+    fn besides(&self, _at: Point) -> Vec<Press> {
+        Vec::new()
+    }
+    /// Where the player can give up, a line of the game's menu. (Only with other [`Self::kinds`].)
+    fn gives_up(&self) -> Option<Entry> {
+        None
+    }
     /// Where the soldiers for an attack are chosen one by one.
     fn attackers(&self, _at: Point) -> Option<Entry> {
         None
@@ -135,6 +143,10 @@ pub trait Game {
     }
     /// What the match wants to know from the player.
     fn asked(&self) -> Option<Asked> {
+        None
+    }
+    /// The lesson that is played.
+    fn lesson(&self) -> Option<Lesson> {
         None
     }
     fn saves(&self) -> Vec<Save>;
@@ -214,6 +226,16 @@ pub struct Extra {
     pub at: Point,
 }
 
+impl Extra {
+    /// The kinds from this one on are questions: they come on top of the window that asks, and have
+    /// to be answered first. Return is the first answer that closes the window and does something.
+    pub const QUESTION: u16 = 1 << 15;
+
+    pub fn is_question(self) -> bool {
+        self.kind >= Self::QUESTION
+    }
+}
+
 /// What such a window shows, one below the other.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Page {
@@ -232,6 +254,9 @@ pub struct Line {
     /// A number with buttons for less and more: [`Act::Nothing`] where there is no less or no more.
     pub count: Option<(String, Act, Act)>,
     pub presses: Vec<Press>,
+    /// A field for a text, of which a window has no more than one: [`Self::words`] is what stands there first, what
+    /// somebody writes comes back with this order as [`Action::Named`]. `name` is that of its button.
+    pub write: Option<Order>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -972,6 +997,30 @@ pub struct Asked {
     pub left: Option<u32>,
 }
 
+/// A lesson, with the words of the client: its tasks one after the other, and what the one of now is about.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Lesson {
+    /// Another one whenever there is something new to read.
+    pub id: u64,
+    pub title: String,
+    pub tasks: Vec<String>,
+    /// So many of them are done; all: the lesson is over.
+    pub done: usize,
+    /// Why and how.
+    pub text: String,
+    /// Where the task of now is done, and the name of the button that leads there.
+    pub at: Option<Point>,
+    pub show: String,
+    /// Where one can go from here when it is over: [`Action::Lesson`].
+    pub ways: Vec<String>,
+}
+
+impl Lesson {
+    pub fn is_over(&self) -> bool {
+        self.done >= self.tasks.len()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mission {
     pub text: String,
@@ -1069,6 +1118,8 @@ pub enum Action {
     RelieveKnights,
     /// What only the match knows.
     Other(Order),
+    /// The same with what somebody has written in [`Line::write`].
+    Named(Order, String),
     /// The same, but it only changes what its windows show.
     Note(Order),
 
@@ -1127,6 +1178,8 @@ pub enum Action {
     EnterGate,
     /// One of the answers to a question: see [`Asked`].
     Answer { question: u64, choice: u8 },
+    /// One of the ways on from a lesson: index into [`Lesson::ways`].
+    Lesson(usize),
     /// A sound of the interface.
     Play(Click),
 }
@@ -1192,7 +1245,8 @@ impl Action {
             | Garrison { .. }
             | KeepKnights { .. }
             | RelieveKnights
-            | Other(_) => true,
+            | Other(_)
+            | Named(..) => true,
             _ => false,
         }
     }

@@ -187,7 +187,7 @@ fn keys_open_every_window() {
     let mut ui = ui(Options::all(), (480, 270, Seat::Couch));
     let mut opened: Vec<Window> = Vec::new();
     let mut queue = Vec::new();
-    for b in 0..5 {
+    for b in 0..6 {
         ui.event(&game, Event::Key(Key::Bar));
         for _ in 0..4 {
             ui.event(&game, Event::Focus(Way::Left));
@@ -199,7 +199,7 @@ fn keys_open_every_window() {
         queue.extend(ui.windows());
         ui.close_all();
     }
-    assert_eq!(queue, [Window::Map, Window::MainMenu, Window::Post, Window::Asked]);
+    assert_eq!(queue, [Window::Map, Window::MainMenu, Window::Post, Window::Asked, Window::Lesson]);
     // The cursor on the map.
     for (_, w) in Demo::windows() {
         if let Window::Node(p) | Window::House(p) | Window::Trade(p) = w {
@@ -615,6 +615,72 @@ fn time_passes() {
 
 /// What the match asks opens by itself, and can be put off.
 #[test]
+fn questions_of_a_window() {
+    let game = Demo::foreign();
+    let at = Point { x: 3, y: 4 };
+    let below = Window::Extra(Extra { kind: 3, ..Extra::default() });
+    let question = Window::Extra(Extra { kind: Extra::QUESTION, number: 0, at });
+    for view in VIEWS {
+        let mut ui = ui(Options::vanilla(), view);
+        ui.open(&game, below);
+        ui.open(&game, question);
+        let shown = ui.shown(&game).pop().expect("the question");
+        everything_fits("question", ui.size, &shown);
+        assert_eq!(ui.windows(), [below, question]);
+        // Return says yes, and the window below stays.
+        ui.keys = false;
+        let done = ui.event(&game, Event::Key(Key::Confirm)).actions;
+        assert!(done.iter().any(|a| matches!(a, Action::Other(o) if o.kind == 2 && o.at == at)), "{done:?}");
+        assert_eq!(ui.windows(), [below]);
+        // Back says no.
+        ui.open(&game, question);
+        let done = ui.event(&game, Event::Key(Key::Back)).actions;
+        assert!(!done.iter().any(Action::is_command), "{done:?}");
+        assert_eq!(ui.windows(), [below]);
+        // What it is about is gone.
+        ui.open(&game, Window::Extra(Extra { kind: Extra::QUESTION, number: 0, at: Point { x: 1000, y: 0 } }));
+        ui.tick(&game, 1);
+        assert_eq!(ui.windows(), [below]);
+    }
+}
+
+/// A name that is there already can be written over, and comes back with the order.
+#[test]
+fn names_of_a_window() {
+    let game = Demo::foreign();
+    let at = Point { x: 3, y: 4 };
+    let name = Window::Extra(Extra { kind: Extra::QUESTION + 1, number: 0, at });
+    for view in VIEWS {
+        let mut ui = ui(Options::vanilla(), view);
+        ui.open(&game, name);
+        let shown = ui.shown(&game).pop().expect("the field");
+        everything_fits("name", ui.size, &shown);
+        ui.keys = false;
+        ui.event(&game, Event::Key(Key::Erase));
+        ui.event(&game, Event::Letter('o'));
+        let done = ui.event(&game, Event::Key(Key::Confirm)).actions;
+        assert!(done.iter().any(|a| matches!(a, Action::Named(o, text) if o.kind == 3 && o.at == at && text == "Livio")), "{done:?}");
+        assert_eq!(ui.windows(), []);
+    }
+}
+
+/// What the match adds to the windows of a place and of the game.
+#[test]
+fn buttons_of_the_match() {
+    let (game, usual) = (Demo::foreign(), Demo::new());
+    let gives_up = Act::Open(Window::Extra(Extra { kind: Extra::QUESTION, ..Extra::default() }));
+    for view in VIEWS {
+        for (game, there) in [(&game, true), (&usual, false)] {
+            let mut ui = ui(Options::vanilla(), view);
+            ui.open(game, Window::GameMenu);
+            let shown = ui.shown(game).pop().expect("the menu");
+            everything_fits("menu", ui.size, &shown);
+            assert_eq!(shown.placed.items.iter().any(|i| i.act == gives_up), there);
+        }
+    }
+}
+
+#[test]
 fn questions_of_the_match() {
     let answer = |a: &Act| matches!(a, Act::Game(Action::Answer { choice: 1, .. }));
     let mut first = first_ui();
@@ -661,6 +727,63 @@ fn questions_of_the_match() {
     assert!(!large.windows().contains(&Window::Asked) && large.reminder(&game).is_some());
 }
 
+/// The window of a lesson stands at the side until it is closed; then the task of now is above the bar.
+#[test]
+fn a_lesson_to_play() {
+    for view in [(800, 600, Seat::Desk), (480, 270, Seat::Couch)] {
+        let mut ui = ui(Options::plus(), view);
+        let mut game = Demo::new();
+        game.messages.clear();
+        ui.tick(&game, 900);
+        assert!(ui.windows().is_empty() && ui.task(&game).is_none());
+        game.learn(0);
+        assert_eq!(ui.tick(&game, 1000), [Action::Play(Click::Pigeon)]);
+        assert_eq!(ui.windows(), [Window::Lesson]);
+        // (a stick still moves the map)
+        assert!(!ui.wants_keys() && ui.task(&game).is_none());
+        // the next task: it stays where it is
+        game.learn(1);
+        assert_eq!(ui.tick(&game, 2000), [Action::Play(Click::Pigeon)]);
+        assert_eq!(ui.tick(&game, 2100), []);
+        assert_eq!(ui.windows(), [Window::Lesson]);
+        // the way to the place: in a small view the window goes away from there
+        let shows = |a: &Act| matches!(a, Act::Game(Action::GoTo(_))) || matches!(a, Act::All(all) if all.len() == 2);
+        assert_eq!(click(&mut ui, &game, |i| shows(&i.act)).first(), Some(&Action::GoTo(place::FLAG)));
+        assert_eq!(ui.windows().is_empty(), ui.is_small());
+        // closed: each new task is above the bar
+        ui.shut(Window::Lesson);
+        game.learn(2);
+        ui.tick(&game, 3000);
+        assert!(ui.windows().is_empty());
+        let above = ui.task(&game).expect("a button above the bar");
+        assert_eq!(above.act, Act::Open(Window::Lesson));
+        assert!(above.tip.starts_with("Set another flag"), "{}", above.tip);
+        // the end opens it again, with three ways on
+        game.learn(5);
+        ui.tick(&game, 4000);
+        assert_eq!(ui.windows(), [Window::Lesson]);
+        // a controller gets there with the button for the bar, and away again
+        ui.event(&game, Event::Key(Key::Bar));
+        assert!(ui.wants_keys() && ui.bar.is_none());
+        ui.event(&game, Event::Key(Key::Bar));
+        ui.event(&game, Event::Key(Key::Back));
+        // another window that is closed does not lead there
+        ui.open(&game, Window::Post);
+        ui.event(&game, Event::Key(Key::Back));
+        assert_eq!(ui.windows(), [Window::Lesson]);
+        ui.event(&game, Event::Key(Key::Bar));
+        ui.event(&game, Event::Focus(Way::Down));
+        let pressed = ui.event(&game, Event::Key(Key::Confirm)).actions;
+        assert!(pressed.iter().any(|a| matches!(a, Action::Lesson(_))), "{pressed:?}");
+        let next = click(&mut ui, &game, |i| i.act == Act::Game(Action::Lesson(0)));
+        assert_eq!(next.first(), Some(&Action::Lesson(0)));
+        // no lesson any more
+        game.lesson = None;
+        ui.tick(&game, 5000);
+        assert!(ui.windows().is_empty() && ui.task(&game).is_none());
+    }
+}
+
 #[test]
 fn paints_without_files() {
     for game in games() {
@@ -673,7 +796,7 @@ fn paints_without_files() {
             ui.keys = true;
             let draws = ui.paint(&game);
             // (without addons these are empty)
-            let empty = !game.rules.trade && matches!(window, Window::Trade(_) | Window::Economy | Window::Thoughts | Window::Asked);
+            let empty = !game.rules.trade && matches!(window, Window::Trade(_) | Window::Economy | Window::Thoughts | Window::Asked | Window::Lesson);
             assert!(draws.len() > 20 || empty, "{name}");
             for d in draws {
                 let (Draw::Quad { to, .. } | Draw::Picture { to, .. } | Draw::World { to, .. }) = d;

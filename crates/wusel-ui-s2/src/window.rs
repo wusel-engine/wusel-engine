@@ -58,6 +58,8 @@ pub enum Window {
     Asked,
     /// What the computer players think.
     Thoughts,
+    /// The tasks of a lesson.
+    Lesson,
     /// Keys on the screen for a text field, for controllers.
     Letters,
     /// What only the match knows.
@@ -142,7 +144,9 @@ impl Window {
             Economy => 31,
             Thoughts => 32,
             Asked => 33,
+            Extra(e) if e.is_question() => 35,
             Extra(_) => 34,
+            Lesson => 35,
         }
     }
 
@@ -174,6 +178,11 @@ impl Window {
             Self::Map if cx.look.first.is_some() => s.flags = 1 << 1,
             Self::Map => s.flags = 7,
             Self::Statistics if cx.look.first.is_some() => {}
+            // What can be written over.
+            Self::Extra(e) if e.is_question() => {
+                let line = cx.game.extra(e).and_then(|p| p.lines.into_iter().find(|l| l.write.is_some()));
+                s.text = line.map_or(String::new(), |l| l.words);
+            }
             // An hour.
             Self::Statistics | Self::Merchandise => s.sub = 1,
             _ => {}
@@ -302,6 +311,7 @@ pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {
         Window::Help(topic) => system::help_page(cx, topic),
         Window::Mission => system::mission(cx),
         Window::Asked => system::asked(cx),
+        Window::Lesson => lesson::lesson(cx),
         Window::Letters => system::letters(cx, state),
         Window::Diplomacy => system::diplomacy(cx, state),
         Window::BuildOrder => extras::build_order(cx, state),

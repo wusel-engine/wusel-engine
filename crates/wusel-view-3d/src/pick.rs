@@ -222,10 +222,18 @@ impl<'a, R: Realm> Sight<'a, R> {
 
     /// The same halfway to a neighbour.
     pub fn halfway(&self, from: Node, to: Node) -> impl Iterator<Item = Spot> {
+        self.between(from, to, 0.5, 0.0)
+    }
+
+    /// The same for somebody who has gone that `part` of the way to a neighbour; `up`: so many pixels of the old
+    /// pictures above the ground.
+    pub fn between(&self, from: Node, to: Node, part: f32, up: f32) -> impl Iterator<Item = Spot> {
         let (from, to) = (self.node(from), self.node(to));
+        let shape = self.played.realm.shape();
         // (the neighbour may be on the other side of the map)
-        let [x, z] = self.played.realm.shape().way([from[0], from[2]], [to[0], to[2]]);
-        self.everywhere([from[0] + x / 2.0, (from[1] + to[1]) / 2.0, from[2] + z / 2.0])
+        let [x, z] = shape.way([from[0], from[2]], [to[0], to[2]]);
+        let high = up * shape.field / self.played.pixels()[0];
+        self.everywhere([from[0] + x * part, from[1] + (to[1] - from[1]) * part + high, from[2] + z * part])
     }
 
     /// The same for any place, by the column and the row of the land, also between the nodes; `up`: so many pixels

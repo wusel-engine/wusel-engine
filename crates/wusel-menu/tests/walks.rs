@@ -2378,6 +2378,18 @@ fn games_that_are_not_here_yet() {
     // the things for the land in 3D are no game of their own: they lie among the sources
     d.click("where:s2-10th");
     assert_eq!(d.menu.page(), "sources");
+    // (whoever comes back may have brought something)
+    let looked = |d: &Desk| d.asked(|o| *o == Out::Own(OwnStep::Look));
+    let before = looked(&d);
+    d.click("back");
+    assert_eq!((d.menu.page(), looked(&d)), ("bought", before + 1));
+    // a system that shows nobody the files is asked for that first
+    let mut d = desk(World { no_access: true, ..sample::full() });
+    d.show("games");
+    d.click("where:s1");
+    d.wait(0.5);
+    assert_eq!((d.menu.page(), d.asked(|o| matches!(o, Out::ChooseFolder(_)))), ("files", 0));
+    assert!(d.at("access").is_some());
     let mut d = desk(World { games: Vec::new(), getting: Getting::default(), ..sample::full() });
     d.menu.open(&mut d.ui, "bought");
     d.wait(0.5);
@@ -5980,7 +5992,7 @@ fn the_finer_pictures_are_asked_about() {
         d.menu.getting(&mut d.ui, with(Fetch::Coming(0.3)));
         d.menu.getting(&mut d.ui, with(Fetch::Failed("no net".into())));
         d.wait(0.4);
-        assert!(d.reads("The HD patch does not load"), "{:?}", d.texts());
+        assert!(d.reads("The HD patch does not load") && d.reads("no net"), "{:?}", d.texts());
         d.click(&format!("answer:{answer}"));
         assert_eq!((fetched(&d, true), fetched(&d, false)), (1 + usize::from(yes), usize::from(!yes)));
     }
