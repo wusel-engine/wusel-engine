@@ -555,6 +555,10 @@ pub struct ShipInfo {
     pub expedition: bool,
 }
 
+/// The first number of a [`NatureInfo::Tree`] that Settlers II has nothing of, for whoever shows the land in a way of
+/// their own: ironwood, rubber and balsa from Widelands.
+pub const RARE_TREES: u8 = 9;
+
 /// Things of the land and everything that belongs to nobody.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum NatureInfo {

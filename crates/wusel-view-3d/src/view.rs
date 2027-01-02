@@ -25,7 +25,7 @@ use crate::hand::{Hand, submit};
 use crate::pick::Sight;
 use crate::maps::Scale;
 use crate::pose::Site;
-use crate::second::{BEASTS, Choice, Second, homes, names};
+use crate::second::{BEASTS, Choice, PACKS, Second, homes, is_wide, names};
 use crate::set::{Set, Sets};
 use crate::stage::Stage;
 use crate::stock::{Shelf, Stock, Wanted};
@@ -314,11 +314,12 @@ impl Played {
     pub fn new(gpu: &Gpu, renderer: Renderer, sources: &Sources, scene: &Scene, choice: &Choice) -> Result<Played> {
         let cast = Second::cast(scene, &sources.sets.folks().into_iter().collect::<Vec<_>>(), choice);
         let folks: std::collections::BTreeSet<_> = cast.iter().map(|(_, by)| *by).collect();
-        let houses = homes(scene);
-        let wanted = Wanted { houses: folks.iter().flat_map(|folk| houses.iter().map(|house| (*folk, *house))).collect(), folks, alive: true };
+        let (houses, wide) = (homes(scene), is_wide(&scene.land.grid));
+        let beasts: Vec<_> = BEASTS.into_iter().chain(PACKS.into_iter().filter(|_| wide)).collect();
+        let wanted = Wanted { houses: folks.iter().flat_map(|folk| houses.iter().map(|house| (*folk, *house))).collect(), folks, alive: true, wide };
         let (large, country) = Second::large(&scene.land);
         let painted = Painted { large, country, soil: Soil::First };
-        let loaded = load(gpu, &renderer, sources, (&wanted, names(&scene.land), painted), &everybody(&wanted.folks, &BEASTS))?;
+        let loaded = load(gpu, &renderer, sources, (&wanted, names(&scene.land), painted), &everybody(&wanted.folks, &beasts))?;
         let (realm, land) = Second::new(scene, &loaded.stock, cast, choice);
         let mut played = Played::of(gpu, renderer, loaded, realm, land);
         played.tell(scene);

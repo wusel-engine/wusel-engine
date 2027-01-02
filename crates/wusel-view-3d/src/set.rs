@@ -159,6 +159,7 @@ pub enum Found {
     Iron,
     Gold,
     Sulfur,
+    Gems,
 }
 
 /// Models of some of what there is. `None` and [`Ok`]`(None)` are for what it hasn't got: then others are asked.
@@ -296,8 +297,8 @@ impl Sets {
     }
 
     /// Models of all wares there are any of, and from which set each is. The others look like the first one of
-    /// their [`Ware::chain`] that is among them.
-    pub fn wares(&self, on: On) -> Result<BTreeMap<Ware, (usize, Model)>> {
+    /// their [`Ware::chain`] that is among them. `wide`: with those that only Widelands has.
+    pub fn wares(&self, on: On, wide: bool) -> Result<BTreeMap<Ware, (usize, Model)>> {
         let first = |ware: &Ware| -> Result<_> {
             for (n, set) in self.iter().enumerate() {
                 if let Some(model) = set.ware(*ware, on)? {
@@ -306,7 +307,8 @@ impl Sets {
             }
             Ok(None)
         };
-        Ok(many(Ware::ALL, first)?.into_iter().flatten().collect())
+        let all: Vec<Ware> = Ware::ALL.iter().copied().filter(|ware| wide || !ware.of_widelands()).collect();
+        Ok(many(&all, first)?.into_iter().flatten().collect())
     }
 
     /// A ship of these people being built, or of those who look most like them.
@@ -325,6 +327,7 @@ impl Sets {
         let all = match thing {
             Thing::Ruin(folk, size) => folk.near().map(|f| Thing::Ruin(f, size)).collect(),
             Thing::Sign(Found::Sulfur, much) => vec![thing, Thing::Sign(Found::Coal, much)],
+            Thing::Sign(Found::Gems, much) => vec![thing, Thing::Sign(Found::Gold, much)],
             _ => vec![thing],
         };
         for thing in all {

@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use anyhow::{Context, Result};
 use wusel_model::{Clip, Model, Picture, glb};
 
-use crate::set::{Body, Move, On, Rig, Set, Thing};
+use crate::set::{Body, Found, Move, On, Rig, Set, Thing};
 use crate::terms::{Doing, Ware, Who};
 
 type Read = dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync;
@@ -41,11 +41,14 @@ impl Files {
     }
 }
 
+/// What the bone is called on which an animal carries something.
+const LOAD: &str = "load";
+
 type Animal = Arc<(Model, Vec<Clip>)>;
 
 /// Trees, bushes, rocks, flowers, mushrooms …: whatever is called [`Thing::Named`]. Animals, each in a file
 /// `beasts/<its name>.glb` with the movements `stand`, `walk` and `die`; machines in `machines/<its name>.glb`,
-/// some of which `shoot`. And wares, `wares/<its name>.glb`, as they are carried; if one is another way on a pile, that
+/// some of which `shoot`. What geologists put up who found sulfur or gems: `things/sign-gems-1.glb` to 3. And wares, `wares/<its name>.glb`, as they are carried; if one is another way on a pile, that
 /// is `wares/<its name>-piled.glb`.
 pub struct Free {
     files: Files,
@@ -109,7 +112,9 @@ impl Set for Free {
     }
 
     fn rig(&self, name: &str) -> Result<Rig> {
-        Ok(Rig { bones: self.known(name)?.0.bones.clone(), grip: None })
+        let bones = self.known(name)?.0.bones.clone();
+        let grip = bones.iter().position(|bone| bone.name == LOAD);
+        Ok(Rig { bones, grip })
     }
 
     fn model(&self, body: &Body) -> Result<Model> {
@@ -122,7 +127,12 @@ impl Set for Free {
     }
 
     fn thing(&self, thing: Thing) -> Result<Option<Model>> {
-        let Thing::Named(name) = thing else { return Ok(None) };
+        let name = &match thing {
+            Thing::Named(name) => name.to_owned(),
+            Thing::Sign(Found::Sulfur, much) => format!("sign-sulfur-{}", much + 1),
+            Thing::Sign(Found::Gems, much) => format!("sign-gems-{}", much + 1),
+            _ => return Ok(None),
+        };
         let Some(file) = self.files.read(&format!("things/{name}.glb")) else { return Ok(None) };
         let mut model = glb::read(&file).with_context(|| name.to_owned())?;
         model.trim();

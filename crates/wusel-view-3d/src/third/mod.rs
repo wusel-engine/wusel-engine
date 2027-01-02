@@ -157,8 +157,8 @@ pub(crate) fn object(number: u16, stage: u8) -> Shown {
         }
         BURNING..STONE if number < BURNING + u16::from(TREES) => Game::Third.tree((number - BURNING) as u8, Country::Green),
         STONE..CORN if number <= STONE + 12 => Game::Third.granite(f32::from(number - STONE) / 12.0),
-        // (rice stands in for itself as soon as there is a model of it)
         CORN | RICE => match stage {
+            0..=3 if number == RICE => What { left: Some(grown), ..small("rice", 0.75) },
             0..=3 => field(grown),
             _ => small(STUBBLE, 0.75),
         },
@@ -168,8 +168,8 @@ pub(crate) fn object(number: u16, stage: u8) -> Shown {
             let found = match number - SIGN {
                 n if n == 1 + Resource::Coal as u16 => Found::Coal,
                 n if n == 1 + Resource::IronOre as u16 => Found::Iron,
-                // (there is no sign for gems yet)
-                n if n == 1 + Resource::GoldOre as u16 || n == 1 + Resource::Gems as u16 => Found::Gold,
+                n if n == 1 + Resource::GoldOre as u16 => Found::Gold,
+                n if n == 1 + Resource::Gems as u16 => Found::Gems,
                 n if n == 1 + Resource::Sulfur as u16 => Found::Sulfur,
                 _ => Found::Nothing,
             };
@@ -261,14 +261,11 @@ pub(crate) fn trade(kind: u16) -> Option<Trade> {
     })
 }
 
-/// A lance of our own doesn't exist yet: of all that is there the long axe looks most like it.
-const LANCE: Ware = Ware::BattleAxe;
-
 pub(crate) fn weapon(kind: u16) -> Option<Ware> {
     Some(match trade(kind)? {
         Trade::Private | Trade::Sergeant | Trade::Officer => Ware::Sword,
         Trade::Bowman => Ware::Longbow,
-        Trade::Warrior => LANCE,
+        Trade::Warrior => Ware::Lance,
         _ => return None,
     })
 }
@@ -344,7 +341,8 @@ pub(crate) fn ware(good: u8) -> Option<Ware> {
         Good::Gold => Ware::GoldBar,
         Good::Goldore => Ware::Gold,
         Good::Hammer => Ware::Hammer,
-        Good::Iron | Good::Metals => Ware::Iron,
+        Good::Iron => Ware::Iron,
+        Good::Metals => Ware::Metals,
         Good::Ironore => Ware::IronOre,
         Good::Meat => Ware::Meat,
         Good::Pick => Ware::PickAxe,
@@ -352,7 +350,7 @@ pub(crate) fn ware(good: u8) -> Option<Ware> {
         Good::Plank => Ware::Boards,
         Good::Saw => Ware::Saw,
         Good::Scythe => Ware::Scythe,
-        Good::Spear | Good::FireLance => LANCE,
+        Good::Spear | Good::FireLance => Ware::Lance,
         Good::Stone => Ware::Stones,
         Good::Sword => Ware::Sword,
         Good::Trunk | Good::Tree => Ware::Wood,
@@ -362,16 +360,20 @@ pub(crate) fn ware(good: u8) -> Option<Ware> {
         Good::Mead => Ware::Mead,
         Good::Honey => Ware::Honey,
         Good::Gems => Ware::Gems,
-        Good::Sulfur | Good::Chemicals => Ware::Sulfur,
+        Good::Sulfur => Ware::Sulfur,
+        Good::Chemicals => Ware::Chemicals,
         Good::Rice => Ware::Rice,
         Good::Keg => Ware::Beer,
-        Good::Liquor => Ware::Tequila,
+        Good::Liquor => Ware::Liquor,
         Good::GunPowder => Ware::Gunpowder,
-        Good::CannonAmmo | Good::BallistaAmmo | Good::CatapultAmmo | Good::FirePots => Ware::Ammo,
+        Good::CannonAmmo => Ware::CannonBalls,
+        Good::BallistaAmmo => Ware::Bolts,
+        Good::CatapultAmmo => Ware::Ammo,
+        Good::FirePots => Ware::FirePots,
         Good::Grapes => Ware::Grapes,
         // (weapons of guests, whom nobody sees in 3D)
         Good::Sling => Ware::BackpackCatapult,
-        Good::Net | Good::Standard => LANCE,
+        Good::Net | Good::Standard => Ware::Lance,
         Good::NoMaterial => return None,
     })
 }

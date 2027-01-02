@@ -541,6 +541,12 @@ fn tree(species: &str) -> Equal<u8> {
     }
 }
 
+/// The trees that only the amazons plant: 0 ironwood, 1 rubber, 2 balsa. [`tree`] says what they look like where there
+/// is nothing better.
+pub fn rare(name: &str) -> Option<u8> {
+    ["ironwood_", "rubber_", "balsa_"].iter().position(|kind| name.starts_with(kind)).map(|kind| kind as u8)
+}
+
 /// The number at the end of a name, from 0.
 fn last_number(name: &str) -> usize {
     let digits = name.len() - name.trim_end_matches(|c: char| c.is_ascii_digit()).len();

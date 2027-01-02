@@ -24,7 +24,7 @@ use wusel_formats_wl::program::{ImmovableAction, Program, WorkerAction};
 use wusel_gpu::Camera;
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_view_s2::look::{self, *};
-use wusel_view_s2::scene::{Fog, Foreign, Grid, Land, Mark, Player, RoadKind, Scene, Thing, Way, What};
+use wusel_view_s2::scene::{Bridge, Fog, Foreign, Grid, Land, Mark, Player, RoadKind, Scene, Thing, Way, What};
 use wusel_view_s2::view::{Window, window};
 use wusel_wl::bob::{self, Bob, Task};
 use wusel_wl::building::Building as House_;
@@ -62,6 +62,8 @@ pub struct Tables {
     drawn: Vec<Option<Ware>>,
     stones: Vec<bool>,
     plants: Vec<Option<Plant>>,
+    /// Which of the trees it is that Settlers II has none of, see [`equals::rare`].
+    rare: Vec<Option<u8>>,
     critters: Vec<[Option<Species>; 2]>,
     /// Where there are only those of Settlers II.
     nearest: Vec<Species>,
@@ -113,6 +115,7 @@ impl Tables {
             terrains: data.terrains.iter().map(|t| equals::terrain(&t.name, t.kind)).collect(),
             landscapes: data.terrains.iter().map(|t| equals::landscape(&t.name)).collect(),
             nations: data.tribes.iter().map(|t| equals::nation(&t.name)).collect(),
+            rare: data.immovables.iter().map(|i| equals::rare(&i.object.name)).collect(),
             houses,
             plants,
             map: None,
@@ -202,6 +205,9 @@ struct Kept {
     turn: usize,
 }
 
+/// The first number of [`equals::rare`] trees among the kinds of trees, for [`Stage::solid`].
+const RARE: u8 = look::RARE_TREES;
+
 /// So many nodes are looked at for each picture, and of the land in front of the eyes one row of so many. What stands
 /// still there is told a moment later than in the flat picture.
 const NODES: usize = 4096;
@@ -214,6 +220,13 @@ impl Stage {
         land.grid = GRID;
         land.heights = state.ground.size.points().map(|p| state.ground[p].height).collect();
         land.shade_all();
+        // (whoever conquers a house has one of the other tribe)
+        let tribes: BTreeSet<&str> = state.players.iter().skip(1).map(|p| state.data.tribes[usize::from(p.tribe)].name.as_str()).collect();
+        let theirs = state.data.buildings.iter().zip(&tables.houses).filter(|(b, _)| {
+            let tribe = split(&state.data, &b.object.name).0;
+            tribe.is_empty() || tribes.contains(tribe)
+        });
+        land.drawings = theirs.filter_map(|(_, house)| house.as_ref()?.own).collect();
         // (player 1 is the first one)
         let players = state.players.iter().enumerate().skip(1).map(|(n, p)| {
             let tribe = usize::from(p.tribe);
@@ -279,6 +292,7 @@ impl Stage {
         self.time = Some(state.time);
         let size = eyes.land.size;
         let land = &mut self.scene.land;
+        land.bridges.clear();
         let mut bent = Vec::new();
         for (i, node) in eyes.land.nodes.iter().enumerate() {
             let p = size.point(i);
@@ -299,10 +313,7 @@ impl Stage {
                 _ => None,
             });
             if self.solid && eyes.sees(p) {
-                // (there is no other picture of a bridge)
-                for way in eyes.bridges_of(p) {
-                    land.roads[i][way].get_or_insert(RoadKind::Normal);
-                }
+                land.bridges.extend(eyes.bridges_of(p).map(|(way, busy)| Bridge { x: p.x, y: p.y, way, busy }));
             }
             let sees = eyes.sees(p);
             land.fog[i] = match sees {
@@ -774,6 +785,11 @@ impl Stage {
                     && left < FALLS
                 {
                     *phase = TreePhase::Falling(Progress::new(FALLS - left, FALLS));
+                }
+                if let NatureInfo::Tree { kind: tree, .. } = &mut nature
+                    && let Some(rare) = self.tables.rare[kind.index()].filter(|_| self.solid)
+                {
+                    *tree = RARE + rare;
                 }
                 What::Nature(nature, None)
             }

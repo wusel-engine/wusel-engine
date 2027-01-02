@@ -148,6 +148,55 @@ terms! {
         Obelisk "obelisk" => Statue,
         Fountain "fountain" => Statue,
         Shrine "shrine" => Statue,
+        // Only with the rules of Widelands: where water or land is crossed, and for soldiers
+        FerryYard "ferry-yard" => Shipyard,
+        ScoutHouse "scout-house" => LookoutTower,
+        Sentry "sentry" => LookoutTower,
+        Outpost "outpost" => Guardhouse,
+        Barrier "barrier" => Watchtower,
+        HighTower "high-tower" => Watchtower,
+        Citadel "citadel" => Fortress,
+        /// Where somebody becomes a soldier (in II that is the smallest house with soldiers, [`House::Barracks`])
+        RecruitHall "recruit-hall" => Training,
+        /// Carves marble
+        Stonemason "stonemason" => Quarry,
+        ClayPit "clay-pit" => Quarry,
+        Diker "diker" => Quarry,
+        DeepMine "deep-mine" => CoalMine,
+        LianaCutter "liana-cutter" => Woodcutter,
+        RareTreeCutter "rare-tree-cutter" => Woodcutter,
+        Collector "collector" => Woodcutter,
+        RareTrees "rare-trees" => Forester,
+        GardeningCentre "gardening-centre" => Forester,
+        BerryFarm "berry-farm" => Forester,
+        ReedYard "reed-yard" => Forester,
+        // What grows and lives
+        /// Blackroots, cassava, maize: what is no corn
+        SecondCrop "second-crop" => Farm,
+        /// Cocoa
+        DrinkFarm "drink-farm" => Farm,
+        SheepFarm "sheep-farm" => PigFarm,
+        SpiderFarm "spider-farm" => PigFarm,
+        Gamekeeper "gamekeeper" => Hunter,
+        FishBreeder "fish-breeder" => Fishery,
+        SecondBakery "second-bakery" => Bakery,
+        Cook "cook" => Bakery,
+        Smokery "smokery" => Slaughterhouse,
+        Inn "inn" => Slaughterhouse,
+        Tavern "tavern" => Slaughterhouse,
+        BigInn "big-inn" => Slaughterhouse,
+        CoalBurner "coal-burner" => Charburner,
+        LimeKiln "lime-kiln" => Mint,
+        GoldSmelter "gold-smelter" => Mint,
+        RecyclingCentre "recycling-centre" => Metalworks,
+        /// Of wood, stone and gold
+        StoneWorkshop "stone-workshop" => Metalworks,
+        WarMill "war-mill" => Armory,
+        ArmorSmithy "armor-smithy" => Armory,
+        GoldSpinner "gold-spinner" => Hunter,
+        WeavingMill "weaving-mill" => Sawmill,
+        SewingRoom "sewing-room" => Sawmill,
+        Tailor "tailor" => Sawmill,
     }
 }
 
@@ -289,6 +338,39 @@ terms! {
         // On a ship
         Cargo "cargo",
         Expedition "expedition" => Cargo,
+        // Of The Settlers III
+        /// Metal that an alchemist has made, and what he makes it of
+        Metals "metals" => Iron,
+        Chemicals "chemicals" => Sulfur,
+        Liquor "liquor" => Tequila,
+        // What its machines shoot
+        FirePots "fire-pots" => Ammo,
+        CannonBalls "cannon-balls" => Ammo,
+        Bolts "bolts" => Ammo,
+        // Of Widelands: from here to the end (see [`Ware::of_widelands`]), by the names it has for them
+        Ax "ax" => Axe, AxBronze "ax-bronze" => Axe, AxSharp "ax-sharp" => Axe, Machete "machete" => Axe, AxBattle "ax-battle" => BattleAxe,
+        AxBroad "ax-broad" => BattleAxe, AxWarriors "ax-warriors" => BattleAxe, SwordLong "sword-long" => Sword, SwordBroad "sword-broad" => Sword,
+        SwordDouble "sword-double" => Sword, Spear "spear" => Lance, SpearAdvanced "spear-advanced" => Lance, SpearHardened "spear-hardened" => Lance,
+        SpearHeavy "spear-heavy" => Lance, SpearStoneTipped "spear-stone-tipped" => Lance, SpearWar "spear-war" => Lance,
+        SpearWooden "spear-wooden" => Lance, TridentLight "trident-light" => Lance, TridentLong "trident-long" => Lance,
+        TridentSteel "trident-steel" => Lance, TridentDouble "trident-double" => Lance, TridentHeavyDouble "trident-heavy-double" => Lance,
+        HookPole "hook-pole" => RodAndLine, Chisel "chisel" => Hammer, Needles "needles" => Hammer, MilkingTongs "milking-tongs" => Tongs,
+        Firestones "firestones" => Tongs, StoneBowl "stone-bowl" => Crucible, ArmorChain "armor-chain" => Armor, ArmorGilded "armor-gilded" => Armor,
+        ArmorHelmet "armor-helmet" => Armor, Helmet "helmet" => Armor, HelmetGolden "helmet-golden" => Armor, HelmetMask "helmet-mask" => Armor,
+        HelmetWarhelm "helmet-warhelm" => Armor, ArmorWooden "armor-wooden" => Shield, HelmetWooden "helmet-wooden" => Shield,
+        ShieldAdvanced "shield-advanced" => Shield, FurGarment "fur-garment" => Leather, FurGarmentStudded "fur-garment-studded" => Leather,
+        FurGarmentGolden "fur-garment-golden" => Leather, Tunic "tunic" => Leather, VestPadded "vest-padded" => Leather,
+        ProtectorPadded "protector-padded" => Leather, Tabard "tabard" => Leather, TabardGolden "tabard-golden" => Leather,
+        WarriorsCoat "warriors-coat" => Leather, BootsSturdy "boots-sturdy" => Leather, BootsSwift "boots-swift" => Leather,
+        BootsHero "boots-hero" => Leather, FurGarmentOld "fur-garment-old" => Skins, Cloth "cloth" => Skins, Spidercloth "spidercloth" => Skins,
+        SpiderSilk "spider-silk" => Skins, Wool "wool" => Skins, Liana "liana" => Skins, Rope "rope" => Skins, Balsa "balsa" => Wood,
+        Ironwood "ironwood" => Wood, Rubber "rubber" => Wood, BeerStrong "beer-strong" => Beer, Chocolate "chocolate" => Beer,
+        Basket "basket" => Grain, Blackroot "blackroot" => Grain, Cassavaroot "cassavaroot" => Grain, CocoaBeans "cocoa-beans" => Grain,
+        Fruit "fruit" => Grain, Reed "reed" => Grain, BlackrootFlour "blackroot-flour" => Flour, Grout "grout" => Flour, Quartz "quartz" => Flour,
+        Brick "brick" => Clay, ClayLump "clay-lump" => Clay, Marble "marble" => Stones, MarbleColumn "marble-column" => Stones,
+        Diamond "diamond" => Gems, GoldDust "gold-dust" => Gold, GoldThread "gold-thread" => Gold, HoneyBread "honey-bread" => Bread,
+        Ration "ration" => Bread, Snack "snack" => Bread, Meal "meal" => Meat, SmokedFish "smoked-fish" => Fish, ScrapIron "scrap-iron" => IronOre,
+        ScrapMetalMixed "scrap-metal-mixed" => IronOre,
     }
 }
 
@@ -358,6 +440,27 @@ terms! {
         Dolphin "dolphin" => Fish,
         Shark "shark" => Dolphin,
         Monster "monster" => Dolphin,
+        // At home with people; some of them have a cloth on the back and carry what lies there
+        Pig "pig" => Boar,
+        Horse "horse" => Bull,
+        Ox "ox" => Bull,
+        Reindeer "reindeer" => Stag,
+        Tapir "tapir" => Boar,
+    }
+}
+
+impl Ware {
+    /// Is it something that only people with the rules of Widelands have? There are many of them, so they are only
+    /// loaded for those.
+    pub fn of_widelands(self) -> bool {
+        self >= Ware::Ax
+    }
+}
+
+impl Beast {
+    /// Those that carry wares on the back.
+    pub fn packs(self) -> bool {
+        matches!(self, Beast::Horse | Beast::Ox | Beast::Reindeer | Beast::Tapir)
     }
 }
 
@@ -478,6 +581,10 @@ terms! {
         TrojanCart "trojan-cart",
         /// Somebody in the air below a screw
         Manakopter "manakopter",
+        /// The one of the Asians in III
+        Cannon "cannon",
+        /// Its sound is what hurts: that of the Amazons in III
+        Gong "gong",
     }
 }
 

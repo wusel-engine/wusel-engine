@@ -18,13 +18,13 @@ use wusel_s3::geo::Pos;
 use wusel_s3::kinds::Action;
 use wusel_s3::movable::Movable;
 use wusel_s3::state::State;
-use wusel_view_3d::fourth::{Angel, Built, Changed, Craft, Critter, Effect, House, LARGEST, Missile, Person, Pile, Shot, Told, Vehicle, words};
+use wusel_view_3d::fourth::{Angel, Built, Changed, Craft, Critter, Effect, House, LARGEST, Missile, Person, Pier, Pile, Shot, Told, Vehicle, words};
 use wusel_view_3d::maps::THIRD;
 use wusel_view_3d::terms::Beast;
 use wusel_view_3d::{sizes, third};
 use wusel_view_s3::grid::Visible;
 use wusel_view_s3::look::{EffectInfo, NatureInfo};
-use wusel_view_s3::scene::{BuildingView, Marks, Placement, SceneData, ShipView, VISIBLE};
+use wusel_view_s3::scene::{BuildingView, EXPLORED, Marks, Placement, SceneData, ShipView, VISIBLE};
 
 /// Colour and people of each player.
 pub(super) fn players(scene: &SceneData) -> Vec<([u8; 3], u8)> {
@@ -50,6 +50,7 @@ pub(super) fn nothing<'a>(ground: &'a Ground, players: &'a [([u8; 3], u8)]) -> T
         effects: Vec::new(),
         critters: Vec::new(),
         angels: Vec::new(),
+        piers: Vec::new(),
         about: ([0.0; 2], 0.0),
     }
 }
@@ -173,6 +174,11 @@ impl<'a> Around<'a> {
         self.view.distance(from, ROOM + way[0].hypot(way[2])) <= clear && self.edges.pass(from, ROOM + self.room, way)
     }
 
+    fn knows(&self, p: Pos) -> bool {
+        let (x, y) = p.xy();
+        self.scene.land.fog(x, y) >= EXPLORED
+    }
+
     fn sees(&self, p: Pos) -> bool {
         let (x, y) = p.xy();
         self.scene.land.fog(x, y) >= VISIBLE
@@ -278,6 +284,11 @@ impl Teller<'_> {
         }
         for s in scene.stacks.iter().filter(|s| self.around.has([s.x.into(), s.y.into()])) {
             told.piles.push(Pile { node: (s.x, s.y), aside: [0.0; 2], good: third::good(s.good), amount: s.count });
+        }
+        for b in self.state.buildings.iter() {
+            let Some(dock) = b.dock().filter(|d| self.around.has(place(d.at)) && self.around.knows(d.at)) else { continue };
+            let (x, y) = dock.at.xy();
+            told.piers.push(Pier { id: b.id.0.into(), node: (x as u16, y as u16), dir: way(names::direction(dock.dir)), owner: b.player + 1 });
         }
         self.nature(told);
         self.shots(&mut told.shots);
@@ -393,7 +404,11 @@ impl Teller<'_> {
                         told.critters.push(Critter { id, beast: Beast::Fish, way, part: since / JUMPS, since, once: Some(JUMPS) });
                     }
                 }
-                // (there is no model of a pig that walks yet)
+                NatureInfo::Pig if self.around.passes(at, at, self.around.clear[1]) => {
+                    let looks = (id % 628) as f32 / 100.0;
+                    let way = [at, [at[0] + looks.cos(), at[1] + looks.sin()]];
+                    told.critters.push(Critter { id, beast: Beast::Pig, way, part: 0.0, since: 0.0, once: None });
+                }
                 NatureInfo::Donkey if self.around.passes(at, at, self.around.clear[1]) => told.people.push(Person {
                     id: id | 1 << 42,
                     kind: third::person(Settler::Donkey),

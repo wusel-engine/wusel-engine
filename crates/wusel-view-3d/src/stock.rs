@@ -189,11 +189,15 @@ pub struct Wanted {
     pub houses: BTreeSet<(Folk, House)>,
     /// What moves at houses is drawn by itself ([`crate::cast`]), so it isn't there a second time
     pub alive: bool,
+    /// Whether there are the wares that only Widelands has
+    pub wide: bool,
 }
 
 /// The numbers of the kinds.
 pub struct Stock {
     sets: Arc<Sets>,
+    /// See [`Wanted::wide`]
+    pub(crate) wide: bool,
     /// At a road
     flag: Option<usize>,
     /// Beside the door of a house where the player has stopped the work
@@ -222,7 +226,7 @@ pub type Put = (usize, Place);
 
 impl Stock {
     pub fn new(gpu: &Gpu, renderer: &Renderer, sets: &Arc<Sets>, wanted: &Wanted, shelf: &mut Shelf) -> Result<Stock> {
-        const FOUND: [Found; 7] = [Found::Nothing, Found::Water, Found::Stones, Found::Coal, Found::Iron, Found::Gold, Found::Sulfur];
+        const FOUND: [Found; 8] = [Found::Nothing, Found::Water, Found::Stones, Found::Coal, Found::Iron, Found::Gold, Found::Sulfur, Found::Gems];
         let much = |found| if matches!(found, Found::Nothing | Found::Water) { 1 } else { 3 };
         let mut all = vec![(Thing::Flag, 0.0), (Thing::Border, 0.0), (Thing::Buoy, 0.0)];
         all.extend((0..=SOLDIERS as u8).map(|many| (Thing::Soldiers(many), 0.0)));
@@ -237,7 +241,7 @@ impl Stock {
         let there: Table<Thing, usize> = all.iter().zip(ready).filter_map(|((thing, _), ready)| Some((*thing, shelf.put(ready?)))).collect();
         let one = |thing| there.get(&thing).copied();
 
-        let lying: Vec<_> = sets.wares(On::Ground)?.into_iter().filter_map(|(ware, (set, model))| Some((ware, set, model.bounds()?, model))).collect();
+        let lying: Vec<_> = sets.wares(On::Ground, wanted.wide)?.into_iter().filter_map(|(ware, (set, model))| Some((ware, set, model.bounds()?, model))).collect();
         let ready = many(&lying, |(.., model)| Ok::<_, anyhow::Error>(Ready::one(gpu, renderer, model.clone(), CORNERS, 0.0)))?;
         let mut wares: Table<Ware, Lying> = Table::default();
         for ((ware, set, ends, _), ready) in lying.into_iter().zip(ready) {
@@ -261,6 +265,7 @@ impl Stock {
             nature: Table::default(),
             asked: BTreeSet::new(),
             sets: sets.clone(),
+            wide: wanted.wide,
             homes: Vec::new(),
             known: Table::default(),
         };

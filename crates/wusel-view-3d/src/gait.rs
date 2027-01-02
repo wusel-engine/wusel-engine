@@ -59,6 +59,8 @@ pub struct Actor {
     pub since: f32,
     pub long: Option<f32>,
     pub holds: Option<Ware>,
+    /// What he works with, if it is another thing than what others of his trade have
+    pub tool: Option<Ware>,
     pub owner: [u8; 3],
     pub size: f32,
     /// Units above the ground
@@ -68,7 +70,7 @@ pub struct Actor {
 impl Actor {
     /// Who just stands there.
     pub fn new(who: Who, at: [f32; 2], turn: f32, owner: [u8; 3]) -> Actor {
-        Actor { who, id: None, at, turn, doing: Doing::Stand, since: 0.0, long: None, holds: None, owner, size: 1.0, up: 0.0 }
+        Actor { who, id: None, at, turn, doing: Doing::Stand, since: 0.0, long: None, holds: None, tool: None, owner, size: 1.0, up: 0.0 }
     }
 
     pub fn doing(self, doing: Doing, since: f32, long: Option<f32>) -> Actor {
@@ -77,6 +79,10 @@ impl Actor {
 
     pub fn holds(self, holds: Option<Ware>) -> Actor {
         Actor { holds, ..self }
+    }
+
+    pub fn tool(self, tool: Option<Ware>) -> Actor {
+        Actor { tool, ..self }
     }
 }
 

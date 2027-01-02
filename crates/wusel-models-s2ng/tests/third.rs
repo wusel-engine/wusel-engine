@@ -34,7 +34,7 @@ fn everything_of_the_third_game_has_a_model() {
         }
     }
     let folks: Vec<Folk> = People::ALL.iter().map(|people| words::folk(third::tribe(*people))).collect();
-    let there = machines(&folks).into_iter().map(Who::Machine).chain([Who::Beast(Beast::Fish)]);
+    let there = machines(&folks).into_iter().map(Who::Machine).chain([Beast::Fish, Beast::Pig].map(Who::Beast));
     without.extend(there.filter(|who| sets.body(*who).is_none()).map(|who| format!("{who:?}")));
     for folk in [Folk::Roman, Folk::African, Folk::Chinese] {
         let trades = Settler::ALL.iter().filter_map(|kind| Some((kind, words::trade(third::person(*kind))?)));
@@ -48,7 +48,7 @@ fn everything_of_the_third_game_has_a_model() {
         without.extend(sets.ship_site(folk).unwrap().is_none().then(|| format!("ship of {folk:?} being built")));
     }
     for on in [On::Ground, On::Back] {
-        let there = sets.wares(on).unwrap();
+        let there = sets.wares(on, false).unwrap();
         let goods: BTreeSet<Ware> = Good::ALL.iter().filter_map(|good| words::ware(third::good(*good))).collect();
         without.extend(goods.iter().filter(|w| !w.chain().any(|w| there.contains_key(&w))).map(|w| format!("{w:?} {on:?}")));
     }

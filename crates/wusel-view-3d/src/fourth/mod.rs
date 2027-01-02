@@ -215,7 +215,7 @@ pub struct Effect {
     pub size: f32,
 }
 
-/// A small animal that is only there to be seen: in the air, or once out of the water.
+/// A small animal that is only there to be seen: in the air, once out of the water, or in the pen of a farm.
 #[derive(Clone, Copy, Debug)]
 pub struct Critter {
     pub id: u64,
@@ -228,6 +228,16 @@ pub struct Critter {
     pub since: f32,
     /// And after how many it is gone again, if it comes out of the water only once
     pub once: Option<f32>,
+}
+
+/// A way of planks from the shore out over the water.
+#[derive(Clone, Copy, Debug)]
+pub struct Pier {
+    pub id: u64,
+    /// Where it begins
+    pub node: (u16, u16),
+    pub dir: u8,
+    pub owner: u8,
 }
 
 /// Who fell goes up to heaven.
@@ -261,6 +271,7 @@ pub struct Told<'a> {
     pub effects: Vec<Effect>,
     pub critters: Vec<Critter>,
     pub angels: Vec<Angel>,
+    pub piers: Vec<Pier>,
     /// What the camera looks at, and how far around it something has to be shown
     pub about: ([f32; 2], f32),
 }
@@ -394,6 +405,10 @@ pub const LARGEST: [f32; 2] = [LARGE * 1.08, 2.0];
 const GUARDS: usize = 12;
 /// How large border stones are against those of the second game.
 const POST: f32 = 0.5;
+/// Those of the third game, and the way out over the water at its ports and shipyards, which is as long as its ships are far out.
+const BORDER_POST: &str = "border-post";
+const PIER: &str = "pier";
+const PIERS: f32 = 0.6;
 /// From this step of the fog on nothing is to be seen but the ground, and hardly that.
 const UNSEEN: u8 = 6;
 /// How bright the ground is in each step of it.
@@ -408,6 +423,7 @@ enum At {
     Ruin,
     Pile,
     Fire,
+    Pier,
 }
 
 fn spot(which: u64, at: At) -> u64 {
@@ -441,7 +457,8 @@ pub fn names(tribes: impl Iterator<Item = u8>, on: impl Iterator<Item = u16>) ->
     let (of_third, tribes): (Vec<u8>, Vec<u8>) = tribes.partition(|tribe| *tribe >= third::TRIBES);
     let sown = (1..=290).filter(|number| of_third.is_empty() && objects::sown(*number)).chain(third::sown().filter(|_| !of_third.is_empty()));
     let on: BTreeSet<u16> = on.chain(sown).collect();
-    let all: BTreeSet<_> = on.into_iter().flat_map(objects::files).chain(own).chain(tribes.into_iter().flat_map(words::monuments).copied()).collect();
+    let built = [BORDER_POST, PIER].into_iter().filter(|_| !of_third.is_empty()).collect::<Vec<_>>();
+    let all: BTreeSet<_> = on.into_iter().flat_map(objects::files).chain(own).chain(built).chain(tribes.into_iter().flat_map(words::monuments).copied()).collect();
     all.into_iter()
 }
 
@@ -452,9 +469,8 @@ fn machine(kind: Craft, folk: Folk) -> Option<(Machine, f32)> {
         (Craft::Machine, Folk::Viking) => (HammerMachine, 3.0),
         (Craft::Machine, Folk::Mayan) => (StoneMachine, 2.4),
         (Craft::Machine, Folk::Trojan | Folk::Egyptian) => (Ballista, 2.6),
-        // (nobody has a cannon or a gong yet)
-        (Craft::Machine, Folk::Chinese) => (StoneMachine, 2.4),
-        (Craft::Machine, Folk::Amazon) => (HammerMachine, 3.0),
+        (Craft::Machine, Folk::Chinese) => (Cannon, 2.4),
+        (Craft::Machine, Folk::Amazon) => (Gong, 3.0),
         (Craft::Machine, _) => (Catapult, 3.0),
         (Craft::Cart, Folk::Viking) => (VikingCart, 0.0),
         (Craft::Cart, Folk::Mayan) => (MayanCart, 0.0),
@@ -483,7 +499,7 @@ impl Played<Fourth> {
 
     fn of_game(game: Game, gpu: &Gpu, renderer: Renderer, sources: &Sources, told: &Told, choice: &Choice) -> Result<Played<Fourth>> {
         let (houses, beasts): (Vec<Home>, _) = match game {
-            Game::Third => (third::houses().collect(), vec![Beast::Fish]),
+            Game::Third => (third::houses().collect(), vec![Beast::Fish, Beast::Pig]),
             _ => (words::houses().collect(), words::beasts()),
         };
         let folks: Vec<Folk> = told.players.iter().map(|(_, tribe)| words::folk(*tribe)).collect::<BTreeSet<_>>().into_iter().collect();
@@ -492,7 +508,7 @@ impl Played<Fourth> {
         let machines = machines(&folks);
         let folks: BTreeSet<_> = cast.iter().map(|(_, by)| *by).collect();
         let houses = folks.iter().flat_map(|folk| houses.iter().map(|house| (*folk, *house))).collect();
-        let wanted = Wanted { houses, folks, alive: true };
+        let wanted = Wanted { houses, folks, alive: true, wide: false };
         let mut all = everybody(&wanted.folks, &beasts);
         all.extend(machines.into_iter().map(Who::Machine));
         let nodes = usize::from(told.size.0) * usize::from(told.size.1);
@@ -657,6 +673,9 @@ impl Fourth {
         let ground = Ground(land);
         for pile in &told.piles {
             self.pile(stage, ground, pile);
+        }
+        for pier in &told.piers {
+            self.pier(stage, ground, pier);
         }
         for person in &told.people {
             self.person(stage, ground, person);
@@ -979,7 +998,12 @@ impl Fourth {
             let aside = if object.0 == 0 { 0.0 } else { 0.55 };
             let [x, z] = [x - aside, z + aside];
             let sea = land.water(x, z).is_some_and(|water| water > land.height(x, z) + 0.1);
-            puts.extend(stock.border([x, ground.height(x, z), z], POST, sea, self.color(border)));
+            let (at, owner) = ([x, ground.height(x, z), z], self.color(border));
+            let posts = stock.nature(BORDER_POST);
+            puts.extend(match wild::put(posts, &maps::made(BORDER_POST, 1.0), 0, at, Country::Green) {
+                Some((kind, place)) if self.game == Game::Third && !sea => Some((kind, place.owned(owner))),
+                _ => stock.border(at, POST, sea, owner),
+            });
         }
         puts
     }
@@ -1228,7 +1252,10 @@ impl Fourth {
     fn critter(&self, stage: &mut Stage, ground: Ground, critter: &Critter) {
         let [from, to] = critter.way.map(|at| self.shape.at(at[0], at[1]));
         let [dx, dz] = self.shape.way(from, to);
-        let at = [from[0] + dx * critter.part, from[1] + dz * critter.part];
+        let mut at = [from[0] + dx * critter.part, from[1] + dz * critter.part];
+        if let Some((_, beside)) = self.walls(&stage.stock, at).filter(|_| critter.beast == Beast::Pig) {
+            at = beside;
+        }
         let dice = digest((critter.id, 3)) as u32 >> 8;
         // (in the flat view they are larger, too, than they would be)
         let (up, size) = match critter.beast {
@@ -1240,6 +1267,15 @@ impl Fourth {
         let doing = if critter.once.is_some() { Doing::Cheer } else { Doing::Stand };
         let actor = Actor::new(Who::Beast(critter.beast), at, towards([dx, dz]), [255; 3]).doing(doing, critter.since, critter.once);
         stage.person(&Actor { id: Some(1 << 43 | critter.id), size, up, ..actor }, ground);
+    }
+
+    fn pier(&self, stage: &mut Stage, ground: Ground, pier: &Pier) {
+        let [x, z] = self.shape.place(self.node(pier.node.0, pier.node.1));
+        let (at, turn, owner) = ([x, ground.height(x, z), z], way(&self.shape, pier.dir.into()), self.color(pier.owner));
+        stage.stand(spot(pier.id, At::Pier), digest((at.map(f32::to_bits), pier.dir, owner)), |stock, puts| {
+            let made = wild::put(stock.nature(PIER), &maps::made(PIER, PIERS), 0, at, Country::Green);
+            puts.extend(made.map(|(kind, place)| (kind, Place { turn, ..place }.owned(owner))));
+        });
     }
 
     fn pile(&self, stage: &mut Stage, ground: Ground, pile: &Pile) {

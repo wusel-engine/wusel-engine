@@ -219,7 +219,7 @@ impl Stage {
         mover.suit = somebody.suits.start + gait.dice as usize % somebody.suits.len().max(1);
         // (it is out of the hand when the hand is down)
         let half = gait.step.time > 0.5 * act.motion.seconds;
-        mover.holds = act.holds.filter(|_| gait.doing != Doing::PutDown || !half);
+        mover.holds = self.cast.holds(body, gait.doing, actor.holds, actor.tool).filter(|_| gait.doing != Doing::PutDown || !half);
         if gait.doing == Doing::Pickup && !half {
             mover.holds = None;
         }

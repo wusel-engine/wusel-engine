@@ -329,7 +329,7 @@ fn nobody_and_nothing_of_any_game_is_missing() {
         assert!(sets.body(Who::Ship(*folk)).is_some());
         assert!(sets.thing(Thing::Ruin(*folk, 1)).unwrap().is_some());
     }
-    let wares = |on| sets.wares(on).unwrap();
+    let wares = |on| sets.wares(on, true).unwrap();
     let (lying, held, decks) = (wares(On::Ground), wares(On::Hand), wares(On::Deck));
     for ware in Ware::ALL.iter().filter(|w| !matches!(w, Ware::Cargo | Ware::Expedition)) {
         assert!([&lying, &held].iter().all(|there| ware.chain().any(|w| there.contains_key(&w))), "{ware:?}");

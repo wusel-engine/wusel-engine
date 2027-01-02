@@ -13,6 +13,7 @@
 //! in milliseconds of game time.
 
 use crate::look::*;
+use wusel_drawings::Kind;
 use wusel_drawings::wares::Ware;
 use wusel_formats_s2::content::Nation;
 use wusel_formats_s2::palette::shades_of;
@@ -103,6 +104,21 @@ pub struct Land {
     /// The lower edge of a joined map meets the upper one so many nodes further to the east:
     /// worlds of Settlers I.
     pub shift: u16,
+    /// Only told to who shows all of it in a way of their own, as in 3D: Widelands has them.
+    pub bridges: Vec<Bridge>,
+    /// Which of our drawings of houses there may be in the match: to have them at hand.
+    pub drawings: Vec<Kind>,
+}
+
+/// A road over the water.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Bridge {
+    pub x: u16,
+    pub y: u16,
+    /// From that node to the east, the south-east or the south-west, as in [`Land::roads`].
+    pub way: u8,
+    /// For a busy road.
+    pub busy: bool,
 }
 
 /// What is beyond the edges of the map.
@@ -135,6 +151,8 @@ impl Land {
             edges: Edges::Joined,
             grid: Grid::SECOND,
             shift: 0,
+            bridges: Vec::new(),
+            drawings: Vec::new(),
         }
     }
 

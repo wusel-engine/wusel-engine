@@ -587,7 +587,7 @@ impl Set for Tenth {
                     Found::Coal => "coal",
                     Found::Iron => "iron",
                     Found::Gold => "gold",
-                    Found::Sulfur => return Ok(None),
+                    Found::Sulfur | Found::Gems => return Ok(None),
                 };
                 let much = if matches!(found, Found::Nothing | Found::Water) { 0 } else { much.min(2) };
                 let mut sign = there(&format!("map/objects/rs_rsign{name}0{}.gr2", much + 1))?;

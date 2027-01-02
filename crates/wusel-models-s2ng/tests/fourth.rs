@@ -48,7 +48,7 @@ fn everything_of_the_fourth_game_has_a_model() {
         without.extend(sets.ship_site(folk).unwrap().is_none().then(|| format!("ship of {folk:?} being built")));
     }
     for on in [On::Ground, On::Back] {
-        let there = sets.wares(on).unwrap();
+        let there = sets.wares(on, false).unwrap();
         let goods: BTreeSet<Ware> = (1..=42).filter_map(words::ware).collect();
         without.extend(goods.iter().filter(|w| !there.contains_key(w)).map(|w| format!("{w:?} {on:?}")));
     }
