@@ -15,7 +15,7 @@ use crate::game::{Command, Game};
 use crate::grid::{DIRS, Pos};
 use crate::notices::Notice;
 use crate::specialists::THIEF;
-use crate::world::Edge;
+use crate::world::{Edge, World};
 
 /// No wall.
 pub const OFF: u8 = 0;
@@ -85,6 +85,12 @@ pub fn parts(w: i32, h: i32, edge: Edge, starts: &[(Pos, u8)], held: &(dyn Fn(us
         }
     }
     parts
+}
+
+/// The wall, and the cells beside it.
+pub(crate) fn along(w: &World) -> Vec<Pos> {
+    let beside = |p: Pos, s: u8| DIRS.iter().map(|d| p.offset(d.0, d.1)).any(|n| w.inside(n) && w.side[w.idx(n)] != s);
+    (0..w.cells()).map(|i| (w.pos(i), w.side[i])).filter(|&(p, s)| s == 0 || beside(p, s)).map(|c| c.0).collect()
 }
 
 impl Game {
@@ -161,9 +167,7 @@ impl Game {
     }
 
     fn drop_wall(&mut self) {
-        let w = &self.world;
-        let beside = |p: Pos, s: u8| DIRS.iter().map(|d| p.offset(d.0, d.1)).any(|n| w.inside(n) && w.side[w.idx(n)] != s);
-        let along: Vec<Pos> = (0..w.cells()).map(|i| (w.pos(i), w.side[i])).filter(|&(p, s)| s == 0 || beside(p, s)).map(|c| c.0).collect();
+        let along = along(&self.world);
         self.world.side = Default::default();
         if let Some(mut t) = self.tiling.take() {
             t.wall_gone(&self.world, &along);
@@ -197,5 +201,89 @@ impl Game {
             self.notice(issuer, at, Notice::Wall);
         }
         rest
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::tests::world;
+
+    const W: i32 = 96;
+    const H: i32 = 80;
+
+    fn nobody(_: usize) -> u8 {
+        0
+    }
+
+    /// How far two cells are from each other, as the eye sees it (squared).
+    fn apart(a: Pos, b: Pos) -> i32 {
+        let (x, y) = (a.x - b.x, a.y - b.y);
+        x * x - x * y + y * y
+    }
+
+    /// Nobody steps from one side to another: the wall is between them everywhere.
+    fn is_tight(side: &[u8], edge: Edge) -> bool {
+        let w = world(W, H, edge);
+        let beside = |i: usize| DIRS.map(|d| w.pos(i).offset(d.0, d.1)).into_iter().filter(|&n| w.inside(n)).map(|n| side[w.idx(n)]);
+        side.len() == w.cells() && (0..w.cells()).all(|i| side[i] == 0 || beside(i).all(|s| s == 0 || s == side[i]))
+    }
+
+    #[test]
+    fn a_place_belongs_to_whom_it_is_nearest() {
+        let starts = [(Pos::new(15, 12), 1), (Pos::new(70, 20), 2), (Pos::new(60, 66), 3)];
+        let side = parts(W, H, Edge::End, &starts, &nobody);
+        assert!(is_tight(&side, Edge::End));
+        let w = world(W, H, Edge::End);
+        for (i, &s) in side.iter().enumerate().filter(|c| *c.1 != 0) {
+            let far = starts.map(|(at, _)| apart(at, w.pos(i)));
+            assert_eq!(far.iter().min(), Some(&far[usize::from(s) - 1]), "{:?}", w.pos(i));
+        }
+        // (a line, not a strip)
+        let wall = side.iter().filter(|s| **s == 0).count();
+        assert!((60..260).contains(&wall), "{wall} cells of the wall");
+    }
+
+    /// Whoever has the same number shares his part, and nobody needs a wall without two sides.
+    #[test]
+    fn a_team_has_one_part() {
+        let (a, b, c) = (Pos::new(15, 12), Pos::new(30, 60), Pos::new(80, 40));
+        let side = parts(W, H, Edge::End, &[(a, 1), (b, 1), (c, 3)], &nobody);
+        assert!(is_tight(&side, Edge::End));
+        let w = world(W, H, Edge::End);
+        assert!((0..=45).all(|n| side[w.idx(a.offset(n / 3, n))] == 1), "the way from one to the other");
+        assert!(parts(W, H, Edge::End, &[(a, 1), (b, 1)], &nobody).is_empty());
+        assert!(parts(W, H, Edge::End, &[], &nobody).is_empty());
+    }
+
+    /// Two who began opposite each other have the same, cell by cell.
+    #[test]
+    fn both_get_the_same() {
+        let a = Pos::new(20, 30);
+        let side = parts(W, H, Edge::End, &[(a, 1), (Pos::new(W - 1 - a.x, H - 1 - a.y), 2)], &nobody);
+        assert!(side.contains(&1) && side.iter().zip(side.iter().rev()).all(|(a, b)| *a == [0, 2, 1][usize::from(*b)]));
+    }
+
+    /// Land that somebody has from the beginning stays his, with a wall around it.
+    #[test]
+    fn what_the_map_gives_stays() {
+        let w = world(W, H, Edge::End);
+        let (a, b, tower) = (Pos::new(15, 40), Pos::new(80, 40), Pos::new(30, 30));
+        let held = |i: usize| if apart(tower, w.pos(i)) < 30 { 2 } else { 0 };
+        let side = parts(W, H, Edge::End, &[(a, 1), (b, 2)], &held);
+        assert!(is_tight(&side, Edge::End));
+        assert!((0..w.cells()).all(|i| held(i) == 0 || side[i] == 2) && side[w.idx(a)] == 1);
+    }
+
+    /// On a map without an end there is a wall in both directions.
+    #[test]
+    fn around_a_map_without_an_end() {
+        for shift in [0, H / 2] {
+            let edge = Edge::Wrap { shift };
+            let side = parts(W, H, edge, &[(Pos::new(20, 40), 1), (Pos::new(68, 40), 2)], &nobody);
+            assert!(is_tight(&side, edge), "{shift}");
+            let of = |n: u8| side.iter().filter(|s| **s == n).count() as i32;
+            assert!((of(1) - of(2)).abs() <= 2 * H && of(1) > W * H / 3, "{shift}: {} and {}", of(1), of(2));
+        }
     }
 }

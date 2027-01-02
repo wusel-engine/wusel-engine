@@ -685,4 +685,37 @@ mod tests {
         }
         t.all_anew
     }
+    /// The wall of peace parts the land, and once it is gone, the tiles are those of a land that never had one.
+    #[test]
+    fn a_wall_comes_and_goes() {
+        let mut w = world(120, 90, Edge::End);
+        for i in 0..w.cells() {
+            let p = w.pos(i);
+            // (a lake across the border, land of both, and things in the way)
+            w.ground[i] = if p.y % 40 < 9 && (30..90).contains(&p.x) { 0 } else { 16 };
+            w.owner[i] = if p.x < 40 { 1 } else { 2 * u8::from(p.x > 80) };
+            w.flags[i] = if (p.x * 7 + p.y * 13) % 29 == 0 { flag::BLOCKED } else { 0 };
+        }
+        let free = Tiling::new(&w);
+        let (a, b) = (Pos::new(10, 20), Pos::new(110, 70));
+        assert_eq!(free.sector(&w, a), free.sector(&w, b));
+        w.side = crate::wall::parts(w.w, w.h, w.edge, &[(a, 1), (b, 2)], &|_| 0).into();
+        let mut t = Tiling::new(&w);
+        assert_ne!(t.sector(&w, a), t.sector(&w, b));
+        let whose = |t: &Tiling, side: u8| {
+            let mut all: Vec<u32> = (0..w.cells()).filter(|&i| w.side[i] == side).map(|i| t.sector(&w, w.pos(i))).filter(|s| *s != 0).collect();
+            all.sort_unstable();
+            all.dedup();
+            all
+        };
+        let (one, two) = (whose(&t, 1), whose(&t, 2));
+        assert!(!one.is_empty() && !two.is_empty() && one.iter().all(|s| !two.contains(s)), "{one:?} {two:?}");
+        let along = crate::wall::along(&w);
+        w.side = Default::default();
+        t.wall_gone(&w, &along);
+        assert_eq!((&t.tile_of, &t.by_square), (&free.tile_of, &free.by_square));
+        let told = |t: &Tiling| t.tiles.iter().map(|t| (t.ty, t.size, t.center, t.sector, t.eco, t.links.clone())).collect::<Vec<_>>();
+        assert_eq!(told(&t), told(&free));
+        assert!(t.firsts == free.firsts);
+    }
 }
