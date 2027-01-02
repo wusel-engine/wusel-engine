@@ -520,6 +520,11 @@ impl Menu {
         last.or_else(|| self.usual_map(self.world.maps.iter().filter(shown), 2..=2)).map_or(String::new(), key)
     }
 
+    /// … and its picture.
+    pub(crate) fn picture_at_first(&self) -> Option<wusel_ui::draw::Pic> {
+        self.map_named(&self.map_at_first()).and_then(|m| m.path()).and_then(|p| self.pic(Picture::Map(p.into())))
+    }
+
     /// Somebody has just handed over this map. In the menu of one game the maps for several have a tab of their own, so
     /// whoever looks for it finds it chosen, wherever they were before.
     pub fn map_added(&mut self, path: PathBuf) {

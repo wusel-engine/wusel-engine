@@ -64,7 +64,12 @@ pub fn names_ahead() {
     static BEGUN: AtomicBool = AtomicBool::new(false);
     let language = wusel_skin_original::language_of(&crate::tr::language());
     let named = move |g| Some((g, super::look::with_name(g, language)?));
-    let work = move || GameId::ALL.into_iter().filter(|g| *g != GameId::Wl).filter_map(named).for_each(|(g, f)| name_ahead(g, &f));
+    let work = move || {
+        let named: Vec<_> = GameId::ALL.into_iter().filter(|g| *g != GameId::Wl).filter_map(named).collect();
+        named.iter().for_each(|(g, f)| name_ahead(*g, f));
+        // (and what else the menu of each of them shows: whoever goes to another game waits for nothing)
+        named.iter().for_each(|(g, _)| super::drawn::ahead(super::look::Which::of_game(*g, true)));
+    };
     if !BEGUN.swap(true, Ordering::Relaxed)
         && let Err(e) = std::thread::Builder::new().name("names of the games".into()).spawn(work)
     {

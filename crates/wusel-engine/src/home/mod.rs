@@ -89,7 +89,7 @@ use wusel_menu::{BESIDE, Menu, words::Say};
 use wusel_net::msg::Stand;
 use wusel_ui::draw::{List, Pic};
 use wusel_ui::geom::Rect;
-use wusel_ui::node::{LIVE, id};
+use wusel_ui::node::{Id, LIVE, id};
 use wusel_ui::render::Renderer;
 use wusel_ui::screen::Screen;
 use wusel_ui::text::{Faces, Fonts};
@@ -229,6 +229,9 @@ pub struct Home {
     later: Option<Receiver<drawn::Ready>>,
     /// Another look that is being drawn, and for how many pixels per unit.
     changing: Option<(Which, f32, Receiver<drawn::Drawn>)>,
+    /// For which page, which game and whether with all maps the pictures of the next pages were asked for, see
+    /// [`Self::look_ahead`].
+    ahead: Option<(Id, Option<GameId>, bool)>,
     /// Those that are made, for the renderer.
     fresh: std::collections::VecDeque<(Pic, Image)>,
     /// Until its first picture is on the screen.
@@ -830,6 +833,7 @@ impl Home {
             painted: None,
             left: None,
             goes: None,
+            ahead: None,
         };
         // (the place that was free for the match before)
         let there = home.last_behind(size);
@@ -1234,6 +1238,7 @@ impl Home {
         self.go_on();
         // (another page may be open now)
         self.fit();
+        self.look_ahead();
         match self.shows_match() {
             // (its last picture is there; to read the match again would take the time of the first frames)
             Some(_) if self.is_coming() => {}
@@ -1293,6 +1298,21 @@ impl Home {
             self.click();
         }
         std::mem::take(&mut self.acts)
+    }
+
+    /// Asks for the pictures of the pages that somebody may open next, once for every page and game, and when the maps are
+    /// known.
+    fn look_ahead(&mut self) {
+        // (a small memory has no room for what may never be seen)
+        if self.changing.is_some() || !crate::memory::is_plenty() {
+            return;
+        }
+        let now = (self.menu.top(), self.menu.world.only, self.menu.world.maps_done);
+        if self.ahead != Some(now) {
+            self.ahead = Some(now);
+            let pics = self.menu.pictures_ahead();
+            self.ui.ahead(pics);
+        }
     }
 
     /// Seconds until the picture has to be drawn again; 0: now.

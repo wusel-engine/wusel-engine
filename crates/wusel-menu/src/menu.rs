@@ -330,6 +330,35 @@ impl Menu {
         self.pictures.borrow().get(&pic).cloned()
     }
 
+    /// The pictures of the pages that one comes to from this one, as far as they are seen without moving a list: no frame
+    /// is empty when such a page opens. The most urgent one is the last. For [`Ui::ahead`].
+    pub fn pictures_ahead(&self) -> Vec<Pic> {
+        /// Lines of a list that are seen at once.
+        const SEEN: usize = 12;
+        let next: &[&str] = match self.page() {
+            _ if self.world.only.is_none() || !self.is_drawn() => &[],
+            "start" => &["saves", "maps"],
+            "single" => &["campaigns", "maps"],
+            _ => &[],
+        };
+        let mut all = Vec::new();
+        for kind in next {
+            let page = self.build(kind);
+            for part in &page.parts {
+                match &part.body {
+                    Body::Items(l) => all.extend(l.items.iter().take(SEEN).rev().filter_map(|i| i.pic)),
+                    Body::Story { pic, .. } => all.extend(*pic),
+                    _ => {}
+                }
+            }
+            all.extend(page.about.as_ref().and_then(|a| a.pic));
+            if *kind == "maps" {
+                all.extend(self.picture_at_first());
+            }
+        }
+        all
+    }
+
     /// Nothing can be made of what this one shows: the page does without it.
     pub fn no_picture(&mut self, ui: &mut Ui, pic: Pic) {
         if self.lacking.insert(pic) {
