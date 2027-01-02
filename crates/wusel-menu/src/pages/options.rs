@@ -14,7 +14,7 @@ use super::{TAGS, shelf::is_strict};
 use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 use wusel_input::action::Action;
 use wusel_match::{GameId, setup::{Setup, Tribe}};
-use wusel_options::{balances::own_changes, shared};
+use wusel_options::{balances::own_changes, shared, tribes};
 use wusel_ui::{
     node::{Id, Sign},
     page::*,
@@ -211,6 +211,10 @@ impl Menu {
     /// A value in words.
     pub(crate) fn value_name(&self, o: &Opt, v: i32) -> String {
         match &o.kind {
+            _ if o.key == tribes::KEY => match tribes::allowed(&[(tribes::KEY.to_owned(), v)]) {
+                tribes::OWN => self.t("tribes-own"),
+                all => self.tw("tribes-count", &[("n", &all.count_ones().to_string()), ("all", &tribes::ALL.count_ones().to_string())]),
+            },
             // (in Settlers IV people speak of 60 and 90 minutes)
             _ if o.key == "peace_time" && v > 0 && self.is_page_of_four() => self.tw("minutes", &[("n", &wusel_match::options::peace_minutes(v).to_string())]),
             OptKind::Switch => match self.ways(o) {
@@ -309,6 +313,8 @@ impl Menu {
         let control = match &o.kind {
             // (nothing to choose between yet)
             _ if o.lacks.is_some() => Value::Press(self.t("get-here").into()),
+            // (a sheet with their pictures opens)
+            _ if o.key == tribes::KEY => Value::Press(self.value_name(o, value).into()),
             // (a list with pictures opens)
             OptKind::Choice(_) if !o.peoples.is_empty() => Value::Press(self.value_name(o, value).into()),
             OptKind::Switch => match self.ways(o) {

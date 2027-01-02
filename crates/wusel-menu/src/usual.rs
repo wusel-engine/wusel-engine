@@ -284,6 +284,16 @@ fn turning_line(i: &Item, chosen: bool, most: u16, columns: &[Head]) -> Node {
     skin::trimmed(i, held(i, press(i.id, row(kids)).plate(Plate::Row).chosen(chosen))).help(&i.help)
 }
 
+/// Something with a picture that is on (then it has its check mark) or off.
+fn tile(i: &Item) -> Node {
+    let on = i.sign == Some(Sign::Check);
+    let words = [Some(label(&i.name).lines(2)), (!i.note.is_empty()).then(|| note(&i.note).lines(2))];
+    let mut kids: Vec<Node> = i.pic.map(|p| skin::thumb(i, p, 56.0, 56.0).own(Align::Center)).into_iter().collect();
+    kids.push(column(words.into_iter().flatten().collect()).gap(0.0).wide().own(Align::Center));
+    kids.extend(mark(i).map(|s| sign(s, 28.0).own(Align::Center)));
+    held(i, press(i.id, row(kids).gap(10.0))).plate(Plate::Row).chosen(on).help(&i.help)
+}
+
 fn mark(i: &Item) -> Option<Sign> {
     if i.locked { Some(Sign::Lock) } else { i.sign }
 }
@@ -1925,6 +1935,15 @@ fn sheet(page: &Page, room: &Room) -> Node {
                     held(i, press(i.id, row(kids)).plate(Plate::Row).chosen(l.chosen == Some(n))).help(&i.name)
                 };
                 kids.push(grid(96.0, 10, l.items.iter().enumerate().map(swatch).collect()).gap(6.0));
+            }
+            // each of them is on or off by itself
+            (Body::Items(l), "tiles") => {
+                for (head, part) in l.parted() {
+                    if !head.is_empty() {
+                        kids.push(note(&head).lines(2).pad(4.0, 0.0));
+                    }
+                    kids.push(even_grid(180.0, 4, part.items.iter().map(tile).collect()).gap(10.0));
+                }
             }
             // a short list: all lines are there. A long one moves by itself
             (Body::Items(l), "main" | "tribe" | "list") if l.items.len() <= 60 => {

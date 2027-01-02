@@ -17,6 +17,7 @@ use wusel_match::{
     ai::{self, Cheat, Computer, Temper},
     setup::{DARK_TRIBE, Setup, Tribe, Wear, Wish},
 };
+use wusel_options::tribes;
 use wusel_ui::{
     node::{Sign, id},
     page::*,
@@ -70,12 +71,12 @@ impl Played {
 
 /// A tribe that works but is still being tried out in this match: it has a flask wherever it stands.
 pub(super) fn on_trial(s: &Setup, t: Tribe) -> bool {
-    is_on_trial(t.home().game) || is_hidden(s, t)
+    is_on_trial(t.home().game) || t.is_adopted() || is_hidden(s, t)
 }
 
-/// Offered only with "Show experimental things".
+/// Offered only with "Show experimental things". (In a match of Settlers IV the host says who else can be played.)
 fn is_hidden(s: &Setup, t: Tribe) -> bool {
-    t.is_adopted() || t.game == GameId::S2 && s.rules() != GameId::S2
+    t.is_adopted() && !s.chooses_tribes() || t.game == GameId::S2 && s.rules() != GameId::S2
 }
 
 impl Menu {
@@ -90,6 +91,7 @@ impl Menu {
         let trials = self.experiments();
         let own = |t: &Tribe| match t {
             _ if Some(*t) == p.tribe => true,
+            _ if s.chooses_tribes() && t.game == GameId::S4 => true,
             _ if !self.offers_tribe(s, *t) || !trials && is_hidden(s, *t) => false,
             _ => !alone || t.game == s.rules() && !t.is_adopted(),
         };
@@ -279,6 +281,81 @@ impl Menu {
         }
         items.extend(switch);
         Items { chosen, heads: heads.into(), ..Items::new(name, items) }
+    }
+
+    /// Whether the host's tribes can be changed here and now.
+    fn can_allow_tribes(&self, s: &Setup) -> bool {
+        let o = self.world.options.iter().find(|o| o.key == tribes::KEY);
+        self.world.host() && s.chooses_tribes() && o.is_some_and(|o| o.off.is_none()) && self.fixed_by(s, tribes::KEY).is_none()
+    }
+
+    /// The host's machine has the files of Settlers III.
+    fn host_has_three(&self, s: &Setup) -> bool {
+        if self.world.host() { self.world.installed("s3") } else { s.machines.iter().any(|m| m.number == 0 && m.has(GameId::S3)) }
+    }
+
+    /// One more tribe for everybody in a match of Settlers IV, or one less. One that is no Dark Tribe has to stay: a team
+    /// can have only one of those.
+    pub(crate) fn allow_tribe(&mut self, ui: &mut Ui, number: u8) {
+        let Some(s) = self.world.setup.as_ref().filter(|s| self.can_allow_tribes(s)) else { return };
+        let bit = (1 << number.min(15)) & tribes::ALL;
+        let now = tribes::allowed(&s.options);
+        if bit == 0 || bit & tribes::OF_THREE != 0 && now & bit == 0 && !self.host_has_three(s) {
+            return;
+        }
+        if (now ^ bit) & !tribes::DARK == 0 {
+            return ui.notify(&self.t("tribes-last"), 4.0);
+        }
+        self.allow_tribes(now ^ bit);
+    }
+
+    /// All of them at once, a bit for each.
+    pub(crate) fn allow_tribes(&mut self, all: i32) {
+        if self.world.setup.as_ref().is_some_and(|s| self.can_allow_tribes(s)) {
+            self.option_of_match(tribes::KEY, &What::Slide(all as f32));
+        }
+    }
+
+    /// Who can be played in this match of Settlers IV: each tribe is on or off by itself, and only the host changes that.
+    pub(crate) fn allowed_tribes_sheet(&self) -> Option<Page> {
+        let s = self.world.setup.as_ref().filter(|s| s.chooses_tribes())?;
+        let (now, mine, three) = (tribes::allowed(&s.options), self.can_allow_tribes(s), self.host_has_three(s));
+        let without: Vec<&str> = s.machines.iter().filter(|m| m.number != 0 && !m.has(GameId::S3)).map(|m| m.name.as_str()).collect();
+        let name = |g: GameId| self.t(&format!("game-{}", tag(g)));
+        let tile = |t: Tribe| {
+            let home = t.home();
+            let on = now & 1 << t.number != 0;
+            let (note, locked) = match () {
+                _ if home.game != GameId::S3 => (String::new(), false),
+                // (one that is on can always be excluded)
+                _ if !three => (self.tw("tribes-no-game", &[("game", &name(GameId::S3))]), !on),
+                _ if !without.is_empty() => (self.tw("tribes-who-lacks", &[("names", &without.join(", "))]), false),
+                _ => (self.t("experimental"), false),
+            };
+            let sign = if on { Some(Sign::Check) } else { None };
+            let item = Item { note: note.into(), locked, sign, pic: self.pic(Picture::Tribe(home)), rank: Rank::Small, ..Item::new(self.id(&format!("allow:{}", t.number)), "") };
+            named(item, &self.tribe_name(t))
+        };
+        let of_four = |numbers: &[u8]| numbers.iter().map(|n| tile(Tribe { game: GameId::S4, number: *n })).collect::<Vec<_>>();
+        let adopted: Vec<u8> = GameId::S4.adopted().iter().map(|a| a.0).collect();
+        let (own, others, dark) = (of_four(GameId::S4.tribes()), of_four(&adopted), of_four(&[DARK_TRIBE.number]));
+        let heads = [
+            (0, self.tw("tribes-of-four", &[("game", &name(GameId::S4))])),
+            (own.len(), self.tw("tribes-of-three", &[("game", &name(GameId::S3))])),
+            (own.len() + others.len(), self.tw("tribes-dark", &[("name", &self.tribe_name(DARK_TRIBE))])),
+        ];
+        let items: Vec<Item> = own.into_iter().chain(others).chain(dark).collect();
+        let first = items.first()?.id;
+        let heads: Vec<(usize, Rc<str>)> = heads.into_iter().map(|(n, h)| (n, h.into())).collect();
+        let all = Items { heads: heads.into(), ..Items::new("allowed", items) };
+        let text = if mine { self.t("tribes-never") } else { format!("{} {}", self.t("tribes-never"), self.t("host-decides")) };
+        let mut act = vec![self.main("tribes-done", "tribes-done", None)];
+        if mine {
+            act.insert(0, Item { locked: now == tribes::OWN, ..self.small("tribes-own", "tribes-own", None) });
+        }
+        let page = Page::new("behind", "behind", &self.t("tribes-of-match")).with("tiles", Body::Items(all));
+        let page = page.with("story", Body::Story { title: "".into(), text: text.into(), pic: None });
+        Some(page.with("act", Body::Items(Items::new("allowed-act", act))).first(first))
     }
 
     /// "Red"; from the twenty-first on they only have a number.

@@ -22,7 +22,7 @@ use std::{
 };
 use wusel_mapkeys::MapKey;
 use wusel_match::{GameId, ai::Computer, setup::Setup};
-use wusel_options::{BUILTIN, base_of, clean_name};
+use wusel_options::{BUILTIN, base_of, clean_name, tribes};
 use wusel_ui::ui::What;
 
 /// See `World::memory`.
@@ -270,13 +270,18 @@ impl Menu {
         let rules = self.world.options.iter().filter(|o| o.rule && o.presets.is_some());
         // (a proposed peace time comes from the preset, too)
         let rules = rules.filter(|o| o.key != "peace_time" || !self.proposes_peace());
-        let own = rules.filter_map(|o| s.options.iter().find(|v| v.0 == o.key && v.1 != self.usual_rule(p, o, Some(s.rules()))));
-        own.cloned().collect()
+        let own = rules.filter(|o| o.key != tribes::KEY).filter_map(|o| s.options.iter().find(|v| v.0 == o.key && v.1 != self.usual_rule(p, o, Some(s.rules()))));
+        let allowed = Some(tribes::allowed(&s.options)).filter(|all| s.chooses_tribes() && *all != tribes::OWN);
+        own.cloned().chain(allowed.map(|all| (tribes::KEY.to_owned(), all))).collect()
     }
 
     /// What this preset means for a match here: who has guests wants to see them at the table,
     /// whatever it says. In some games much of it is decided for everybody.
     pub(crate) fn usual_rule(&self, p: &Preset, o: &Opt, game: Option<GameId>) -> i32 {
+        // (each match begins with the tribes of Settlers IV, whatever a preset says)
+        if o.key == tribes::KEY {
+            return tribes::OWN;
+        }
         let value = |key: &str| self.world.options.iter().find(|o| o.key == key).map_or(0, |o| p.value(o));
         match game.and_then(|g| wusel_options::decided(&o.key, g.into(), p.base, value)) {
             Some(v) => v,
@@ -320,8 +325,13 @@ impl Menu {
         let at = &self.at;
         // (while a map is opened there is nothing new to say about the match)
         if at.free.recall.is_none() && at.free.waiting.is_none()
-            && let Some(p) = self.plan_now()
+            && let Some(mut p) = self.plan_now()
         {
+            if at.free.begun {
+                // (the host allows tribes for one match)
+                p.own.remove(tribes::KEY);
+                p.setup.iter_mut().for_each(|s| s.tribes_anew());
+            }
             m.now = Some(p);
         }
         let g = &at.generator;

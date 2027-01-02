@@ -30,6 +30,7 @@ use wusel_match::{
     same_tribes::EACH,
     setup::{DARK_TRIBE, Device, GOODS, MINIMAL, MINIMAL_PLUS, Place as Start, Problem, Setup, Tribe, WL_GOALS, WL_STARTS, Wish, WlGame, known_goods},
 };
+use wusel_options::tribes;
 use wusel_ui::{
     node::{Column, Len, Sign},
     page::*,
@@ -74,6 +75,8 @@ pub struct Free {
     pub find: String,
     /// Somebody has pressed the start while the map was still being read: it begins as soon as that is there.
     pub starts_soon: bool,
+    /// The match that stands there has begun, and nobody has changed it since.
+    pub begun: bool,
     /// A match to look for mistakes is arranged here: it is nobody's last match, and the computer plays along at
     /// everybody's place.
     pub testing: bool,
@@ -169,14 +172,17 @@ pub(crate) const ALL_RULES: &str = "match-rules";
 /// What is behind "More …" beside the map of a match.
 const FREE_REST: &str = "behind:free-rest";
 
+/// The line beside the players of Settlers IV that opens the tribes of the match ([`Menu::allowed_tribes_sheet`]).
+const TRIBES_LINE: &str = "opt:tribes";
+
 /// The only other rules in our menu for Settlers IV.
-const FEW_RULES: [&str; 3] = ["match_speed", "dark_tribe", "cheats"];
+const FEW_RULES: [&str; 2] = ["match_speed", "cheats"];
 
 /// From so many rules on there is a search.
 const MANY_RULES: usize = 20;
 
 /// What the options of a match are about, beside their category: whom people play.
-const ABOUT_TRIBES: [&str; 6] = ["same_tribes", "more_tribes", "dark_tribe", "shared_tribes", "handicap", "guests"];
+const ABOUT_TRIBES: [&str; 5] = ["same_tribes", "more_tribes", "shared_tribes", "handicap", "guests"];
 
 /// Rules of a match under one heading.
 type Group = (String, Vec<Entry>);
@@ -307,6 +313,7 @@ impl Menu {
     /// The host changes the match.
     pub(crate) fn change(&mut self, f: impl FnOnce(&mut Setup)) {
         let Some(s) = self.world.setup.as_mut().filter(|_| self.world.machine == 0) else { return };
+        self.at.free.begun = false;
         let before = s.clone();
         f(s);
         self.fill_places();
@@ -776,11 +783,15 @@ impl Menu {
         let same = self.has_rules_of_plan(p);
         let old = p.setup.as_ref().map_or(&[][..], |s| &s.options);
         let game = p.setup.as_ref().map(|s| s.rules());
-        // (older versions allowed it in every match: whoever has the tribe there keeps it)
-        let dark = p.setup.as_ref().is_some_and(|s| wusel_options::value_in(old, "dark_tribe") != 0 && s.places.iter().any(|p| p.tribe == Some(DARK_TRIBE)));
+        // (older versions allowed more in every match: whoever has such a tribe there keeps it)
+        let foreign = |t: Tribe| t == DARK_TRIBE || t.game == GameId::S4 && t.is_adopted();
+        let allowed = asked || p.own.contains_key(tribes::KEY) || p.setup.as_ref().is_some_and(|s| s.places.iter().any(|p| p.tribe.is_some_and(foreign)));
+        let gone = if self.world.installed("s3") { 0 } else { tribes::OF_THREE };
         let of = |o: &Opt| {
-            let own = p.own.get(&o.key).copied().or((o.key == "dark_tribe" && dark).then_some(1));
+            let own = p.own.get(&o.key).copied();
             let v = match () {
+                // (one without the files of Settlers III cannot allow its tribes)
+                _ if o.key == tribes::KEY && allowed => tribes::allowed(old) & !gone,
                 // (one that was kept with a name is as it was)
                 _ if !asked && self.left_out(o) => 0,
                 // (it is a new match, and nobody is asked for this any more)
@@ -789,7 +800,7 @@ impl Menu {
                 // (what it does not mention came later: as if it did not exist)
                 _ if asked => old.iter().find(|v| v.0 == o.key).map_or(o.presets.map_or(0, |p| p[0]), |v| v.1),
                 // another preset counts now, but this belongs to the match
-                _ if o.key.starts_with("start_") || ["repeat_map", "dark_tribe"].contains(&&*o.key) => own.unwrap_or_else(|| self.usual_rule(now, o, game)),
+                _ if o.key.starts_with("start_") || o.key == "repeat_map" => own.unwrap_or_else(|| self.usual_rule(now, o, game)),
                 _ => self.usual_rule(now, o, game),
             };
             (o.key.clone(), o.kind.limit(v))
@@ -1277,6 +1288,10 @@ impl Menu {
     /// tried out. (The cell is for the caller to say.)
     pub(crate) fn tribe_under(&self, s: &Setup, n: u8) -> Option<Under> {
         let p = s.place(n).filter(|_| !s.campaign)?;
+        if let Some(t) = s.excluded(n) {
+            let text = self.tw("tribe-excluded", &[("name", &self.who_at(s, n)), ("tribe", &self.tribe_name(t))]);
+            return Some(Under { cell: 0, text: text.into(), sign: None });
+        }
         let foreign = |t: &Tribe| t.game != s.rules() || t.is_adopted();
         let rules = p.tribe.filter(foreign).map(|t| self.rules_of(t.game));
         let looks = p.guise.map(|g| self.tw("looks-like", &[("name", &self.tribe_name(g))]));
@@ -1462,6 +1477,7 @@ impl Menu {
                 let name = s.machines.iter().find(|m| m.number == *machine).map_or("?", |m| m.name.as_str());
                 self.tw("problem-screens", &[("name", name)])
             }
+            Problem::Tribe { player } => self.tw("problem-tribe", &[("name", &self.who_at(s, *player))]),
             Problem::Waiting { machine, local } => {
                 let name = s.person(*machine, *local).map_or("?", |p| p.name.as_str());
                 self.tw("problem-waiting", &[("name", name)])
@@ -1537,6 +1553,7 @@ impl Menu {
             out.extend(self.goal_lines(s).into_iter().map(|e| Entry { help: format!("{} {}", e.note, e.help).trim().into(), note: "".into(), ..e }));
             out.extend(self.options_of_match(s, |o| o.key == "peace_time"));
             out.extend(self.options_of_match(s, |o| o.key == SEEN_IF_SET).into_iter().filter(|e| e.changed));
+            out.extend(self.tribes_line(s));
         }
         // whoever has room for one line only says what the value is about
         if let Some(e) = out.first_mut() {
@@ -1564,6 +1581,12 @@ impl Menu {
         }
         out.push(Entry::new(self.id(MORE_RULES), &self.t(if self.is_page_of_four() { "presets-other" } else { "rules-more" }), &self.t("rules-more-help"), Value::Press(says.into())));
         out
+    }
+
+    /// Who can be played in a match of Settlers IV. Others than the host may look, too.
+    fn tribes_line(&self, s: &Setup) -> Option<Entry> {
+        let all = self.options_of_match(s, |o| o.key == tribes::KEY).into_iter().next();
+        all.filter(|_| s.chooses_tribes() && s.places.iter().any(|p| !p.fixed)).map(|e| Entry { off: false, ..e })
     }
 
     /// What is behind "More …" on the page of a match, in our menus for the games: where everybody begins, all other rules, what
@@ -1739,7 +1762,7 @@ impl Menu {
         }
         let mut out = vec![(self.t("rules-of-match"), of_match), (self.t("rules-tribes"), tribes)];
         // how people begin has a page of its own; here is only what is behind it
-        let elsewhere = |o: &Opt| is_start(o) || matches!(o.key.as_str(), "repeat_map" | "goal" | "goal_time" | "peace_time");
+        let elsewhere = |o: &Opt| is_start(o) || matches!(o.key.as_str(), "repeat_map" | "goal" | "goal_time" | "peace_time" | tribes::KEY);
         let mut categories: Vec<(usize, String)> = self.world.options.iter().filter(|o| o.lobby).map(|o| self.category_of(o)).collect();
         categories.sort();
         categories.dedup();
@@ -1781,7 +1804,7 @@ impl Menu {
         if !find.is_empty() {
             // (also what stands beside the players)
             let peace = self.options_of_match(s, |o| o.key == "peace_time");
-            let first = self.rules_entry(s).into_iter().chain(self.goods_line(s)).chain(self.goal_lines(s)).chain(peace).filter(|_| !s.campaign).collect();
+            let first = self.rules_entry(s).into_iter().chain(self.goods_line(s)).chain(self.goal_lines(s)).chain(peace).chain(self.tribes_line(s)).filter(|_| !s.campaign).collect();
             groups.insert(0, (self.t("rules-first"), first));
             groups.iter_mut().for_each(|(title, all)| all.retain(|e| Menu::fits(find, &[&e.name, &e.help, title])));
             groups.retain(|g| !g.1.is_empty());
@@ -2183,6 +2206,15 @@ impl Menu {
             (What::Switch(on), "wl-peaceful") => self.change_wl(|w| w.peaceful = *on),
             (What::Choose(n), "level-of-mission") => self.change(|s| s.difficulty = *n as u8),
             (What::Switch(on), "shared") => self.change(|s| s.set_shared(*on)),
+            (What::Press, TRIBES_LINE) => self.over(ui, None, Place::Center, Over::Behind("tribes".into())),
+            (What::Press, _) if name.starts_with("allow:") => {
+                if let Ok(n) = name["allow:".len()..].parse() {
+                    self.allow_tribe(ui, n);
+                }
+            }
+            (What::Press, "tribes-own") => self.allow_tribes(tribes::OWN),
+            // (the sheet is closed already)
+            (What::Press, "tribes-done") => {}
             (w, "opt:guests") => self.turn_option(ui, "guests", w),
             (w, _) if name.starts_with("opt:") => self.option_of_match(&name[4..], w),
             _ => _ = self.follow(ui, e, name),
@@ -2241,6 +2273,7 @@ impl Menu {
             self.world.memory.last = Some(p);
             (self.at.free.recalled, self.touched) = (false, true);
         }
+        self.at.free.begun = true;
         self.out(Out::Start(s));
     }
 

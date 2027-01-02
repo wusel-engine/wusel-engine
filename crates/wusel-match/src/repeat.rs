@@ -522,6 +522,7 @@ impl Setup {
             given: false,
             plain_start: false,
             most_soldiers: 0,
+            excluded: None,
         }
     }
 

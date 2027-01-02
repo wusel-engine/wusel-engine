@@ -162,6 +162,19 @@ impl Setup {
         self.check_guises();
     }
 
+    /// Host: for the match after this one. It begins with the four tribes of Settlers IV again, whoever had another one
+    /// leaves it to chance, and nobody is told about it.
+    pub fn tribes_anew(&mut self) {
+        if !self.chooses_tribes() {
+            return;
+        }
+        let mut options = std::mem::take(&mut self.options);
+        options.retain(|o| o.0 != wusel_options::tribes::KEY);
+        options.push((wusel_options::tribes::KEY.into(), wusel_options::tribes::OWN));
+        self.set_options(options);
+        self.places.iter_mut().for_each(|p| p.excluded = None);
+    }
+
     /// Nobody is told what somebody else had at their place.
     pub(crate) fn forget_excluded(&mut self) {
         for n in 1..=self.places.len() as u8 {
@@ -328,6 +341,8 @@ mod tests {
         // (the Dark Tribe cannot be the only one)
         only(&mut s, 1 << 3);
         assert_eq!(own(&s), [0, 1, 2, 4, 3]);
+        s.tribes_anew();
+        assert_eq!(own(&s), [0, 1, 2, 4], "another match");
         // campaigns and other games do not know it
         only(&mut s, 1 << 1);
         s.campaign = true;
