@@ -1879,6 +1879,13 @@ fn a_ferry_out_of_reach_calls_as_many_as_it_has_seats() {
     let all: Vec<Id> = ids.iter().copied().chain([cart]).collect();
     let with = g.ride(1, ferry, &all).unwrap().who;
     assert!(with.len() <= 15 && (!with.contains(&cart) || with.len() < 15));
+    // whoever drives there already is still one of those who come along, in a seat that is free for it
+    let at = g.entities.get(cart).unwrap().pos;
+    let uid = g.entities.get(ferry).unwrap().uid;
+    g.entities.vehicle_mut(cart).unwrap().order = Order::Board { ferry, uid, at };
+    let ride = g.ride(1, ferry, &[cart]).unwrap();
+    assert_eq!((ride.free, ride.who), (15, vec![cart]));
+    assert_eq!(g.ride(1, ferry, &[]).unwrap().free, 10, "for the others");
 }
 
 /// A map with two shores: the water of a landing at the land of the first player, that of a landing at

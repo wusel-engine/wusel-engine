@@ -9,6 +9,7 @@ use crate::grid::{Pos, Spiral};
 use crate::military::{is_unit, warrior_type};
 use crate::trade::Courier;
 use crate::vehicle::{BOARD_DIST, LANDING_RING, Order, WHEELER_LOAD, is_wheeler, vt};
+use std::collections::BTreeSet;
 
 /// Give up a boarding walk after this many ticks.
 pub(crate) const BOARD_TIMEOUT: u32 = 3000;
@@ -25,11 +26,11 @@ const BESIDE: usize = 2;
 /// Who would get into a ferry or manakopter now ([`Game::ride`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Ride {
-    /// Seats in all, and those nobody has or is on the way to. A wheeled vehicle needs
+    /// Seats in all, and those nobody has and nobody else is on the way to. A wheeled vehicle needs
     /// [`WHEELER_LOAD`] of them.
     pub seats: i32,
     pub free: i32,
-    /// Who of those asked about would come along, the nearest first.
+    /// Who of those asked about comes along: whoever is on the way already, then the nearest.
     pub who: Vec<Id>,
 }
 
@@ -196,11 +197,22 @@ impl Game {
             return None;
         }
         let uid = self.entities.get(boat)?.uid;
+        let comes = |id: Id| self.entities.get(id).is_some_and(|e| e.alive && e.owner == player) && self.goes_aboard(id, boat, uid);
+        let coming: BTreeSet<Id> = ids.iter().copied().filter(|&id| comes(id)).collect();
+        let needs = |id: &Id| if self.entities.vehicle(*id).is_some() { i32::from(WHEELER_LOAD) } else { 1 };
         Some(Ride {
             seats: self.numbers().ferry_load,
-            free: self.ferry_seats(boat, uid).max(0),
-            who: self.boarders(player, boat, ids).into_iter().map(|b| b.id).collect(),
+            free: (self.ferry_seats(boat, uid) + coming.iter().map(needs).sum::<i32>()).max(0),
+            who: coming.iter().copied().chain(self.boarders(player, boat, ids).into_iter().map(|b| b.id)).collect(),
         })
+    }
+
+    /// Somebody is on the way to this ferry.
+    fn goes_aboard(&self, id: Id, ferry: Id, uid: u32) -> bool {
+        match self.entities.vehicle(id) {
+            Some(v) => drives_to(&v.order, ferry, uid),
+            None => matches!(self.veh.couriers.get(&id), Some(Courier::Board { ferry: f, ferry_uid, .. }) if (*f, *ferry_uid) == (ferry, uid)),
+        }
     }
 
     /// `Command::BoardFerry`: the settlers walk to the shore next to the
