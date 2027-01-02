@@ -591,7 +591,8 @@ fn saves_in(folder: &Path) -> Vec<Save> {
                 continue;
             }
             let at = when(&path);
-            let head = savegame::head_at(&path).unwrap_or_default();
+            // (only The Settlers IV had those that say nothing about themselves)
+            let head = savegame::head_at(&path).unwrap_or(Head { game: Some(GameId::S4), ..Head::default() });
             all.push(Save { network: true, ..one(&path, savegame::display_name(&path), dates::moment(seconds(at) as i64), at, head) });
         }
     }
@@ -620,10 +621,13 @@ fn has_as_well(m: &Listed, s: &Save) -> bool {
         && !matches::is_open(&m.path)
 }
 
-/// What "Continue" goes on with: the newest savegame that is here, and ours.
-pub fn last(saves: &[Save]) -> Option<Last> {
+/// What "Continue" goes on with: the newest savegame that is here, and ours. In the menu of one game (`of`)
+/// the newest of that game, however late somebody has played another one.
+pub fn last(saves: &[Save], of: Option<GameId>) -> Option<Last> {
     let offered = |s: &&Save| s.games.is_empty() || s.games.iter().any(|g| offered(*g));
-    let s = saves.iter().filter(|s| !s.elsewhere && s.build.is_none()).filter(offered).rev().max_by_key(|s| s.written)?;
+    let here = || saves.iter().filter(|s| !s.elsewhere && s.build.is_none()).filter(offered).rev();
+    let own = of.and_then(|g| here().filter(|s| s.games.contains(&g)).max_by_key(|s| s.written));
+    let s = own.or_else(|| here().max_by_key(|s| s.written))?;
     let title = if s.map.is_empty() { s.name.clone() } else { s.map.clone() };
     Some(Last { title, note: s.when.clone(), save: Some(s.id.clone()) })
 }
@@ -923,8 +927,21 @@ mod tests {
         assert_eq!((list.len(), from.len()), (6, 4), "{list:?}");
         assert!(from.iter().all(|s| Path::new(&s.id).starts_with(&theirs) && !s.unsaved && s.build.as_ref().is_some_and(|b| b.contains("Launcher"))));
         assert_eq!(from.iter().filter(|s| s.network).count(), 2);
-        assert!(last(&list).and_then(|l| l.save).is_some_and(|id| Path::new(&id).starts_with(&own)));
+        assert!(last(&list, None).and_then(|l| l.save).is_some_and(|id| Path::new(&id).starts_with(&own)));
+        // (an old network game says nothing about itself, and is in the menu of The Settlers IV all the same)
+        assert!(from.iter().all(|s| s.games == [GameId::S4]), "{from:?}");
         std::fs::remove_dir_all(&all).unwrap();
+    }
+
+    /// Each game's menu goes on with its own last match.
+    #[test]
+    fn continue_is_of_the_game_whose_menu_it_is() {
+        let save = |id: &str, game, written| Save { id: id.into(), games: vec![game], written, ..Save::default() };
+        let list = [save("old", GameId::S2, 1), save("two", GameId::S2, 5), save("four", GameId::S4, 9)];
+        let of = |g| last(&list, g).and_then(|l| l.save);
+        assert_eq!(of(Some(GameId::S2)).as_deref(), Some("two"));
+        assert_eq!(of(Some(GameId::S4)).as_deref(), Some("four"));
+        assert_eq!(of(None).as_deref(), Some("four"));
     }
 
     /// What a match has saved by itself beside its own file is in that one as well: there is one line for it, and the

@@ -27,13 +27,14 @@ use wusel_ui_s3::paint::{Align, Painter, WHITE};
 const WARNING: Color = [255, 208, 80];
 
 /// Text on a dark strip in the middle.
-fn strip(p: &mut Painter, text: &str, y: i32, width: i32, font: Font, color: Color) -> i32 {
+fn strip(p: &mut Painter, text: &str, y: i32, left: i32, right: i32, font: Font, color: Color) -> i32 {
+    let (width, middle) = (right - left, (left + right) / 2);
     let (look, high) = (p.look, p.look.height(font, p.size));
     let mut at = y;
     for line in look.wrap(font, p.size, text, width * 9 / 10) {
         let w = look.width(font, p.size, &line);
-        p.fill(rect((width - w) / 2 - 6, at - 2, w + 12, high + 4), [0, 0, 0, 150]);
-        p.text(font, &line, width / 2, at, Align::Center, color);
+        p.fill(rect(middle - w / 2 - 6, at - 2, w + 12, high + 4), [0, 0, 0, 150]);
+        p.text(font, &line, middle, at, Align::Center, color);
         at += high + 4;
     }
     at
@@ -193,11 +194,13 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, sign: Option<&(Stri
     let (width, height) = place.ui.size();
     let language = a.shared.options.language;
     if let Some((text, warns)) = sign {
-        strip(p, text, free.max(4), width, Font::Text, if *warns { WARNING } else { WHITE });
+        strip(p, text, free.max(4), 0, width, Font::Text, if *warns { WARNING } else { WHITE });
     }
     speed(place, a, p);
     if let Some(text) = banner {
-        strip(p, text, free.max(height / 5), width, Font::Title, WHITE);
+        // (over the land: the panel stays free)
+        let left = if a.shared.bare { 0 } else { (place.ui.panel_width() / place.ui.scale().max(1)) as i32 };
+        strip(p, text, free.max(height / 5), left.min(width / 2), width, Font::Title, WHITE);
     }
     let state = match (place.lost, place.waiting) {
         (true, _) => Some(Word::LostDevice),
@@ -207,7 +210,7 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, sign: Option<&(Stri
     if let Some(word) = state {
         let (name, word) = (&place.me.seat.name, word.get(language));
         let text = if name.is_empty() { word.to_string() } else { format!("{name}: {word}") };
-        strip(p, &text, height / 2, width, Font::Title, WHITE);
+        strip(p, &text, height / 2, 0, width, Font::Title, WHITE);
     }
 }
 

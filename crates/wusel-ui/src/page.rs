@@ -513,7 +513,8 @@ impl Items {
         let name = |i: &Item| i.name.chars().map(|c| if c as u32 >= 0x2e80 { 28.0 } else { 14.0 }).sum::<f32>();
         let names = self.items.iter().map(name).fold(0.0, f32::max).min(320.0);
         let there = |what: bool, w: f32| if what { w } else { 0.0 };
-        let beside = there(self.sorted, 50.0) + there(self.items.iter().any(|i| !i.badge.is_empty()), 60.0) + there(self.items.iter().any(|i| i.pic.is_some()), 95.0);
+        let beside = there(self.sorted, 50.0) + there(self.items.iter().any(|i| !i.badge.is_empty()), 60.0) + there(self.items.iter().any(|i| i.pic.is_some()), 95.0)
+            + there(self.items.iter().any(|i| i.locked || i.sign.is_some()), 48.0);
         let taken = columns.iter().map(|h| h.wide + 16.0).sum::<f32>() + beside + 40.0;
         let missing = (names + taken - wide).max(0.0);
         let less = columns.iter().map(|h| h.wide - h.narrow()).sum::<f32>();

@@ -79,7 +79,8 @@ impl Build<'_> {
         let mut words = vec![set(label(&i.name).lines(2))];
         words.push(match i.progress {
             Some(p) => progress(p).wide(),
-            None => set(note(&i.note).tone(tone)),
+            // (what somebody needs for it would make it so wide that the last one has a row of its own)
+            None => set(note(&i.note).lines(if i.note.chars().count() > 16 { 2 } else { 1 }).tone(tone)),
         });
         let words = column(words).gap(2.0).align(Align::Stretch, Align::Center).fill();
         let inside = if low { row(medal.into_iter().chain([words]).collect()).align(Align::Stretch, Align::Start).gap(8.0) } else { column(medal.into_iter().chain([words]).collect()).gap(4.0) };

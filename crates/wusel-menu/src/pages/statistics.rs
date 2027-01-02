@@ -431,15 +431,19 @@ impl Board {
             kids.push(way.lies(row(cells).gap(0.0), 0.0));
         }
         let mut head = vec![cell(self.pager(shown.clone(), way.touch), NAMES)];
+        // (two lines for the names if one is too long for one and there is room)
+        let two = !way.tiny && !way.touch && who.iter().any(|w| w.0.name.chars().count() > 10);
         for (p, id, curve) in who {
             let one = if *curve { disc(p.color, p.text.into()) } else { hollow(p.text.into()) };
             // (a long one moves past for whoever is at it)
-            let name = note(&p.name).centered().lines(1).wide().brief();
+            let name = note(&p.name).centered().wide();
+            let name = if two { name.lines(2) } else { name.lines(1).brief() };
             let name = if p.here { name.tone(Tone::Accent) } else { name };
             let all = column(vec![one, name]).gap(0.0).align(Align::Center, Align::Start);
             head.push(way.cell(way.lies(press(*id, all), -10.0).help(&self.help), 1));
         }
-        kids.push(way.lies(row(head).gap(0.0), 0.0));
+        let head = row(head).gap(0.0);
+        kids.push(way.lies(if two { head.align(Align::Start, Align::Start) } else { head }, 0.0));
         let line = |e: &Entry| {
             let name = if e.part { note(&e.name) } else { label(&e.name) };
             let name = row(vec![name.lines(1).wide()]).pad(if e.part { 11.0 } else { 0.0 }, 0.0);

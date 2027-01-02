@@ -619,6 +619,7 @@ impl Home {
         let (pictures, drawn) = pictures.unwrap_or_default();
         log::info!("the menu is prepared after {:?}, its pictures after {drawn:?}", begun.elapsed());
         world.only = look.0.only(under);
+        world.last = gather::last(&world.saves, world.only);
         Prepared { world, look, under, pictures, paint: None, letters: None, small: false, newest: false, of, lands: Default::default() }
     }
 
@@ -689,7 +690,7 @@ impl Home {
                 ..settings.join().unwrap_or_else(|e| std::panic::resume_unwind(e))
             }
         });
-        world.last = gather::last(&world.saves);
+        world.last = gather::last(&world.saves, None);
         gather::previews(&mut world);
         (world.online.service, world.online.account) = (gather::service(), gather::account());
         let name = crate::platform::own_name();
@@ -727,6 +728,7 @@ impl Home {
                 log::warn!("the menu was prepared for {:?} and is {:?} now", ready.look.0, look.which);
             }
             world.only = only;
+            world.last = gather::last(&world.saves, only);
         }
         let mut fonts = fonts();
         let pictures = match ready.look == (look.which, look.unit) && !ready.under.dressed {
@@ -1349,6 +1351,7 @@ impl Home {
         self.look = Look::of(*which, *for_unit, self.under);
         let only = self.look.which.only(self.under);
         if std::mem::replace(&mut self.menu.world.only, only) != only {
+            self.menu.world.last = gather::last(&self.menu.world.saves, only);
             // (another game has another picture)
             self.left = None;
             self.paint.remove(LEFT);

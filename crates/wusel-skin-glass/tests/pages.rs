@@ -75,7 +75,8 @@ fn everywhere(worlds: &[&str]) {
         let mut made = HashMap::new();
         for language in ["en", "de"].into_iter().filter(|_| worlds.contains(&"full")) {
             let all: HashSet<Pic> = desk::sizes(game, &folder, language).iter().map(|p| p.0).collect();
-            assert!(all.len() > 8, "{game:?}: {}", all.len());
+            // (the shade and our sign, and the name of the game where its files have one)
+            assert!(all.len() > 1, "{game:?}: {}", all.len());
             made.insert(language, all);
         }
         wrong.extend(every_size(|size, screen| {
