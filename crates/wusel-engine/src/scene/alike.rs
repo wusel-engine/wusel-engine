@@ -53,13 +53,16 @@ pub(super) struct Fit {
 }
 
 impl Alike {
+    /// Everybody looks as they are.
+    pub const NONE: Self = Self([0, 1, 2, 3, 4]);
+
     /// As the player has chosen now.
     pub fn now() -> Self {
         Self::of(crate::options::value)
     }
 
     fn of(value: impl Fn(&str) -> i32) -> Self {
-        let mut looks = [0, 1, 2, 3, 4];
+        let mut looks = Self::NONE.0;
         for (key, tribes) in OPTIONS {
             let chosen = usize::try_from(value(key)).ok().and_then(|v| tribes.get(v));
             looks[usize::from(tribes[0])] = *chosen.unwrap_or(&tribes[0]);

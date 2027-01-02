@@ -2564,7 +2564,8 @@ impl Scene {
                                 own_tint,
                                 chosen,
                                 None,
-                                alike,
+                                // (a house of III that has no picture is the real one, with all that is at it)
+                                if dressed.is_none() { alike } else { Alike::NONE },
                                 &self.mil.moving,
                                 &mut out,
                                 &mut worker_slots,

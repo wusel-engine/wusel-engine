@@ -113,7 +113,8 @@ impl Scene {
             }
         }
         let rules = g.rules();
-        let other = Alike::now().house(&rules.data, &mut self.sets, tribe, p.btype);
+        let alike = if whose.get(self.player).is_none() { Alike::now() } else { Alike::NONE };
+        let other = alike.house(&rules.data, &mut self.sets, tribe, p.btype);
         let (set, fit) = other.map_or((look.tribe, Fit::OWN), |o| (o.tribe, o.fit));
         let Some(gfx) = self.sets.get(10 + u32::from(set)) else { return };
         let Some(layers) = gfx.building_layers(look.btype.into()) else { return };
