@@ -250,6 +250,7 @@ fn shared_or_personal() {
         "look_mayans_s4",
         "look_trojans_s4",
         "look_switch",
+        "keep_look",
         "view_3d",
         "view_3d_detail",
         "view_3d_days",

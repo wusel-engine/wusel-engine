@@ -6,6 +6,7 @@
 use crate::fade::Who;
 use crate::home::into_3d;
 use crate::options::{self, Game, Pictures, Shown, Stage};
+use crate::remembered;
 use wusel_match::{GameId, Match, files};
 
 /// The game with this value of the options for pictures.
@@ -51,9 +52,15 @@ fn as_guests(own: GameId, games: &[GameId]) -> Option<(Pictures, Shown)> {
 }
 
 /// A match with these games begins. `own`: the game the player is at home in, if others are its
-/// guests.
+/// guests. Graphics they have chosen for always come before those of their own game.
 pub fn begin(own: Option<GameId>, games: &[GameId]) {
-    options::lend(own.and_then(|own| as_guests(own, games)));
+    let kept = || remembered::get(&kept(options::lands(borrower(games).0)[0])) == true;
+    options::lend(own.and_then(|own| as_guests(own, games)).filter(|l| l.0 != Pictures::Lands || !kept()));
+}
+
+/// Where it is remembered that graphics were chosen for always in the game of this option.
+fn kept(key: &str) -> String {
+    format!("{key}_kept")
 }
 
 /// Graphics that a match can be shown with.
@@ -136,6 +143,20 @@ impl Looks {
     pub fn after(&self, ready: bool) -> Option<Look> {
         let n = self.all.len();
         (1..n).map(|by| self.all[(self.now + by) % n].0).find(|l| *l != Look::Solid || ready)
+    }
+
+    /// What the options are with these graphics, as far as they belong to them.
+    fn values(&self, look: Look) -> Vec<(&'static str, i32)> {
+        let value = |p: &Part| Some((p.key, p.values.get(p.within(look))?.0));
+        match look {
+            Look::Solid => vec![("view_3d", 1)],
+            Look::Mixed(all) => all.into_iter().filter(|p| !p.0.is_empty()).collect(),
+            _ => {
+                // (the peoples of a game are its own only with its own graphics)
+                let peoples = self.parts.first().filter(|_| look == Look::Land(Shown::Originals)).map(|p| options::peoples_beside(p.key));
+                self.parts.iter().filter(|p| p.key != "sharpen").filter_map(value).chain(peoples.into_iter().flatten().map(|key| (key, 0))).collect()
+            }
+        }
     }
 
     pub fn name(&self, look: Look) -> String {
@@ -237,8 +258,12 @@ fn parts_of_four() -> Vec<Part> {
     ]
 }
 
-/// The match is shown with these from now on.
-pub fn show(look: Look) {
+/// The match is shown with these of `all` from now on, and every other one of its game, too, if that is what the player
+/// has said ([`options::keeps_look`]).
+pub fn show(all: &Looks, look: Look) {
+    if options::keeps_look() == Some(true) {
+        return keep(all, look);
+    }
     match look {
         Look::Land(shown) => options::show_pictures([(Pictures::Solid, Shown::Originals), (Pictures::Lands, shown)]),
         // (it is made of its own things: whatever was shown flat before comes back after it)
@@ -247,12 +272,23 @@ pub fn show(look: Look) {
             let shown = if on { Shown::Others } else { Shown::Originals };
             options::show_pictures([(Pictures::Solid, Shown::Originals), (Pictures::Fine, shown)]);
         }
-        // (from now on that is what the player has chosen)
-        Look::Mixed(all) => {
+        Look::Mixed(_) => {
             options::show_pictures([(Pictures::Solid, Shown::Originals)]);
-            let all: Vec<(&str, i32)> = all.into_iter().filter(|p| !p.0.is_empty()).collect();
-            options::choose_all(&all);
+            options::mix_pictures(&all.values(look));
         }
+    }
+}
+
+/// From now on that is what the player has chosen.
+fn keep(all: &Looks, look: Look) {
+    let mut values = all.values(look);
+    // (one option for all games that can be seen in 3D)
+    if look != Look::Solid && options::wants_solid() && all.all.iter().any(|l| l.0 == Look::Solid) {
+        values.push(("view_3d", 0));
+    }
+    options::choose_all(&values);
+    if let Some(part) = all.parts.first().filter(|p| look != Look::Solid && options::is_land(p.key)) {
+        remembered::set(&kept(part.key), true.into());
     }
 }
 
@@ -301,5 +337,20 @@ mod tests {
         // there is no sharpness of the original: what the player has chosen stays
         let sharp = Part { key: "sharpen", title: String::new(), values: vec![(3, String::new()), (4, String::new())], own: 1 };
         assert_eq!([sharp.within(Look::Fine(false)), sharp.within(Look::Fine(true))], [1, 1]);
+    }
+
+    /// What is chosen for always is a value for each part, also where somebody took a whole game.
+    #[test]
+    fn whole_sets_can_be_kept() {
+        let part = |key, values: &[i32]| Part::sample(key, values);
+        let two = Looks { parts: vec![part("look_goods", &[0, 2, 1]), part("look_ground", &[0, 2, 1])], ..Looks::default() };
+        assert_eq!(two.values(Look::Land(Shown::Game(1))), [("look_goods", 1), ("look_ground", 1)]);
+        let peoples = [("look_romans", 0), ("look_vikings", 0), ("look_japanese", 0), ("look_nubians", 0)];
+        assert_eq!(two.values(Look::Land(Shown::Originals)), [&[("look_goods", 0), ("look_ground", 0)][..], &peoples].concat());
+        assert_eq!(two.values(mix(&two.parts, &[2, 0])), [("look_goods", 1), ("look_ground", 0)]);
+        let fine = Part { own: 1, ..part("hd_graphics", &[0, 2]) };
+        let four = Looks { parts: vec![fine, part("sharpen", &[3, 4])], ..Looks::default() };
+        assert_eq!([true, false].map(|on| four.values(Look::Fine(on))), [[("hd_graphics", 2)], [("hd_graphics", 0)]]);
+        assert_eq!([&two, &four].map(|all| all.values(Look::Solid)), [[("view_3d", 1)]; 2]);
     }
 }

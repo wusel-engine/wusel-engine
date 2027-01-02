@@ -43,7 +43,7 @@
 //! | `saves <file> [load] [<n>]` | the savegames over it, for whoever wants to load one, and as if it had last been saved `n` minutes ago; like `settings` |
 //! | `leave <file> [<n>]` | the question for whoever leaves it |
 //! | `switch <file>` | the key for the next graphics in what `play` has shown, and how long that takes |
-//! | `looks <file>`, `sizes <file>` | the choice of graphics over it, or that of the size of the interface |
+//! | `looks <file> [ask]`, `sizes <file>` | the choice of graphics over it (`ask`: another one is marked, and the question for how long it counts stands there), or that of the size of the interface |
 //! | `settings <file>` | the settings over it: the steps for pages work on them, and another `settings` shows what came of that |
 //! | `report [file]` | the page `report` with a picture of what is there now, over the match of `play` or in the menu; its parts are there then. `settings <file>` shows what the steps for pages did to it |
 //! | `after <file> <won or lost> [mission [text]]` | the window that comes when the match has ended, with what the mission says about that; `hit`, `go` and `run` show both, like `beside` |
@@ -773,7 +773,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 };
                 let all = all.context("the key for it is off")?;
                 let look = all.after(super::into_3d::is_ready(&kind)).with_context(|| all.alone.clone().unwrap_or_default())?;
-                crate::pictures::show(look);
+                crate::pictures::show(&all, look);
                 let text = tr!("look-now-other", game = &all.name(look));
                 match &mut p.on {
                     On::Table(t) => {
@@ -855,6 +855,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
             "looks" | "sizes" => {
                 use crate::look_choice::{self, List};
                 let p = played.as_mut().context("no match was played")?;
+                let (rest, asks) = rest.strip_suffix(" ask").map_or((rest, false), |file| (file, true));
                 let list = match (&p.on, what) {
                     (On::Table(t), "looks") => crate::pictures::of_match(t.session.running()).map(List::of_looks),
                     (On::Scene(s), "looks") => crate::pictures::of_four(&s.scene.session.running().games()).map(List::of_looks),
@@ -869,7 +870,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                         On::Table(t) => t.render(&gpu, view, (w, x)),
                         On::Scene(s) => s.render(&gpu, view, w, x),
                     }
-                    look_choice::picture(&gpu, format, view, (w, x), list.clone(), game);
+                    look_choice::picture(&gpu, format, view, (w, x), list.clone(), asks, game);
                 })?;
             }
             "settings" | "chains" | "help" | "commands" | "vote" => {

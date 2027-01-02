@@ -4637,7 +4637,7 @@ fn debug_ui_event(scene: &mut Scene, ev: Option<ui::UiEvent>) {
             if let Some(all) = pictures::of_four(&games)
                 && let Some(look) = all.after(home::into_3d::is_ready(&games))
             {
-                pictures::show(look);
+                pictures::show(&all, look);
                 scene.ui.push_state(tr!("look-now-other", game = &all.name(look)));
             }
         }
