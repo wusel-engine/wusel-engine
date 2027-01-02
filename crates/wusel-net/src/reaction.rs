@@ -191,7 +191,8 @@ mod tests {
         // a line that gets worse again and again keeps it up
         let mut now = 5;
         for _ in 0..20 {
-            now = after(&mut w, w.next(now, far, 0, 50), 4, near, 0, 50);
+            now = w.next(now, far, 0, 50);
+            now = after(&mut w, now, 4, near, 0, 50);
             assert_eq!(now, 5);
         }
         // one between two ticks does not make it swing
