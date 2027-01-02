@@ -325,6 +325,7 @@ action-match-s4-paste-house = 粘贴建筑的设置
 action-match-s4-take-back = 撤销上一条建筑命令
 action-match-s4-give-again = 重新下达该命令
 action-match-s4-build-again = 拆除并重建
+action-match-s4-ask-crush = 拆除确认开/关
 action-match-s4-next-site = 下一个工地
 action-match-s4-previous-site = 上一个工地
 action-match-s4-all-sites = 所有工地

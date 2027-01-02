@@ -13,6 +13,7 @@ use crate::far_ground::FarGround;
 use crate::gpu::Gpu;
 
 mod edges;
+mod soft;
 use edges::Edges;
 
 /// Screen size of one map step at zoom 1.0: 24 px across, 12 px per
@@ -38,6 +39,8 @@ struct Globals {
     /// How much there is to see of the edges between grounds, see [`edges::seen`].
     edges: f32,
     pad: [f32; 2],
+    /// See [`soft::waters`].
+    waters: [[f32; 4]; 16],
 }
 
 #[repr(C)]
@@ -247,8 +250,8 @@ impl Old {
 }
 
 struct Chunk {
-    /// The triangles and their number, and those of its edges; `None`: not built, or put away.
-    mesh: Option<(wgpu::Buffer, u32, Edges)>,
+    /// The triangles and their number, those of its edges, and the soft ground over them; `None`: not built, or put away.
+    mesh: Option<(wgpu::Buffer, u32, Edges, Edges)>,
     /// World-pixel bounds (x0, y0, x1, y1).
     bounds: [f32; 4],
     /// When it was last in view, as [`LandscapeMesh::time`] counts.
@@ -263,6 +266,8 @@ pub struct LandscapeMesh {
     /// The cells the chunks were built from (kept up to date per chunk as
     /// it is scanned).
     land: Landscape,
+    /// Grounds go over into each other, see [`soft`].
+    soft: bool,
     /// Per chunk: the caller's change key when its cells were last scanned.
     scanned: Vec<u64>,
     /// Per chunk: which cells it is built from changed since it was built, and whether any did since it was
@@ -308,6 +313,11 @@ fn rows(land: &Landscape, cx: u32, cy: u32, (first, end): (u32, u32)) -> (Vec<Ve
     (verts, bounds)
 }
 
+/// The soft ground over some rows of a chunk, if there is any.
+fn soft_rows(land: &Landscape, cx: u32, cy: u32, run: (u32, u32), soft: bool) -> (Vec<soft::Soft>, Vec<u32>) {
+    if soft { soft::rows(land, cx, cy, run) } else { (Vec::new(), vec![0; (run.1 - run.0) as usize]) }
+}
+
 /// What some rows of a chunk take up.
 fn place_of(land: &Landscape, cx: u32, cy: u32, (first, end): (u32, u32)) -> [f32; 4] {
     let mut place = NOWHERE;
@@ -327,8 +337,9 @@ fn both(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
 }
 
-fn chunk_mesh(device: &wgpu::Device, land: &Landscape, cx: u32, cy: u32) -> Chunk {
-    let (verts, bounds) = rows(land, cx, cy, (0, CHUNK));
+fn chunk_mesh(device: &wgpu::Device, land: &Landscape, cx: u32, cy: u32, soft: bool) -> Chunk {
+    let all = (0, CHUNK);
+    let (verts, bounds) = rows(land, cx, cy, all);
     let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("landscape chunk"),
         contents: if verts.is_empty() {
@@ -338,17 +349,19 @@ fn chunk_mesh(device: &wgpu::Device, land: &Landscape, cx: u32, cy: u32) -> Chun
         },
         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
     });
-    Chunk { mesh: Some((vbuf, verts.len() as u32, Edges::new(device, land, cx, cy))), bounds, seen: 0 }
+    let (edges, over) = (Edges::new(device, edges::rows(land, cx, cy, all, soft)), Edges::new(device, soft_rows(land, cx, cy, all, soft)));
+    Chunk { mesh: Some((vbuf, verts.len() as u32, edges, over)), bounds, seen: 0 }
 }
 
 impl LandscapeMesh {
-    pub fn new(device: &wgpu::Device, land: Landscape) -> Self {
+    /// `soft`: see [`LandscapePipeline::soft`].
+    pub fn new(device: &wgpu::Device, land: Landscape, soft: bool) -> Self {
         let per_row = land.w.div_ceil(CHUNK);
         let count = per_row * land.h.div_ceil(CHUNK);
         let chunk = |i: usize| {
             let (cx, cy) = (i as u32 % per_row, i as u32 / per_row);
             match count as usize <= KEPT {
-                true => chunk_mesh(device, &land, cx, cy),
+                true => chunk_mesh(device, &land, cx, cy, soft),
                 false => Chunk { mesh: None, bounds: chunk_bounds(&land, cx, cy), seen: 0 },
             }
         };
@@ -358,6 +371,7 @@ impl LandscapeMesh {
             chunks,
             per_row,
             land,
+            soft,
             scanned: vec![UNSCANNED; n],
             dirty: vec![Old::default(); n],
             dirty_far: vec![false; n],
@@ -366,6 +380,16 @@ impl LandscapeMesh {
             turn: 0,
             time: 0,
             changed: Vec::new(),
+        }
+    }
+
+    /// Whether grounds go over into each other ([`LandscapePipeline::soft`]), before `update` or `rebuild`: all is made
+    /// anew if that is another than before.
+    pub fn soften(&mut self, soft: bool) {
+        if self.soft != soft {
+            self.soft = soft;
+            self.chunks.iter_mut().for_each(|c| c.mesh = None);
+            self.dirty.fill(Old::default());
         }
     }
 
@@ -488,20 +512,22 @@ impl LandscapeMesh {
         let todo: Vec<usize> = missing.chain(changed).take(most).collect();
         enum Made {
             Whole(Chunk),
-            Rows(Vec<(u32, Vec<Vertex>, [f32; 4])>, Vec<edges::Run>),
+            Rows(Vec<(u32, Vec<Vertex>, [f32; 4])>, Vec<edges::Run<edges::Edge>>, Vec<edges::Run<soft::Soft>>),
         }
         // (some at a time, so that they need not all be in memory twice)
         for some in todo.chunks(64) {
-            let (land, per_row, chunks, dirty) = (&self.land, self.per_row, &self.chunks, &self.dirty);
+            let (land, per_row, chunks, dirty, soft) = (&self.land, self.per_row, &self.chunks, &self.dirty, self.soft);
             let made = pool::map(some.len(), |n| {
                 let (cx, cy) = (some[n] as u32 % per_row, some[n] as u32 / per_row);
                 match chunks[some[n]].mesh.is_some() {
-                    false => Made::Whole(chunk_mesh(&gpu.device, land, cx, cy)),
+                    false => Made::Whole(chunk_mesh(&gpu.device, land, cx, cy, soft)),
                     true => {
                         let old = dirty[some[n]];
                         let ground = Old::runs(old.rows).into_iter().map(|run| (run.0, rows(land, cx, cy, run))).map(|(y, (v, b))| (y, v, b));
-                        let edges = Old::runs(old.edges).into_iter().map(|run| (run.0, edges::rows(land, cx, cy, run))).map(|(y, (v, e))| (y, v, e));
-                        Made::Rows(ground.collect(), edges.collect())
+                        let edges = Old::runs(old.edges).into_iter().map(|run| (run.0, edges::rows(land, cx, cy, run, soft))).map(|(y, (v, e))| (y, v, e));
+                        // (shares change as far around as edges do)
+                        let over = Old::runs(old.edges).into_iter().map(|run| (run.0, soft_rows(land, cx, cy, run, soft))).map(|(y, (v, e))| (y, v, e));
+                        Made::Rows(ground.collect(), edges.collect(), over.collect())
                     }
                 }
             });
@@ -509,7 +535,7 @@ impl LandscapeMesh {
                 let old = std::mem::take(&mut self.dirty[i]);
                 match made {
                     Made::Whole(chunk) => self.chunks[i] = chunk,
-                    Made::Rows(runs, edges) => {
+                    Made::Rows(runs, edges, over) => {
                         let chunk = &mut self.chunks[i];
                         let wide = CHUNK.min(self.land.w - 1 - i as u32 % self.per_row * CHUNK);
                         let mut place = if old.moved { chunk.bounds } else { NOWHERE };
@@ -520,7 +546,10 @@ impl LandscapeMesh {
                         }
                         let (cx, cy) = (i as u32 % self.per_row, i as u32 / self.per_row);
                         if let Some(m) = chunk.mesh.as_mut().filter(|m| !m.2.take(&gpu.queue, &edges)) {
-                            m.2 = Edges::new(&gpu.device, &self.land, cx, cy);
+                            m.2 = Edges::new(&gpu.device, edges::rows(&self.land, cx, cy, (0, CHUNK), self.soft));
+                        }
+                        if let Some(m) = chunk.mesh.as_mut().filter(|m| !m.3.take(&gpu.queue, &over)) {
+                            m.3 = Edges::new(&gpu.device, soft_rows(&self.land, cx, cy, (0, CHUNK), self.soft));
                         }
                         if old.edges != old.rows {
                             place = Old::runs(old.edges).into_iter().fold(place, |p, run| both(p, place_of(&self.land, cx, cy, run)));
@@ -580,10 +609,13 @@ fn take_changes(
                     far[n] = true;
                 }
             }
-            // (an edge looks at the triangles beside those that meet at its corners)
+            // (an edge looks at the triangles beside those that meet at its corners, and the soft ground from far away
+            // nearly as far)
             for row in (y.saturating_sub(3)..=(y + 2).min(land.h - 1)).filter(|_| other) {
                 for cx in [x.saturating_sub(3) / CHUNK, (x + 2).min(w - 1) / CHUNK] {
-                    dirty[(row / CHUNK * per_row + cx) as usize].edges |= 1 << (row % CHUNK);
+                    let n = (row / CHUNK * per_row + cx) as usize;
+                    dirty[n].edges |= 1 << (row % CHUNK);
+                    far[n] = true;
                 }
             }
         }
@@ -598,6 +630,9 @@ pub struct LandscapePipeline {
     pipeline: wgpu::RenderPipeline,
     /// Draws the edges between grounds over it.
     edges: wgpu::RenderPipeline,
+    /// Draws the soft ground over both, and whether somebody wants to see it.
+    over: wgpu::RenderPipeline,
+    soft: bool,
     /// What makes them uneven.
     noise: wgpu::BindGroup,
     globals: wgpu::Buffer,
@@ -648,6 +683,8 @@ struct Pages {
     means: Arc<Means>,
     /// Pixels are mixed with those beside them.
     smooth: bool,
+    /// See [`soft::waters`].
+    waters: [[f32; 4]; 16],
 }
 
 /// Parts of a page side by side whose mean colour is known.
@@ -724,6 +761,8 @@ pub(crate) fn shown(light: f32) -> u8 {
 pub(crate) struct Ground<'a> {
     land: &'a Landscape,
     means: &'a Means,
+    /// Grounds go over into each other, see [`soft`].
+    soft: bool,
     /// The light of each brightness and fog, once it has been asked for.
     lit: Vec<Option<Lit>>,
 }
@@ -732,8 +771,8 @@ pub(crate) struct Ground<'a> {
 type Lit = ([f32; 3], [f32; 3]);
 
 impl<'a> Ground<'a> {
-    pub fn new(land: &'a Landscape, means: &'a Means) -> Self {
-        Self { land, means, lit: vec![None; 256] }
+    pub fn new(land: &'a Landscape, means: &'a Means, soft: bool) -> Self {
+        Self { land, means, soft, lit: vec![None; 256] }
     }
 
     fn lit(&mut self, x: u32, y: u32) -> Lit {
@@ -748,8 +787,9 @@ impl<'a> Ground<'a> {
         let (x, y) = (x.min(self.land.w - 2), y.min(self.land.h - 2));
         let mut sum = [0.0; 3];
         for (pts, odd_wedge) in triangles(x, y) {
-            let (page, uvs, _) = look(self.land, x, pts, odd_wedge);
-            let colour = self.means.triangle(page, uvs);
+            let (page, uvs, cell) = look(self.land, x, pts, odd_wedge);
+            let between = (self.soft && cell > 0).then(|| soft::colour(self.land, self.means, pts)).flatten();
+            let colour = between.unwrap_or_else(|| self.means.triangle(page, uvs));
             let lit = pts.map(|(x, y)| self.lit(x, y));
             for c in 0..3 {
                 let (diffuse, spec) = lit.iter().fold((0.0, 0.0), |sum, l| (sum.0 + l.0[c] / 3.0, sum.1 + l.1[c] / 3.0));
@@ -814,7 +854,7 @@ impl Pages {
             anisotropy_clamp: if levels > 1 { 2 } else { 1 },
             ..Default::default()
         });
-        Self { view, sampler, means, smooth: levels > 1 }
+        Self { view, sampler, means, smooth: levels > 1, waters: soft::waters(size, pages) }
     }
 
     fn bind(&self, device: &wgpu::Device, layout: &wgpu::BindGroupLayout, globals: &wgpu::Buffer) -> wgpu::BindGroup {
@@ -932,6 +972,7 @@ impl LandscapePipeline {
             })
         };
         let edges = pipeline("landscape edges", ["vs_edges", "fs_edges"], &[Some(&layout), Some(&noise_layout)], Some(wgpu::BlendState::ALPHA_BLENDING), size_of::<edges::Edge>(), &edges::ATTRIBUTES);
+        let over = pipeline("soft ground", ["vs_soft", "fs_soft"], &[Some(&layout), Some(&noise_layout)], Some(wgpu::BlendState::ALPHA_BLENDING), size_of::<soft::Soft>(), &soft::ATTRIBUTES);
         let ground = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32, 3 => Float32x3, 4 => Float32x3];
         let pipeline = pipeline("landscape", ["vs", "fs"], &[Some(&layout)], None, size_of::<Vertex>(), &ground);
         let pages = Pages::new(device, queue, tex.size, 1, &tex.pages);
@@ -941,6 +982,8 @@ impl LandscapePipeline {
             far: None,
             pipeline,
             edges,
+            over,
+            soft: crate::options::on("ground_edges"),
             noise,
             globals,
             layout,
@@ -1001,7 +1044,13 @@ impl LandscapePipeline {
 
     /// Once per frame: the HD ground, if the player wants it (`hd_ground`)
     /// and has it. The original is drawn until it is loaded.
+    /// And the ground "Original" or "Wusel" (`ground_edges`).
     pub fn update(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        let soft = crate::options::on("ground_edges");
+        if soft != self.soft {
+            self.soft = soft;
+            self.version += 1;
+        }
         let look = (crate::options::on("hd_ground") && crate::hd::folder().is_some()).then_some(self.wanted);
         if look != self.look {
             if let (Some(look), Some((pages, _))) = (self.look, &self.fine) {
@@ -1043,10 +1092,15 @@ impl LandscapePipeline {
         if self.version != first.version {
             let pages = first.plain.0.clone();
             let bind = pages.bind(device, &self.layout, &self.globals);
-            (self.plain, self.shown) = ((pages, bind), first.shown);
+            (self.plain, self.shown, self.soft) = ((pages, bind), first.shown, first.soft);
             self.show(device, first.fine.as_ref().map(|f| f.0.clone()));
             self.version = first.version;
         }
+    }
+
+    /// Grounds go over into each other, as the player wants it: [`LandscapeMesh::soften`] has to know.
+    pub fn soft(&self) -> bool {
+        self.soft
     }
 
     /// The ground of the originals that is shown.
@@ -1083,7 +1137,7 @@ impl LandscapePipeline {
                 let beside = |[l, t, r, b]: [f32; 4]| [l - 16.0 * TILE_W, t - 16.0 * TILE_H, r + 16.0 * TILE_W, b + 16.0 * TILE_H];
                 mesh.changed.extend([mesh.chunks[n].bounds, new].map(beside));
             }
-            far.paint(gpu, &mesh.land, which, &mut mesh.dirty_far, &means, self.version);
+            far.paint(gpu, &mesh.land, which, &mut mesh.dirty_far, (&*means, mesh.soft), self.version);
         }
     }
 
@@ -1105,22 +1159,25 @@ impl LandscapePipeline {
         zoom: f32,
     ) {
         let (pages, bind) = self.fine.as_ref().unwrap_or(&self.plain);
-        let globals = Globals { view, smooth: f32::from(u8::from(pages.smooth)), edges: edges::seen(zoom), pad: [0.0; 2] };
+        let globals = Globals { view, smooth: f32::from(u8::from(pages.smooth)), edges: edges::seen(zoom), pad: [0.0; 2], waters: pages.waters };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, bind, &[]);
         for c in &mesh.chunks {
-            let Some((vbuf, count, _)) = c.mesh.as_ref().filter(|m| m.1 > 0 && overlaps(c.bounds, visible)) else { continue };
+            let Some((vbuf, count, ..)) = c.mesh.as_ref().filter(|m| m.1 > 0 && overlaps(c.bounds, visible)) else { continue };
             pass.set_vertex_buffer(0, vbuf.slice(..));
             pass.draw(0..*count, 0..1);
         }
-        if globals.edges <= 0.0 {
-            return;
+        let seen = || mesh.chunks.iter().filter(move |c| overlaps(c.bounds, visible)).filter_map(|c| c.mesh.as_ref());
+        if globals.edges > 0.0 {
+            pass.set_pipeline(&self.edges);
+            pass.set_bind_group(1, &self.noise, &[]);
+            seen().for_each(|m| m.2.draw(pass));
         }
-        pass.set_pipeline(&self.edges);
-        pass.set_bind_group(1, &self.noise, &[]);
-        for c in mesh.chunks.iter().filter(|c| overlaps(c.bounds, visible)) {
-            c.mesh.iter().for_each(|m| m.2.draw(pass));
+        if mesh.soft {
+            pass.set_pipeline(&self.over);
+            pass.set_bind_group(1, &self.noise, &[]);
+            seen().for_each(|m| m.3.draw(pass));
         }
     }
 }
@@ -1212,7 +1269,7 @@ mod tests {
         let cell = |terrain: u8, sub: u8, fog: u8, at: (u32, u32)| {
             let tile = Tile { terrain, sub, flags: fog << 3, ..Tile::default() };
             let land = Landscape { w: size, h: size, tiles: vec![tile; (size * size) as usize] };
-            Ground::new(&land, &means).cell(at.0, at.1)
+            Ground::new(&land, &means, false).cell(at.0, at.1)
         };
         // (8: as bright as the picture is)
         let (sand, water) = (48, 7);

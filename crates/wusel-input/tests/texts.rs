@@ -19,13 +19,13 @@ const S3: [&str; 28] = [
     "stock", "tools", "shares", "transport", "population", "professions",
     "soldiers", "production",
 ];
-const S4: [&str; 103] = [
+const S4: [&str; 104] = [
     "alike", "all_alike", "straight", "patrol", "wounded", "healthy", "group_0", "make_group_0", "add_group_0",
     "add_group_1", "add_group_2", "add_group_3", "add_group_4", "add_group_5", "add_group_6", "add_group_7",
     "add_group_8", "add_group_9", "last_place", "next_place", "clock", "players", "settings", "manual", "report", "debug_build",
     "build_basic", "build_metal", "build_food", "build_others", "build_military", "population", "professions",
     "specialists", "find", "stock", "shares", "transport", "players_back", "players_next", "skip_minute",
-    "build_like", "copy_house", "paste_house", "take_back", "give_again", "build_again", "best", "lowest", "patrolling",
+    "build_like", "copy_house", "paste_house", "take_back", "give_again", "build_again", "ask_crush", "best", "lowest", "patrolling",
     "idle", "next_site", "previous_site", "all_sites", "only_land", "next_same", "previous_same", "priority",
     "priority_kind", "no_priority", "fill_tower", "empty_tower", "unload", "clear_chat", "copy_way", "paste_way",
     "hurt", "level_1", "level_2", "level_3", "swords", "bows", "specials", "next_needy",

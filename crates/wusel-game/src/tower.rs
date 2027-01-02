@@ -1149,6 +1149,14 @@ impl Game {
             && self.finished_tower(id).is_some_and(|(_, owner)| self.occupied_towers(owner) == 1)
     }
 
+    /// Whether a player has no tower with soldiers left when all of these buildings of theirs are pulled down
+    /// together. (Those with enemies about stay.)
+    pub fn last_towers(&self, ids: &[Id]) -> bool {
+        let goes = |id: &&Id| self.mil.towers.get(*id).is_some_and(|t| t.occupied) && !self.besieged(**id);
+        let owners: Vec<u8> = ids.iter().filter(goes).filter_map(|id| Some(self.finished_tower(*id)?.1)).collect();
+        owners.first().is_some_and(|owner| owners.len() >= self.occupied_towers(*owner))
+    }
+
     fn finished_tower(&self, id: Id) -> Option<(Pos, u8)> {
         let e = self.entities.get(id).filter(|e| e.alive)?;
         self.entities.building(id).filter(|b| bt::is_tower(b.btype) && b.site.is_none())?;

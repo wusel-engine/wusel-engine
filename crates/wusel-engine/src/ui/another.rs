@@ -40,7 +40,7 @@ impl Ui {
         self.close_context();
         self.leave_modes();
         self.unchoose();
-        self.question = None;
+        (self.question, self.anew) = (None, false);
         self.script.messages.clear();
         self.script.unread = None;
     }

@@ -325,6 +325,7 @@ action-match-s4-paste-house = Paste building settings
 action-match-s4-take-back = Take back the last order
 action-match-s4-give-again = Give the order again
 action-match-s4-build-again = Tear down and build again
+action-match-s4-ask-crush = Demolish confirmation on/off
 action-match-s4-next-site = Next building site
 action-match-s4-previous-site = Previous building site
 action-match-s4-all-sites = All building sites

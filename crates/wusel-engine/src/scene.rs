@@ -1170,8 +1170,8 @@ impl Parts {
         let ui_pipe = SpritePipeline::new(&gpu.device, format, atlas);
         let ui = crate::ui::Ui::new(&data, game.tribe_of(player), game.rules().names())?;
         let mil = crate::mil_view::MilView::new(game, player);
-        let land = LandscapeMesh::new(&gpu.device, landscape_of(&game.world, mil.fog.as_ref()));
         let land_pipe = LandscapePipeline::new(&gpu.device, &gpu.queue, format, &tex, texture_set);
+        let land = LandscapeMesh::new(&gpu.device, landscape_of(&game.world, mil.fog.as_ref()), land_pipe.soft());
         let damage = damage::Damage::load(&data);
         Ok(Self { player, data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets: Sets::new(&gfx_dir), damage, guests: None })
     }
@@ -1652,6 +1652,9 @@ impl Scene {
         }
         for c in self.ui.take_commands() {
             self.house_command(c);
+        }
+        if self.ui.take_anew() {
+            self.tear_down_anew();
         }
         self.follow_houses();
         self.follow_orders();
@@ -2256,6 +2259,7 @@ impl Scene {
         let key = world.ground_version.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ fog_version;
         let due = forced || self.land_refreshed.elapsed() > std::time::Duration::from_millis(100);
         let fog = self.mil.fog.as_ref();
+        self.land.soften(self.land_pipe.soft());
         // (whoever comes from far away sees the land as from there until its triangles are ready)
         let far = self.camera.zoom * self.enlarged < crate::far_ground::BELOW && !self.never_far && self.land_pipe.can_paint(&gpu.device, &self.land);
         let needs = match (far, self.ground_from_afar) {

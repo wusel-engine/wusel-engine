@@ -101,6 +101,7 @@ pub(super) struct CtxInfo {
     pub accept: u64,
     /// A tower with enemies about: it cannot be pulled down.
     pub besieged: bool,
+    /// With it, and with those chosen together with it, go the last towers.
     pub last_tower: bool,
 }
 
@@ -1066,7 +1067,7 @@ impl Ui {
             sidebar,
             accept: b.accept,
             besieged: g.besieged(id),
-            last_tower: g.last_tower(id),
+            last_tower: g.last_towers(&[&[id][..], &self.others[..]].concat()),
         };
         if self.asks_about(id) {
             self.snap.ctx.container = super::crush::PAGE;

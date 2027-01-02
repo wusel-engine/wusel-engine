@@ -371,6 +371,8 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 0],
     ),
+    // whether grounds end where the game's pictures do, or go over into each other
+    personal("ground_edges", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("wusel", "opt-ground-edges-wusel")]), [0, 0, 1]),
     // what the player has handed over: other ground for II, winter for III
     local("graphics_packs", C::Display, &[S2, S3], Kind::Switch, [0, 1, 1]),
     // (each game has its own, see `APART`)
@@ -668,8 +670,8 @@ pub const OPTIONS: &[Opt] = &[
     local("large_map", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("live_map", C::Interface, &[S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("menu_names", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
-    // the original asks about every building, Wusel only about the last tower
-    local("ask_crush", C::Interface, &[S4], ASK_CRUSH, [0, 0, 2]),
+    // one wrong click would be enough otherwise
+    local("ask_crush", C::Interface, &[S4], ASK_CRUSH, [0, 0, 0]),
     local("more_keys", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("order_ring", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("order_routes", C::Interface, &[S3, S4], Kind::Switch, [0, 0, 0]),
@@ -1276,7 +1278,7 @@ pub const GROUPS: &[Group] = &[
     of("s1", &[("", &["panel_size", "relation_colours", "view_3d", "view_3d_detail", "view_3d_days"])]),
     of("s2", &[("", &["panel_size", "graphics_packs", "relation_colours", "cd_music", "view_3d", "view_3d_detail", "view_3d_days"])]),
     of("s3", &[("", &["panel_size", "graphics_packs", "relation_colours", "view_3d", "view_3d_detail", "view_3d_days"])]),
-    of("s4", &[("", &["overview", "panel_size", "ground_set", "hd_graphics", "relation_colours", "view_3d", "view_3d_detail", "view_3d_days"])]),
+    of("s4", &[("", &["overview", "panel_size", "ask_crush", "ground_set", "hd_graphics", "relation_colours", "view_3d", "view_3d_detail", "view_3d_days"])]),
     of("widelands", &[("", &["panel_size", "smooth_pixels", "relation_colours"])]),
     Group {
         name: MATCH,

@@ -746,7 +746,8 @@ impl<'a> Blocks<'a> {
             }
             n
         }
-        let mut all = skin::people(t).height(Len::Fit);
+        // (with all of its rows: what is around it moves where there is no room for them)
+        let mut all = skin::people(t).height(Len::Fit).most(0.0, 10_000.0);
         for row in &mut all.kids {
             row.kids = std::mem::take(&mut row.kids).into_iter().map(field).collect();
         }

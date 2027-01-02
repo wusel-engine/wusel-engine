@@ -1,4 +1,4 @@
-struct Globals { view: mat4x4<f32>, smoothed: vec4<f32> };
+struct Globals { view: mat4x4<f32>, smoothed: vec4<f32>, waters: array<vec4<f32>, 16> };
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var pages: texture_2d_array<f32>;
 @group(0) @binding(2) var samp: sampler;
@@ -161,4 +161,113 @@ fn fs_edges(i: EdgeOut) -> @location(0) vec4<f32> {
     if next.y > NOTHING { s += next.y * read(i.beside01.zw, i.beside_page.y, b01x.zw, b01y.zw, i.smoothed); }
     if next.z > NOTHING { s += next.z * read(i.beside2own0.xy, i.beside_page.z, box.xy, boy.xy, i.smoothed); }
     return vec4<f32>(lit(s, i.diffuse, i.spec).rgb, i.seen);
+}
+
+// The soft ground, see landscape/soft.rs
+
+/// How uneven the line is in which a ground ends, in shares of it, and over how much of them it goes into the next.
+const LINE = 0.62;
+const OVER = 0.14;
+
+struct SoftOut {
+    @builtin(position) pos: vec4<f32>,
+    /// The place on the map, how much there is of the game's own pictures, and of grass or sand.
+    @location(0) at: vec4<f32>,
+    @location(1) diffuse: vec3<f32>,
+    @location(2) spec: vec3<f32>,
+    /// The shares of the lands, in the end that of the water.
+    @location(3) shares0: vec4<f32>,
+    @location(4) shares1: vec3<f32>,
+    /// What the depth of the water adds to the picture of the sea, and how much of that there is, in its share; then
+    /// the same of dark water.
+    @location(5) water: vec4<f32>,
+    @location(6) night: vec4<f32>,
+    @location(7) @interpolate(flat) lands0: vec4<u32>,
+    @location(8) @interpolate(flat) lands1: vec2<u32>,
+    @location(9) @interpolate(flat) smoothed: f32,
+};
+
+@vertex
+fn vs_soft(@location(0) p: vec2<f32>, @location(1) point: vec2<u32>, @location(2) diffuse: vec4<f32>, @location(3) spec: vec4<f32>,
+           @location(4) lands0: vec4<u32>, @location(5) lands1: vec2<u32>, @location(6) marks: vec4<f32>,
+           @location(7) shares0: vec4<f32>, @location(8) shares1: vec4<f32>) -> SoftOut {
+    // (36 for each step)
+    let depth = clamp(marks.x * 255.0 / 36.0, 0.0, 7.0);
+    let level = min(u32(depth), 6u);
+    let part = depth - f32(level);
+    let water = mix(g.waters[level], g.waters[level + 1u], part);
+    let night = mix(g.waters[level + 8u], g.waters[level + 9u], part);
+    var o: SoftOut;
+    o.pos = g.view * vec4<f32>(p, 0.0, 1.0);
+    o.at = vec4<f32>(f32(point.x) - f32(point.y) * 0.5, f32(point.y), marks.y, marks.z);
+    o.diffuse = diffuse.rgb;
+    o.spec = spec.rgb;
+    o.shares0 = shares0;
+    o.shares1 = shares1.xyz;
+    o.water = water * shares1.z * (1.0 - shares1.w);
+    o.night = night * shares1.z * shares1.w;
+    o.lands0 = lands0;
+    o.lands1 = lands1;
+    o.smoothed = g.smoothed.x;
+    return o;
+}
+
+/// How strong a ground is at a place: its share, and around where it meets others more or less of it. `line`: the
+/// number of its own uneven line, the same in every triangle.
+fn strength(share: f32, line: u32, at: vec2<f32>) -> f32 {
+    if share <= 0.0 { return -9.0; }
+    let meets = min(share * 6.0, 1.0) * clamp((1.0 - share) * 6.0, 0.0, 1.0);
+    if meets <= 0.0 { return share; }
+    // (water a little smaller, mud and swamp a little larger: as large as in the game's pictures. 10 more: dark ones)
+    var more = 0.0;
+    if line == 0u { more = -0.16; }
+    if line == 14u || line == 24u { more = 0.10; }
+    if line == 16u || line == 26u { more = 0.14; }
+    return share + (more + LINE * noise(at + f32(line + 1u) * vec2<f32>(1.37, 2.61)).x) * meets;
+}
+
+@fragment
+fn fs_soft(i: SoftOut) -> @location(0) vec4<f32> {
+    let at = i.at.xy;
+    let uv = vec2<f32>(at.x / 8.0 + 0.0625, at.y / 8.0);
+    let dx = dpdx(uv); let dy = dpdy(uv);
+
+    // At rivers and paths the game's pictures stay: on grass and sand the whole bank, elsewhere its stones, but not the
+    // grass around them.
+    var pictures = 0.0;
+    if i.at.z > 0.0 {
+        let green = smoothstep(0.35, 0.95, i.at.w);
+        let uneven_by = mix(0.22, 0.05, green) * min(i.at.z * 8.0, 1.0);
+        let rim = i.at.z + noise(at + vec2<f32>(3.3, 0.7)).x * uneven_by;
+        pictures = smoothstep(mix(0.30, 0.02, green), mix(0.50, 0.20, green), rim);
+    }
+    if pictures > 1.0 - NOTHING { discard; }
+
+    var shares = array<f32, 7>(i.shares0.x, i.shares0.y, i.shares0.z, i.shares0.w, i.shares1.x, i.shares1.y, i.shares1.z);
+    var lands = array<u32, 7>(i.lands0.x, i.lands0.y, i.lands0.z, i.lands0.w, i.lands1.x, i.lands1.y, 0u);
+    var strong = array<f32, 7>(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    var strongest = -9.0;
+    for (var n = 0u; n < 7u; n++) {
+        strong[n] = strength(shares[n], lands[n] >> 8u, at);
+        strongest = max(strongest, strong[n]);
+    }
+    var s = vec3<f32>(0.0);
+    var sum = 0.0;
+    for (var n = 0u; n < 7u; n++) {
+        let much = max(strong[n] - strongest + OVER, 0.0) * clamp(shares[n] * 20.0, 0.0, 1.0);
+        if much <= 0.0 { continue; }
+        var colour = vec3<f32>(0.0);
+        if n < 6u {
+            colour = read(uv, lands[n] & 255u, dx, dy, i.smoothed);
+        } else {
+            // (all depths are one water, so there is no line between them)
+            colour = i.water.rgb + i.night.rgb;
+            if i.water.a > 0.0 { colour += i.water.a * read(uv, 4u, dx, dy, i.smoothed); }
+            if i.night.a > 0.0 { colour += i.night.a * read(uv, 26u, dx, dy, i.smoothed); }
+            colour /= shares[n];
+        }
+        s += much * colour;
+        sum += much;
+    }
+    return vec4<f32>(lit(s / max(sum, 0.00001), i.diffuse, i.spec).rgb, 1.0 - pictures);
 }

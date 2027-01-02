@@ -325,6 +325,7 @@ action-match-s4-paste-house = Gebäudeeinstellung einfügen
 action-match-s4-take-back = Befehl zurücknehmen
 action-match-s4-give-again = Befehl wieder geben
 action-match-s4-build-again = Abreißen und neu bauen
+action-match-s4-ask-crush = Zerstör-Bestätigung an/aus
 action-match-s4-next-site = Nächste Baustelle
 action-match-s4-previous-site = Vorige Baustelle
 action-match-s4-all-sites = Alle Baustellen

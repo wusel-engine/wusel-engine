@@ -780,6 +780,10 @@ impl Scene {
                 Some(Own::TakeBack) => return done(self.turn_orders(false)),
                 Some(Own::GiveAgain) => return done(self.turn_orders(true)),
                 Some(Own::BuildAgain) => return done(self.build_again()),
+                Some(Own::AskCrush) => match crate::ui::turn_asking() {
+                    Some(text) => self.ui.push_state(text),
+                    None => return Pressed::Nothing,
+                },
                 Some(Own::Site { back }) => return done(self.next_site(back)),
                 Some(Own::AllSites) => return done(self.choose_sites()),
                 Some(Own::OnlyLand) => self.only_land = !self.only_land,

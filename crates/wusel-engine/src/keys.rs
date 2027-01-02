@@ -73,6 +73,8 @@ pub enum Own {
     GiveAgain,
     /// A house is torn down and built once more.
     BuildAgain,
+    /// Whether the panel always asks before it pulls a building down.
+    AskCrush,
     /// The next building site, or the one before.
     Site { back: bool },
     /// All own building sites are chosen together.
@@ -140,7 +142,7 @@ pub enum Step {
     Nothing,
 }
 
-const OWN: [(Own, &str, &str, Use); 103] = [
+const OWN: [(Own, &str, &str, Use); 104] = [
     (Own::Alike, "s4_alike", "Select all like this nearby", Use::Hold),
     (Own::AllAlike, "s4_all_alike", "The same, further away", Use::Hold),
     (Own::Straight, "s4_straight", "Go there without fighting", Use::Press),
@@ -180,6 +182,7 @@ const OWN: [(Own, &str, &str, Use); 103] = [
     (Own::TakeBack, "s4_take_back", "Take back the last order", Use::Press),
     (Own::GiveAgain, "s4_give_again", "Give the order again", Use::Press),
     (Own::BuildAgain, "s4_build_again", "Tear down and build again", Use::Press),
+    (Own::AskCrush, "s4_ask_crush", "Demolish confirmation on/off", Use::Press),
     (Own::Site { back: false }, "s4_next_site", "Next building site", Use::Press),
     (Own::Site { back: true }, "s4_previous_site", "Previous building site", Use::Press),
     (Own::AllSites, "s4_all_sites", "All building sites", Use::Press),
@@ -353,6 +356,7 @@ const TABLE: &[Line] = {
         (O(Own::TakeBack), "", "Ctrl+'z'", "", ""),
         (O(Own::GiveAgain), "", "Ctrl+'y', Ctrl+Shift+'z'", "", ""),
         (O(Own::BuildAgain), "", "Ctrl+Delete", "", ""),
+        (O(Own::AskCrush), "", "Shift+Delete", "", ""),
         (O(Own::Site { back: false }), "", "", "", ""),
         (O(Own::Site { back: true }), "", "", "", ""),
         (O(Own::AllSites), "", "", "", ""),
@@ -1057,6 +1061,15 @@ mod tests {
                 let n = |k: &Keys| k.bindings.chords(Context::Match, a).len();
                 assert!(n(&now) > 0 || n(&before) == 0, "{a:?} {rules:?}");
             }
+        }
+    }
+
+    /// What goes, is built anew, and whether it is asked first: one key, held with others.
+    #[test]
+    fn a_building_goes() {
+        let k = keys(Rules { more: true, back: true, ..Rules::default() });
+        for (mods, action) in [(NONE, Action::Demolish), (CTRL, k.action(Own::BuildAgain)), (SHIFT, k.action(Own::AskCrush))] {
+            assert_eq!(k.pressed(&[Input::Key(Key::Delete)], mods, false), [action], "{mods:?}");
         }
     }
 
