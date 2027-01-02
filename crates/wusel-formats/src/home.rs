@@ -253,6 +253,20 @@ pub fn usual_copies() -> PathBuf {
     large(usual()).join("games")
 }
 
+/// In [`folder`], or where [`large`] puts it.
+const CACHE: &str = "cache";
+
+/// What is made again by itself, all of it in one folder: whoever deletes it loses nothing. (Up to 0.5 there were three of them,
+/// all in [`folder`].)
+pub fn cache() -> PathBuf {
+    large(folder()).join(CACHE)
+}
+
+/// The same for a program without a place of its own, whatever [`folder`] is now.
+pub fn usual_cache() -> PathBuf {
+    large(usual()).join(CACHE)
+}
+
 /// Windows may carry the usual folder from one computer to the next: that is nothing for
 /// gigabytes.
 fn large(all: PathBuf) -> PathBuf {

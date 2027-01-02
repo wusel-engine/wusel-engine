@@ -19,8 +19,11 @@ pub const OLD: &str = "wusel-engine-old-";
 const BEFORE: &str = "before-reset-";
 /// Our own folder for the data has one of these names.
 const DATA: [&str; 2] = ["wusel-engine", home::PORTABLE];
-/// Made again by itself. (What is unpacked of the games, too: the next start does that.)
+/// Made again by itself. (What is unpacked of the games, too: the next start does that.) Up to 0.5 there were three such folders
+/// among our data; now there is one, [`home::cache`], and `home/tree.rs` moves the others into it.
 pub const CACHES: [&str; 3] = ["cache", "lib-cache", "map-copies"];
+/// In the cache: what the editor of maps has saved by itself. Whoever has not saved a map yet has it only here.
+pub const MAP_COPIES: &str = "map-copies";
 
 /// The folders to begin with.
 #[derive(Clone, Debug, Default)]
@@ -32,6 +35,7 @@ pub struct Places {
     pub player: PathBuf,
     /// Where the system keeps such data, whether we use it or not.
     pub usual: PathBuf,
+    pub cache: PathBuf,
     pub copies: Vec<PathBuf>,
     /// Only if somebody has asked for it.
     pub downloads: Option<PathBuf>,
@@ -53,6 +57,7 @@ impl Places {
             data: paths::user_dir(),
             player: platform::get().save_dir(),
             usual: home::usual(),
+            cache: home::cache(),
             copies,
             downloads: downloads.then(crate::home::sources::downloads).flatten(),
             installed: wusel_setup::installed(),
@@ -153,9 +158,9 @@ impl Places {
         for file in self.downloads.iter().flat_map(|d| files_in(d)).filter(|f| is_package(&name(f)) && running.as_ref() != Some(f)) {
             add("file", &file, name(&file), std::fs::metadata(&file).map_or(0, |m| m.len()), false);
         }
-        let caches: u64 = CACHES.iter().map(|c| size(&self.data.join(c))).sum();
-        if caches > 0 {
-            add("caches", &self.data, String::new(), caches, false);
+        let bytes: u64 = cached(&self.cache).iter().map(|p| if p.is_dir() { size(p) } else { std::fs::metadata(p).map_or(0, |m| m.len()) }).sum();
+        if bytes > 0 {
+            add("caches", &self.cache, String::new(), bytes, false);
         }
         all
     }
@@ -185,6 +190,22 @@ impl Places {
         }
         Ok(())
     }
+}
+
+/// What is in the cache and can go.
+fn cached(cache: &Path) -> Vec<PathBuf> {
+    all_in(cache).filter(|p| !p.ends_with(MAP_COPIES)).collect()
+}
+
+/// Deletes the cache. (Not through links, should somebody have put one there.)
+pub fn clear_cache(cache: &Path) {
+    for path in cached(cache) {
+        let done = if path.is_dir() && !path.is_symlink() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+        if let Err(e) = done {
+            log::debug!("{}: {e}", path.display());
+        }
+    }
+    _ = std::fs::remove_dir(cache);
 }
 
 /// `WARPZONE_HOME`, or the usual place.
@@ -324,6 +345,7 @@ mod tests {
             usual: top.join("share/wusel-engine"),
             copies: vec![top.join("apps/Wusel Engine/games")],
             launcher: top.join("share/warpzone"),
+            cache: data.join("cache"),
             data,
             ..Places::default()
         };
@@ -331,7 +353,7 @@ mod tests {
         let spare = [
             "release:/apps/Wusel Engine/portable/releases/0.5.3", "release:/apps/Wusel Engine/portable/releases/0.5.4",
             "aside:/share/wusel-engine-old-2026-12-25 !", "aside:/apps/Wusel Engine/wusel-engine-old-2026-12-26 !", "aside:/apps/Wusel Engine/portable/before-reset-2026-12-20 !",
-            "data:/share/wusel-engine !", "old:/apps/wusel-engine-0.5.1", "caches:/apps/Wusel Engine/portable",
+            "data:/share/wusel-engine !", "old:/apps/wusel-engine-0.5.1", "caches:/apps/Wusel Engine/portable/cache",
         ];
         assert_eq!(ids(&top, &at.spare()), spare);
         assert!(at.spare().iter().all(|l| !l.on && l.bytes > 0));
@@ -345,7 +367,7 @@ mod tests {
         let left: Vec<String> = ids(&top, &at.spare());
         assert_eq!(left, [
             "aside:/share/wusel-engine-old-2026-12-25 !", "aside:/apps/Wusel Engine/wusel-engine-old-2026-12-26 !", "aside:/apps/Wusel Engine/portable/before-reset-2026-12-20 !",
-            "data:/load/wusel-engine-0.5.2/portable !", "caches:/apps/Wusel Engine/portable",
+            "data:/load/wusel-engine-0.5.2/portable !", "caches:/apps/Wusel Engine/portable/cache",
         ]);
         for stays in ["load/wusel-engine-0.5.2/my map.map", "load/wusel-engine-0.5.2/portable/saves/e.s4save", "load/letter.zip", "share/wusel-engine/games/The Settlers II/x", "apps/Wusel Engine/portable/releases/0.5.3/home/saves/b.s4save", "apps/other/readme.txt"] {
             assert!(top.join(stays).is_file(), "{stays}");

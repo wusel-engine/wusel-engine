@@ -17,7 +17,6 @@
 //! Our own copies of the games go by both lists, too: a file that somebody had changed before it was copied is exchanged as
 //! soon as the game has the right one (`home/own.rs`).
 
-use crate::paths;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -186,7 +185,7 @@ fn state(game: GameId, root: &Path, history: bool) -> String {
 /// `None`: the game is not there, or nothing is known of its edition.
 pub fn look_at(game: GameId, root: &Path) -> Option<Odd> {
     let name = if game == GameId::S4 { "genuine.json".into() } else { format!("genuine-{}.json", tag(game)) };
-    look_with(game, root, &paths::user_dir().join("cache").join(name))
+    look_with(game, root, &wusel_formats::home::cache().join(name))
 }
 
 fn look_with(game: GameId, root: &Path, kept: &Path) -> Option<Odd> {

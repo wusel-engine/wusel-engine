@@ -149,7 +149,7 @@ fn turn(root: &Path) -> std::sync::Arc<std::sync::Mutex<()>> {
 
 /// Where unpacked archives lie: never in the folder of the game.
 fn cache_base() -> PathBuf {
-    crate::home::folder().join("lib-cache")
+    crate::home::cache().join("archives")
 }
 
 /// The Gold Edition keeps Config, GameData, Menu, Script, Txt and part of Gfx
