@@ -149,8 +149,9 @@ mod tests {
         assert!(s.apply(0, wish(Some(egyptians), Some(trojans))));
         assert_eq!((s.place(1).unwrap().looks_like(), s.games().contains(&GameId::S3)), (Some(trojans), true));
         assert!(s.apply(0, wish(Some(egyptians), None)));
-        // by chance: some tribe that can look like that, of the map's game if there is one
-        for (guise, game) in [(egyptians, GameId::S4), (trojans, GameId::S3)] {
+        // by chance: one of the map's game that can look like that. Trojans' pictures only go with a tribe of Settlers III, which
+        // chance never gives: they go
+        for (guise, kept) in [(egyptians, Some(egyptians)), (trojans, None)] {
             assert!(s.apply(0, wish(None, Some(guise))));
             let choices = s.tribes(1);
             for seed in 0..20 {
@@ -158,7 +159,7 @@ mod tests {
                 drawn.draw_tribes(&choices, seed);
                 let p = drawn.place(1).unwrap();
                 let tribe = p.tribe.unwrap();
-                assert!(tribe.game == game && tribe.can_look_like(guise) && p.guise == Some(guise));
+                assert!(drawn.by_chance(tribe) && tribe.game == GameId::S4 && p.guise == kept, "{tribe:?} {:?}", p.guise);
             }
         }
         assert!(s.apply(0, Wish::Tribe { local: 0, tribe: Some(romans) }));

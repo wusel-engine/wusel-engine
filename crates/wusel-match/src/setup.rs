@@ -1713,7 +1713,9 @@ impl Setup {
                 let mut z = random;
                 z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
                 z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-                p.tribe = Some(choices[((z ^ (z >> 31)) % choices.len() as u64) as usize]);
+                let tribe = choices[((z ^ (z >> 31)) % choices.len() as u64) as usize];
+                // (pictures that only a tribe has that chance does not give go)
+                (p.tribe, p.guise) = (Some(tribe), p.guise.filter(|g| tribe.can_look_like(*g)));
                 // (where each team has every tribe somebody may have had this one)
                 self.spread_tribes(Some(n));
             }
@@ -1778,7 +1780,7 @@ impl Setup {
                 let mut tribes = s.tribes(i as u8 + 1);
                 // (one that chance could give them, too, if there is any)
                 tribes.sort_by_key(|t| !s.by_chance(*t));
-                let usual = s.places[i].guise.and_then(|g| tribes.iter().copied().find(|t| t.usual_variant(g.game) == Some(g)));
+                let usual = s.places[i].guise.and_then(|g| tribes.iter().copied().find(|t| t.usual_variant(g.game) == Some(g) && s.by_chance(*t)));
                 s.places[i].tribe = usual.or_else(|| tribes.first().copied());
             }
         }
