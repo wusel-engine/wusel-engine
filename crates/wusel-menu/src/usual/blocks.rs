@@ -460,6 +460,8 @@ impl<'a> Blocks<'a> {
             }
         }
         let mut others: Vec<(f32, Node)> = Vec::new();
+        // (what the fields with a long name would like to have more, and which they are)
+        let mut long: Vec<(usize, f32)> = Vec::new();
         const SLOTS: [&str; 12] = ["tabs", "game", "packs", "group", "kind", "folders", "device", "filter", "search", "code", "join", "host"];
         let button = |i: &Item| (front::wide(&i.name, Role::Label, self.theme) + 70.0 + BESIDE_IT, self.button(i));
         for p in parts.take_if(|p| SLOTS.contains(&p.slot)) {
@@ -468,7 +470,11 @@ impl<'a> Blocks<'a> {
                 continue;
             }
             let n = match &p.body {
-                Body::Pick(k) => self.drop(k).width(Len::Units(250.0)),
+                Body::Pick(k) => {
+                    let name = k.names.get(k.at).map_or(0.0, |n| front::wide(n, Role::Label, self.theme));
+                    long.extend((name + 64.0 > 250.0).then_some((others.len(), (name + 64.0 - 250.0).min(90.0))));
+                    self.drop(k).width(Len::Units(250.0))
+                }
                 Body::Search { id, text, hint } => self.search(text, hint, *id).least(240.0, 0.0).wide(),
                 b => opens(p.slot, b).least(250.0, self.high),
             };
@@ -478,6 +484,15 @@ impl<'a> Blocks<'a> {
         for p in parts.take_if(|p| p.slot == "more" && count(&p.body) < 3 && !others.is_empty()) {
             if let Body::Items(l) = &p.body {
                 others.extend(l.items.iter().map(button));
+            }
+        }
+        // (they get it where that needs no line more)
+        let sum = |all: &[(f32, Node)]| all.iter().map(|n| n.0).sum::<f32>();
+        let (own, all, more) = (sum(&others), sum(&others) + sum(&first), long.iter().map(|n| n.1).sum::<f32>());
+        if (if all <= self.room.w { all } else { own }) + more <= self.room.w {
+            for (at, w) in long {
+                let n = &mut others[at];
+                *n = (n.0 + w, n.1.clone().width(Len::Units(250.0 + w)));
             }
         }
         if !first.is_empty() && !others.is_empty() && first.iter().chain(&others).map(|n| n.0).sum::<f32>() <= self.room.w {
