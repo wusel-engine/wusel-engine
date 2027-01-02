@@ -113,6 +113,7 @@ fn shared_or_personal() {
         "healed_leave",
         "houses_heal",
         "united_scripts",
+        "archers_alike",
         "first_fog",
         "more_tribes",
         "handicap",

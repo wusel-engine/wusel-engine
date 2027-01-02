@@ -765,8 +765,7 @@ impl Game {
         } else {
             direction_of(tp.x - pos.x, tp.y - pos.y)
         };
-        let (part, f) = self.part_frames(tribe, fight_part(stype, heal), dir);
-        let f = self.numbers().attack_ticks(stype, f);
+        let (part, f) = self.attack_frames(tribe, stype, fight_part(stype, heal), dir);
         let s = self.entities.settler_mut(id).unwrap();
         s.anim = part;
         s.anim_start = tick;

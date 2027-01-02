@@ -574,6 +574,9 @@ pub struct Tweaks {
     pub script_decides: bool,
     /// Map scripts have the words of the Settlers United plugin, too (`script_api::su`).
     pub united_scripts: bool,
+    /// Archers of all tribes shoot equally fast. (In the original a shot lasts as long as the
+    /// pictures of it, and some tribes have one more or less.)
+    pub archers_alike: bool,
     /// What the players have agreed on (`agreed.rs`).
     pub agreed: crate::agreed::Agreed,
 }

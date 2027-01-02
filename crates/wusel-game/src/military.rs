@@ -245,6 +245,10 @@ pub fn props(c: Class) -> ClassProps {
     }
 }
 
+/// Frames of a shot with the bow where all tribes shoot equally fast: as many as most archers have
+/// pictures of it (the Mayas have 21, the Dark Tribe 19).
+const SHOT: u32 = 20;
+
 /// Fight animation job part name of a unit type.
 pub fn fight_part(stype: u16, heal: bool) -> &'static str {
     match crate::folk::moves_like(stype) {
@@ -1511,6 +1515,15 @@ impl Game {
     }
 
     // ---------------------------------------------------------- helpers
+
+    /// What a soldier does who strikes, shoots or heals toward `dir`: the part of his animation, and
+    /// how many ticks it takes.
+    pub fn attack_frames(&self, tribe: u8, stype: u16, part: &str, dir: u8) -> (u16, u32) {
+        let (p, frames) = self.part_frames(tribe, part, dir);
+        let shoots = (32..=34).contains(&crate::folk::moves_like(stype)) && part.ends_with("_SHOOT");
+        let frames = if self.tweaks.archers_alike && shoots { SHOT } else { frames };
+        (p, self.numbers().attack_ticks(stype, frames))
+    }
 
     /// Frame count of a unit's animation part toward direction `dir`.
     pub fn part_frames(&self, tribe: u8, part: &str, dir: u8) -> (u16, u32) {
