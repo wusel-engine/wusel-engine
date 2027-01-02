@@ -341,12 +341,12 @@ impl<'a> Blocks<'a> {
     }
 
     /// The column at the right: the map, its name, what there is to say, and the buttons at its lower end.
-    fn beside(&self, parts: &mut Parts, pictured: bool) -> Node {
+    fn beside(&self, parts: &mut Parts, pictured: bool, covered: bool) -> Node {
         let mut kids = Vec::new();
         let mut words = vec![space()];
         if let Some(Body::Story { title, text, pic }) = parts.take("story").map(|p| &p.body) {
             if pictured {
-                kids.push(self.land(*pic, pic.is_none()));
+                kids.push(self.land(*pic, covered && pic.is_none()));
             }
             words = self.words(title, text);
         }
@@ -373,7 +373,7 @@ impl<'a> Blocks<'a> {
                 _ => space(),
             },
         };
-        let right = self.beside(parts, list.is_some());
+        let right = self.beside(parts, list.is_some(), false);
         let rest = self.rest(parts);
         out.push(self.two(column([left].into_iter().chain(rest).collect()).gap(12.0), right));
         out
@@ -393,7 +393,11 @@ impl<'a> Blocks<'a> {
             Body::Options(all) => self.fields(all, if self.left > 1100.0 { 3 } else { 2 }, self.left - BAR),
             b => skin::part(b, self.room),
         };
-        let right = self.beside(parts, true);
+        // (whoever wants to be surprised by the map sees none; one that is being made needs a moment)
+        let preview = |e: &Entry| e.id == id("key-preview") && matches!(e.value, Value::Switch(false));
+        let covered = matches!(&main.body, Body::Options(all) if all.iter().any(preview));
+        // (an empty map looks like any other)
+        let right = self.beside(parts, self.page.id != id("new-map") && &*self.page.kind != "new-map", covered);
         let left = column([scroll(self.page.id.at(2), left)].into_iter().chain(self.rest(parts)).collect());
         out.push(self.two(left.gap(12.0), right));
         out

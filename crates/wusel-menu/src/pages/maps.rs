@@ -79,22 +79,32 @@ impl Menu {
     fn map_kind(&self) -> (usize, usize) {
         let m = &self.at.maps;
         match self.world.only {
-            Some(GameId::S4) => (FOLDERS[self.folder()].0, m.of_four[WHOSE]),
+            Some(_) if self.one_page() => (FOLDERS[self.folder()].0, m.of_four[WHOSE]),
             Some(_) => FOLDERS[self.folder()],
             None => (m.filter[2], m.filter[3]),
         }
     }
 
-    /// The folders of the game are tabs above the maps, with its random maps among them: where all is as it was, and in
-    /// Settlers IV, whose first page leads to one page for all maps.
+    /// The folders of the game are tabs above the maps, with its random maps among them: where all is as it was, and where
+    /// there is one page for all maps ([`Menu::one_page`]).
     pub(crate) fn has_folders(&self) -> bool {
-        self.world.only.is_some_and(|g| g == GameId::S4 || !self.tidy())
+        self.one_page() || self.world.only.is_some() && !self.tidy()
     }
 
     /// Settlers IV has a page of its own for them: single player and multiplayer beside each other, and whose they are is
     /// chosen above the list ([`OF_FOUR`]).
     pub(crate) fn is_page_of_four(&self) -> bool {
         self.world.only == Some(GameId::S4)
+    }
+
+    /// All maps of a game are on one page like that one: in Settlers IV, and in our own menus for every game.
+    pub(crate) fn one_page(&self) -> bool {
+        self.is_page_of_four() || self.is_ours()
+    }
+
+    /// The menu of one game, and it is our own for it.
+    pub(crate) fn is_ours(&self) -> bool {
+        self.world.only.is_some() && self.is_drawn()
     }
 
     /// Somebody else has made it, and it was loaded.
@@ -117,7 +127,7 @@ impl Menu {
     fn folders(&self) -> Vec<usize> {
         let maps: Vec<&MapEntry> = self.world.maps.iter().filter(|x| x.path().is_some() && self.lists(&self.at.maps.list, &x.source)).collect();
         // (nobody plays those of one player with others)
-        let four = self.is_page_of_four();
+        let four = self.one_page();
         let of = |n: usize| if four { (FOLDERS[n].0, 0) } else { FOLDERS[n] };
         let here = |n: &usize| !(four && *n == OWN) && maps.iter().any(|x| is_in(x, of(*n))) && !(*n == SINGLE && self.others() && self.has_folders());
         (SINGLE..=OWN).filter(here).collect()
@@ -127,7 +137,7 @@ impl Menu {
     fn folder(&self) -> usize {
         let f = &self.at.maps.filter;
         let all = self.folders();
-        let now = FOLDERS.iter().position(|x| x.0 == f[2] && (x.1 == f[3] || self.is_page_of_four())).filter(|n| all.contains(n));
+        let now = FOLDERS.iter().position(|x| x.0 == f[2] && (x.1 == f[3] || self.one_page())).filter(|n| all.contains(n));
         now.or(all.first().copied().filter(|_| self.has_folders())).unwrap_or(0)
     }
 
@@ -202,7 +212,7 @@ impl Menu {
     }
 
     fn set_folder(&mut self, n: usize) {
-        let four = self.is_page_of_four();
+        let four = self.one_page();
         let f = &mut self.at.maps.filter;
         if four {
             f[2] = FOLDERS[n].0;
@@ -214,13 +224,13 @@ impl Menu {
     /// By what the list is sorted, and whether it begins at the other end: the most players and the largest maps come first.
     fn map_order(&self) -> (usize, bool) {
         let n = self.at.maps.filter[SORT];
-        (n, (n != 0) != (self.at.maps.of_four[FALLS] != 0 && self.is_page_of_four()))
+        (n, (n != 0) != (self.at.maps.of_four[FALLS] != 0 && self.one_page()))
     }
 
     fn map_filter(&self) -> (Filter, SortBy) {
         let m = &self.at.maps;
         let [mut players, mut size, _, _, mut land, _] = m.filter;
-        if self.is_page_of_four() {
+        if self.one_page() {
             // (chosen on another page: nobody would see here why maps are missing)
             (players, size, land) = (0, 0, 0);
         }
@@ -247,7 +257,7 @@ impl Menu {
             // (random ones have their own page)
             let apart = self.random_apart();
             // (a source may be gone, or switched off, since it was chosen)
-            let origin = self.map_sources().into_iter().find(|s| s.id == m.origin && !self.is_page_of_four());
+            let origin = self.map_sources().into_iter().find(|s| s.id == m.origin && !self.one_page());
             let from = |x: &MapEntry| origin.is_none_or(|s| self.origin(x).is_some_and(|o| o.source == s.id));
             // a random map is only something to play on
             let random = |x: &MapEntry| match &x.what {
@@ -257,7 +267,7 @@ impl Menu {
             let shown = |x: &MapEntry| {
                 let whose = match own {
                     0 => true,
-                    n if self.is_page_of_four() => self.whose(x) == n,
+                    n if self.one_page() => self.whose(x) == n,
                     n => (n == 2) == x.own,
                 };
                 self.lists(&m.list, &x.source) && whose && from(x) && random(x)
@@ -270,7 +280,7 @@ impl Menu {
         // (as wide as their names in the widest letters of a look, and as "1024 × 1024")
         let wide = |s: &str| s.chars().map(|c| if c as u32 >= 0x2e80 { 32.0 } else { 20.0 }).sum::<f32>() + 6.0;
         let head = |(n, (key, least)): (usize, (&str, f32))| {
-            let name = if n == 0 && self.is_page_of_four() { self.t("maps-name") } else { self.t(&format!("filter-sort-{n}")) };
+            let name = if n == 0 && self.one_page() { self.t("maps-name") } else { self.t(&format!("filter-sort-{n}")) };
             Head { id: self.id(&format!("sort:{key}")), wide: wide(&name).max(least), name: name.into(), sorts: by == n, falls: by == n && falls }
         };
         items.titles = [("name", 0.0), ("players", 60.0), ("size", 190.0)].into_iter().enumerate().map(head).collect();
@@ -281,7 +291,7 @@ impl Menu {
         let players = self.tw("map-players", &[("n", &m.players.to_string())]);
         let size = if m.width > 0 { self.size(m.width, m.height) } else { String::new() };
         let mut cells: Vec<std::rc::Rc<str>> = vec![m.players.to_string().into(), size.as_str().into()];
-        if self.is_page_of_four() {
+        if self.one_page() {
             // (behind the columns, for a look that has signs for it: which choice of `map-from`)
             cells.push(self.whose(m).to_string().into());
         }
@@ -350,7 +360,7 @@ impl Menu {
             let names = all.iter().map(|n| self.folder_name(*n)).collect();
             p = p.with("kind", Body::Pick(self.pick("map-kind", "filter-kind", names, at)));
         }
-        p = match self.is_page_of_four() {
+        p = match self.one_page() {
             true => {
                 let names = (0..OF_FOUR[WHOSE].1).map(|n| self.t(&format!("maps-from-{n}"))).collect();
                 p.with("filter", Body::Pick(self.pick("map-from", "", names, m.of_four[WHOSE])))
@@ -367,11 +377,11 @@ impl Menu {
             None => p = p.with("story", self.empty("no-hits", "no-hits-text")).first("search"),
         }
         let told = seen.and_then(|x| x.path()).and_then(|p| self.at.maps.described.get(p));
-        if self.is_page_of_four() && told.is_some_and(|d| !d.text.is_empty() || !d.tips.is_empty()) {
+        if self.one_page() && told.is_some_and(|d| !d.text.is_empty() || !d.tips.is_empty()) {
             // (for a look that shows only its beginning: all of it in a window)
             p.aside.push(self.small("behind:story", "maps-text", None));
         }
-        if self.is_page_of_four() && seen.is_some_and(|x| x.path().is_some()) {
+        if self.one_page() && seen.is_some_and(|x| x.path().is_some()) {
             // (a press or the right button on the picture)
             p.aside.push(self.small("behind:land", "maps-large", None));
         }
@@ -395,7 +405,7 @@ impl Menu {
             }
         }
         // what can be loaded and what is found elsewhere
-        more.push(self.small("sources", if self.is_page_of_four() { "maps-load" } else { "library" }, None));
+        more.push(self.small("sources", if self.one_page() { "maps-load" } else { "library" }, None));
         p = p.with("more", self.small_items("map-more", more));
         p.hint(Action::Confirm, &self.t("hint-choose")).hint(Action::Search, &self.t("search"))
     }
@@ -443,7 +453,7 @@ impl Menu {
 
     fn map_story(&self, m: &MapEntry) -> Body {
         let described = m.path().and_then(|p| self.at.maps.described.get(p));
-        let mut lines = if self.is_page_of_four() { Vec::new() } else { vec![self.t(&format!("game-{}", m.source))] };
+        let mut lines = if self.one_page() { Vec::new() } else { vec![self.t(&format!("game-{}", m.source))] };
         let origin = self.origin(m);
         let people = origin.map(|o| o.people.join(", ")).filter(|p| !p.is_empty());
         if let Some(a) = m.author.as_ref().or(people.as_ref()) {
@@ -474,7 +484,7 @@ impl Menu {
             kind.push(self.t("map-own"));
         }
         // (there the tabs and the list say so already)
-        if !self.is_page_of_four() {
+        if !self.one_page() {
             lines.push(kind.join(" · "));
         }
         if let Some(n) = &m.needs {
@@ -522,11 +532,11 @@ impl Menu {
             return;
         }
         let now = self.at.maps.of_four[WHOSE];
-        if self.is_page_of_four() && now != 0 && now != whose {
+        if self.one_page() && now != 0 && now != whose {
             self.at.maps.of_four[WHOSE] = 0;
         }
         let of = if single { SINGLE } else { SEVERAL };
-        let folder = if self.is_page_of_four() || !self.folders().contains(&OWN) { of } else { OWN };
+        let folder = if self.one_page() || !self.folders().contains(&OWN) { of } else { OWN };
         self.set_folder(folder);
         let list = &mut self.at.maps.list;
         (list.text, list.chosen, list.seen) = (String::new(), name, String::new());
@@ -574,7 +584,7 @@ impl Menu {
             (What::Press, "sort:name" | "sort:players" | "sort:size") => {
                 let by = ["sort:name", "sort:players", "sort:size"].iter().position(|s| *s == name).unwrap_or(0);
                 // (once more: by name again)
-                let (four, m) = (self.is_page_of_four(), &mut self.at.maps);
+                let (four, m) = (self.one_page(), &mut self.at.maps);
                 (m.filter[SORT], m.of_four[FALLS]) = match m.filter[SORT] == by {
                     false => (by, 0),
                     // (there the other way round)

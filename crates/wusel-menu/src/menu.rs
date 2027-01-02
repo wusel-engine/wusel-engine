@@ -448,6 +448,7 @@ impl Menu {
             "files" => self.first_game(),
             "generator" | "symmetry" => self.start_generator(),
             "map-key" => self.start_key(),
+            "editor" => self.come_to_editor(),
             "chains" => self.ask_economy(),
             "book" => self.ask_houses(),
             "own-copies" => self.out(Out::Own(OwnStep::Look)),
@@ -505,6 +506,7 @@ impl Menu {
         match self.page() {
             "generator" | "symmetry" => self.start_generator(),
             "map-key" => self.start_key(),
+            "editor" => self.come_to_editor(),
             "start" => self.leave_test_match(),
             _ => {}
         }
@@ -721,6 +723,7 @@ impl Menu {
         let first = if p.first.is_none() { beginning(&p) } else { p.first };
         // (what has the same parts as the page of the first start looks like it, in every skin)
         let looks = match kind {
+            "editor" => self.editor_looks(),
             "setup" | "own-copies" | "edition" | "update" => "welcome",
             "places" | "cleanup" | "account" | "bought" => "first-day",
             // (a few lines to turn on and off)
