@@ -45,15 +45,27 @@ pub(super) fn is_water(t: Tile) -> bool {
     t.terrain < 8
 }
 
+/// Water somebody has seen: only that says how large a sea is.
+pub(super) fn is_known(t: Tile) -> bool {
+    matches!(under(t), Under::Water(_))
+}
+
+/// The cells around this one.
+fn beside(land: &Landscape, i: u32) -> impl Iterator<Item = usize> + use<> {
+    let (w, h) = (land.w as i32, land.h as i32);
+    let (x, y) = (i as i32 % w, i as i32 / w);
+    let all = [(x + 1, y), (x, y + 1), (x - 1, y), (x, y - 1), (x + 1, y + 1), (x - 1, y - 1)];
+    all.into_iter().filter(move |(x, y)| (0..w).contains(x) && (0..h).contains(y)).map(move |(x, y)| (y * w + x) as usize)
+}
+
 /// The rows and columns in whose triangles a point has a say, beginning and end.
 pub(super) fn reach(at: u32, size: u32) -> [u32; 2] {
     [at.saturating_sub(AROUND as u32 + 1), (at + AROUND as u32).min(size - 1)]
 }
 
-/// For each cell: it is water, and more than a lake.
+/// For each cell: it is known water, and more than a lake.
 pub(super) fn seas(land: &Landscape) -> Vec<bool> {
-    let (w, h) = (land.w as i32, land.h as i32);
-    let mut seas: Vec<bool> = land.tiles.iter().map(|t| is_water(*t)).collect();
+    let mut seas: Vec<bool> = land.tiles.iter().map(|t| is_known(*t)).collect();
     let mut seen = vec![false; seas.len()];
     let mut water = Vec::new();
     for first in 0..seas.len() {
@@ -66,10 +78,8 @@ pub(super) fn seas(land: &Landscape) -> Vec<bool> {
         let mut next = 0;
         while let Some(&i) = water.get(next) {
             next += 1;
-            let (x, y) = (i as i32 % w, i as i32 / w);
-            for (x, y) in [(x + 1, y), (x, y + 1), (x - 1, y), (x, y - 1), (x + 1, y + 1), (x - 1, y - 1)] {
-                let n = (y * w + x) as usize;
-                if (0..w).contains(&x) && (0..h).contains(&y) && seas[n] && !seen[n] {
+            for n in beside(land, i) {
+                if seas[n] && !seen[n] {
                     seen[n] = true;
                     water.push(n as u32);
                 }
@@ -80,6 +90,60 @@ pub(super) fn seas(land: &Landscape) -> Vec<bool> {
         }
     }
     seas
+}
+
+/// The same after water has come or gone in some chunks (their numbers), without looking at the whole map: nobody goes
+/// farther into a sea than it takes to know that it is one. Returns the cells that are others than before.
+pub(super) fn look_again(land: &Landscape, seas: &mut [bool], per_row: u32, chunks: &[u32]) -> Vec<u32> {
+    // (also those just outside: a lake there may have lost its way to the sea)
+    let cells = chunks.iter().flat_map(|c| {
+        let [(x0, x1), (y0, y1)] = [(c % per_row, land.w), (c / per_row, land.h)].map(|(c, size)| ((c * CHUNK).saturating_sub(1), ((c + 1) * CHUNK + 1).min(size)));
+        (y0..y1).flat_map(move |y| (x0..x1).map(move |x| y * land.w + x))
+    });
+    let known = |i: usize| is_known(land.tiles[i]);
+    let mut others = Vec::new();
+    for i in cells.clone().filter(|i| !known(*i as usize)) {
+        if std::mem::take(&mut seas[i as usize]) {
+            others.push(i);
+        }
+    }
+    // (from where a cell was reached, plus one)
+    let (mut seen, mut water) = (vec![0; seas.len()], Vec::new());
+    for first in cells {
+        if seen[first as usize] != 0 || !known(first as usize) {
+            continue;
+        }
+        let here = first + 1;
+        seen[first as usize] = here;
+        water.clear();
+        water.push(first);
+        let (mut next, mut is_sea) = (0, false);
+        while let Some(&i) = water.get(next).filter(|_| !is_sea) {
+            next += 1;
+            for n in beside(land, i).filter(|n| known(*n)) {
+                if seen[n] == 0 {
+                    seen[n] = here;
+                    water.push(n as u32);
+                }
+                // (somebody was here before and did not see all of it: a sea)
+                is_sea |= seen[n] != here;
+            }
+            is_sea |= water.len() >= LAKE;
+        }
+        // (what was a lake until now becomes a sea as a whole)
+        while let Some(i) = water.pop() {
+            if std::mem::replace(&mut seas[i as usize], is_sea) != is_sea {
+                others.push(i);
+            }
+            if is_sea {
+                for n in beside(land, i).filter(|n| known(*n) && !seas[*n]) {
+                    seen[n] = here;
+                    water.push(n as u32);
+                }
+            }
+        }
+    }
+    others
 }
 
 /// A corner of a triangle with water.
@@ -260,6 +324,10 @@ mod tests {
         let first = |all: &[Wave]| all.iter().map(|w| (w.at, *w)).collect::<std::collections::BTreeMap<_, _>>();
         assert_eq!(first(&water), first(&sand));
         assert!(all(&sea(48), 0, 0).iter().filter(|w| w.at[0] >= 30).all(|w| w.light == 0), "black");
+        // nor how large a sea is: of this one 600 cells are known
+        let mut small = sea(7);
+        small.tiles.iter_mut().enumerate().filter(|(i, _)| i % 60 >= 20).for_each(|(_, t)| t.flags = UNKNOWN);
+        assert!(!seas(&small).contains(&true));
     }
 
     /// Every point has the same in all triangles that meet there, also in those of the next chunk: there is no seam.
@@ -317,6 +385,41 @@ mod tests {
         let after = seas(&l);
         assert_eq!([&before, &after].map(|s| s[12 * 80 + 12]), [false, true]);
         assert_eq!(before.iter().zip(&after).filter(|(a, b)| a != b).count(), 25 * 30 + 2);
+    }
+
+    /// Whatever somebody paints or finds: looking only where water came or went says the same as looking at the whole map.
+    #[test]
+    fn looking_again_is_enough() {
+        let size = CHUNK * 3;
+        let mut l = land(size, size, |x, y| if (x / 40 + y / 50) % 2 == 0 { 7 } else { 48 });
+        let mut now = seas(&l);
+        let mut number = 1u32;
+        let mut any = |below: u32| {
+            number = number.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (number >> 8) % below
+        };
+        let (mut more, mut fewer) = (0, 0);
+        for round in 0..400 {
+            let (mut dirty, mut far) = ([Old::default(); 9], [false; 9]);
+            // (spots, and long ditches and dams of one cell)
+            for _ in 0..=any(3) {
+                let (x, y, long) = (any(size), any(size), 1 + any(90));
+                let (wide, high) = [(long, 1), (1, long), (1 + long / 4, 1 + long / 4)][any(3) as usize];
+                let (terrain, flags) = [(7, 0), (48, 0), (7, UNKNOWN), (2, 0)][any(4) as usize];
+                let cells = (y..(y + high).min(size)).flat_map(|y| (x..(x + wide).min(size)).map(move |x| (y * size + x) as usize));
+                take_changes(&mut l, 3, cells, &mut |_| Tile { terrain, flags, sub: 8, ..Tile::default() }, &mut dirty, &mut far);
+            }
+            let chunks: Vec<u32> = (0..9).filter(|c| dirty[*c as usize].water).collect();
+            let before = now.clone();
+            let mut others = look_again(&l, &mut now, 3, &chunks);
+            assert!(now == seas(&l), "round {round}");
+            others.sort();
+            let differ: Vec<u32> = (0..size * size).filter(|i| before[*i as usize] != now[*i as usize]).collect();
+            assert!(others == differ, "round {round}");
+            more += differ.iter().filter(|i| now[**i as usize]).count();
+            fewer += differ.iter().filter(|i| !now[**i as usize]).count();
+        }
+        assert!(more > 5000 && fewer > 5000, "{more} {fewer}");
     }
 
     #[test]

@@ -521,18 +521,13 @@ impl LandscapeMesh {
 
     /// A lake may have become a part of the sea, or the other way round.
     fn look_at_seas(&mut self) {
-        if !self.dirty.iter().any(|d| d.water) {
+        let chunks: Vec<u32> = (0..).zip(&mut self.dirty).filter_map(|(i, d)| std::mem::take(&mut d.water).then_some(i)).collect();
+        if chunks.is_empty() || !self.soft {
             return;
         }
-        self.dirty.iter_mut().for_each(|d| d.water = false);
-        if !self.soft {
-            return;
+        for i in waves::look_again(&self.land, &mut self.seas, self.per_row, &chunks) {
+            waves_change(&self.land, self.per_row, i, &mut self.dirty);
         }
-        let seas = waves::seas(&self.land);
-        for (i, _) in seas.iter().zip(&self.seas).enumerate().filter(|(_, (now, before))| now != before) {
-            waves_change(&self.land, self.per_row, i as u32, &mut self.dirty);
-        }
-        self.seas = seas;
     }
 
     /// At most so many of them. Those that are there get only the rows that are out of date: in a town somebody
@@ -636,7 +631,7 @@ fn take_changes(
         if key(&t) != key(old) {
             let moved = t.height != old.height;
             let other = ground_shown(t) != ground_shown(*old) || t.dark_land() != old.dark_land() || t.terrain != old.terrain;
-            let (waves, water) = (waves::differ(t, *old), waves::is_water(t) != waves::is_water(*old));
+            let (waves, water) = (waves::differ(t, *old), waves::is_known(t) != waves::is_known(*old));
             *old = t;
             // a chunk reads its cells plus one row/column beyond them
             let (x, y) = (i as u32 % w, i as u32 / w);
