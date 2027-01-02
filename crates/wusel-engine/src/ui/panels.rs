@@ -1104,7 +1104,8 @@ impl Ui {
             let n = self.tname(k.tooltip);
             if n == "GUI_CT_DSTROY_TT" {
                 let why = self.snap.ctx.besieged.then(|| self.text_by_name("GUI_WARN_TOWER_NO_CRUSH"));
-                self.refuse(c, k.id, why);
+                let temple = btype == wusel_game::dark::bt::DARK_TEMPLE && g.dark_full(self.player);
+                self.refuse(c, k.id, why.or_else(|| temple.then(|| tr!("ui-dark-temple-stays"))));
             } else if n == "GUI_CT_STPWRK_TT" {
                 self.set_pressed(c, k.id, !b.working);
             } else if n == "GUI_CT_HIGHPRIORITY_TT" {
@@ -1374,7 +1375,8 @@ impl Ui {
         if c == 17 || way == Some(Way::Column(super::sites::TRADE)) {
             self.update_trade(g, id);
         }
-        if c == 15 && wusel_game::dark::is_dark_temple(tribe, btype) {
+        // (the temple of the campaigns; whoever plays the tribe has a page of his own)
+        if c == 15 && wusel_game::dark::is_dark_temple(tribe, btype) && !g.dark_full(self.player) {
             self.update_dark_temple(g);
         }
         if g.dark_playable(self.player) {

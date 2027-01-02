@@ -8,6 +8,7 @@
 use super::PlayerAi;
 use super::desk::Desk;
 use super::mil::{MilAi, Squad, sk};
+use super::seats::worth;
 use crate::entity::Id;
 use crate::game::Game;
 use crate::grid::Pos;
@@ -33,18 +34,19 @@ impl MilAi {
 
     /// How strong the army is: each by his kind.
     fn army(&self, g: &Game) -> i64 {
-        let of = |s: &Squad| s.members.iter().filter_map(|m| g.entities.settler(m.0)).map(|s| i64::from(super::mil::weight(s.stype))).sum::<i64>();
+        let of = |s: &Squad| s.members.iter().filter_map(|m| Some((g.entities.get(m.0)?.owner, g.entities.settler(m.0)?))).map(|(o, s)| i64::from(worth(g, o, s.stype))).sum::<i64>();
         self.squads.iter().filter(|s| s.kind == sk::ATTACK).map(of).sum::<i64>()
     }
 
     /// The same of those who defend a place, in towers and beside them.
     fn defenders(g: &Game, player: u8, pa: &PlayerAi, at: Pos) -> i64 {
         let near = |p: Pos| p.dist(at) <= AROUND;
-        let one = |owner: u8, stype: u16| i64::from(super::mil::weight(stype)) * Self::abroad_and_at_home(g, player, pa, owner)[1];
+        let one = |owner: u8, stype: u16| i64::from(worth(g, owner, stype)) * Self::abroad_and_at_home(g, player, pa, owner)[1];
         let outside: i64 = Self::units(g).near(at, AROUND).filter(|u| g.enemies(player, u.1)).map(|u| one(u.1, u.3)).sum();
         let towers = g.mil.towers.iter().filter_map(|(&id, t)| g.entities.get(id).filter(|e| e.alive && e.uid == t.uid && near(e.pos) && g.enemies(player, e.owner)).map(|e| (e.owner, t)));
         let inside: i64 = towers.flat_map(|(owner, t)| t.slots.iter().filter_map(move |&u| g.entities.settler(u).map(|s| one(owner, s.stype)))).sum();
-        outside + inside
+        let fire: i64 = Self::fire(g, player, at, AROUND).into_iter().map(|(owner, s, _)| s * Self::abroad_and_at_home(g, player, pa, owner)[1]).sum();
+        outside + inside + fire
     }
 
     fn army_centre(&self, g: &Game) -> Option<Pos> {
@@ -56,7 +58,8 @@ impl MilAi {
     /// The nearest tower of an enemy that can be reached from there.
     fn next_tower(&self, g: &Game, player: u8, pa: &PlayerAi, from: Pos) -> Option<(Id, u32, Pos)> {
         let sector = g.tiling().sector(&g.world, from);
-        let there = g.mil.towers.iter().filter_map(|(&id, t)| g.entities.get(id).filter(|e| e.alive && e.uid == t.uid).map(|e| (id, e)));
+        let all = g.mil.towers.iter().map(|(&id, t)| (id, t.uid)).chain(Self::enemy_seats(g, player, pa));
+        let there = all.filter_map(|(id, uid)| g.entities.get(id).filter(|e| e.alive && e.uid == uid).map(|e| (id, e)));
         there
             .filter(|(_, e)| g.enemies(player, e.owner) && pa.has_seen(g, super::sq_of(e.pos)))
             .filter(|(id, _)| Self::ensign(g, *id).is_some_and(|f| g.tiling().sector(&g.world, f) == sector))
@@ -75,7 +78,7 @@ impl MilAi {
     /// Whether the army that would go is strong enough for one that wants so many percent: against all of them that
     /// are outside, wherever they are, and those in the towers there.
     pub(super) fn is_enough(&self, g: &Game, player: u8, pa: &PlayerAi, (owner, at): (u8, Pos), percent: i32) -> bool {
-        let strength = |s: &Squad| s.members.iter().filter_map(|m| g.entities.settler(m.0)).map(|s| i64::from(super::mil::weight(s.stype))).sum::<i64>();
+        let strength = |s: &Squad| s.members.iter().filter_map(|m| g.entities.settler(m.0)).map(|s| i64::from(worth(g, player, s.stype))).sum::<i64>();
         let at_home = self.stay_at_home(g, player, pa, at);
         let goes = |i: usize| at_home.as_ref().is_none_or(|x| !x.contains(&i));
         let mut squads: Vec<i64> = (0..self.squads.len()).filter(|&i| goes(i)).map(|i| &self.squads[i]).filter(|s| s.kind == sk::DEFENCE && Self::squad_counts(g, s).0 > 0).map(strength).collect();
@@ -83,7 +86,7 @@ impl MilAi {
         let stay = usize::from(at_home.is_none());
         let [abroad, home] = Self::abroad_and_at_home(g, player, pa, owner);
         let mine: i64 = squads.iter().skip(stay).sum::<i64>() * abroad;
-        let outside: i64 = Self::units(g).iter().filter(|u| u.1 == owner && u.0.dist(at) > AROUND).map(|u| i64::from(super::mil::weight(u.3)) * home).sum();
+        let outside: i64 = Self::units(g).iter().filter(|u| u.1 == owner && u.0.dist(at) > AROUND).map(|u| i64::from(worth(g, owner, u.3)) * home).sum();
         let theirs = Self::defenders(g, player, pa, at) + outside;
         mine * 100 >= theirs * i64::from(percent) && mine > 0
     }
@@ -111,7 +114,7 @@ impl MilAi {
         }
         self.call_the_others(g, player, pa);
         let (now, target, uid) = (g.tick, self.attack.target, self.attack.target_uid);
-        let Some(door) = Self::door(g, target) else { return };
+        let Some(door) = Self::way_to(g, player, target) else { return };
         for i in 0..self.squads.len() {
             let s = &self.squads[i];
             if s.kind != sk::ATTACK || s.members.is_empty() {

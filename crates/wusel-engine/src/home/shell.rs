@@ -1068,7 +1068,8 @@ mod tests {
                     let map = HostMap::open(path).unwrap();
                     let mut setup = map.setup("").unwrap();
                     let mut rules = setup.options.clone();
-                    rules.iter_mut().filter(|r| ["more_tribes", "same_tribes", "dark_tribe"].contains(&r.0.as_str())).for_each(|r| r.1 = 1);
+                    rules.iter_mut().filter(|r| ["more_tribes", "same_tribes"].contains(&r.0.as_str())).for_each(|r| r.1 = 1);
+                    rules.iter_mut().filter(|r| r.0 == wusel_options::tribes::KEY).for_each(|r| r.1 = wusel_options::tribes::ALL);
                     setup.set_options(rules);
                     mixed += usize::from(setup.offered().iter().any(|t| t.game != game || t.is_adopted()));
                     let Some(m) = options::as_it_comes(true, || arrange(&map, setup, &mut dice)).unwrap() else { continue };

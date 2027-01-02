@@ -146,7 +146,7 @@ pub struct MilAi {
 }
 
 /// So long before an agreed peace ends it begins to call for leaders and specialists.
-const PREPARES: u32 = 15 * 840;
+pub(super) const PREPARES: u32 = 15 * 840;
 
 /// So long after an agreed peace it presses harder: each time it thinks of an attack it begins one
 /// with this chance (percent), with all it has ([`super::skill`] says how much stronger it has to be).
@@ -286,6 +286,7 @@ impl MilAi {
             ag::RECRUIT if pa.only_fights() => (0, 0),
             ag::RECRUIT => self.recruit_agent(g, player, pa),
             ag::SQUADS => self.squad_agent(g, player, pa),
+            ag::GARDENERS => self.gardeners(g, player, pa),
             ag::OCCUPATION => {
                 // release assignments that became invalid
                 self.occupation.retain(|&(t, u, uid)| {
@@ -296,7 +297,7 @@ impl MilAi {
                 });
                 (0, 0)
             }
-            // gardeners, thieves: no behaviour; geologists, intruders,
+            // thieves: no behaviour; geologists, intruders,
             // pioneers, suicide missions: not implemented
             _ => (0, 0),
         }
@@ -415,7 +416,8 @@ impl MilAi {
 
     /// Ensign (flag cell) of a building.
     pub(super) fn ensign(g: &Game, id: Id) -> Option<Pos> {
-        super::building_offset(g, id, false)
+        // (a Dark Tribe's houses have none: in front of the door)
+        if g.dark_stands(id) { g.ai_before(id) } else { super::building_offset(g, id, false) }
     }
 
     pub(super) fn door(g: &Game, id: Id) -> Option<Pos> {
@@ -424,9 +426,10 @@ impl MilAi {
 
     pub(super) fn tower_valid(g: &Game, id: Id, uid: u32) -> bool {
         g.entities.get(id).is_some_and(|e| e.alive && e.uid == uid)
-            && g.entities
+            && (g.entities
                 .building(id)
                 .is_some_and(|b| bt::is_tower(b.btype) && b.site.is_none())
+                || g.dark_stands(id))
     }
 
     /// Event 3: an own tower changed owner → counter-attack.
@@ -483,9 +486,10 @@ impl MilAi {
                 continue;
             };
             if is_fighter(s.stype) {
-                v.push((e.pos, e.owner, weight(s.stype), s.stype));
+                v.push((e.pos, e.owner, super::seats::worth(g, e.owner, s.stype), s.stype));
             }
         }
+        v.extend(g.ai_gardeners_out());
         v
     }
 
@@ -641,14 +645,19 @@ impl MilAi {
                 .get(id)
                 .is_some_and(|e| e.alive && e.uid == o.uid && g.enemies(player, e.owner))
         });
-        let in_reach = |id: Id, t: &crate::military::Tower| {
-            g.entities.get(id).is_some_and(|e| e.alive && e.uid == t.uid && g.enemies(player, e.owner) && pa.has_seen(g, super::sq_of(e.pos)))
+        let in_reach = |id: Id, uid: u32| {
+            g.entities.get(id).is_some_and(|e| e.alive && e.uid == uid && g.enemies(player, e.owner) && pa.has_seen(g, super::sq_of(e.pos)))
                 && Self::ensign(g, id).is_some_and(|f| g.tiling().sector(&g.world, f) == sector)
         };
+        let seats = Self::enemy_seats(g, player, pa);
+        self.off.retain(|&id, _| !g.dark_trains(id) || seats.iter().any(|s| s.0 == id));
         // (the next one after the last, and after all of them the first again)
-        let after = (Bound::Excluded(self.off_cursor), Bound::Unbounded);
-        let mut in_turn = g.mil.towers.range(after).chain(g.mil.towers.range(..=self.off_cursor));
-        let Some(id) = in_turn.find(|(id, t)| in_reach(**id, t)).map(|(&id, _)| id) else {
+        let last = self.off_cursor;
+        let after = (Bound::Excluded(last), Bound::Unbounded);
+        let mut in_turn = g.mil.towers.range(after).chain(g.mil.towers.range(..=last));
+        let tower = in_turn.find(|(id, t)| in_reach(**id, t.uid)).map(|(&id, _)| id);
+        let seat = seats.iter().filter(|s| in_reach(s.0, s.1)).map(|s| s.0);
+        let Some(id) = tower.into_iter().chain(seat).min_by_key(|&id| (id <= last, id)) else {
             return (0, 1);
         };
         self.off_cursor = id;
@@ -658,7 +667,8 @@ impl MilAi {
         let fighters = Self::influence(&units, pos, 32, |o| {
             o == owner || (o != 0 && !g.enemies(owner, o))
         });
-        let mut tower_score = 0i64;
+        let fire = Self::fire(g, player, pos, 32).into_iter().map(|(_, s, d)| if d > 12 { 16 * s / i64::from(d) } else { 16 * s });
+        let mut tower_score = fire.sum::<i64>();
         for (&tid, t) in &g.mil.towers {
             let Some(te) = g.entities.get(tid).filter(|x| x.alive && x.uid == t.uid) else {
                 continue;
@@ -1303,7 +1313,7 @@ impl MilAi {
                 if pa.skill_if_sturdy(g).whole > 0 {
                     self.campaign(g, player, pa);
                 } else {
-                    self.check_squads(g, player);
+                    self.check_squads(g, player, pa);
                 }
                 if !self.squads.iter().any(|s| s.kind == sk::ATTACK) {
                     self.all_home(g, player);
@@ -1377,7 +1387,7 @@ impl MilAi {
     /// All of them attack at once.
     fn goes_for_it(&mut self, g: &mut Desk, player: u8) {
         let (target, uid) = (self.attack.target, self.attack.target_uid);
-        let to = Self::door(g, target).unwrap_or(self.attack.target_pos);
+        let to = Self::way_to(g, player, target).unwrap_or(self.attack.target_pos);
         for s in self.squads.iter_mut().filter(|s| s.kind == sk::ATTACK) {
             (s.sneaking, s.target, s.target_uid) = (false, target, uid);
             Self::order(g, player, s, to);
@@ -1406,10 +1416,12 @@ impl MilAi {
                 g.mil
                     .towers
                     .iter()
-                    .filter_map(|(&id, t)| {
+                    .map(|(&id, t)| (id, t.uid))
+                    .chain(Self::enemy_seats(g, player, pa))
+                    .filter_map(|(id, uid)| {
                         let e = g.entities.get(id)?;
                         (e.alive
-                            && e.uid == t.uid
+                            && e.uid == uid
                             && g.enemies(player, e.owner)
                             && (target == 0 || e.owner == target)
                             && pa.has_seen(g, super::sq_of(e.pos)))
@@ -1545,8 +1557,9 @@ impl MilAi {
     }
 
     /// CheckSquads.
-    fn check_squads(&mut self, g: &mut Desk, player: u8) {
+    fn check_squads(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi) {
         let now = g.tick;
+        let seats = Self::enemy_seats(g, player, pa);
         let main = (self.attack.target, self.attack.target_uid);
         for i in 0..self.squads.len() {
             if self.squads[i].kind != sk::ATTACK {
@@ -1573,10 +1586,12 @@ impl MilAi {
                 .mil
                 .towers
                 .iter()
-                .filter_map(|(&id, t)| {
+                .map(|(&id, t)| (id, t.uid))
+                .chain(seats.iter().copied())
+                .filter_map(|(id, uid)| {
                     let e = g.entities.get(id)?;
                     (e.alive
-                        && e.uid == t.uid
+                        && e.uid == uid
                         && g.enemies(player, e.owner)
                         && e.pos.dist(center) <= 32)
                         .then_some((e.pos.dist(center), id, e.uid))
@@ -1606,7 +1621,7 @@ impl MilAi {
             if changed || failed || old > 1000 || !walking {
                 s.target = t;
                 s.target_uid = uid;
-                if let Some(d) = Self::door(g, t) {
+                if let Some(d) = Self::way_to(g, player, t) {
                     Self::order(g, player, s, d);
                     s.status = 3;
                 }
@@ -1655,10 +1670,17 @@ fn weapons_for((swords, bows): (i64, i64), share: i64) -> (i64, i64) {
     }
 }
 
-/// Own finished towers (id, uid).
+/// Own finished towers (id, uid), and the houses a Dark Tribe has to guard as others guard their towers.
 fn own_towers(g: &Game, player: u8) -> Vec<(Id, u32)> {
     let uid = |id: &Id| g.entities.get(*id).map(|e| e.uid).filter(|uid| g.mil.towers.get(id).is_some_and(|t| t.uid == *uid));
-    g.ai_towers(player).iter().filter_map(|id| Some((*id, uid(id)?))).collect()
+    let mut own: Vec<(Id, u32)> = g.ai_towers(player).iter().filter_map(|id| Some((*id, uid(id)?))).collect();
+    if g.dark_full(player) {
+        use crate::dark::bt::{DARK_TEMPLE, FORTRESS, MUSHROOM_FARM};
+        let houses = g.dark_buildings_of(player, &[DARK_TEMPLE, FORTRESS, MUSHROOM_FARM]);
+        own.extend(houses.into_iter().filter_map(|id| Some((id, g.entities.get(id)?.uid))));
+        own.sort_unstable();
+    }
+    own
 }
 
 fn nearest_own_tower(g: &Game, player: u8, p: Pos) -> Option<(Id, u32)> {

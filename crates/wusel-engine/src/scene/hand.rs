@@ -560,7 +560,17 @@ impl Scene {
             }
             return true;
         }
-        (!casting && self.leave_modes()) || self.order_units(at, held)
+        (!casting && self.leave_modes()) || self.order_units(at, held) || self.gathers_at(at)
+    }
+
+    /// Whoever is done in the temple or fortress of the Dark Tribe whose page is open goes there from now on. False: none is.
+    fn gathers_at(&mut self, at: Pos) -> bool {
+        let g = self.session.game();
+        let own = |id: &Id| g.dark_trains(*id) && g.entities.get(*id).is_some_and(|e| e.owner == self.player);
+        let Some((id, at)) = self.ui.building_shown().filter(own).and_then(|id| Some((id, g.work_center(id, at)?))) else { return false };
+        self.house_command(Command::SetWorkArea { id, at });
+        self.audio.gui_sound(3);
+        true
     }
 
     /// The nearest of the selected priests casts the chosen spell, the shamans theirs. False: as it is now nobody can.

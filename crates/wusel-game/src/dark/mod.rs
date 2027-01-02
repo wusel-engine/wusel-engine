@@ -10,14 +10,19 @@
 //!   `gardener_heals` → `turn_green`).
 //! * `shaman.rs`: shamans (enslave, rot, teleport).
 //! * `kopter.rs`: the manakopter (flying transport).
-//! * `play.rs`, `set.rs`: the tribe as people and computers play it, and its
-//!   buildings. Everything else is the Dark Tribe of the campaigns.
+//! * `full.rs`: the tribe as people and computers play it, with the temple it
+//!   must not lose. `set.rs`: its buildings.
+//! * `play.rs`: what `full.rs` goes by, too, and the rules from before it, with
+//!   towers and a slave camp, for the matches that began with them. Everything
+//!   else is the Dark Tribe of the campaigns.
 //!
 //! All state lives in [`DarkState`] (`Game::dark`).
 
 mod ai;
 mod buildings;
+pub mod full;
 mod kopter;
+mod lift;
 pub(crate) mod land;
 pub mod play;
 pub(crate) mod script;
@@ -122,6 +127,10 @@ pub struct DarkPlayer {
     pub playable: bool,
     /// Own dark land in cells, counted every ten seconds.
     pub land: u32,
+    /// Plays with the rules of `full.rs` instead (then `playable`, too).
+    pub full: bool,
+    /// What its swordsmen and its bowmen have learned: 0 for level 1, up to 2.
+    pub levels: [u8; 2],
 }
 
 /// State of a gardener / Dark Tribe worker / slave (`Activity::Dark`).
@@ -149,6 +158,9 @@ pub enum Task {
     Polish,
     /// Dark gardener: on his way to the place he was sent to.
     GoPlace,
+    /// Gardener and slave of `full.rs`: on the way to `goal`, where the manakopter `building2` docks for
+    /// him, or there already.
+    Boards,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -169,6 +181,8 @@ pub struct Worker {
     pub goal: Pos,
     /// Farmer with a sphere: its mana, if somebody plays the tribe (`play.rs`).
     pub mana: u32,
+    /// Dark gardener of `full.rs`: he stays in the circle around `goal`.
+    pub stay: bool,
 }
 
 impl Worker {
@@ -184,6 +198,7 @@ impl Worker {
             fails: 0,
             goal: Pos::default(),
             mana: 0,
+            stay: false,
         }
     }
 }
@@ -204,6 +219,9 @@ pub struct Farm {
     /// Where in its area it goes on looking for ripe mushrooms and for places to plant.
     pub ripe: u16,
     pub seed: u16,
+    /// The farm of `full.rs`: what its slaves have made and nobody has fetched, in
+    /// `full::PART`ths of a point.
+    pub mana: u32,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -263,6 +281,8 @@ pub struct Kopter {
     pub boarding: Vec<(Id, u32)>,
     pub dest: Option<Pos>,
     pub landed: bool,
+    /// It lets everybody out where it is flying to (`lift.rs`).
+    pub unload: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -458,14 +478,27 @@ impl Game {
                     self.dark_send_to_work(*player, id, *at);
                 }
             }
+            Command::DarkRoam { player, ids } => self.dark_roam(*player, ids),
+            &Command::DarkUpgrade { player, slot } => self.dark_upgrade(player, slot.into()),
             Command::DarkBoard {
                 player,
                 kopter,
                 ids,
             } => {
-                self.kopter_board(*player, *kopter, ids);
+                if self.dark_full(*player) {
+                    self.kopter_fetches(*player, *kopter, ids);
+                } else {
+                    self.kopter_board(*player, *kopter, ids);
+                }
             }
-            &Command::DarkFly { kopter, to } => self.kopter_fly(kopter, to),
+            &Command::DarkFly { kopter, to } => {
+                if self.entities.get(kopter).is_some_and(|e| self.dark_full(e.owner)) {
+                    self.kopter_goes(kopter, to);
+                } else {
+                    self.kopter_fly(kopter, to);
+                }
+            }
+            &Command::DarkLeave { kopter, id } => self.kopter_lets_out(kopter, id),
             &Command::DarkUnload { kopter } => self.kopter_unload(kopter),
             &Command::DarkShamanCast { shaman, spell, at } => {
                 self.shaman_order(shaman, ShamanSpell::of(spell), at);

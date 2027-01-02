@@ -112,7 +112,7 @@ impl MilAi {
             return 0;
         }
         let comes = |p: Pos, owner: u8| g.enemies(player, owner) && g.world.owner_at(p) != owner;
-        Self::units(g).near(at, AROUND).filter(|u| comes(u.0, u.1)).map(|u| super::mil::weight(u.3)).sum()
+        Self::units(g).near(at, AROUND).filter(|u| comes(u.0, u.1)).map(|u| u.2).sum()
     }
 
     /// Enemies are in its land: so many groups go where they are strongest that they can stop them together, the
@@ -123,7 +123,7 @@ impl MilAi {
         }
         let beset = self.goals.iter().filter(|(_, x)| x.enemy > 0).map(|(id, x)| (Self::intruders(g, player, x.pos), Reverse(*id), x.pos));
         let Some((foes, Reverse(tower), at)) = beset.max_by_key(|x| (x.0, x.1)).filter(|x| x.0 > 0) else { return true };
-        let strength = |s: &Squad| s.members.iter().filter_map(|m| g.entities.settler(m.0)).map(|s| super::mil::weight(s.stype)).sum::<i32>();
+        let strength = |s: &Squad| s.members.iter().filter_map(|m| g.entities.settler(m.0)).map(|s| super::seats::worth(g, player, s.stype)).sum::<i32>();
         let (mut there, mut others) = (0, Vec::new());
         for (i, s) in self.squads.iter().enumerate().filter(|(_, s)| s.kind == sk::DEFENCE) {
             if self.goals.get(&s.tower).is_some_and(|x| x.pos.dist(at) <= AROUND) {

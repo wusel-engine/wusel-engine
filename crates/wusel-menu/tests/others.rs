@@ -573,6 +573,53 @@ fn guests_read_the_rules() {
     assert!(!names(&d).contains(&"opt:quiet_rule".to_owned()), "{:?}", names(&d));
 }
 
+/// The option of the client that says whom people can play in Settlers IV.
+fn tribes_option() -> Opt {
+    let amount = OptKind::Amount { from: 1, to: wusel_options::tribes::ALL, step: 1, unit: String::new() };
+    Opt { rule: true, lobby: true, ..option("tribes", &[GameId::S4], amount, Some([0; 3]), 0) }
+}
+
+/// Whom people can play is one line beside the players, also in the menu of Settlers IV, which shows only few of the rules.
+#[test]
+fn the_host_allows_tribes() {
+    use wusel_options::tribes::{DARK, OWN, allowed};
+    for guest in [false, true] {
+        let mut d = rules_of_a_match(GameId::S4, guest);
+        d.menu.world.options.push(tribes_option());
+        d.menu.refresh(&mut d.ui);
+        d.wait(0.3);
+        assert!(!names(&d).contains(&"opt:tribes".to_owned()), "it stands beside the players");
+        d.show("free");
+        d.wait(0.5);
+        let now = |d: &Desk| allowed(&d.menu.world.setup.as_ref().unwrap().options);
+        let says = |d: &Desk| {
+            let page = d.menu.shown();
+            let Some(Body::Options(all)) = page.part("rules") else { panic!("no rules") };
+            let e = all.iter().find(|e| &*d.menu.name_of(e.id) == "opt:tribes").expect("the line");
+            assert!(!e.off, "everybody may look");
+            if let Value::Press(t) = &e.value { t.to_string() } else { panic!("nothing to press") }
+        };
+        assert_eq!((says(&d), now(&d)), ("Only IV".to_owned(), OWN));
+        d.say("opt:tribes", What::Press);
+        d.wait(0.3);
+        let page = d.menu.on_top().expect("the sheet");
+        let Some(Body::Items(act)) = page.part("act") else { panic!("no buttons") };
+        assert_eq!(act.items.len(), if guest { 1 } else { 2 });
+        d.say("allow:3", What::Press);
+        if guest {
+            assert_eq!(now(&d), OWN, "the host decides");
+        } else {
+            assert_eq!((says(&d), now(&d)), ("5 of 9".to_owned(), OWN | DARK));
+        }
+    }
+    // other games have nothing of it
+    let mut d = rules_of_a_match(GameId::S3, false);
+    d.menu.world.options.push(tribes_option());
+    d.show("free");
+    let page = d.menu.shown();
+    assert!(!matches!(page.part("rules"), Some(Body::Options(all)) if all.iter().any(|e| &*d.menu.name_of(e.id) == "opt:tribes")));
+}
+
 /// In our menus nothing says that what is being tried out is hidden: the economy of Widelands stands among the rules of a match
 /// of Settlers II, and that several people lead one side is there for each of the older games as soon as somebody joins.
 #[test]

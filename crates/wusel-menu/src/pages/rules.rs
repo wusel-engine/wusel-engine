@@ -19,7 +19,7 @@ use wusel_match::{
 use wusel_options::{
     BESIDE, BUILTIN, RECOMMENDED,
     balances::{self, Balance},
-    clean_name, is_built_in, working,
+    clean_name, is_built_in, tribes, working,
 };
 use wusel_stats::Changes;
 use wusel_ui::{
@@ -275,6 +275,9 @@ impl Menu {
 
     /// Whether this value is not as in the preset that the rules of this match are compared with.
     pub(crate) fn is_other_rule(&self, s: &Setup, o: &Opt, value: i32) -> bool {
+        if o.key == tribes::KEY {
+            return tribes::allowed(&s.options) != tribes::OWN;
+        }
         let usual = self.compared_with(&s.called).unwrap_or(Preset { base: RECOMMENDED, ..Preset::default() });
         let (game, usual) = (tag(s.rules()), if self.world.host() { self.usual_rule(&usual, o, Some(s.rules())) } else { usual.value(o) });
         let proposed = o.key == "peace_time" && self.proposes_peace();

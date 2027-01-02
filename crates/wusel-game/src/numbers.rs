@@ -43,6 +43,43 @@ pub struct Recruit {
     pub armor: i32,
 }
 
+/// The Dark Tribe as people and computer players have it (`dark/full.rs`): what it costs and what it
+/// begins with. Lists of five go by `dark::full::UNITS`: swordsman, bowman, shaman, dark gardener, slave.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DarkNumbers {
+    /// Price in mana and ticks until one is trained.
+    pub mana: [i32; 5],
+    pub time: [i32; 5],
+    /// What everybody begins with at few, medium and many goods.
+    pub start: [[i32; 3]; 5],
+    pub start_mana: [i32; 3],
+    /// Swordsmen and bowmen: all of them to level 2, and to level 3.
+    pub level: [[i32; 2]; 2],
+    pub farm: i32,
+    pub hall: i32,
+    pub fortress: i32,
+    pub kopter: i32,
+    /// Mana a farm with three slaves makes in a minute.
+    pub farm_minute: i32,
+}
+
+impl DarkNumbers {
+    const fn original() -> Self {
+        DarkNumbers {
+            mana: [25, 30, 45, 100, 5],
+            time: [42, 42, 112, 42, 28],
+            start: [[6, 10, 15], [2, 4, 8], [0, 0, 0], [2, 3, 4], [6, 12, 18]],
+            start_mana: [70, 130, 260],
+            level: [[300, 900]; 2],
+            farm: 25,
+            hall: 100,
+            fortress: 150,
+            kopter: 250,
+            farm_minute: 15,
+        }
+    }
+}
+
 /// The changeable numbers that no file of the game has. [`ORIGINAL`] has the
 /// values of the original game.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -206,6 +243,7 @@ pub struct Numbers {
     pub kopter_load: i32,
     pub temple_min_mana: i32,
     pub strike_damage: i32,
+    pub dark: DarkNumbers,
 }
 
 pub static ORIGINAL: Numbers = Numbers::original();
@@ -318,6 +356,7 @@ impl Numbers {
             kopter_load: 20,
             temple_min_mana: 10,
             strike_damage: 255,
+            dark: DarkNumbers::original(),
         };
         n.view[crate::specialists::THIEF as usize] = 25;
         let mut i = 0;
@@ -1148,6 +1187,33 @@ fn dark_tribe(w: &mut Walk, r: &mut Rules) {
     w.config(kopter, "cost.mana", points, c, ("AI", "DTManakopterRequiredMana", 4), (0, 1000));
     w.int(kopter, "load", Unit::Pieces, &mut r.numbers.kopter_load, (1, 60));
     w.ticks(kopter, "step", &mut r.numbers.kopter_step, (2, 40));
+
+    // the tribe as people and computer players have it
+    let n = &mut r.numbers.dark;
+    let units = crate::dark::full::UNITS.into_iter().zip(["swordsman1", "bowman1", "shaman", "darkgardener", "slave"]);
+    for (k, (id, word)) in units.enumerate() {
+        let unit = whose(id, word);
+        w.int(unit, "played.mana", points, &mut n.mana[k], (0, 2000));
+        w.ticks(unit, "played.time", &mut n.time[k], (1, 5000));
+        for (amount, field) in ["start.low", "start.normal", "start.high"].into_iter().enumerate() {
+            w.int(unit, field, Unit::Pieces, &mut n.start[k][amount], (0, 400));
+        }
+        if let Some(level) = n.level.get_mut(k) {
+            w.int(unit, "level2.mana", points, &mut level[0], (0, 20_000));
+            w.int(unit, "level3.mana", points, &mut level[1], (0, 20_000));
+        }
+    }
+    w.int(kopter, "played.mana", points, &mut n.kopter, (0, 5000));
+    let house = |id: u16, word: &'static str| Whose { subject: Subject::Building, word, of: building_name(id), tribe: Some(DARK as u8) };
+    let farm = house(crate::dark::bt::MUSHROOM_FARM, "mushroomfarm");
+    w.int(farm, "played.mana", points, &mut n.farm, (0, 5000));
+    w.int(farm, "mana.minute", points, &mut n.farm_minute, (1, 1000));
+    w.int(house(crate::dark::bt::KOPTER_HALL, "manacopterhall"), "played.mana", points, &mut n.hall, (0, 5000));
+    w.int(house(crate::dark::bt::FORTRESS, "fortress"), "played.mana", points, &mut n.fortress, (0, 5000));
+    let temple = house(crate::dark::bt::DARK_TEMPLE, "darktemple");
+    for (amount, field) in ["mana.low", "mana.normal", "mana.high"].into_iter().enumerate() {
+        w.int(temple, field, points, &mut n.start_mana[amount], (0, 20_000));
+    }
 }
 
 /// Number `k` of the list `<key><tribe>` in `[MAGIC]`.

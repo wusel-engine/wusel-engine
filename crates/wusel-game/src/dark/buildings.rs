@@ -19,6 +19,15 @@ const UPDATE: u32 = 31;
 /// A computer player's hall puts a piece into the manakopter every so many ticks.
 const PIECE: u32 = 26;
 
+/// How far the strike of a temple at `at` reaches with so many farms, and around which cell.
+pub(super) fn strike_radius(farms: i32) -> i32 {
+    24 - 2 * (4 - farms).max(0)
+}
+
+pub(super) fn struck_around(at: Pos) -> Pos {
+    at.offset(1, 2)
+}
+
 impl Game {
     /// Scheduler entry for Dark Tribe buildings; false = not one of them.
     pub fn update_dark_building(&mut self, id: Id) -> bool {
@@ -66,11 +75,15 @@ impl Game {
         let Some((owner, at)) = self.entities.get(id).map(|e| (e.owner, e.pos)) else {
             return;
         };
-        let m = self.mushroom_farms(owner);
+        let full = self.dark_full(owner);
+        // (people who play the tribe need a farm near the house itself, and train in `full.rs`)
+        let m = if full { self.dark_farms_near(owner, at) } else { self.mushroom_farms(owner) };
         if m > 0 {
             self.temple_strike(id, owner, at, m as i32);
         }
-        self.temple_produce(id, owner);
+        if !full {
+            self.temple_produce(id, owner);
+        }
     }
 
     /// Farms of `owner` without a farmer, minus free farmers (they are on
@@ -184,14 +197,12 @@ impl Game {
     /// until `16·m²` of them have been looked at (m ≥ 4: radius 24, always, all). Of those beyond
     /// ring 16 it looks at 8..15 at most, and at nobody after them. A struck unit takes the damage
     /// 6..21 ticks later, and its player sees the temple for a moment. Whoever stands on green land
-    /// is safe: gardeners make the way.
+    /// is safe: gardeners make the way. Those who have come to beat a player of this tribe
+    /// (`full.rs`) are not struck themselves, or no farm near his temple would ever fall.
     fn temple_strike(&mut self, id: Id, owner: u8, at: Pos, m: i32) {
         const NEAR: i32 = 16;
-        let (r, chance, cap) = if m >= 4 {
-            (24, 100, 0x4000)
-        } else {
-            (24 - 2 * (4 - m), 25 * m as u32, 16 * m * m)
-        };
+        let (r, (chance, cap)) = (strike_radius(m), if m >= 4 { (100, 0x4000) } else { (25 * m as u32, 16 * m * m) });
+        let spares = self.dark_full(owner);
         let far_cap = (self.rng.next() % 8 + 8) as i32;
         let Some(door) = self.exit_cell(id) else {
             return;
@@ -200,7 +211,7 @@ impl Game {
         if sector == 0 {
             return;
         }
-        let middle = at.offset(1, 2);
+        let middle = struck_around(at);
         let within = |g: &Game, c: Pos| {
             g.world.inside(c)
                 && g.world.flags[g.world.idx(c)] & (flag::DARK | flag::BLOCKED) == flag::DARK
@@ -217,7 +228,8 @@ impl Game {
             let Some(t) = self.entities.get(o).filter(|t| o >= 7 && t.alive) else {
                 continue;
             };
-            let fights = matches!(&t.kind, Kind::Settler(s) if s.stype != DOOR_TYPE && warrior_type(s.stype) != 0);
+            let spared = |stype: u16| spares && matches!(stype, super::GARDENER | super::DARK_GARDENER);
+            let fights = matches!(&t.kind, Kind::Settler(s) if s.stype != DOOR_TYPE && warrior_type(s.stype) != 0 && !spared(s.stype));
             if fights && self.at_war(owner, t.owner) && self.on_map(o) {
                 cands.push((o, t.uid, c, e.ring as i32));
             }
@@ -306,6 +318,9 @@ impl Game {
         const OPENING: u32 = 20;
         const FLOWING: u32 = 31;
         let tick = self.tick;
+        if self.entities.get(id).is_some_and(|e| self.dark_full(e.owner)) {
+            return self.dark_farm(id);
+        }
         let Some(b) = self.entities.building(id).cloned() else {
             return;
         };
@@ -375,7 +390,7 @@ impl Game {
     }
 
     /// The spores of a mushroom fly to a farm: how long that takes.
-    fn spores(&mut self, from: Pos, farm: Id) -> u32 {
+    pub(super) fn spores(&mut self, from: Pos, farm: Id) -> u32 {
         const GROW: u32 = 16;
         /// Pixels per tick, and where at the farm they arrive.
         const SPEED: u32 = 5;
@@ -449,7 +464,7 @@ impl Game {
 
     /// Goes on with the search at `next`, for `cells` more: a ripe mushroom, or a place for one
     /// with a way from `from`.
-    fn farm_look(&self, (center, radius, from): (Pos, usize, Pos), ripe: bool, next: &mut u16, cells: usize) -> Option<Pos> {
+    pub(super) fn farm_look(&self, (center, radius, from): (Pos, usize, Pos), ripe: bool, next: &mut u16, cells: usize) -> Option<Pos> {
         let area = Spiral::get().up_to(radius);
         let sector = self.tiling().sector(&self.world, from);
         for _ in 0..cells {
@@ -468,7 +483,7 @@ impl Game {
     }
 
     /// Working-area centre and radius of a building.
-    fn work_area(&self, id: Id) -> Option<(Pos, usize)> {
+    pub(super) fn work_area(&self, id: Id) -> Option<(Pos, usize)> {
         let e = self.entities.get(id)?;
         let b = self.entities.building(id)?;
         let info = self.building_info(e.tribe, b.btype)?;
@@ -601,6 +616,9 @@ impl Game {
 
     /// Stock a hall needs for a manakopter: (boards, iron bars, mana).
     pub fn kopter_requirements(&self, owner: u8) -> (u8, u8, u32) {
+        if self.dark_full(owner) {
+            return (0, 0, self.numbers().dark.kopter.max(0) as u32);
+        }
         if self.dark_playable(owner) {
             return (0, 0, super::play::KOPTER_MANA);
         }

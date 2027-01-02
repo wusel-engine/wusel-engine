@@ -1,11 +1,12 @@
-//! The buildings of the Dark Tribe somebody plays ([`super::play`]): the one
-//! table with their ground plans, pictures, prices and garrisons. A picture
-//! of its own replaces `look`, nothing else.
+//! The buildings of the Dark Tribe somebody plays ([`super::full`], and
+//! [`super::play`] before it): the one table with their ground plans, pictures,
+//! prices and garrisons. A picture of its own replaces `look`, nothing else.
 //!
-//! The game's files give the tribe of the campaigns four buildings (49, 50,
-//! 51, 80). Whoever plays it has towers like everybody else, with the ids of
-//! the other tribes' towers, so land, garrisons, capturing and losing work
-//! the same for all; [`extend`] adds them to a copy of the rules.
+//! The game's files give the tribe four buildings (49, 50, 51, 80). These are
+//! what it has now ([`SEATS`], the farm and the hall). In the matches from
+//! before it had towers like everybody else, with the ids of the other tribes'
+//! towers, so land, garrisons, capturing and losing worked the same for all
+//! ([`HOUSES`]); [`extend`] adds them to a copy of the rules.
 
 use super::bt as campaign;
 use crate::grid::DIRS;
@@ -165,8 +166,48 @@ pub const HOUSES: [House; 6] = [
     },
 ];
 
+/// The houses only the tribe of `full.rs` has, temple and fortress with the numbers they have in the
+/// campaigns. Everybody begins with a temple, and nobody builds one. Their prices are in
+/// [`crate::numbers::DarkNumbers`], as those of its farm and hall.
+pub const SEATS: [House; 2] = [
+    House {
+        id: campaign::FORTRESS,
+        plan: (DARK_TRIBE, campaign::FORTRESS),
+        trim: true,
+        look: own(campaign::FORTRESS),
+        mana: 150,
+        rise: 14 * 60,
+        on_dark: true,
+        spreads: 0,
+        hitpoints: 0,
+        garrison: &[],
+        standard: (0, 0),
+    },
+    House {
+        id: campaign::DARK_TEMPLE,
+        plan: (DARK_TRIBE, campaign::DARK_TEMPLE),
+        trim: true,
+        look: own(campaign::DARK_TEMPLE),
+        mana: 0,
+        rise: 14 * 90,
+        on_dark: false,
+        spreads: 0,
+        hitpoints: 0,
+        garrison: &[],
+        standard: (0, 0),
+    },
+];
+
+/// What a player of `full.rs` builds, in the order of the menu.
+pub const FULL_MENU: [u16; 3] = [FARM, HALL, campaign::FORTRESS];
+
 pub fn house(btype: u16) -> Option<&'static House> {
-    HOUSES.iter().find(|h| h.id == btype)
+    HOUSES.iter().chain(&SEATS).find(|h| h.id == btype)
+}
+
+/// Somebody who plays the tribe can have it, with the rules of `full.rs` or with those before.
+pub fn is_theirs(btype: u16, full: bool) -> bool {
+    if full { FULL_MENU.contains(&btype) || btype == campaign::DARK_TEMPLE } else { HOUSES.iter().any(|h| h.id == btype) }
 }
 
 /// What a building looks like: tribe, building, colour. Everybody's own, but
@@ -212,14 +253,15 @@ fn trim(info: &mut BuildingInfo) {
 }
 
 /// The rules with the buildings of the table, for a match in which somebody
-/// plays the tribe.
-pub(crate) fn extend(rules: Arc<Rules>) -> Arc<Rules> {
+/// plays the tribe (`full`: with the rules of `full.rs`).
+pub(crate) fn extend(rules: Arc<Rules>, full: bool) -> Arc<Rules> {
     let dark = usize::from(DARK_TRIBE);
-    if rules.data.buildings.get(dark).is_none_or(|b| b.contains_key(&i32::from(TEMPLE))) {
+    if rules.dark_houses || rules.data.buildings.get(dark).is_none_or(|b| b.contains_key(&i32::from(TEMPLE))) {
         return rules;
     }
     let mut r = Rules::clone(&rules);
-    for h in &HOUSES {
+    r.dark_houses = true;
+    for h in HOUSES.iter().chain(&SEATS).filter(|h| is_theirs(h.id, full)) {
         let plan = &rules.data.buildings[usize::from(h.plan.0)];
         let Some(mut info) = plan.get(&i32::from(h.plan.1)).cloned() else {
             log::warn!("no ground plan for the Dark Tribe's building {}", h.id);
