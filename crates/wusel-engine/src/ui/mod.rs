@@ -1483,7 +1483,7 @@ impl Ui {
                     crate::options::choose(["hd_graphics", "hd_ground"].map(|key| (key, if on { 0 } else { crate::options::best(key) })));
                 }
                 Some(Local::Sharper) => {
-                    let next = crate::options::sharper(crate::options::value("sharpen"), crate::hd::on());
+                    let next = crate::options::sharper(crate::options::value("sharpen"));
                     crate::options::choose([("sharpen", next)]);
                 }
                 Some(Local::ToolSooner(sooner)) => self.move_tool(sooner),

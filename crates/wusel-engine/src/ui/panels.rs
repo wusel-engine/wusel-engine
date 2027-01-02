@@ -2528,7 +2528,14 @@ impl Ui {
                     }
                     for (key, act) in [("hd_graphics", Local::Fine), ("sharpen", Local::Sharper)] {
                         let Some(o) = crate::options::find(key).filter(|o| crate::options::offered(o)) else { continue };
-                        let (v, name) = (crate::options::value(key), tr!(&o.name_key()));
+                        // (there are two steps of it, and only in HD)
+                        let step = crate::options::graphics().filter(|_| crate::hd::on());
+                        let v = match (act, step) {
+                            (Local::Sharper, None) => continue,
+                            (Local::Sharper, Some(step)) => step.sharpen(),
+                            _ => crate::options::value(key),
+                        };
+                        let name = tr!(&o.name_key());
                         let rect = [x, top, WIDE, 26.0];
                         self.extras.push(match act {
                             Local::Fine => Extra { look: Look::Switch, font: 7, on: v != 0, ..Extra::local(rect, name, act) },

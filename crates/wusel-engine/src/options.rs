@@ -495,7 +495,50 @@ pub fn on(key: &str) -> bool {
 
 /// What enlarged pictures of Settlers IV look like.
 pub fn pixels() -> crate::sprite::Pixels {
-    if on("soft_pictures") { crate::sprite::Pixels::Soft } else { crate::sprite::Pixels::Hard }
+    if graphics().is_some() { crate::sprite::Pixels::Soft } else { crate::sprite::Pixels::Hard }
+}
+
+/// A step of the line "Graphics" above the one with the original's pictures. Both are soft where they are enlarged,
+/// also where the pictures in HD are missing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Graphics {
+    Hd,
+    Sharp,
+}
+
+/// From this zoom on the land is as sharp as it gets, and from this one on, far away, as little.
+const SHARP_FROM: f32 = 1.0;
+const SHARP_TO: f32 = 0.4;
+
+impl Graphics {
+    /// The step that is nearest to what was chosen when these were several options. `None`: the original's pictures, and
+    /// those are never sharpened.
+    fn nearest(hd: i32, sharpen: i32) -> Option<Self> {
+        (hd != 0).then_some(if matches!(sharpen, 2 | 4) { Graphics::Sharp } else { Graphics::Hd })
+    }
+
+    /// Its value of "sharpen".
+    pub fn sharpen(self) -> i32 {
+        match self {
+            Graphics::Hd => 3,
+            Graphics::Sharp => 4,
+        }
+    }
+
+    /// How much sharper the land is drawn, in percent, where a pixel of the original is `zoom` pixels wide on the screen:
+    /// less and less the further away it is, where fine pictures would flicker.
+    pub fn sharper(self, zoom: f32) -> f32 {
+        let (far, near) = match self {
+            Graphics::Hd => (0.0, 80.0),
+            Graphics::Sharp => (40.0, 150.0),
+        };
+        let t = ((zoom.max(0.01) / SHARP_TO).ln() / (SHARP_FROM / SHARP_TO).ln()).clamp(0.0, 1.0);
+        far + (near - far) * t * t * (3.0 - 2.0 * t)
+    }
+}
+
+pub fn graphics() -> Option<Graphics> {
+    Graphics::nearest(value("hd_graphics"), value("sharpen"))
 }
 
 /// The mouse pointer while the map is dragged (option `drag_hides_pointer`).
@@ -516,28 +559,9 @@ pub fn dragging() -> Dragging {
     }
 }
 
-/// How much sharper the land is drawn, in percent. `hd`: it is drawn with the HD graphics, which
-/// the original with them sharpens as much as this. The steps are far enough apart to be seen.
-pub fn sharpen(hd: bool) -> i32 {
-    match value("sharpen") {
-        1 => 40,
-        2 => 150,
-        3 if hd => 80,
-        4 if hd => 150,
-        _ => 0,
-    }
-}
-
-/// The next value of "sharpen" for a button that goes through them: each one sharper than the one
-/// before, and none that changes nothing ("HD only" while the HD graphics are off is "off").
-pub fn sharper(now: i32, hd: bool) -> i32 {
-    match (now, hd) {
-        (0, _) => 1,
-        (1, true) => 3,
-        (1, false) | (3, true) => 2,
-        (3 | 4, false) => 1,
-        _ => 0,
-    }
+/// The next value of "sharpen" for the button of a match that goes through the two steps in HD.
+pub fn sharper(now: i32) -> i32 {
+    if Graphics::nearest(1, now) == Some(Graphics::Sharp) { Graphics::Hd } else { Graphics::Sharp }.sharpen()
 }
 
 static NO_WORLD: AtomicBool = AtomicBool::new(false);
@@ -1270,13 +1294,25 @@ mod tests {
         assert_eq!(space::Limits::of(&s), space::Limits { days: 0, bytes: 50_000_000_000 });
     }
 
-    /// The button of the side panel goes through all that can be seen, once each.
+    /// Whatever somebody had chosen is one of the steps, and the button of the side panel goes through those in HD.
     #[test]
-    fn each_step_of_sharpness_is_another_one() {
-        let from = |start: i32, hd| std::iter::successors(Some(start), move |&v| Some(sharper(v, hd)));
-        assert_eq!(from(0, true).take(5).collect::<Vec<_>>(), [0, 1, 3, 2, 0]);
-        assert_eq!(from(0, false).take(4).collect::<Vec<_>>(), [0, 1, 2, 0]);
-        assert_eq!([sharper(3, false), sharper(4, false), sharper(4, true)], [1, 1, 0]);
+    fn former_graphics_are_the_nearest_step() {
+        assert_eq!([0, 1, 2, 3, 4].map(|s| Graphics::nearest(0, s)), [None; 5]);
+        for hd in [1, 2] {
+            let (fine, sharp) = (Some(Graphics::Hd), Some(Graphics::Sharp));
+            assert_eq!([0, 1, 2, 3, 4].map(|s| Graphics::nearest(hd, s)), [fine, fine, sharp, fine, sharp]);
+        }
+        assert_eq!([0, 1, 2, 3, 4].map(sharper), [4, 4, 3, 4, 3]);
+    }
+
+    /// Nobody sees a step while the view goes out or comes nearer.
+    #[test]
+    fn the_land_gets_softer_little_by_little() {
+        for (step, far, near) in [(Graphics::Hd, 0.0, 80.0), (Graphics::Sharp, 40.0, 150.0)] {
+            assert_eq!([0.05, 0.4, 1.0, 8.0].map(|z| step.sharper(z).round()), [far, far, near, near]);
+            let all: Vec<f32> = (30..130).map(|n| step.sharper(n as f32 / 100.0)).collect();
+            assert!(all.windows(2).all(|w| (-0.01..6.0).contains(&(w[1] - w[0]))), "{all:?}");
+        }
     }
 
     #[test]

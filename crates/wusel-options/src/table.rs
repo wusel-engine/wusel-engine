@@ -328,8 +328,6 @@ pub const OPTIONS: &[Opt] = &[
     local("national_catapults", C::Display, &[S2], Kind::Switch, [0, 1, 1]),
     local("smooth_pixels", C::Display, &[S1, S2, S3, Widelands], Kind::Switch, [0, 0, 0]),
     local("soft_pictures", C::Display, &[S4], Kind::Switch, [0, 1, 1]),
-    // (those of Romans and Vikings show five pictures in a second in the original)
-    local("even_sails", C::Display, &[S4], Kind::Switch, [0, 0, 1]),
     local(
         // (of IV alone: the pictures of the others are never sharpened, whatever somebody has chosen before)
         "sharpen",

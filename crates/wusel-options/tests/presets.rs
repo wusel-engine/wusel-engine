@@ -655,7 +655,7 @@ fn new_codes() {
     println!("{}\n", encode(Kind::Preset, "7.0.1", &future()));
 }
 
-/// There is one main menu now. What somebody has said about the former ones, in a file, a code or what the pages of the menu
+/// There is one main menu now, and some options chose what everybody has now. What somebody has said about the former ones, in a file, a code or what the pages of the menu
 /// read, says nothing any more: nobody is told of it, and all else in there counts.
 #[test]
 fn former_menus_are_forgotten() {
@@ -668,6 +668,8 @@ fn former_menus_are_forgotten() {
         ("menus_tidy", switches()),
         ("menus_drawn", switches()),
         ("menu_hour", words(&["day", "clock", "evening"])),
+        // (the mills turn evenly for everybody)
+        ("even_sails", switches()),
     ];
     for (key, all) in former {
         assert!(find(key).is_none(), "{key}");

@@ -419,7 +419,7 @@ fn building_overlays(
             }
         } else {
             let mut frames = |job: i32| layer(job).map_or(1, |l| l.1);
-            let evenly = b.btype == wusel_game::ids::building::MILL && crate::options::on("even_sails");
+            let evenly = b.btype == wusel_game::ids::building::MILL;
             let parts = if evenly {
                 moving.evenly(e, b, &info, set, g.tick, &mut frames)
             } else {
@@ -3379,7 +3379,9 @@ impl Scene {
             false => self.stays = None,
         }
         let load = if clear { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load };
-        let land = self.sharpen.land(gpu, target, if self.solid.on { 0 } else { crate::options::sharpen(crate::hd::on()) });
+        let seen_at = self.zoom() * part.0 as f32 / self.screen.0 as f32;
+        let sharper = crate::options::graphics().filter(|_| !self.solid.on && crate::hd::on()).map(|g| g.sharper(seen_at));
+        let land = self.sharpen.land(gpu, target, sharper);
         let into_part = |pass: &mut wgpu::RenderPass| {
             let (w, h) = part;
             pass.set_viewport(rect[0] as f32, rect[1] as f32, w as f32, h as f32, 0.0, 1.0);
@@ -3400,8 +3402,7 @@ impl Scene {
         if self.sharpen.is_on() {
             gpu.queue.submit([enc.finish()]);
             // (the HD graphics have two dots for each of the original's)
-            let dot = self.zoom() * part.0 as f32 / self.screen.0 as f32 / if crate::hd::on() { 2.0 } else { 1.0 };
-            self.sharpen.put(gpu, target, load, [rect], dot);
+            self.sharpen.put(gpu, target, load, [rect], seen_at / 2.0);
             enc = gpu.device.create_command_encoder(&Default::default());
             let mut pass = pass(&mut enc, target, wgpu::LoadOp::Load, None);
             into_part(&mut pass);
