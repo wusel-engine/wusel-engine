@@ -619,7 +619,10 @@ pub(crate) fn games(page: &Page, room: &Room) -> Node {
     // have what is left
     let per = (((w + gap) / (210.0 + gap)).floor() as usize).clamp(1, more.len().max(1));
     let wide_button = ((w + gap) / per as f32 - gap).min(330.0);
-    let mut bar: Vec<Vec<Node>> = more.chunks(per).map(|l| l.iter().map(|i| size.button(i, wide_button)).collect()).collect();
+    // (two lines of the smallest letters there are have room in them)
+    let high = size.high().max(2.4 * size.small + 4.0);
+    let wide_one = |i: &Item| size.button(i, wide_button).height(Len::Units(high));
+    let mut bar: Vec<Vec<Node>> = more.chunks(per).map(|l| l.iter().map(wide_one).collect()).collect();
     let mut free = w - bar.last().map_or(w, |l| l.len() as f32 * (wide_button + gap));
     for i in news {
         if said(i) > free {
@@ -629,8 +632,8 @@ pub(crate) fn games(page: &Page, room: &Room) -> Node {
         free -= said(i) + gap;
         bar.last_mut().expect("a line").push(quiet(i));
     }
-    let bar_h = bar.len() as f32 * (size.high() + gap);
-    let bar: Vec<Node> = bar.into_iter().map(|l| row(l).gap(gap).align(Align::Center, Align::Start).height(Len::Units(size.high())).wide()).collect();
+    let bar_h = bar.len() as f32 * (high + gap);
+    let bar: Vec<Node> = bar.into_iter().map(|l| row(l).gap(gap).align(Align::Center, Align::Start).height(Len::Units(high)).wide()).collect();
     let lines = n.div_ceil(columns) as f32;
     let tiles_h = lines * (lowest + gap) - gap;
     // (the town has what is left, but never less than the name needs)
