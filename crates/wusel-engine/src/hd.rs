@@ -746,7 +746,8 @@ pub struct Hd {
     plan: Plan,
     /// What is beside the view, if somebody has looked, and when there was no room for it.
     near: Option<Vec<Job>>,
-    crowded: Option<Instant>,
+    /// (small, full)
+    crowded: [Option<Instant>; 2],
     /// Only to be loaded, not drawn ([`Self::look_ahead`]).
     ahead: bool,
     patience: Patience,
@@ -813,7 +814,7 @@ impl Hd {
             going: None,
             plan: Plan::default(),
             near: None,
-            crowded: None,
+            crowded: [None; 2],
             ahead: false,
             patience: Patience { spare: Duration::ZERO, until: None, sharp: false },
             scouting: false,
@@ -1300,9 +1301,8 @@ impl Hd {
 
     /// There is no room for what nobody needs yet.
     fn crowd(&mut self, full: bool) {
-        if full {
-            self.crowded = Some(self.now);
-        } else {
+        self.crowded[usize::from(full)] = Some(self.now);
+        if !full {
             log::debug!("HD graphics: no more room for small pictures ahead, {} sets and {} animations are left out", self.plan.sets.len(), self.plan.jobs.len());
             self.plan = Plan::default();
         }
@@ -1316,8 +1316,11 @@ impl Hd {
             self.shared.page.store(usize::MAX, Relaxed);
             (self.plan, self.near) = (Plan::default(), None);
         }
-        if self.crowded.is_some_and(|t| self.now.saturating_duration_since(t) < PAUSE * 5) {
-            self.near = Some(Vec::new());
+        // (or the same would be read and thrown away at every look around)
+        let crowded = self.crowded.map(|t| t.is_some_and(|t| self.now.saturating_duration_since(t) < PAUSE * 5));
+        let fits = |j: &Job| !crowded[usize::from(j.key.full)];
+        if let Some(near) = &mut self.near {
+            near.retain(fits);
         }
         // (what threads have read meanwhile is needed for the plan, which needs all of this)
         let (shared, mut plan) = (self.shared.clone(), Vec::new());
@@ -1346,7 +1349,7 @@ impl Hd {
             }
         }
         q.later.extend(plan);
-        q.later.retain(|j| !self.asked.contains(&j.key));
+        q.later.retain(|j| fits(j) && !self.asked.contains(&j.key));
         drop(q);
         shared.wake.notify_all();
     }
