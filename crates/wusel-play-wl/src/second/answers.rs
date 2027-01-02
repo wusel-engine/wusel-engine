@@ -46,20 +46,38 @@ pub struct Stand<'a> {
     pub beat: u32,
 }
 
-/// The small maps that were drawn last, with their time and who was where.
+/// What takes long to find out. The small maps that were drawn last, with their time and who was where.
 #[derive(Default)]
-pub struct Minis(RefCell<Vec<(Layers, (u32, u32), Arc<Image>)>>);
+pub struct Minis {
+    maps: RefCell<Vec<(Layers, (u32, u32), Arc<Image>)>>,
+    /// Between which markets people can walk, and when that was found out.
+    ways: RefCell<Vec<([Id; 2], u32, bool)>>,
+}
 
 impl Minis {
     pub fn forget(&self) {
-        self.0.borrow_mut().clear();
+        self.maps.borrow_mut().clear();
+        self.ways.borrow_mut().clear();
+    }
+
+    /// [`State::can_trade`], looked up again every other second.
+    pub(super) fn can_trade(&self, state: &State, a: Id, b: Id) -> bool {
+        let now = state.time / 2000;
+        let mut list = self.ways.borrow_mut();
+        list.retain(|w| w.1 == now);
+        if let Some(known) = list.iter().find(|w| w.0 == [a, b]) {
+            return known.2;
+        }
+        let can = state.can_trade(a, b);
+        list.push(([a, b], now, can));
+        can
     }
 
     fn get(&self, state: &State, stand: Stand, layers: Layers, numbers: bool) -> Arc<Image> {
         // (soldiers blink twice a second; large maps take longer to draw)
         let pace = 500 * (state.ground.size.count() as u32).div_ceil(1 << 15).min(6);
         let now = (state.time / pace, stand.beat);
-        let mut list = self.0.borrow_mut();
+        let mut list = self.maps.borrow_mut();
         if let Some(done) = list.iter().find(|m| m.0 == layers && m.1 == now) {
             return done.2.clone();
         }
@@ -115,7 +133,7 @@ pub struct Answers<'a> {
     pub(super) memo: &'a Memo,
     read: &'a Read,
     shown: &'a Shown,
-    minis: &'a Minis,
+    pub(super) minis: &'a Minis,
     /// Everybody who plays.
     playing: Vec<u8>,
     /// The middle of the view, and its size in nodes.
@@ -373,9 +391,9 @@ impl ui::Game for Answers<'_> {
 
     fn may_build(&self, kind: Building) -> bool {
         let Some(kind) = kind.other().map(usize::from) else { return false };
-        // (the windows have nothing for the offers of a market yet)
+        // (a market is for others)
         let market = matches!(self.a.state.data.buildings.get(kind).map(|b| &b.kind), Some(BuildingKind::Market { .. }));
-        self.a.state.players[usize::from(self.me)].buildings.get(kind) == Some(&true) && !market
+        self.a.state.players[usize::from(self.me)].buildings.get(kind) == Some(&true) && (!market || !orders::partners(self.a.state, self.me).is_empty())
     }
 
     fn fits(&self, at: Point, kind: Building) -> bool {

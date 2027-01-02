@@ -11,12 +11,14 @@
 //! | [`pictures`] | what of Settlers II stands for the things of Widelands |
 //! | [`answers`] | what the windows get to know of the match |
 //! | [`pages`] | what the windows show that only Widelands has |
+//! | [`market`] | offers to other players and what was agreed on |
 //! | [`questions`] | what they ask before something that cannot be taken back |
 //! | [`orders`] | from what somebody does in them to an order for the rules |
 //! | [`seat`] | the windows of one seat: its input, what comes of it |
 //! | [`overlay`] | what is written over the land |
 
 pub mod answers;
+pub mod market;
 pub mod names;
 pub mod orders;
 pub mod overlay;
@@ -210,6 +212,8 @@ pub struct Memo {
     pub destroy: bool,
     /// The house whose wares shall not be saved when it is taken down or rebuilt.
     pub lose: Option<wusel_s2::geometry::Pt>,
+    /// The trade that is about to be offered.
+    pub draft: crate::act::Draft,
     /// Whether to load the match saved last: the question, what it is about, and the keys.
     pub load: Option<[String; 3]>,
 }

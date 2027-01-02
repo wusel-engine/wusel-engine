@@ -193,6 +193,32 @@ pub enum Word {
     DeadEnds,
     Rename,
     AskResign,
+    // Trade with other players.
+    Trade,
+    NewOffer,
+    OffersCame,
+    OffersSent,
+    Agreed,
+    Partner,
+    HowOften,
+    NoEnd,
+    YouGive,
+    YouGet,
+    EachTime,
+    BothSides,
+    TooMany,
+    AcceptAt,
+    Accept,
+    Reject,
+    Retract,
+    NoMarket,
+    MoveHere,
+    Pause,
+    Resume,
+    Paused,
+    Longer,
+    EndTrade,
+    AskEndTrade,
 }
 
 impl Word {
@@ -304,6 +330,31 @@ impl Word {
                 "要认输吗？你的所有建筑都会被摧毁，此后你只能观看。此操作无法撤销。",
                 "Chcesz się poddać? Wszystkie twoje budynki zostaną zniszczone i dalej będziesz tylko patrzeć. Tego nie można cofnąć.",
             ],
+            Trade => ["Trade", "Handel", "Comercio", "Commerce", "Торговля", "贸易", "Handel"],
+            NewOffer => ["Make an offer", "Ein Angebot machen", "Hacer una oferta", "Faire une offre", "Сделать предложение", "提出交易", "Złóż ofertę"],
+            OffersCame => ["Offers to you", "Angebote an dich", "Ofertas para ti", "Offres pour toi", "Предложения тебе", "给你的提议", "Oferty dla ciebie"],
+            OffersSent => ["Your offers", "Deine Angebote", "Tus ofertas", "Tes offres", "Твои предложения", "你的提议", "Twoje oferty"],
+            Agreed => ["Agreed trades", "Vereinbarter Handel", "Comercio acordado", "Échanges convenus", "Действующие сделки", "已达成的交易", "Uzgodnione wymiany"],
+            Partner => ["Trading partner", "Handelspartner", "Socio comercial", "Partenaire commercial", "Торговый партнёр", "贸易伙伴", "Partner handlowy"],
+            HowOften => ["How many times", "Wie oft", "Cuántas veces", "Combien de fois", "Сколько раз", "次数", "Ile razy"],
+            NoEnd => ["Without end", "Ohne Ende", "Sin fin", "Sans fin", "Без конца", "无限次", "Bez końca"],
+            YouGive => ["You give", "Du gibst", "Tú das", "Tu donnes", "Ты отдаёшь", "你给出", "Dajesz"],
+            YouGet => ["You receive", "Du bekommst", "Tú recibes", "Tu reçois", "Ты получаешь", "你得到", "Dostajesz"],
+            EachTime => ["Goods each time", "Waren bei jedem Mal", "Mercancías cada vez", "Marchandises à chaque fois", "Товары за каждый раз", "每次的货物", "Towary za każdym razem"],
+            BothSides => ["Choose goods for both sides.", "Wähle Waren für beide Seiten.", "Elige mercancías para ambas partes.", "Choisis des marchandises pour les deux côtés.", "Выбери товары для обеих сторон.", "请为双方选择货物。", "Wybierz towary dla obu stron."],
+            TooMany => ["At most 100 goods on each side.", "Höchstens 100 Waren auf jeder Seite.", "Como máximo 100 mercancías por parte.", "Au plus 100 marchandises de chaque côté.", "Не больше 100 товаров с каждой стороны.", "每方最多 100 件货物。", "Najwyżej 100 towarów z każdej strony."],
+            AcceptAt => ["Accept at this market", "An diesem Markt annehmen", "Aceptar en este mercado", "Accepter à ce marché", "Принять на этом рынке", "在这座市场接受", "Przyjmij na tym targu"],
+            Accept => ["Accept", "Annehmen", "Aceptar", "Accepter", "Принять", "接受", "Przyjmij"],
+            Reject => ["Reject", "Ablehnen", "Rechazar", "Refuser", "Отклонить", "拒绝", "Odrzuć"],
+            Retract => ["Take the offer back", "Angebot zurückziehen", "Retirar la oferta", "Retirer l'offre", "Отозвать предложение", "撤回提议", "Wycofaj ofertę"],
+            NoMarket => ["You need a market from which people can walk to the other one.", "Du brauchst einen Markt, von dem aus man zu Fuß zum anderen kommt.", "Necesitas un mercado desde el que se pueda ir a pie al otro.", "Il te faut un marché d'où l'on peut aller à pied à l'autre.", "Нужен рынок, от которого можно дойти пешком до другого.", "你需要一座能步行到对方市场的市场。", "Potrzebujesz targu, z którego można dojść pieszo do drugiego."],
+            MoveHere => ["Move it to this market", "An diesen Markt verlegen", "Trasladarlo a este mercado", "Le déplacer vers ce marché", "Перенести на этот рынок", "移到这座市场", "Przenieś na ten targ"],
+            Pause => ["Pause the trade", "Handel unterbrechen", "Pausar el comercio", "Suspendre l'échange", "Приостановить сделку", "暂停交易", "Wstrzymaj wymianę"],
+            Resume => ["Go on with the trade", "Handel fortsetzen", "Continuar el comercio", "Reprendre l'échange", "Продолжить сделку", "继续交易", "Wznów wymianę"],
+            Paused => ["Paused: {}", "Unterbrochen: {}", "En pausa: {}", "Suspendu : {}", "Приостановлено: {}", "已暂停：{}", "Wstrzymane: {}"],
+            Longer => ["Go on longer", "Verlängern", "Prolongar", "Prolonger", "Продлить", "延长", "Przedłuż"],
+            EndTrade => ["End the trade", "Handel beenden", "Terminar el comercio", "Mettre fin à l'échange", "Прекратить сделку", "终止交易", "Zakończ wymianę"],
+            AskEndTrade => ["Shall this trade end at once, for both of you? This cannot be undone.", "Soll dieser Handel sofort enden, für euch beide? Das lässt sich nicht rückgängig machen.", "¿Terminar este comercio enseguida, para ambos? Esto no se puede deshacer.", "Mettre fin à cet échange tout de suite, pour vous deux ? Cela ne peut pas être annulé.", "Прекратить эту сделку сразу для вас обоих? Это нельзя отменить.", "要立即为双方终止这笔交易吗？此操作无法撤销。", "Zakończyć tę wymianę od razu, dla was obu? Tego nie można cofnąć."],
         };
         text[place(language)]
     }
@@ -320,6 +371,8 @@ mod tests {
         assert_eq!(good(Good::Wood, "it"), Some("Wood"));
         assert_eq!(building(Building::Harbor, "pl"), Some("Port"));
         assert_eq!(job(Job::Helper, "de-AT"), Some("Träger"));
-        assert!(Word::Enhance.get("ru").contains("{}"));
+        for language in LANGUAGES {
+            assert!(Word::Enhance.get(language).contains("{}") && Word::Paused.get(language).contains("{}"));
+        }
     }
 }

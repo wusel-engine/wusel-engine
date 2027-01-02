@@ -34,6 +34,12 @@ pub const HELP_JOB: u16 = 7;
 pub const ATTACK: u16 = 8;
 /// `at`: the port of an expedition.
 pub const LUGGAGE: u16 = 9;
+/// Everything between this player and the others.
+pub const TRADES: u16 = 10;
+/// `number`: one of them.
+pub const TRADE: u16 = 11;
+/// `at`: the market from which something is offered.
+pub const OFFER: u16 = 12;
 
 pub(super) fn headline(name: impl Into<String>) -> Line {
     Line { name: name.into(), ..Line::default() }
@@ -113,6 +119,10 @@ impl Answers<'_> {
             ATTACK => self.chosen(player, of.at)?,
             // (the ship may have left)
             LUGGAGE => self.luggage(player, of.at).unwrap_or_else(|| Page { title: self.word(Word::Luggage), ..Page::default() }),
+            TRADES => self.all_trades(player),
+            // (either may be over)
+            TRADE => self.trade(player, of.number).unwrap_or_else(|| Page { title: self.word(Word::Trade), ..Page::default() }),
+            OFFER => self.offer(player, of.at).unwrap_or_else(|| Page { title: self.word(Word::Trade), ..Page::default() }),
             _ => return None,
         };
         if page.lines.is_empty() {
@@ -123,7 +133,7 @@ impl Answers<'_> {
 
     /// How much of everything each settlement shall have.
     fn stocks(&self, player: u8) -> Page {
-        let (state, mut lines) = (self.a.state, Vec::new());
+        let (state, mut lines) = (self.a.state, Vec::from_iter(self.to_trades(player)));
         let tribe = state.tribe(player);
         let wares = tribe.wares.iter().flatten().filter(|w| w.target_quantity.is_some()).map(|w| Item::Ware(w.ware));
         let workers = tribe.workers.iter().flatten().filter(|w| w.target_quantity.is_some()).map(|w| Item::Worker(w.worker));
@@ -215,7 +225,8 @@ impl Answers<'_> {
     /// What the window of a building has on its next pages.
     pub(super) fn house_pages(&self, at: Point) -> Vec<Page> {
         let Some(id) = orders::house_at(self.a.state, pt(at)).filter(|id| self.a.state.owner(*id) == self.me || self.player.is_none()) else { return Vec::new() };
-        let mut pages = vec![self.what_to_do(id)];
+        let mut pages: Vec<Page> = self.at_market(id).into_iter().collect();
+        pages.push(self.what_to_do(id));
         if let Some(page) = self.when_built(id) {
             pages.push(page);
         }

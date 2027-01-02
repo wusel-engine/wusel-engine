@@ -33,6 +33,8 @@ pub const RESIGN: u16 = Extra::QUESTION + 5;
 /// Another name for a ship, or for the store or market at `at`.
 pub const NAME_SHIP: u16 = Extra::QUESTION + 6;
 pub const NAME_HOUSE: u16 = Extra::QUESTION + 7;
+/// `number`: an agreement with another player.
+pub const END_TRADE: u16 = Extra::QUESTION + 8;
 
 /// Whether letters go into it.
 pub fn is_written(kind: u16) -> bool {
@@ -58,13 +60,14 @@ impl Answers<'_> {
             RESIGN => Some(self.resigns()),
             NAME_SHIP => self.names_ship(orders::meant(of.number, of.at)),
             NAME_HOUSE => self.names_house(of.at),
+            END_TRADE => self.ends_trade(of),
             SINK | HOME => self.leaves(of.kind, orders::meant(of.number, of.at)),
             _ => None,
         }
     }
 
     /// The last line. Yes closes the question, too.
-    fn yes_or_no(&self, yes: Act) -> Line {
+    pub(super) fn yes_or_no(&self, yes: Act) -> Line {
         let text = |n: usize| self.book.look.texts.game(n);
         Line { presses: vec![press(io::YES, text(216), false, Act::All(vec![Act::Close, yes])), press(io::NO, text(217), false, Act::Close)], ..Line::default() }
     }

@@ -869,9 +869,15 @@ impl Panel {
             return;
         }
         let Some(order) = orders::order(state, player, &self.memo, &action) else { return };
+        orders::before(state, player, &action).into_iter().for_each(|o| place.order(o));
         place.order(order);
         let mut flag = None;
         match &action {
+            // the goods are asked for once more, the player and the number stay
+            Action::Other(o) if o.kind == orders::OFFER => {
+                self.memo.draft.gives.clear();
+                self.memo.draft.wants.clear();
+            }
             Action::Build(at, kind) => {
                 place.placed = kind.other().map(BuildingId);
                 flag = Some(state.ground.next(pt(*at), Dir::SE));
