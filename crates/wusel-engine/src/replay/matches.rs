@@ -30,6 +30,8 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use wusel_match::ai::Crew;
+use wusel_match::chronicle::Number;
+use wusel_match::setup::Tribe;
 use wusel_match::{Match, Order};
 use wusel_net::lockstep::is_same_match;
 use wusel_net::msg::{Roster, compress};
@@ -74,6 +76,8 @@ pub struct Note {
     /// The number that a match with others has for all who play in it. When it is hosted again it has another one, see
     /// [`is_same_match`].
     pub token: Option<u64>,
+    /// How the match began, see [`beginning`]. Empty: an earlier version did not say.
+    pub beginning: Vec<u64>,
 }
 
 /// A match at one moment, with all that belongs to it.
@@ -120,8 +124,40 @@ impl Whole {
             debug: marks(m).split_off(1),
             host: self.roster.as_ref().and_then(|r| r.host_identity.clone()),
             token: self.token(),
+            beginning: beginning(m),
         }
     }
+}
+
+/// So many minutes belong to how a match began.
+const BEGINNING: u32 = 5;
+
+/// What stays the same in a match however long it is played, out of the match itself: first a number for the size of its land
+/// and who plays which tribe, then one for each of its first minutes, for how everybody was doing.
+fn beginning(m: &Match) -> Vec<u64> {
+    // (whole numbers that are counted, and known in all savegames)
+    const COUNTED: [Number; 6] = [Number::Land, Number::Buildings, Number::Settlers, Number::Soldiers, Number::Goods, Number::Gold];
+    let size = match (m.s4(), m.s3(), m.s2(), m.wl()) {
+        // (that of a match of several games is the land of Settlers IV)
+        (Some(g), ..) => (g.world.w, g.world.h),
+        (_, Some(g), ..) => g.size(),
+        (_, _, Some(g), _) => (g.world.size().w.into(), g.world.size().h.into()),
+        (.., Some(g)) => (g.ground.size.w.into(), g.ground.size.h.into()),
+        _ => (0, 0),
+    };
+    let tribes: Vec<Tribe> = (1..=m.players()).map(|p| m.tribe(p)).collect();
+    let chronicle = m.chronicle();
+    let curve = |p: u8, n: Number| chronicle.curve(p, n).take_while(|v| v.0 < BEGINNING).collect::<BTreeMap<u32, u32>>();
+    let curves: Vec<BTreeMap<u32, u32>> = (1..=m.players()).flat_map(|p| COUNTED.map(|n| curve(p, n))).collect();
+    let minutes = chronicle.until().map_or(0, |last| last.saturating_add(1).min(BEGINNING));
+    let minute = |at: u32| curves.iter().map(|c| c.get(&at).copied()).collect::<Vec<Option<u32>>>();
+    let sum = |d: bincode::Result<Vec<u8>>| savegame::sum(&d.unwrap_or_default());
+    std::iter::once(sum(bincode::serialize(&(size, tribes)))).chain((0..minutes).map(|at| sum(bincode::serialize(&minute(at))))).collect()
+}
+
+/// Whether two matches began in the same way, as far as both have come.
+fn began_alike(a: &[u64], b: &[u64]) -> bool {
+    !a.is_empty() && !b.is_empty() && a.iter().zip(b).all(|(a, b)| a == b)
 }
 
 pub(super) fn now() -> i64 {
@@ -297,8 +333,9 @@ pub(super) fn begin(folder: &Path, from: Option<PathBuf>, header: Header, whole:
     Ok(MatchWriter { behind, path, _open: open })
 }
 
-/// The match that the host has sent, if it was played here before: by its number, which everybody in it has. Its last
-/// file, unless somebody plays that now. (Whoever has just left it and comes again waits until it is written.)
+/// The match that the host has sent, if it was played here before: by its number, which everybody in it has, and because it
+/// began like that one. (The number is only what the host says: it may be that of another match.) Its last file, unless
+/// somebody plays that now. (Whoever has just left it and comes again waits until it is written.)
 fn known(folder: &Path, whole: &Whole) -> Option<Listed> {
     // (nobody has played one that has just begun)
     let token = whole.token().filter(|_| whole.kept.game.seconds() > 0)?;
@@ -306,7 +343,9 @@ fn known(folder: &Path, whole: &Whole) -> Option<Listed> {
     if writes {
         savegame::finish();
     }
-    all_in(folder).into_iter().find(|l| l.about.note.token.is_some_and(|t| is_same_match(t, token)) && !is_open(&l.path))
+    let began = beginning(&whole.kept.game);
+    let same = |n: &Note| n.token.is_some_and(|t| is_same_match(t, token)) && began_alike(&n.beginning, &began);
+    all_in(folder).into_iter().find(|l| same(&l.about.note) && !is_open(&l.path))
 }
 
 /// Whether the file is one of ours. Nobody writes to those of others (another build's, one that a friend has sent).
@@ -1091,7 +1130,7 @@ pub fn rename(path: &Path, name: &str) -> Result<()> {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use super::super::onward::tests::meadow;
+    use super::super::onward::tests::{meadow, meadow_of};
     use super::super::{KEYFRAME_TICKS, Recorder, SeatInfo};
     use super::*;
 
@@ -1540,5 +1579,36 @@ pub(crate) mod tests {
         let theirs = rec.path.clone();
         drop(rec);
         assert_ne!(id(&theirs), id(&path));
+        // and so is one on another map, even if its host says the number of this one
+        let mut large = meadow_of(96);
+        (0..400).for_each(|_| large.step(&[]));
+        let rec = begin(&large, later);
+        let theirs = rec.path.clone();
+        drop(rec);
+        assert_ne!(id(&theirs), id(&path));
+    }
+
+    #[test]
+    fn a_match_is_known_by_its_beginning() {
+        let mut game = meadow();
+        let mut before = beginning(&game);
+        assert!(!before.is_empty());
+        // it only grows, and not for ever
+        for _ in 0..BEGINNING + 2 {
+            (0..60 * game.beat().per_second()).for_each(|_| game.step(&[]));
+            let now = beginning(&game);
+            assert!(now.starts_with(&before) && began_alike(&now, &before) && began_alike(&before, &now));
+            before = now;
+        }
+        assert_eq!(before.len(), 1 + BEGINNING as usize);
+        // a savegame keeps it
+        let loaded = Match::from_bytes(&game.to_bytes(), &game.book()).unwrap();
+        assert_eq!(beginning(&loaded), before);
+        // (another map, another course, and a file that says nothing)
+        assert!(!began_alike(&beginning(&meadow_of(96)), &before));
+        let mut other = before.clone();
+        other[3] ^= 1;
+        assert!(!began_alike(&other, &before) && began_alike(&other[..3], &before));
+        assert!(!began_alike(&[], &before) && !began_alike(&before, &[]));
     }
 }

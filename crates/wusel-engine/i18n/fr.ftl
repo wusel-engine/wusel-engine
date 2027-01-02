@@ -1314,6 +1314,8 @@ own-spell-no-arrows = Détruire les flèches : les archers ennemis ne tirent plu
 own-spell-call-help = Appel à l’aide : vos soldats à cet endroit rejoignent le prêtre
 players-back = Les huit joueurs précédents
 players-next = Les huit joueurs suivants
+task-back = La page précédente
+task-next = La page suivante
 
 # Settlers II: pictures and interface
 opt-look = Apparence
@@ -2065,6 +2067,7 @@ screenshot-saved = Image enregistrée : { $file }
 screenshot-failed = L'image n'a pas pu être enregistrée : { $error }
 text-saved = Enregistré dans un fichier : { $file }
 progress-taken = Progression chargée. Missions gagnées qui manquaient ici : { $n }
+progress-original = Progression du jeu original chargée. Missions gagnées qui manquaient ici : { $n }. Ses campagnes du jeu de base (Romains, Vikings, Mayas, Peuple des Ténèbres) et du Nouveau Monde ne peuvent pas être lues.
 
 # Random maps
 gen-group-map = Carte
@@ -2197,6 +2200,7 @@ hand-game = { $game } est là, tu peux y jouer.
 hand-closed = Archives restées fermées dedans : { $n }. Ajoute-les une par une ou fais une copie du dossier.
 hand-more = … et { $n } de plus
 hand-files-title = Choisir des cartes ou des archives
+hand-progress-title = Choisir la progression : de Wusel, ou { $file } de The Settlers IV original
 hand-folder-title = Choisir un dossier avec des cartes, des graphismes, de la musique ou un jeu
 hand-no-window = Ce système n’a pas de fenêtre pour choisir des fichiers. Dépose-les sur la fenêtre du jeu ou ajoute leur dossier.
 lib-program = C’est un programme. Le jeu ne le lance jamais. S’il ne fait que s’extraire, extrais-le sur ton ordinateur et ajoute le dossier.

@@ -525,9 +525,11 @@ impl Menu {
             self.lessons(g).map(|_| one("tutorial", "lessons", Sign::House, "original-tutorial-help")),
             self.start_entry(g, ("manual", "manual")).first().map(|_| one("manual", "manual", Sign::Layers, "support-manual")),
             Some(one("controls", "controls", Sign::Keyboard, "support-controls")),
+            self.has_book().then(|| one("book", "book", Sign::Ask, "support-book")),
         ];
         let ask = [Some(one("report", "report-bug", Sign::Flag, "support-report")), Some(one("discord", "discord", Sign::Talk, "support-discord"))];
-        let about = [film.then(|| one("intro", "intro", Sign::Film, "support-intro")), Some(one("credits", "credits", Sign::Heart, "support-credits"))];
+        let chains = self.world.have().contains(&g).then(|| one("chains", "chains", Sign::Leads, "support-chains"));
+        let about = [chains, film.then(|| one("intro", "intro", Sign::Film, "support-intro")), Some(one("credits", "credits", Sign::Heart, "support-credits"))];
         let groups: [(&str, Vec<Item>); 3] = [("help-learn", learn.into_iter().flatten().collect()), ("help-ask", ask.into_iter().flatten().collect()), ("help-game", about.into_iter().flatten().collect())];
         let (mut all, mut heads) = (Vec::new(), Vec::new());
         for (name, items) in groups {

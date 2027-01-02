@@ -1313,6 +1313,8 @@ own-spell-no-arrows = Pfeile zerstören: Feindliche Bogenschützen können eine 
 own-spell-call-help = Hilferuf: Eigene Soldaten am Zielort kommen zum Priester
 players-back = Die acht Spieler davor
 players-next = Die nächsten acht Spieler
+task-back = Die Seite davor
+task-next = Die nächste Seite
 
 # Settlers II: pictures and interface
 opt-look = Aussehen
@@ -2064,6 +2066,7 @@ screenshot-saved = Bild gespeichert: { $file }
 screenshot-failed = Das Bild konnte nicht gespeichert werden: { $error }
 text-saved = Als Datei gespeichert: { $file }
 progress-taken = Fortschritt geladen. Gewonnene Missionen, die hier noch fehlten: { $n }
+progress-original = Fortschritt des Originals geladen. Gewonnene Missionen, die hier noch fehlten: { $n }. Nicht lesbar sind dort die Kampagnen des Grundspiels (Römer, Wikinger, Maya, Dunkles Volk) und die aus „Die Neue Welt“.
 
 # Random maps
 gen-group-map = Karte
@@ -2196,6 +2199,7 @@ hand-game = { $game } ist da und kann gespielt werden.
 hand-closed = Archive darin, die zu blieben: { $n }. Füge sie einzeln hinzu oder lege eine Kopie des Ordners an.
 hand-more = … und { $n } weitere
 hand-files-title = Karten oder Archive wählen
+hand-progress-title = Fortschritt wählen: von Wusel oder { $file } aus dem Original von Siedler IV
 hand-folder-title = Ordner mit Karten, Grafiken, Musik oder einem Spiel wählen
 hand-no-window = Dieses System hat kein Fenster, um Dateien zu wählen. Zieh sie auf das Fenster des Spiels oder füge ihren Ordner hinzu.
 lib-program = Das ist ein Programm. Das Spiel startet es nie. Wenn es sich nur selbst entpackt, entpacke es auf deinem Computer und füge den Ordner hinzu.

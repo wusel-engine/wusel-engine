@@ -45,7 +45,9 @@ pub(crate) fn now(session: &Session) -> Option<Vote> {
         let own = session.local_players().contains(&p).then(crate::platform::own_name);
         names.get(&p).cloned().or(own).unwrap_or_else(|| tr!("player-number", n = u32::from(p)))
     };
-    let people = asked.people.iter().map(|&(player, yes)| {
+    // (an empty place has said yes, and nobody knows a name there)
+    let empty = |p: u8, yes: bool| yes && p != asked.by && !names.is_empty() && !names.contains_key(&p) && !session.local_players().contains(&p);
+    let people = asked.people.iter().filter(|&&(p, yes)| !empty(p, yes)).map(|&(player, yes)| {
         let [r, g, b] = crate::table::color(m, player);
         Voter { player, color: [r, g, b, 255], name: name(player), yes }
     });

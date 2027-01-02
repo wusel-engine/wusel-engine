@@ -995,7 +995,7 @@ pub struct Scene {
     /// The player's carriers on their way to become specialists (they are
     /// selected when done, game_flow.rs).
     pub converting: std::collections::BTreeSet<Id>,
-    /// Those who were selected by themselves then.
+    /// Those who were selected by themselves then, until they get an order.
     pub called: Vec<Id>,
     /// Script output, end of game, autosave (game_flow.rs).
     pub flow: crate::game_flow::Flow,
@@ -1723,6 +1723,9 @@ impl Scene {
         // (whoever looks at another player plays for nobody)
         if self.looked.is_none() {
             self.end_filling(&c);
+            if crate::game_flow::sent_off(&c).is_some_and(|ids| ids.iter().any(|id| self.called.contains(id))) {
+                self.called.clear();
+            }
             if let Command::SitePriority { id } = c {
                 self.hand.first.note(self.session.game(), id);
             }

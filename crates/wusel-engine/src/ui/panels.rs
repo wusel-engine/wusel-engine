@@ -660,6 +660,7 @@ impl Ui {
             }
         }
         self.arrange(g);
+        self.cut_task();
         if !numbers && self.is_open(tables::OVERVIEW) {
             // (only now it is known that it has room: not a frame without its numbers)
             self.fill_overview(g, &stats, player);
@@ -2705,7 +2706,7 @@ impl Ui {
 
     /// What a control does when activated.
     pub(super) fn action(&mut self, c: usize, k: &Control) -> Option<UiEvent> {
-        if self.leaf_action(k.id) {
+        if self.leaf_action(k.id) || self.task_action(k.id) {
             return Some(UiEvent::Clicked);
         }
         self.wake(c, k);
