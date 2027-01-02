@@ -167,16 +167,18 @@ fn swordsmen_wait_for_bowmen() {
         let (goal, target) = (mind(&g, 1).unwrap().attack.target_pos, mind(&g, 1).unwrap().attack.target);
         stand(&mut g, 2, goal, [20, 0], 5..12);
         let begins = g.tick;
-        let mut nearest = i32::MAX;
+        // (who fights runs after his enemy; nobody stands about there)
+        let (mut there, mut all) = (0, 0);
         while now(&g, 1) == [3, CLEARS] && g.tick < begins + 5 * MINUTE {
             g.step(&[]);
-            nearest = army(&g).iter().filter(|m| m.1 < BOW).map(|m| m.0.dist(goal)).min().unwrap_or(i32::MAX).min(nearest);
+            let swordsmen: Vec<i32> = army(&g).iter().filter(|m| m.1 < BOW).map(|m| m.0.dist(goal)).collect();
+            (there, all) = (there + swordsmen.iter().filter(|d| **d < 12).count(), all + swordsmen.len());
         }
         let left = foes(&g, goal, 20).len();
-        eprintln!("level {level}: cleared in {} ticks, {left} enemies are left, the first swordsman came as near as {nearest}", g.tick - begins);
+        eprintln!("level {level}: cleared in {} ticks, {left} enemies are left, {there} of {all} looks at a swordsman found him at the tower", g.tick - begins);
         assert_eq!(now(&g, 1), [3, STORMS], "level {level}");
         assert!(left <= 8, "level {level}: {left} of 20 are still there");
-        assert!(nearest >= 12, "level {level}: a swordsman was {nearest} from the tower before it was cleared");
+        assert!(there * 10 <= all, "level {level}: {there} of {all}: the swordsmen are at the tower before it is cleared");
         assert!(until(&mut g, 10, |g| owner(g, target) != 2), "level {level}: nobody takes the tower");
     }
 }
@@ -299,6 +301,25 @@ fn told(g: &Game, p: u8, new: bool) -> String {
     )
 }
 
+/// Where a player's army is: each of its groups with the nearest enemy, the nearest tower of his, and how many of it fight.
+fn around(g: &Game, p: u8) -> String {
+    let m = mind(g, p).unwrap();
+    let goal = m.attack.target_pos;
+    let all = |one: fn(&Kind) -> bool| -> Vec<Pos> { g.entities.iter().filter(|e| e.alive && e.owner == 3 - p && one(&e.kind)).map(|e| e.pos).collect() };
+    let men = all(|k| matches!(k, Kind::Settler(s) if s.visible && weight(s.stype) > 0));
+    let towers: Vec<Pos> = g.mil.towers.keys().filter_map(|id| g.entities.get(*id)).filter(|e| e.alive && e.owner == 3 - p).map(|e| e.pos).collect();
+    let groups = m.squads.iter().filter(|s| s.kind == sk::ATTACK).map(|s| {
+        let at: Vec<Pos> = s.members.iter().filter_map(|m| g.entities.get(m.0)).map(|e| e.pos).collect();
+        let n = at.len().max(1) as i32;
+        let c = Pos::new(at.iter().map(|p| p.x).sum::<i32>() / n, at.iter().map(|p| p.y).sum::<i32>() / n);
+        let [foe, tower] = [&men, &towers].map(|x| x.iter().map(|p| p.dist(c)).min().unwrap_or(-1));
+        let fight = s.members.iter().filter(|m| g.unit(m.0).is_some_and(|u| u.target != 0)).count();
+        let walk = s.members.iter().filter(|m| g.unit(m.0).is_some_and(|u| u.dest.is_some())).count();
+        format!("{}@{},{} goal {} foe {foe} tower {tower} walk {walk} fight {fight}", at.len(), c.x, c.y, c.dist(goal))
+    });
+    format!("{:.2} min {:?} | {}", f64::from(g.tick) / f64::from(MINUTE), now(g, p), groups.collect::<Vec<_>>().join(" | "))
+}
+
 /// The new way against the old one, on several maps with several lucks, each twice with changed sides. Whoever is left, or has
 /// more land and soldiers when the time is up, has won. It takes long and prints a table (`--ignored --nocapture`).
 ///
@@ -344,6 +365,9 @@ fn new_against_old() {
                     let is = now(&g, i as u8 + 1);
                     if is != std::mem::replace(&mut was[i], is) {
                         println!("  {map} {luck} {side}: {}", told(&g, i as u8 + 1, i == side));
+                    }
+                    if is[0] != 0 && g.tick % (MINUTE / 4) == 0 {
+                        println!("  {map} {luck} {side}:     {}", around(&g, i as u8 + 1));
                     }
                 }
                 g.defeated(1) || g.defeated(2)

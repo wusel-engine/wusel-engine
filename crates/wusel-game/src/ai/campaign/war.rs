@@ -286,6 +286,11 @@ impl MilAi {
         let size: usize = self.squads.iter().filter(|s| fights(s)).map(|s| s.members.len()).sum();
         let about = crate::squad::radius(size) + ABOUT;
         let (front, rear) = (self.war.front, self.war.rear);
+        // (whoever has run after somebody up to the tower comes back at once, the others stay as they are)
+        let strays: Vec<Id> = if clears { self.strays(g, door) } else { Vec::new() };
+        if !strays.is_empty() {
+            g.ai_cmd(player, Command::MoveUnits { player, ids: strays, to: rear, flags: 0 });
+        }
         for s in self.squads.iter_mut().filter(|s| fights(s)) {
             (s.target, s.target_uid) = (target, uid);
             if moved || g.tick >= s.order_tick + AGAIN {
@@ -354,6 +359,13 @@ impl MilAi {
         let n = at.len().max(1) as i32;
         let c = Pos::new(at.iter().map(|p| p.x).sum::<i32>() / n, at.iter().map(|p| p.y).sum::<i32>() / n);
         at.into_iter().min_by_key(|p| (p.dist(c), p.y, p.x))
+    }
+
+    /// Swordsmen who stand about near a tower that is not cleared yet.
+    fn strays(&self, g: &Game, door: Pos) -> Vec<Id> {
+        let all = self.squads.iter().filter(|s| fights(s)).flat_map(|s| &s.members).map(|m| m.0);
+        let idle = |id: Id| g.unit(id).is_some_and(|u| u.target == 0 && u.attack_until == 0 && u.dest.is_none());
+        all.filter(|&id| idle(id) && g.entities.settler(id).is_some_and(|x| storms(x.stype)) && g.entities.get(id).is_some_and(|e| e.pos.dist(door) < SURROUNDINGS)).collect()
     }
 
     /// Those of a group who are `one` and don't fight go there; with `about` only those who stand about further away.
