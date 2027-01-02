@@ -2009,11 +2009,147 @@ static S4_ROMANS_CATAPULT: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S4_ROMANS_TAVERN: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/tavern-house.png"), [99, 118], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/tavern-shadow.png"), [100, 55], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/tavern-frame.png"), [67, 112], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/tavern-frameshadow.png"), [56, 57], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_INN: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/inn-house.png"), [112, 129], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/inn-shadow.png"), [103, 64], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/inn-frame.png"), [85, 123], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/inn-frameshadow.png"), [74, 66], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_BARRACKS: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/barracks-house.png"), [123, 128], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/barracks-shadow.png"), [108, 58], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/barracks-frame.png"), [86, 123], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/barracks-frameshadow.png"), [72, 65], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_SCOUTHOUSE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/scouthouse-house.png"), [85, 112], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/scouthouse-shadow.png"), [61, 56], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/scouthouse-frame.png"), [69, 107], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/scouthouse-frameshadow.png"), [67, 58], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_DEEPMINE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/deepmine-house.png"), [114, 98], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/deepmine-shadow.png"), [94, 25], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/deepmine-frame.png"), [98, 88], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/deepmine-frameshadow.png"), [59, 46], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_ARENA: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/arena-house.png"), [75, 83], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/arena-shadow.png"), [63, 39], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/arena-frame.png"), [66, 63], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/arena-frameshadow.png"), [62, 44], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_TRAININGCAMP: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/trainingcamp-house.png"), [129, 142], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/trainingcamp-shadow.png"), [121, 74], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/trainingcamp-frame.png"), [123, 136], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/trainingcamp-frameshadow.png"), [122, 78], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_ARMORSMITHY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/armorsmithy-house.png"), [101, 125], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/armorsmithy-shadow.png"), [83, 57], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/armorsmithy-frame.png"), [77, 120], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/armorsmithy-frameshadow.png"), [76, 63], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_WEAVINGMILL: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/weavingmill-house.png"), [100, 123], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/weavingmill-shadow.png"), [94, 55], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/weavingmill-frame.png"), [72, 118], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/weavingmill-frameshadow.png"), [62, 62], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_FERRYYARD: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/ferryyard-house.png"), [125, 129], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/ferryyard-shadow.png"), [122, 66], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/ferryyard-frame.png"), [69, 123], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/ferryyard-frameshadow.png"), [58, 71], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_MARKET: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/market-house.png"), [125, 136], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/market-shadow.png"), [123, 70], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/market-frame.png"), [85, 130], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/market-frameshadow.png"), [81, 74], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_CITADEL: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/citadel-house.png"), [168, 207], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/citadel-shadow.png"), [156, 115], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/citadel-frame.png"), [159, 178], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/citadel-frameshadow.png"), [159, 110], true),
+];
+
+#[rustfmt::skip]
 static S4_ROMANS_WINERY: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-romans/winery-house.png"), [113, 122], false),
     Picture::new(include_bytes!("../pictures/s4-romans/winery-shadow.png"), [105, 57], true),
     Picture::new(include_bytes!("../pictures/s4-romans/winery-frame.png"), [86, 117], false),
     Picture::new(include_bytes!("../pictures/s4-romans/winery-frameshadow.png"), [84, 61], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_SHEEPFARM: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/sheepfarm-house.png"), [100, 128], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/sheepfarm-shadow.png"), [89, 61], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/sheepfarm-frame.png"), [78, 123], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/sheepfarm-frameshadow.png"), [70, 68], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_STONEMASON: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/stonemason-house.png"), [114, 124], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/stonemason-shadow.png"), [99, 57], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/stonemason-frame.png"), [70, 118], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/stonemason-frameshadow.png"), [55, 63], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_COLOSSEUM: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/colosseum-house.png"), [106, 124], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/colosseum-shadow.png"), [91, 57], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/colosseum-frame.png"), [91, 102], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/colosseum-frameshadow.png"), [87, 61], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_OUTPOST: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/outpost-house.png"), [91, 132], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/outpost-shadow.png"), [66, 51], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/outpost-frame.png"), [67, 104], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/outpost-frameshadow.png"), [65, 45], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_BARRIER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/barrier-house.png"), [98, 118], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/barrier-shadow.png"), [99, 53], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/barrier-frame.png"), [81, 108], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/barrier-frameshadow.png"), [77, 53], true),
 ];
 
 #[rustfmt::skip]
@@ -2119,6 +2255,150 @@ static S4_VIKINGS_CATAPULT: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S4_VIKINGS_REEDYARD: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/reedyard-house.png"), [100, 145], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/reedyard-shadow.png"), [85, 60], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/reedyard-frame.png"), [66, 145], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/reedyard-frameshadow.png"), [51, 62], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_LIMEKILN: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/limekiln-house.png"), [111, 154], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/limekiln-shadow.png"), [100, 67], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/limekiln-frame.png"), [62, 154], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/limekiln-frameshadow.png"), [37, 67], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_TAVERN: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/tavern-house.png"), [99, 146], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/tavern-shadow.png"), [91, 55], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/tavern-frame.png"), [68, 146], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/tavern-frameshadow.png"), [54, 58], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_INN: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/inn-house.png"), [112, 158], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/inn-shadow.png"), [102, 65], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/inn-frame.png"), [86, 158], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/inn-frameshadow.png"), [74, 61], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_BIGINN: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/biginn-house.png"), [129, 167], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/biginn-shadow.png"), [127, 62], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/biginn-frame.png"), [100, 167], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/biginn-frameshadow.png"), [86, 68], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_BARRACKS: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/barracks-house.png"), [118, 155], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/barracks-shadow.png"), [108, 61], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/barracks-frame.png"), [87, 156], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/barracks-frameshadow.png"), [74, 64], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_SCOUTHOUSE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/scouthouse-house.png"), [86, 142], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/scouthouse-shadow.png"), [85, 63], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/scouthouse-frame.png"), [69, 142], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/scouthouse-frameshadow.png"), [65, 60], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_DEEPMINE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/deepmine-house.png"), [110, 111], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/deepmine-shadow.png"), [100, 30], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/deepmine-frame.png"), [101, 111], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/deepmine-frameshadow.png"), [35, 56], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_ARENA: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/arena-house.png"), [78, 93], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/arena-shadow.png"), [66, 41], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/arena-frame.png"), [65, 68], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/arena-frameshadow.png"), [65, 44], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_TRAININGCAMP: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/trainingcamp-house.png"), [130, 170], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/trainingcamp-shadow.png"), [123, 75], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/trainingcamp-frame.png"), [123, 170], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/trainingcamp-frameshadow.png"), [120, 78], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_ARMORSMITHY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/armorsmithy-house.png"), [100, 154], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/armorsmithy-shadow.png"), [83, 62], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/armorsmithy-frame.png"), [77, 154], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/armorsmithy-frameshadow.png"), [73, 62], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_WARMILL: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/warmill-house.png"), [97, 156], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/warmill-shadow.png"), [76, 61], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/warmill-frame.png"), [65, 156], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/warmill-frameshadow.png"), [54, 64], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_SECONDBREWERY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/secondbrewery-house.png"), [104, 152], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/secondbrewery-shadow.png"), [81, 59], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/secondbrewery-frame.png"), [71, 152], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/secondbrewery-frameshadow.png"), [57, 62], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_WEAVINGMILL: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/weavingmill-house.png"), [101, 153], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/weavingmill-shadow.png"), [102, 60], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/weavingmill-frame.png"), [73, 153], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/weavingmill-frameshadow.png"), [64, 62], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_GAMEKEEPER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/gamekeeper-house.png"), [77, 147], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/gamekeeper-shadow.png"), [66, 69], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/gamekeeper-frame.png"), [70, 147], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/gamekeeper-frameshadow.png"), [69, 62], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_FERRYYARD: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/ferryyard-house.png"), [126, 158], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/ferryyard-shadow.png"), [122, 70], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/ferryyard-frame.png"), [70, 158], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/ferryyard-frameshadow.png"), [56, 71], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_MARKET: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/market-house.png"), [120, 165], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/market-shadow.png"), [103, 72], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/market-frame.png"), [85, 165], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/market-frameshadow.png"), [84, 75], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_CITADEL: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/citadel-house.png"), [172, 246], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/citadel-shadow.png"), [157, 117], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/citadel-frame.png"), [162, 179], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/citadel-frameshadow.png"), [158, 109], true),
+];
+
+#[rustfmt::skip]
 static S4_VIKINGS_VINEYARD: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-vikings/vineyard-house.png"), [122, 142], false),
     Picture::new(include_bytes!("../pictures/s4-vikings/vineyard-shadow.png"), [115, 65], true),
@@ -2132,6 +2412,126 @@ static S4_VIKINGS_WINERY: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-vikings/winery-shadow.png"), [114, 55], true),
     Picture::new(include_bytes!("../pictures/s4-vikings/winery-frame.png"), [105, 151], false),
     Picture::new(include_bytes!("../pictures/s4-vikings/winery-frameshadow.png"), [100, 55], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_OUTPOST: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/outpost-house.png"), [93, 172], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/outpost-shadow.png"), [81, 53], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/outpost-frame.png"), [69, 107], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/outpost-frameshadow.png"), [66, 46], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_TAILOR: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/tailor-house.png"), [98, 148], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/tailor-shadow.png"), [86, 56], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/tailor-frame.png"), [65, 148], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/tailor-frameshadow.png"), [50, 57], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_SMOKERY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/smokery-house.png"), [103, 144], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/smokery-shadow.png"), [104, 57], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/smokery-frame.png"), [69, 144], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/smokery-frameshadow.png"), [55, 59], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_FISHBREEDER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/fishbreeder-house.png"), [103, 152], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/fishbreeder-shadow.png"), [94, 65], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/fishbreeder-frame.png"), [65, 152], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/fishbreeder-frameshadow.png"), [50, 65], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_CLAYPIT: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/claypit-house.png"), [102, 152], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/claypit-shadow.png"), [97, 68], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/claypit-frame.png"), [65, 152], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/claypit-frameshadow.png"), [51, 68], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_BEEKEEPER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/beekeeper-house.png"), [100, 147], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/beekeeper-shadow.png"), [101, 64], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/beekeeper-frame.png"), [64, 147], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/beekeeper-frameshadow.png"), [48, 61], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_COALBURNER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/coalburner-house.png"), [104, 150], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/coalburner-shadow.png"), [70, 69], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/coalburner-frame.png"), [61, 150], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/coalburner-frameshadow.png"), [49, 66], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_SEWINGROOM: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/sewingroom-house.png"), [98, 147], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/sewingroom-shadow.png"), [83, 64], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/sewingroom-frame.png"), [67, 147], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/sewingroom-frameshadow.png"), [55, 64], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_BERRYFARM: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/berryfarm-house.png"), [103, 149], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/berryfarm-shadow.png"), [96, 69], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/berryfarm-frame.png"), [61, 149], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/berryfarm-frameshadow.png"), [49, 66], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_COLLECTOR: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/collector-house.png"), [93, 139], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/collector-shadow.png"), [84, 59], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/collector-frame.png"), [60, 139], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/collector-frameshadow.png"), [51, 56], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_DIKER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/diker-house.png"), [107, 148], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/diker-shadow.png"), [104, 67], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/diker-frame.png"), [63, 148], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/diker-frameshadow.png"), [50, 64], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_SECONDBAKERY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/secondbakery-house.png"), [106, 147], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/secondbakery-shadow.png"), [101, 58], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/secondbakery-frame.png"), [66, 147], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/secondbakery-frameshadow.png"), [52, 60], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_RECYCLINGCENTRE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/recyclingcentre-house.png"), [116, 153], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/recyclingcentre-shadow.png"), [109, 61], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/recyclingcentre-frame.png"), [69, 153], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/recyclingcentre-frameshadow.png"), [56, 61], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_HIGHTOWER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/hightower-house.png"), [82, 205], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/hightower-shadow.png"), [83, 41], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/hightower-frame.png"), [50, 130], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/hightower-frameshadow.png"), [47, 33], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_SENTRY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/sentry-house.png"), [63, 124], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/sentry-shadow.png"), [48, 31], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/sentry-frame.png"), [33, 81], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/sentry-frameshadow.png"), [28, 23], true),
 ];
 
 #[rustfmt::skip]
@@ -2191,6 +2591,14 @@ static S4_MAYANS_GEMSMINE: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S4_MAYANS_DRINKFARM: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/drinkfarm-house.png"), [103, 124], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/drinkfarm-shadow.png"), [101, 62], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/drinkfarm-frame.png"), [49, 117], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/drinkfarm-frameshadow.png"), [48, 59], true),
+];
+
+#[rustfmt::skip]
 static S4_MAYANS_STOREHOUSE: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-mayans/storehouse-house.png"), [102, 183], false),
     Picture::new(include_bytes!("../pictures/s4-mayans/storehouse-shadow.png"), [96, 101], true),
@@ -2223,6 +2631,86 @@ static S4_MAYANS_CATAPULT: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S4_MAYANS_BARRACKS: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/barracks-house.png"), [118, 130], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/barracks-shadow.png"), [118, 60], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/barracks-frame.png"), [72, 124], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/barracks-frameshadow.png"), [68, 61], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_SCOUTHOUSE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/scouthouse-house.png"), [86, 93], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/scouthouse-shadow.png"), [85, 61], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/scouthouse-frame.png"), [68, 89], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/scouthouse-frameshadow.png"), [62, 55], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_ARENA: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/arena-house.png"), [77, 83], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/arena-shadow.png"), [68, 39], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/arena-frame.png"), [65, 63], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/arena-frameshadow.png"), [61, 44], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_TRAININGCAMP: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/trainingcamp-house.png"), [130, 144], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/trainingcamp-shadow.png"), [123, 74], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/trainingcamp-frame.png"), [123, 138], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/trainingcamp-frameshadow.png"), [119, 74], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_SECONDBREWERY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/secondbrewery-house.png"), [105, 118], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/secondbrewery-shadow.png"), [105, 58], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/secondbrewery-frame.png"), [55, 96], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/secondbrewery-frameshadow.png"), [52, 58], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_WEAVINGMILL: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/weavingmill-house.png"), [98, 104], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/weavingmill-shadow.png"), [89, 60], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/weavingmill-frame.png"), [68, 98], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/weavingmill-frameshadow.png"), [62, 60], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_GAMEKEEPER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/gamekeeper-house.png"), [77, 99], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/gamekeeper-shadow.png"), [71, 63], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/gamekeeper-frame.png"), [70, 94], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/gamekeeper-frameshadow.png"), [66, 58], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_FERRYYARD: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/ferryyard-house.png"), [125, 109], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/ferryyard-shadow.png"), [109, 73], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/ferryyard-frame.png"), [54, 104], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/ferryyard-frameshadow.png"), [53, 67], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_MARKET: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/market-house.png"), [128, 139], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/market-shadow.png"), [128, 70], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/market-frame.png"), [85, 132], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/market-frameshadow.png"), [82, 71], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_CITADEL: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/citadel-house.png"), [171, 203], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/citadel-shadow.png"), [154, 119], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/citadel-frame.png"), [159, 178], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/citadel-frameshadow.png"), [153, 109], true),
+];
+
+#[rustfmt::skip]
 static S4_MAYANS_VINEYARD: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-mayans/vineyard-house.png"), [117, 117], false),
     Picture::new(include_bytes!("../pictures/s4-mayans/vineyard-shadow.png"), [114, 66], true),
@@ -2236,6 +2724,102 @@ static S4_MAYANS_WINERY: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-mayans/winery-shadow.png"), [101, 59], true),
     Picture::new(include_bytes!("../pictures/s4-mayans/winery-frame.png"), [82, 98], false),
     Picture::new(include_bytes!("../pictures/s4-mayans/winery-frameshadow.png"), [76, 58], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_GARDENINGCENTRE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/gardeningcentre-house.png"), [108, 123], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/gardeningcentre-shadow.png"), [107, 59], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/gardeningcentre-frame.png"), [51, 117], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/gardeningcentre-frameshadow.png"), [47, 59], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_TAILOR: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/tailor-house.png"), [97, 121], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/tailor-shadow.png"), [87, 54], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/tailor-frame.png"), [49, 115], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/tailor-frameshadow.png"), [40, 54], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_SECONDCROP: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/secondcrop-house.png"), [119, 106], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/secondcrop-shadow.png"), [111, 69], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/secondcrop-frame.png"), [59, 103], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/secondcrop-frameshadow.png"), [56, 64], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_SMOKERY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/smokery-house.png"), [104, 108], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/smokery-shadow.png"), [95, 55], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/smokery-frame.png"), [53, 88], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/smokery-frameshadow.png"), [52, 54], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_LIANACUTTER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/lianacutter-house.png"), [87, 93], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/lianacutter-shadow.png"), [80, 61], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/lianacutter-frame.png"), [44, 88], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/lianacutter-frameshadow.png"), [36, 55], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_RARETREES: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/raretrees-house.png"), [101, 98], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/raretrees-shadow.png"), [102, 66], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/raretrees-frame.png"), [44, 94], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/raretrees-frameshadow.png"), [42, 60], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_RARETREECUTTER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/raretreecutter-house.png"), [103, 95], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/raretreecutter-shadow.png"), [91, 60], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/raretreecutter-frame.png"), [46, 90], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/raretreecutter-frameshadow.png"), [45, 55], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_HIGHTOWER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/hightower-house.png"), [82, 154], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/hightower-shadow.png"), [81, 40], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/hightower-frame.png"), [48, 129], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/hightower-frameshadow.png"), [44, 33], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_SENTRY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/sentry-house.png"), [61, 87], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/sentry-shadow.png"), [46, 31], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/sentry-frame.png"), [32, 83], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/sentry-frameshadow.png"), [32, 23], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_COOK: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/cook-house.png"), [103, 98], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/cook-shadow.png"), [102, 62], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/cook-frame.png"), [77, 91], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/cook-frameshadow.png"), [73, 55], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_GOLDSMELTER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/goldsmelter-house.png"), [103, 127], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/goldsmelter-shadow.png"), [95, 61], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/goldsmelter-frame.png"), [51, 120], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/goldsmelter-frameshadow.png"), [42, 60], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_STONEWORKSHOP: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/stoneworkshop-house.png"), [105, 96], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/stoneworkshop-shadow.png"), [101, 56], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/stoneworkshop-frame.png"), [66, 89], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/stoneworkshop-frameshadow.png"), [63, 55], true),
 ];
 
 #[rustfmt::skip]
@@ -2327,6 +2911,70 @@ static S4_TROJANS_CATAPULT: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S4_TROJANS_BARRACKS: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/barracks-house.png"), [118, 125], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/barracks-shadow.png"), [118, 59], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/barracks-frame.png"), [86, 123], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/barracks-frameshadow.png"), [72, 65], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_SCOUTHOUSE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/scouthouse-house.png"), [97, 111], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/scouthouse-shadow.png"), [97, 61], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/scouthouse-frame.png"), [68, 107], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/scouthouse-frameshadow.png"), [62, 58], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_ARENA: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/arena-house.png"), [76, 83], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/arena-shadow.png"), [77, 39], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/arena-frame.png"), [65, 63], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/arena-frameshadow.png"), [61, 44], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_TRAININGCAMP: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/trainingcamp-house.png"), [130, 137], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/trainingcamp-shadow.png"), [119, 73], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/trainingcamp-frame.png"), [123, 136], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/trainingcamp-frameshadow.png"), [119, 78], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_ARMORSMITHY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/armorsmithy-house.png"), [100, 122], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/armorsmithy-shadow.png"), [101, 56], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/armorsmithy-frame.png"), [78, 120], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/armorsmithy-frameshadow.png"), [75, 62], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_WEAVINGMILL: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/weavingmill-house.png"), [100, 123], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/weavingmill-shadow.png"), [101, 59], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/weavingmill-frame.png"), [73, 118], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/weavingmill-frameshadow.png"), [62, 62], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_FERRYYARD: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/ferryyard-house.png"), [126, 126], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/ferryyard-shadow.png"), [123, 65], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/ferryyard-frame.png"), [70, 124], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/ferryyard-frameshadow.png"), [57, 71], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_MARKET: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/market-house.png"), [127, 132], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/market-shadow.png"), [127, 68], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/market-frame.png"), [84, 131], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/market-frameshadow.png"), [82, 74], true),
+];
+
+#[rustfmt::skip]
 static S4_TROJANS_VINEYARD: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-trojans/vineyard-house.png"), [123, 108], false),
     Picture::new(include_bytes!("../pictures/s4-trojans/vineyard-shadow.png"), [119, 50], true),
@@ -2340,6 +2988,62 @@ static S4_TROJANS_WINERY: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-trojans/winery-shadow.png"), [113, 55], true),
     Picture::new(include_bytes!("../pictures/s4-trojans/winery-frame.png"), [68, 113], false),
     Picture::new(include_bytes!("../pictures/s4-trojans/winery-frameshadow.png"), [53, 60], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_OUTPOST: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/outpost-house.png"), [95, 132], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/outpost-shadow.png"), [95, 51], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/outpost-frame.png"), [67, 104], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/outpost-frameshadow.png"), [61, 45], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_SECONDCROP: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/secondcrop-house.png"), [116, 127], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/secondcrop-shadow.png"), [116, 69], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/secondcrop-frame.png"), [75, 122], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/secondcrop-frameshadow.png"), [63, 68], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_SMOKERY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/smokery-house.png"), [104, 112], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/smokery-shadow.png"), [93, 54], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/smokery-frame.png"), [69, 109], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/smokery-frameshadow.png"), [55, 58], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_FISHBREEDER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/fishbreeder-house.png"), [126, 120], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/fishbreeder-shadow.png"), [126, 62], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/fishbreeder-frame.png"), [64, 118], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/fishbreeder-frameshadow.png"), [52, 66], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_SPIDERFARM: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/spiderfarm-house.png"), [101, 119], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/spiderfarm-shadow.png"), [92, 62], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/spiderfarm-frame.png"), [66, 115], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/spiderfarm-frameshadow.png"), [50, 62], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_GOLDSPINNER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/goldspinner-house.png"), [101, 119], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/goldspinner-shadow.png"), [100, 56], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/goldspinner-frame.png"), [66, 117], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/goldspinner-frameshadow.png"), [50, 62], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_HIGHTOWER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/hightower-house.png"), [82, 159], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/hightower-shadow.png"), [82, 39], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/hightower-frame.png"), [48, 129], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/hightower-frameshadow.png"), [47, 33], true),
 ];
 
 #[rustfmt::skip]
@@ -2374,7 +3078,7 @@ static S4_TROJANS_TENT: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-trojans/tent-frameshadow.png"), [108, 47], true),
 ];
 
-pub static ALL: [Art; 260] = [
+pub static ALL: [Art; 348] = [
     Art {
         kind: Kind::Charburner,
         manner: Manner::S2Romans,
@@ -4944,6 +5648,150 @@ pub static ALL: [Art; 260] = [
         tips: &[],
     },
     Art {
+        kind: Kind::Tavern,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_TAVERN,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-5, -108])),
+        yard: Some(Yard { flag: [28, -67], door: [31, 3], goods: [70, 22] }),
+        plan: Some(Plan { blocked: &[(-4, -3, -2), (-3, -3, -1), (-2, -3, 0), (-1, -2, 1), (0, -2, 1), (1, -1, 1), (2, 0, 1), (3, 1, 1), (4, 1, 1)], door: [2, 1], takes: [3, 4], gives: [4, 2], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Inn,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_INN,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-20, -121])),
+        yard: Some(Yard { flag: [8, -80], door: [-47, -3], goods: [44, 52] }),
+        plan: Some(Plan { blocked: &[(-4, -4, -2), (-3, -4, -1), (-2, -4, 0), (-1, -2, 1), (0, -1, 2), (1, 0, 3), (2, 0, 3), (3, 1, 1), (3, 3, 3)], door: [-2, 0], takes: [3, 5], gives: [4, 4], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Barracks,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_BARRACKS,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-24, -120])),
+        yard: Some(Yard { flag: [15, -75], door: [-49, -5], goods: [44, 51] }),
+        plan: Some(Plan { blocked: &[(-4, -4, -2), (-3, -4, -1), (-2, -4, 0), (-1, -2, 1), (0, -1, 2), (1, 0, 3), (2, 2, 3), (4, 2, 2)], door: [-2, 0], takes: [3, 5], gives: [4, 4], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::ScoutHouse,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_SCOUTHOUSE,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-41, -76], door: [-21, -13], goods: [66, 12] }),
+        plan: Some(Plan { blocked: &[(-4, -2, -2), (-3, -3, 0), (-2, -2, 0), (-1, -2, 0), (0, -2, 0), (1, -2, 1), (2, -1, 0)], door: [-3, -2], takes: [4, 5], gives: [3, 1], works: [-1, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::DeepMine,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_DEEPMINE,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [68, -40], door: [-46, 15], goods: [-5, 65] }),
+        plan: Some(Plan { blocked: &[(-4, -4, -2), (-3, -4, -1), (-2, -4, 1), (-1, -4, 2), (0, -3, 3), (1, -2, 0), (1, 2, 3), (2, -1, 0), (2, 3, 3), (3, -2, 1), (4, 0, 0), (4, 2, 2)], door: [-2, 2], takes: [-4, 1], gives: [2, 5], works: [-2, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Arena,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_ARENA,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [0, -57], door: [-54, 36], goods: [36, 61] }),
+        plan: Some(Plan { blocked: &[(-3, -2, -1), (-2, -3, 1), (-1, -2, -2), (-1, 0, 1), (0, -2, -2), (0, 2, 2), (1, -2, -2), (1, 2, 2), (2, -1, 0), (2, 2, 3), (3, 0, 2)], door: [-1, 3], takes: [2, 5], gives: [4, 5], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::TrainingCamp,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_TRAININGCAMP,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [14, -88], door: [-51, -19], goods: [-117, 26] }),
+        plan: Some(Plan { blocked: &[(-6, -4, -4), (-5, -4, -3), (-4, -5, -2), (-3, -4, 0), (-2, -3, 0), (-1, -2, -1), (0, 3, 3), (1, 1, 1), (2, -2, -2), (3, -2, -2), (3, 1, 1), (4, 3, 3), (6, 2, 3), (7, 3, 3)], door: [-3, -1], takes: [4, 7], gives: [-4, 2], works: [-1, 5] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::ArmorSmithy,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_ARMORSMITHY,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-9, -115])),
+        yard: Some(Yard { flag: [31, -73], door: [35, -2], goods: [78, 16] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -3, -1), (-2, -3, 1), (-1, -2, 1), (0, -3, 1), (1, -2, -1), (2, -1, -1), (3, 2, 2)], door: [2, 0], takes: [4, 5], gives: [4, 1], works: [-2, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::WeavingMill,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_WEAVINGMILL,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [30, -69], door: [33, 2], goods: [70, 17] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -3, -1), (-2, -3, 1), (-1, -2, 1), (0, -2, 1), (1, -2, 1), (2, -1, 0)], door: [2, 1], takes: [3, 4], gives: [4, 2], works: [-2, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::FerryYard,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_FERRYYARD,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [19, -82], door: [-39, -20], goods: [80, 33] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -4, -2), (-3, -3, 0), (-2, -2, 0), (-1, -1, 0), (0, 2, 2), (1, 2, 3), (2, 0, 1), (6, 1, 1)], door: [-2, -1], takes: [4, 5], gives: [5, 3], works: [-3, 2] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Market,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_MARKET,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [18, -84], door: [-44, -17], goods: [-104, 24] }),
+        plan: Some(Plan { blocked: &[(-6, -4, -4), (-5, -4, -3), (-4, -4, -1), (-3, -4, 0), (-2, -3, 0), (-1, -1, 0), (0, 3, 3), (1, 0, 0), (1, 3, 3), (2, -2, 0), (2, 3, 3), (3, 0, 3), (4, 1, 2), (5, 2, 3)], door: [-2, -1], takes: [4, 7], gives: [-3, 2], works: [-1, 5] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Citadel,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_CITADEL,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [41, -93], door: [-85, 57], goods: [42, 90] }),
+        plan: Some(Plan { blocked: &[(-8, -4, -4), (-7, -4, -3), (-6, -3, -3), (-5, -4, -1), (-4, -4, 0), (-3, -4, 1), (-2, -4, 2), (-1, -6, -5), (-1, -2, 2), (-1, 4, 5), (0, -6, -5), (0, -1, 2), (0, 5, 6), (1, -5, -4), (1, 0, 1), (1, 5, 6), (2, -4, -3), (2, 1, 1), (2, 5, 5), (3, -3, -2), (5, 0, 1), (5, 4, 4), (6, 2, 4), (7, 3, 5), (8, 4, 4)], door: [-1, 5], takes: [2, 7], gives: [6, 8], works: [-2, 6] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
         kind: Kind::Winery,
         manner: Manner::S4Romans,
         pictures: &S4_ROMANS_WINERY,
@@ -4952,6 +5800,66 @@ pub static ALL: [Art; 260] = [
         smoke: Some((0, [-7, -116])),
         yard: Some(Yard { flag: [31, -70], door: [-21, 9], goods: [7, 66] }),
         plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -3, -1), (-2, -3, 1), (-1, -2, 2), (0, -2, 3), (1, -2, -2), (1, 1, 3), (2, -1, -1), (2, 2, 3), (3, 0, 0)], door: [0, 1], takes: [3, 4], gives: [3, 5], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::SheepFarm,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_SHEEPFARM,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [16, -78], door: [-45, -15], goods: [-98, 23] }),
+        plan: Some(Plan { blocked: &[(-5, -4, -3), (-4, -4, -2), (-3, -4, -1), (-2, -3, 0), (-1, -2, 0), (0, 0, 1), (1, 0, 0), (1, 3, 3), (2, 3, 3), (3, 3, 3), (4, 2, 2), (5, 2, 2)], door: [-3, -1], takes: [3, 6], gives: [-3, 2], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Stonemason,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_STONEMASON,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [25, -74], door: [-47, -16], goods: [76, 12] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -3, -1), (-2, -3, 1), (-1, -2, 1), (0, 0, 0), (1, -2, -2), (2, -1, -1), (2, 2, 2)], door: [-3, -1], takes: [4, 5], gives: [4, 1], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Colosseum,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_COLOSSEUM,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [0, -94], door: [-72, 48], goods: [39, 78] }),
+        plan: Some(Plan { blocked: &[(-4, -4, 0), (-3, -4, 1), (-2, -4, -3), (-2, 1, 2), (-1, -3, -3), (-1, 2, 2), (0, -3, -3), (0, 3, 3), (1, -3, -2), (1, 3, 4), (2, -2, -1), (2, 3, 4), (3, -2, 4), (4, 0, 4)], door: [-1, 4], takes: [2, 6], gives: [5, 7], works: [-2, 5] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Outpost,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_OUTPOST,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-27, -123], door: [-53, -2], goods: [46, 53] }),
+        plan: Some(Plan { blocked: &[(-3, -3, -2), (-2, -3, 0), (-1, -3, 1), (0, -1, 2), (1, 1, 3), (2, 2, 3), (3, 2, 3), (4, 2, 2)], door: [-2, 0], takes: [3, 6], gives: [4, 4], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Barrier,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_BARRIER,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-44, -87], door: [-30, 16], goods: [46, 65] }),
+        plan: Some(Plan { blocked: &[(-4, -4, -4), (-3, -4, -3), (-2, -4, -2), (-1, -2, -1), (0, -1, 0), (1, 1, 2), (2, 2, 3), (3, 3, 3)], door: [-1, 1], takes: [3, 6], gives: [5, 6], works: [-1, 4] }),
         stand: None,
         tips: &[],
     },
@@ -5112,6 +6020,222 @@ pub static ALL: [Art; 260] = [
         tips: &[],
     },
     Art {
+        kind: Kind::ReedYard,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_REEDYARD,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [22, -73], door: [-31, -11], goods: [73, 12] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -3, -1), (-2, -3, 0), (-1, -1, 0), (0, -2, 0), (3, 0, 0)], door: [-2, -1], takes: [4, 5], gives: [4, 1], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::LimeKiln,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_LIMEKILN,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-22, -21])),
+        yard: Some(Yard { flag: [23, -82], door: [-30, -19], goods: [75, 9] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -3, 0), (-2, -2, 0), (-1, -1, 1), (1, -1, 0), (2, -2, -2), (2, 0, 1), (2, 3, 3)], door: [-2, -1], takes: [4, 5], gives: [3, 0], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Tavern,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_TAVERN,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-5, -108])),
+        yard: Some(Yard { flag: [30, -70], door: [31, 3], goods: [70, 22] }),
+        plan: Some(Plan { blocked: &[(-4, -3, -2), (-3, -3, -1), (-2, -3, 1), (-1, -2, 1), (0, -2, 1), (1, -1, 1), (2, 0, 1), (3, 1, 1), (4, 1, 1)], door: [2, 1], takes: [3, 4], gives: [4, 2], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Inn,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_INN,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-20, -121])),
+        yard: Some(Yard { flag: [10, -82], door: [-47, -3], goods: [44, 52] }),
+        plan: Some(Plan { blocked: &[(-5, -4, -4), (-4, -4, -2), (-3, -4, -1), (-2, -4, 0), (-1, -3, 1), (0, -1, 2), (1, 0, 4), (2, 0, 4), (3, 1, 1), (3, 3, 3)], door: [-2, 0], takes: [3, 5], gives: [4, 4], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::BigInn,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_BIGINN,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-24, -130])),
+        yard: Some(Yard { flag: [29, -74], door: [-42, 11], goods: [48, 61] }),
+        plan: Some(Plan { blocked: &[(-5, -4, -3), (-4, -4, -2), (-3, -4, -1), (-2, -4, 0), (-1, -3, 2), (0, -4, 2), (1, -3, -3), (1, -1, 3), (2, 0, 4), (3, 1, 4), (4, 1, 4), (5, 2, 2)], door: [-1, 2], takes: [4, 7], gives: [5, 6], works: [-1, 5] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Barracks,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_BARRACKS,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-24, -120])),
+        yard: Some(Yard { flag: [17, -77], door: [-49, -5], goods: [44, 51] }),
+        plan: Some(Plan { blocked: &[(-5, -4, -4), (-4, -4, -2), (-3, -4, -1), (-2, -4, 0), (-1, -2, 1), (0, -1, 2), (1, 0, 4), (2, 2, 4), (4, 2, 2)], door: [-2, 0], takes: [3, 5], gives: [4, 4], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::ScoutHouse,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_SCOUTHOUSE,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-24, -69], door: [-21, -13], goods: [66, 12] }),
+        plan: Some(Plan { blocked: &[(-4, -3, -2), (-3, -3, 0), (-2, -2, 0), (-1, -2, 1), (0, -2, 0), (1, -2, 1), (2, -1, 1), (3, 1, 1)], door: [-3, -2], takes: [4, 5], gives: [3, 1], works: [-1, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::DeepMine,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_DEEPMINE,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [70, -42], door: [-46, 15], goods: [-5, 65] }),
+        plan: Some(Plan { blocked: &[(-4, -4, -2), (-3, -4, 0), (-2, -4, 1), (-1, -3, 2), (0, -3, 3), (1, -2, 3), (2, -1, 0), (2, 3, 3), (3, -2, 1), (4, 0, 2)], door: [-2, 2], takes: [-4, 1], gives: [2, 5], works: [-2, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Arena,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_ARENA,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [0, -76], door: [-54, 36], goods: [36, 61] }),
+        plan: Some(Plan { blocked: &[(-3, -1, -1), (-2, -2, 0), (-1, -2, -2), (-1, 0, 1)], door: [-1, 3], takes: [2, 5], gives: [4, 5], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::TrainingCamp,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_TRAININGCAMP,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [15, -91], door: [-51, -19], goods: [-117, 26] }),
+        plan: Some(Plan { blocked: &[(-6, -4, -4), (-5, -5, -3), (-4, -5, -1), (-3, -4, 0), (-2, -3, 0), (-1, -2, 0), (0, 0, 0), (0, 3, 3), (1, 1, 1), (2, -2, -2), (3, -2, -2), (3, 1, 1), (4, 3, 3), (6, 3, 3)], door: [-3, -1], takes: [4, 7], gives: [-4, 2], works: [-1, 5] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::ArmorSmithy,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_ARMORSMITHY,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-9, -115])),
+        yard: Some(Yard { flag: [33, -75], door: [35, -2], goods: [78, 16] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -3, 0), (-2, -3, 1), (-1, -2, 1), (0, -3, 1), (1, -2, -1), (1, 1, 1), (3, 2, 2)], door: [2, 0], takes: [4, 5], gives: [4, 1], works: [-2, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::WarMill,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_WARMILL,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-2, -118])),
+        yard: Some(Yard { flag: [36, -77], door: [-43, -16], goods: [-31, 61] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -3, 0), (-2, -3, 1), (-1, -2, 1), (0, 0, 2), (1, 1, 2)], door: [-2, 0], takes: [3, 5], gives: [1, 5], works: [-2, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::SecondBrewery,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_SECONDBREWERY,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-6, -113])),
+        yard: Some(Yard { flag: [28, -74], door: [-47, -12], goods: [71, 18] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -3, -1), (-2, -3, 1), (-1, -2, 1), (0, -1, 1), (1, -3, -3), (1, -1, 0), (1, 2, 2), (2, -1, 0), (3, 0, 0)], door: [-2, 0], takes: [4, 5], gives: [4, 2], works: [-2, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::WeavingMill,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_WEAVINGMILL,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [31, -72], door: [33, 2], goods: [70, 17] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -4, -2), (-3, -3, -1), (-2, -3, 1), (-1, -2, 1), (0, -2, 1), (1, -2, 1), (2, -1, 0)], door: [2, 1], takes: [3, 4], gives: [4, 2], works: [-2, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Gamekeeper,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_GAMEKEEPER,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [14, -77], door: [-38, -13], goods: [-97, 22] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -4, -2), (-3, -4, -1), (-2, -3, 0), (-1, -2, 0), (0, 1, 1)], door: [-2, 0], takes: [3, 5], gives: [-3, 2], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::FerryYard,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_FERRYYARD,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [20, -85], door: [-39, -20], goods: [80, 33] }),
+        plan: Some(Plan { blocked: &[(-5, -4, -3), (-4, -4, -1), (-3, -4, 0), (-2, -2, 0), (-1, -1, 0), (0, 0, 2), (1, 1, 3), (2, 0, 1), (6, 1, 1)], door: [-2, -1], takes: [4, 5], gives: [5, 3], works: [-3, 2] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Market,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_MARKET,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [20, -86], door: [-44, -17], goods: [-104, 24] }),
+        plan: Some(Plan { blocked: &[(-6, -4, -4), (-5, -4, -3), (-4, -4, -1), (-3, -4, 0), (-2, -3, 0), (-1, -2, 0), (0, 3, 3), (1, -3, -3), (1, 0, 0), (1, 3, 3), (2, -2, 0), (2, 3, 3), (3, 0, 3), (4, 1, 2), (5, 2, 3), (6, 3, 3)], door: [-3, -1], takes: [4, 7], gives: [-3, 2], works: [-1, 5] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Citadel,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_CITADEL,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [41, -93], door: [-85, 57], goods: [42, 90] }),
+        plan: Some(Plan { blocked: &[(-8, -5, -3), (-7, -4, -3), (-6, -3, -3), (-5, -4, -1), (-4, -4, 0), (-3, -4, 1), (-2, -4, 2), (-1, -6, -5), (-1, -2, 5), (0, -6, -4), (0, -1, 2), (0, 4, 6), (1, -5, -4), (1, 0, 2), (1, 5, 6), (2, -4, -3), (2, 1, 1), (2, 5, 5), (3, -3, -2), (4, 0, 0), (4, 4, 4), (5, 0, 1), (5, 4, 4), (6, 1, 4), (7, 2, 5), (8, 3, 5)], door: [-1, 5], takes: [2, 8], gives: [6, 8], works: [-2, 6] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
         kind: Kind::Vineyard,
         manner: Manner::S4Vikings,
         pictures: &S4_VIKINGS_VINEYARD,
@@ -5132,6 +6256,186 @@ pub static ALL: [Art; 260] = [
         smoke: None,
         yard: Some(Yard { flag: [32, -71], door: [-15, 8], goods: [-14, 70] }),
         plan: Some(Plan { blocked: &[(-4, -3, -2), (-3, -3, -1), (-2, -3, 0), (-1, -3, 2), (0, -3, 2), (1, -3, 2), (2, -2, 2), (3, -1, 1), (4, 0, 1)], door: [2, 3], takes: [3, 5], gives: [2, 5], works: [0, 5] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Outpost,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_OUTPOST,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-5, -113], door: [-53, -2], goods: [46, 53] }),
+        plan: Some(Plan { blocked: &[(-3, -3, -2), (-2, -3, 0), (-1, -3, 1), (0, -1, 2), (1, 1, 3), (2, 2, 3), (3, 2, 3)], door: [-2, 0], takes: [3, 6], gives: [4, 4], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Tailor,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_TAILOR,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [30, -72], door: [-42, -11], goods: [-15, 69] }),
+        plan: Some(Plan { blocked: &[(-4, -3, -2), (-3, -3, -1), (-2, -3, 1), (-1, -2, 1), (0, -1, 2), (1, -1, 2), (2, 0, 0), (3, 1, 1)], door: [-2, 0], takes: [3, 4], gives: [2, 5], works: [-2, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Smokery,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_SMOKERY,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-10, -103])),
+        yard: Some(Yard { flag: [20, -72], door: [-30, -3], goods: [66, 17] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -3, -1), (-2, -3, 0), (-1, -2, 1), (0, -1, 0), (0, 2, 2), (1, -3, -3)], door: [-1, 1], takes: [4, 5], gives: [3, 1], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::FishBreeder,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_FISHBREEDER,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [20, -81], door: [-35, -18], goods: [76, 10] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -4, 0), (-2, -2, 0), (-1, -1, 0), (0, -1, 1), (1, -2, -2), (1, 0, 1)], door: [-2, -1], takes: [4, 6], gives: [4, 1], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::ClayPit,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_CLAYPIT,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [18, -81], door: [-35, -20], goods: [75, 7] }),
+        plan: Some(Plan { blocked: &[(-5, -4, -3), (-4, -3, -2), (-3, -3, 0), (-2, -2, 0), (-1, -2, 0), (0, 2, 2), (4, 1, 1)], door: [-3, -2], takes: [4, 5], gives: [3, 0], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Beekeeper,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_BEEKEEPER,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [23, -76], door: [-30, -10], goods: [70, 10] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -3, -1), (-2, -3, 0), (-1, -1, 1), (0, 0, 1), (1, 1, 1), (2, -1, -1), (2, 2, 2), (3, 0, 2), (4, 2, 2)], door: [-2, -1], takes: [4, 5], gives: [3, 0], works: [-2, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::CoalBurner,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_COALBURNER,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [28, 6])),
+        yard: Some(Yard { flag: [19, -81], door: [-32, -20], goods: [78, 9] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -3, 0), (-2, -2, 0), (-1, -1, 1), (0, -3, -3), (1, -2, -1), (2, -1, 0), (2, 2, 2), (3, 0, 0), (3, 3, 3)], door: [-2, -1], takes: [4, 5], gives: [4, 1], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::SewingRoom,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_SEWINGROOM,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [27, -72], door: [-36, -12], goods: [66, 12] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -3, -1), (-2, -3, 1), (-1, -2, 1), (0, -3, -3), (0, 0, 1), (1, 0, 0)], door: [-2, 0], takes: [3, 4], gives: [3, 1], works: [-2, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::BerryFarm,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_BERRYFARM,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [19, -81], door: [-31, -20], goods: [-75, -11] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -3, 0), (-2, -2, 0), (-1, -1, 0), (0, 0, 0)], door: [-2, -1], takes: [4, 6], gives: [-4, -1], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Collector,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_COLLECTOR,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [26, -68], door: [-28, -6], goods: [66, 12] }),
+        plan: Some(Plan { blocked: &[(-4, -3, -2), (-3, -3, -1), (-2, -3, 0), (-1, -1, 1), (0, 0, 1), (2, 1, 1)], door: [-1, 0], takes: [3, 4], gives: [3, 1], works: [-1, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Diker,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_DIKER,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [21, -76], door: [-31, -15], goods: [71, 11] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -3, -1), (-2, -2, 0), (-1, -3, 0), (0, -2, -2), (0, 0, 0), (3, 0, 0), (4, 1, 1)], door: [-1, 0], takes: [4, 4], gives: [3, 0], works: [-3, 1] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::SecondBakery,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_SECONDBAKERY,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-5, -110])),
+        yard: Some(Yard { flag: [31, -71], door: [-38, -9], goods: [-15, 69] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -3, -1), (-2, -3, 1), (-1, -2, 1), (0, -1, 1), (1, -3, -3), (1, 0, 2), (2, 0, 0), (2, 2, 2)], door: [-2, 0], takes: [3, 4], gives: [2, 5], works: [-2, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::RecyclingCentre,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_RECYCLINGCENTRE,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-46, -14])),
+        yard: Some(Yard { flag: [24, -79], door: [-45, -18], goods: [75, 11] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -4, -2), (-3, -3, -1), (-2, -3, 1), (-1, -2, 1), (0, -1, 0), (1, -1, -1), (1, 1, 1), (2, -1, -1), (2, 2, 2)], door: [-3, -1], takes: [4, 5], gives: [4, 1], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::HighTower,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_HIGHTOWER,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-14, 37])),
+        yard: Some(Yard { flag: [27, -139], door: [-31, 20], goods: [35, 59] }),
+        plan: Some(Plan { blocked: &[(-2, -2, -1), (-1, -2, 1), (0, -2, 2), (1, 0, 2), (2, 1, 2)], door: [0, 2], takes: [3, 6], gives: [4, 5], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Sentry,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_SENTRY,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-37, -5])),
+        yard: Some(Yard { flag: [20, -73], door: [-34, 23], goods: [36, 49] }),
+        plan: Some(Plan { blocked: &[(-2, -1, -1), (-1, -2, 1), (0, -1, 1), (1, 0, 2), (2, 1, 1)], door: [0, 2], takes: [3, 5], gives: [4, 5], works: [-1, 3] }),
         stand: None,
         tips: &[],
     },
@@ -5220,6 +6524,18 @@ pub static ALL: [Art; 260] = [
         tips: &[],
     },
     Art {
+        kind: Kind::DrinkFarm,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_DRINKFARM,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-14, -125], door: [-36, -16], goods: [-76, -10] }),
+        plan: Some(Plan { blocked: &[(-4, -3, -3), (-3, -3, -1), (-2, -2, -1), (-1, -1, -1), (2, 0, 0)], door: [-2, -1], takes: [4, 6], gives: [-4, -1], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
         kind: Kind::Storehouse,
         manner: Manner::S4Mayans,
         pictures: &S4_MAYANS_STOREHOUSE,
@@ -5268,6 +6584,126 @@ pub static ALL: [Art; 260] = [
         tips: &[],
     },
     Art {
+        kind: Kind::Barracks,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_BARRACKS,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-24, -120])),
+        yard: Some(Yard { flag: [-26, -131], door: [-49, -5], goods: [44, 51] }),
+        plan: Some(Plan { blocked: &[(-4, -3, -3), (-3, -4, -2), (-2, -3, 0), (-1, -2, 1), (0, -1, 2), (1, 2, 3), (2, 3, 3), (4, 2, 2)], door: [-2, 0], takes: [3, 5], gives: [4, 4], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::ScoutHouse,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_SCOUTHOUSE,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-41, -74], door: [-21, -13], goods: [66, 12] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -1), (-3, -3, 0), (-2, -2, 1), (-1, -2, 1), (0, -2, 1), (1, -2, 1), (2, -1, 1), (3, 1, 1)], door: [-3, -2], takes: [4, 5], gives: [3, 1], works: [-1, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Arena,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_ARENA,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [0, -57], door: [-54, 36], goods: [36, 61] }),
+        plan: Some(Plan { blocked: &[(-3, -2, -1), (-2, -3, 1), (-1, -2, -2), (-1, 0, 1), (0, -2, -2), (0, 2, 2), (1, -2, -2), (1, 2, 2), (2, -1, 0), (2, 2, 3), (3, 0, 2)], door: [-1, 3], takes: [2, 5], gives: [4, 5], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::TrainingCamp,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_TRAININGCAMP,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-25, -145], door: [-51, -19], goods: [-117, 26] }),
+        plan: Some(Plan { blocked: &[(-5, -4, -3), (-4, -4, -2), (-3, -3, -1), (-2, -2, -1), (-1, -1, -1), (0, 3, 3), (1, 1, 1), (2, -2, -2), (3, -2, -2), (3, 1, 1), (4, 3, 3), (6, 2, 3)], door: [-3, -2], takes: [4, 7], gives: [-4, 2], works: [-1, 5] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::SecondBrewery,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_SECONDBREWERY,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-6, -113])),
+        yard: Some(Yard { flag: [-12, -99], door: [-47, -12], goods: [71, 18] }),
+        plan: Some(Plan { blocked: &[(-4, -3, -2), (-3, -3, -1), (-2, -2, 0), (-1, -1, 0), (0, -1, 1), (1, -3, 0), (1, 2, 2), (2, 0, 0), (3, 0, 0)], door: [-2, -1], takes: [4, 5], gives: [4, 2], works: [-2, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::WeavingMill,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_WEAVINGMILL,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-5, -87], door: [33, 2], goods: [70, 17] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -4, -1), (-3, -4, 0), (-2, -3, 1), (-1, -3, 2), (0, -3, 1), (1, -2, 1), (2, 0, 0)], door: [2, 1], takes: [3, 4], gives: [4, 2], works: [-2, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Gamekeeper,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_GAMEKEEPER,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-14, -87], door: [-38, -13], goods: [-97, 22] }),
+        plan: Some(Plan { blocked: &[(-5, -4, -3), (-4, -4, -2), (-3, -4, 0), (-2, -3, 0), (-1, -2, 0), (0, -1, 1), (1, 0, 0)], door: [-2, 0], takes: [3, 5], gives: [-3, 2], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::FerryYard,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_FERRYYARD,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-10, -96], door: [-39, -20], goods: [80, 33] }),
+        plan: Some(Plan { blocked: &[(-6, -4, -3), (-5, -4, -2), (-4, -4, -1), (-3, -4, 0), (-2, -3, 0), (-1, -3, 0), (0, -1, 2), (1, 1, 3), (2, 0, 1), (2, 3, 3), (6, 1, 1)], door: [-2, 0], takes: [4, 5], gives: [5, 3], works: [-3, 2] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Market,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_MARKET,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-20, -140], door: [-44, -17], goods: [-104, 24] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -4, -2), (-3, -3, -1), (-2, -2, -1), (-1, -1, -1), (0, 3, 3), (1, -3, -3), (1, 0, 0), (1, 3, 3), (2, -2, 0), (2, 3, 3), (3, 0, 3), (4, 1, 2), (5, 2, 3), (6, 3, 3)], door: [-3, -2], takes: [4, 7], gives: [-3, 2], works: [-1, 5] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Citadel,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_CITADEL,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [4, -117], door: [-85, 57], goods: [42, 90] }),
+        plan: Some(Plan { blocked: &[(-9, -5, -4), (-8, -5, -3), (-7, -4, -3), (-6, -4, -2), (-5, -4, -1), (-4, -4, 0), (-3, -4, 1), (-2, -6, -6), (-2, -3, 2), (-1, -7, -5), (-1, -2, 1), (-1, 3, 6), (0, -6, -4), (0, -1, 1), (0, 5, 6), (1, -6, -4), (1, 1, 1), (1, 5, 7), (2, -4, -3), (2, 5, 6), (3, -3, -2), (5, 0, 4), (6, 1, 4), (7, 3, 5), (8, 3, 5), (9, 4, 5)], door: [-1, 5], takes: [2, 7], gives: [6, 8], works: [-2, 6] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
         kind: Kind::Vineyard,
         manner: Manner::S4Mayans,
         pictures: &S4_MAYANS_VINEYARD,
@@ -5288,6 +6724,150 @@ pub static ALL: [Art; 260] = [
         smoke: None,
         yard: Some(Yard { flag: [-5, -121], door: [-19, 6], goods: [-7, 55] }),
         plan: Some(Plan { blocked: &[(-4, -2, -2), (-3, -2, -1), (-2, -3, 0), (-1, -1, 1), (0, -1, 2), (1, -2, -2), (1, 2, 2), (2, -2, -1), (3, -1, -1)], door: [0, 1], takes: [3, 3], gives: [2, 5], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::GardeningCentre,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_GARDENINGCENTRE,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-14, -125], door: [-35, -13], goods: [76, 10] }),
+        plan: Some(Plan { blocked: &[(-4, -3, -3), (-3, -3, -1), (-2, -2, 0), (-1, -1, 0), (0, 1, 1), (1, -1, -1), (2, 0, 0), (2, 3, 3), (3, 3, 3), (5, 2, 2)], door: [-2, -1], takes: [4, 6], gives: [4, 1], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Tailor,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_TAILOR,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-8, -123], door: [-42, -11], goods: [-15, 69] }),
+        plan: Some(Plan { blocked: &[(-3, -2, -1), (-2, -2, 0), (-1, -1, 0), (0, -1, 0), (1, -1, 0), (2, 0, 0), (3, 1, 1)], door: [-2, -1], takes: [3, 4], gives: [2, 5], works: [-2, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::SecondCrop,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_SECONDCROP,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-14, -94], door: [-43, -16], goods: [-85, -9] }),
+        plan: Some(Plan { blocked: &[(-5, -4, -3), (-4, -4, -1), (-3, -4, 0), (-2, -3, 0), (-1, -2, 1), (0, -2, 0), (1, -1, -1), (2, -1, 0), (3, 0, 1), (4, 3, 3)], door: [-3, -1], takes: [4, 6], gives: [-4, -1], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Smokery,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_SMOKERY,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-10, -103])),
+        yard: Some(Yard { flag: [-14, -92], door: [-30, -3], goods: [66, 17] }),
+        plan: Some(Plan { blocked: &[(-3, -3, -2), (-2, -2, 0), (-1, -1, 0), (0, 2, 2), (1, -3, -3)], door: [-1, 0], takes: [4, 5], gives: [3, 1], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::LianaCutter,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_LIANACUTTER,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-8, -82], door: [-32, -14], goods: [66, 12] }),
+        plan: Some(Plan { blocked: &[(-4, -3, -2), (-3, -3, 0), (-2, -3, 0), (-1, -2, 0), (0, 0, 0), (2, -1, 0), (3, 0, 0)], door: [-1, 0], takes: [4, 5], gives: [3, 1], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::RareTrees,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_RARETREES,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-8, -88], door: [-32, -20], goods: [-78, -9] }),
+        plan: Some(Plan { blocked: &[(-5, -4, -2), (-4, -4, -1), (-3, -3, -1), (-2, -2, 0), (-1, -1, 0), (3, 3, 3)], door: [-2, -1], takes: [4, 6], gives: [-4, -1], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::RareTreeCutter,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_RARETREECUTTER,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-6, -82], door: [-31, -11], goods: [71, 11] }),
+        plan: Some(Plan { blocked: &[(-4, -3, -2), (-3, -3, 0), (-2, -3, 0), (-1, -2, 1), (0, -1, 0), (1, -1, -1), (1, 2, 2), (2, -1, 0), (2, 2, 2)], door: [-2, 0], takes: [4, 5], gives: [3, 0], works: [-2, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::HighTower,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_HIGHTOWER,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-14, 37])),
+        yard: Some(Yard { flag: [0, -150], door: [-31, 20], goods: [35, 59] }),
+        plan: Some(Plan { blocked: &[(-2, -2, 0), (-1, -2, 1), (0, -1, 2), (1, -1, 2), (2, 0, 2)], door: [0, 3], takes: [3, 6], gives: [4, 5], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Sentry,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_SENTRY,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-37, -5])),
+        yard: Some(Yard { flag: [0, -80], door: [-31, 20], goods: [36, 49] }),
+        plan: Some(Plan { blocked: &[(-2, -1, -1), (-1, -2, 1), (0, -1, 1), (1, 0, 2), (2, 1, 1)], door: [0, 2], takes: [3, 5], gives: [4, 5], works: [-1, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Cook,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_COOK,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-41, 2])),
+        yard: Some(Yard { flag: [-9, -85], door: [-28, -4], goods: [68, 18] }),
+        plan: Some(Plan { blocked: &[(-4, -3, -2), (-3, -4, 0), (-2, -3, 0), (-1, -2, 0), (0, -2, 0), (1, -3, 1), (2, -2, 1), (3, -1, 1), (4, 0, 2), (5, 2, 2)], door: [-3, -1], takes: [4, 6], gives: [4, 2], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::GoldSmelter,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_GOLDSMELTER,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-37, -18])),
+        yard: Some(Yard { flag: [-12, -128], door: [-40, -16], goods: [76, 12] }),
+        plan: Some(Plan { blocked: &[(-4, -3, -2), (-3, -3, -1), (-2, -2, 0), (-1, -1, 0), (0, -3, -3), (1, -3, -1), (2, -1, 0)], door: [-2, -1], takes: [4, 5], gives: [4, 1], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::StoneWorkshop,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_STONEWORKSHOP,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-12, -93], door: [-42, -13], goods: [73, 12] }),
+        plan: Some(Plan { blocked: &[(-3, -3, -1), (-2, -2, 0), (-1, -2, 0), (0, -2, 0), (1, -1, -1), (1, 2, 2), (2, 2, 2)], door: [-3, -2], takes: [4, 5], gives: [4, 1], works: [-1, 4] }),
         stand: None,
         tips: &[],
     },
@@ -5424,6 +7004,102 @@ pub static ALL: [Art; 260] = [
         tips: &[],
     },
     Art {
+        kind: Kind::Barracks,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_BARRACKS,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-24, -120])),
+        yard: Some(Yard { flag: [15, -77], door: [-49, -5], goods: [44, 51] }),
+        plan: Some(Plan { blocked: &[(-4, -4, -2), (-3, -4, -1), (-2, -4, 0), (-1, -2, 1), (0, -1, 2), (1, 0, 4), (2, 2, 3), (4, 2, 2)], door: [-2, 0], takes: [3, 5], gives: [4, 4], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::ScoutHouse,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_SCOUTHOUSE,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-41, -76], door: [-21, -13], goods: [66, 12] }),
+        plan: Some(Plan { blocked: &[(-5, -2, -2), (-4, -2, -1), (-3, -3, 0), (-2, -3, 0), (-1, -2, 0), (0, -2, 0), (1, -2, 1), (2, -1, 1), (3, 1, 1)], door: [-3, -4], takes: [4, 5], gives: [3, 1], works: [-1, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Arena,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_ARENA,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [0, -57], door: [-54, 36], goods: [36, 61] }),
+        plan: Some(Plan { blocked: &[(-3, -2, -1), (-2, -3, 1), (-1, -2, -2), (-1, 0, 1), (0, -2, -2), (0, 2, 2), (1, -2, -2), (1, 2, 2), (2, -1, 0), (2, 2, 3), (3, 0, 2)], door: [-1, 3], takes: [2, 5], gives: [4, 5], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::TrainingCamp,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_TRAININGCAMP,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [13, -91], door: [-51, -19], goods: [-117, 26] }),
+        plan: Some(Plan { blocked: &[(-6, -4, -4), (-5, -4, -3), (-4, -5, -2), (-3, -4, 0), (-2, -3, 0), (-1, -2, -1), (0, 3, 3), (1, 1, 1), (2, -2, -2), (3, -2, -2), (3, 1, 1), (4, 3, 3), (6, 2, 3), (7, 3, 3)], door: [-3, -1], takes: [4, 7], gives: [-4, 2], works: [-1, 5] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::ArmorSmithy,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_ARMORSMITHY,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-9, -115])),
+        yard: Some(Yard { flag: [31, -75], door: [35, -2], goods: [78, 16] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -3, -1), (-2, -3, 1), (-1, -2, 1), (0, -3, 1), (1, -2, -1), (3, 2, 2)], door: [2, 0], takes: [4, 5], gives: [4, 1], works: [-2, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::WeavingMill,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_WEAVINGMILL,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [29, -72], door: [33, 2], goods: [70, 17] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -2), (-4, -3, -1), (-3, -3, 0), (-2, -4, 1), (-1, -3, 1), (0, -3, 1), (1, -2, 1), (2, -1, 0)], door: [2, 1], takes: [3, 4], gives: [4, 2], works: [-2, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::FerryYard,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_FERRYYARD,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [18, -85], door: [-39, -20], goods: [80, 33] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -4, -1), (-3, -4, 0), (-2, -2, 0), (-1, -1, 0), (0, 2, 2), (1, 2, 3), (2, 0, 1), (6, 1, 1)], door: [-2, -1], takes: [4, 5], gives: [5, 3], works: [-3, 2] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Market,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_MARKET,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [17, -86], door: [-44, -17], goods: [-104, 24] }),
+        plan: Some(Plan { blocked: &[(-6, -4, -4), (-5, -4, -3), (-4, -4, -1), (-3, -4, 0), (-2, -3, 0), (-1, -1, 0), (0, 3, 3), (1, -3, -3), (1, 0, 0), (1, 3, 3), (2, -2, 0), (2, 3, 3), (3, 0, 3), (4, 1, 2), (5, 2, 3), (6, 3, 3)], door: [-2, -1], takes: [4, 7], gives: [-3, 2], works: [-1, 5] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
         kind: Kind::Vineyard,
         manner: Manner::S4Trojans,
         pictures: &S4_TROJANS_VINEYARD,
@@ -5444,6 +7120,90 @@ pub static ALL: [Art; 260] = [
         smoke: None,
         yard: Some(Yard { flag: [31, -68], door: [-17, 7], goods: [-12, 72] }),
         plan: Some(Plan { blocked: &[(-4, -3, -2), (-3, -3, -1), (-2, -3, 1), (-1, -2, 1), (0, -4, -4), (0, -2, 2), (1, -2, -2), (1, 1, 2), (2, -1, -1), (3, 0, 0)], door: [0, 1], takes: [3, 5], gives: [2, 5], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Outpost,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_OUTPOST,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-27, -123], door: [-53, -2], goods: [46, 53] }),
+        plan: Some(Plan { blocked: &[(-3, -3, -2), (-2, -3, 0), (-1, -3, 1), (0, -1, 2), (1, 1, 3), (2, 2, 3), (3, 2, 3), (4, 2, 2)], door: [-2, 0], takes: [3, 6], gives: [4, 4], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::SecondCrop,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_SECONDCROP,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [14, -82], door: [-43, -16], goods: [-85, -9] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -2), (-4, -4, -1), (-3, -4, 0), (-2, -3, 0), (-1, -2, 0), (0, -2, -1), (1, -2, -1), (2, -2, 0), (3, -1, 1), (3, 3, 3), (4, 3, 3)], door: [-3, -1], takes: [4, 6], gives: [-4, -1], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::Smokery,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_SMOKERY,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-10, -103])),
+        yard: Some(Yard { flag: [18, -72], door: [-30, -3], goods: [66, 17] }),
+        plan: Some(Plan { blocked: &[(-4, -3, -2), (-3, -3, -1), (-2, -3, 0), (-1, -2, 1), (0, -1, 0), (0, 2, 2)], door: [-1, 1], takes: [4, 5], gives: [3, 1], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::FishBreeder,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_FISHBREEDER,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [18, -81], door: [-35, -18], goods: [76, 10] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -3, 0), (-2, -2, 0), (-1, -1, 0), (0, -1, -1), (1, -2, -2), (1, 0, 0)], door: [-2, -1], takes: [4, 6], gives: [4, 1], works: [-1, 4] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::SpiderFarm,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_SPIDERFARM,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [23, -75], door: [-31, -9], goods: [68, 14] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -2), (-4, -3, -1), (-3, -3, 0), (-2, -3, 1), (-1, -2, 0), (0, -1, 0), (1, 0, 0)], door: [-2, 0], takes: [3, 4], gives: [3, 1], works: [-2, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::GoldSpinner,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_GOLDSPINNER,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [28, -74], door: [-43, -12], goods: [70, 15] }),
+        plan: Some(Plan { blocked: &[(-4, -3, -2), (-3, -3, -1), (-2, -3, 1), (-1, -2, 1), (0, -1, 1)], door: [-2, 0], takes: [3, 4], gives: [4, 2], works: [-2, 3] }),
+        stand: None,
+        tips: &[],
+    },
+    Art {
+        kind: Kind::HighTower,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_HIGHTOWER,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-14, 37])),
+        yard: Some(Yard { flag: [0, -152], door: [-31, 20], goods: [35, 59] }),
+        plan: Some(Plan { blocked: &[(-2, -1, -1), (-1, -2, 1), (0, -1, 2), (1, 0, 2), (2, 1, 2)], door: [0, 2], takes: [3, 6], gives: [4, 5], works: [-1, 4] }),
         stand: None,
         tips: &[],
     },
