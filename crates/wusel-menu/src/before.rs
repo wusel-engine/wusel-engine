@@ -127,7 +127,8 @@ impl Size {
     pub fn fits(&self, s: &str, much: f32, inside: f32) -> (f32, u16) {
         let usual = if self.framed { much * self.t } else { 1.0 };
         let least = (usual * 0.74).max(self.small / theme().texts[Role::Label as usize].size).min(usual);
-        let fits = inside / wide(s, Role::Label, theme()).max(1.0);
+        // (letters are drawn in whole pixels, in a small window up to that much wider)
+        let fits = 0.97 * inside / wide(s, Role::Label, theme()).max(1.0);
         (usual.min(fits.max(least)), if fits < least { 2 } else { 1 })
     }
 
@@ -533,7 +534,8 @@ fn here(i: &Item, last: bool, size: &Size, (w, h): (f32, f32)) -> Node {
 /// One that is not: how to get it.
 fn missing(i: &Item, ways: &[&Item], size: &Size, (w, h): (f32, f32)) -> Node {
     let pad = size.px(18.0).min(w * 0.06);
-    let inside = w - 2.0 * pad;
+    // (whole pixels may be a little more, and then the tiles had no room beside each other)
+    let inside = w - 2.0 * pad - 3.0;
     let (shops, other): (Vec<&Item>, Vec<&Item>) = ways.iter().copied().partition(|x| !x.note.is_empty());
     let mut kids = vec![
         size.times(title(&i.name), 0.65).lines(1).brief().centered().wide(),
@@ -547,7 +549,7 @@ fn missing(i: &Item, ways: &[&Item], size: &Size, (w, h): (f32, f32)) -> Node {
         // (the words before them say what they do)
         kids.push(row(shops.iter().map(|x| size.button(x, each)).collect()).gap(10.0));
     }
-    column(kids).gap(if size.framed { size.px(3.0) } else { 5.0 }).align(Align::Stretch, Align::Start).plate(Plate::Panel).rim(Sides::of(pad, (h * 0.05).min(14.0))).id(i.id)
+    column(kids).gap(if size.framed { size.px(3.0) } else { 5.0 }).align(Align::Center, Align::Start).plate(Plate::Panel).rim(Sides::of(pad, (h * 0.05).min(14.0))).id(i.id)
 }
 
 /// How high the tile of one that is not here has to be where there is no frame.
@@ -590,12 +592,13 @@ pub(crate) fn games(page: &Page, room: &Room) -> Node {
             size.put(&mut stage, tile((at, i), size.px(w), size.px(h)), from + at as f32 * step, y, w, h);
         }
         // (a long name gets more room if the others leave it)
-        let needs = |i: &Item| ((wide(&i.name, Role::Label, theme()) * 0.95 * size.t + 32.0) / size.k).clamp(225.0, 340.0);
+        let needs = |i: &Item, most: f32| ((wide(&i.name, Role::Label, theme()) * 0.95 * size.t + 32.0) / size.k).clamp(225.0, most);
         let beside = news.iter().map(|i| (said(i) + 14.0) / size.k).sum::<f32>();
-        let roomy = more.iter().map(|i| needs(i) + 10.0).sum::<f32>() + beside <= 1198.0;
+        let fits = |most: &f32| more.iter().map(|i| needs(i, *most) + 10.0).sum::<f32>() + beside <= 1198.0;
+        let most = [520.0, 340.0].into_iter().find(fits).unwrap_or(225.0);
         let mut taken = 41.0;
         for i in more {
-            let w = if roomy { needs(i) } else { 225.0 };
+            let w = needs(i, most);
             size.put(&mut stage, size.button(i, size.px(w)), taken, 640.0, w, 48.0);
             taken += w + 10.0;
         }
@@ -616,7 +619,10 @@ pub(crate) fn games(page: &Page, room: &Room) -> Node {
     // have what is left
     let per = (((w + gap) / (210.0 + gap)).floor() as usize).clamp(1, more.len().max(1));
     let wide_button = ((w + gap) / per as f32 - gap).min(330.0);
-    let mut bar: Vec<Vec<Node>> = more.chunks(per).map(|l| l.iter().map(|i| size.button(i, wide_button)).collect()).collect();
+    // (two lines of the smallest letters there are have room in them)
+    let high = size.high().max(2.4 * size.small + 4.0);
+    let wide_one = |i: &Item| size.button(i, wide_button).height(Len::Units(high));
+    let mut bar: Vec<Vec<Node>> = more.chunks(per).map(|l| l.iter().map(wide_one).collect()).collect();
     let mut free = w - bar.last().map_or(w, |l| l.len() as f32 * (wide_button + gap));
     for i in news {
         if said(i) > free {
@@ -626,8 +632,8 @@ pub(crate) fn games(page: &Page, room: &Room) -> Node {
         free -= said(i) + gap;
         bar.last_mut().expect("a line").push(quiet(i));
     }
-    let bar_h = bar.len() as f32 * (size.high() + gap);
-    let bar: Vec<Node> = bar.into_iter().map(|l| row(l).gap(gap).align(Align::Center, Align::Start).height(Len::Units(size.high())).wide()).collect();
+    let bar_h = bar.len() as f32 * (high + gap);
+    let bar: Vec<Node> = bar.into_iter().map(|l| row(l).gap(gap).align(Align::Center, Align::Start).height(Len::Units(high)).wide()).collect();
     let lines = n.div_ceil(columns) as f32;
     let tiles_h = lines * (lowest + gap) - gap;
     // (the town has what is left, but never less than the name needs)

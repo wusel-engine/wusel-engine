@@ -239,7 +239,9 @@ impl Menu {
             // (those of Settlers IV made by 0.5.0 and older do not say how long)
             let time = if s.seconds > 0 { self.tw("played", &[("time", &clock(s.seconds))]) } else { String::new() };
             let rules = s.rules.as_ref().and_then(|c| self.rules_name(c)).map_or(String::new(), |n| format!("{}: {n}", self.t("rules-word")));
-            let mut lines = vec![s.map.clone(), self.games_line(&s.games), s.when.clone(), time, rules];
+            // (not the same name twice below each other)
+            let map = if s.map == s.name { String::new() } else { s.map.clone() };
+            let mut lines = vec![map, self.games_line(&s.games), s.when.clone(), time, rules];
             let film = self.film_of(s);
             lines.extend(film.into_iter().flat_map(|r| self.who_and_where_from(r)));
             let (kept, left) = (film.is_some_and(|r| r.kept), film.is_some_and(|r| r.still == Still::Left));
@@ -258,29 +260,7 @@ impl Menu {
             p = p.with("story", Body::Story { title: s.name.as_str().into(), text: text.into(), pic });
         }
         if let Some(s) = self.chosen_row(&items, l).and_then(|n| self.save_named(&n)) {
-            let mut act = Vec::new();
-            if s.elsewhere {
-                act.push(self.main_for("download", "save-fetch", Some(Sign::Down), &s.name));
-            } else {
-                let load = self.main_for("load", "replay-go-on", Some(Sign::Flag), &s.name);
-                act.push(match &s.broken {
-                    Some(why) => Item { locked: true, help: why.as_str().into(), ..load },
-                    None => load,
-                });
-            }
-            // (what only some of them have stays in its place beside the others)
-            let some = |f: &dyn Fn(&Save) -> bool| self.world.saves.iter().any(f);
-            if some(&|s| s.whole) {
-                act.extend(self.with_film(self.film_of(s)));
-            }
-            if some(&|s| s.build.is_none() && !s.elsewhere) {
-                act.push(self.small_if(s.build.is_none() && !s.elsewhere, "rename", "rename", None));
-            }
-            // (a match that goes on with others is hosted in any case)
-            if some(&|s| s.network && !s.elsewhere && !s.whole) {
-                act.push(self.small_if(s.network && s.broken.is_none() && !s.elsewhere && !s.whole, "host", "save-host", Some(Sign::Person)));
-            }
-            act.push(self.small("delete", "delete", Some(Sign::Cross)));
+            let act = self.in_short(self.save_act(s), "behind:save-rest");
             p = p.with("act", Body::Items(Items::new("save-act", act)));
         }
         // (the start page of one game has no other way to them)
@@ -288,6 +268,61 @@ impl Menu {
             p = p.with("more", self.small_items("saves-more", vec![self.small("replays", "replays", Some(Sign::Play))]));
         }
         p
+    }
+
+    /// Everything that can be done with a savegame, what the page is for first.
+    fn save_act(&self, s: &Save) -> Vec<Item> {
+        let mut act = Vec::new();
+        if s.elsewhere {
+            act.push(self.main_for("download", "save-fetch", Some(Sign::Down), &s.name));
+        } else {
+            let load = self.main_for("load", "replay-go-on", Some(Sign::Flag), &s.name);
+            act.push(match &s.broken {
+                Some(why) => Item { locked: true, help: why.as_str().into(), ..load },
+                None => load,
+            });
+        }
+        // (what only some of them have stays in its place beside the others)
+        let some = |f: &dyn Fn(&Save) -> bool| self.world.saves.iter().any(f);
+        if some(&|s| s.whole) {
+            act.extend(self.with_film(self.film_of(s)));
+        }
+        if some(&|s| s.build.is_none() && !s.elsewhere) {
+            act.push(self.small_if(s.build.is_none() && !s.elsewhere, "rename", "rename", None));
+        }
+        // (a match that goes on with others is hosted in any case)
+        if some(&|s| s.network && !s.elsewhere && !s.whole) {
+            act.push(self.small_if(s.network && s.broken.is_none() && !s.elsewhere && !s.whole, "host", "save-host", Some(Sign::Person)));
+        }
+        act.push(self.small("delete", "delete", Some(Sign::Cross)));
+        act
+    }
+
+    /// In the menu of one game the picture and the words of what is chosen have the room: beside the button of the page comes one
+    /// for everything else, which opens the sheet `rest`. So nobody deletes what they wanted to go on with.
+    fn in_short(&self, mut act: Vec<Item>, rest: &str) -> Vec<Item> {
+        if self.world.only.is_some() {
+            act.truncate(1);
+            act.push(self.small(rest, "presets-other", None));
+        }
+        act
+    }
+
+    /// The sheet with all the others. What cannot be done with this one and has nothing to say about it is not there.
+    pub(crate) fn save_rest_sheet(&self) -> Option<Page> {
+        let s = self.chosen_row(&self.save_items(), &self.at.saves).and_then(|n| self.save_named(&n))?;
+        self.rest_of(&s.name, self.save_act(s), "save-rest")
+    }
+
+    pub(crate) fn replay_rest_sheet(&self) -> Option<Page> {
+        let r = self.chosen_row(&self.replay_items(), &self.at.replays).and_then(|n| self.replay_named(&n))?;
+        self.rest_of(&r.name, self.replay_act(r), "replay-rest")
+    }
+
+    fn rest_of(&self, name: &str, act: Vec<Item>, id: &str) -> Option<Page> {
+        let rest: Vec<Item> = act.into_iter().skip(1).filter(|i| !i.locked || !i.help.is_empty()).collect();
+        let first = rest.first()?.id;
+        Some(Page::new("behind", "behind", name).with("act", self.small_items(id, rest)).first(first))
     }
 
     /// What one can do with a match besides playing on from its end. Each button keeps its place, whether or not
@@ -330,7 +365,8 @@ impl Menu {
         let there = |t: &str| films.iter().any(|r| of_game(&r.games, t));
         let mut p = self.list_page("replays", l, &items, there, films.iter().filter(|r| self.world.offers_any(&r.games)).count());
         if let Some(r) = self.seen_row(&items, l).and_then(|n| self.replay_named(&n)) {
-            let mut lines = vec![r.map.clone(), self.games_line(&r.games), r.when.clone(), self.tw("played", &[("time", &clock(r.seconds))])];
+            let map = if r.map == r.name { String::new() } else { r.map.clone() };
+            let mut lines = vec![map, self.games_line(&r.games), r.when.clone(), self.tw("played", &[("time", &clock(r.seconds))])];
             lines.extend(self.who_and_where_from(r));
             for (on, key) in [(r.network, "replay-network"), (r.kept, "replay-kept"), (r.still == Still::Left, "replay-left"), (r.cheated, "cheated")] {
                 if on {
@@ -344,32 +380,38 @@ impl Menu {
             p = p.with("story", Body::Story { title: r.name.as_str().into(), text: text.into(), pic });
         }
         if let Some(r) = self.chosen_row(&items, l).and_then(|n| self.replay_named(&n)) {
-            let mut act = vec![match &r.needs {
-                // (as high as for the others: which version it needs stands beside the list)
-                Some(n) => {
-                    let way = self.release_button("watch", n, "watch");
-                    Item { help: if way.help.is_empty() { way.name.clone() } else { way.help.clone() }, name: self.t("watch-replay").into(), ..way }
-                }
-                None => {
-                    let watch = self.main("watch", "watch-replay", Some(Sign::Right));
-                    let help = if r.still == Still::Here { self.t("replay-here") } else { r.name.clone() };
-                    Item { locked: r.still == Still::Here, help: help.into(), ..watch }
-                }
-            }];
-            if films.iter().any(|r| r.goes_on()) {
-                act.push(self.small_if(r.goes_on(), "go-on", "replay-go-on", Some(Sign::Flag)));
-            }
-            if self.door_names().len() > 1 {
-                act.push(self.small_if(r.needs.is_none() && r.still != Still::Here, "together", "watch-together", Some(Sign::Person)));
-            }
-            act.extend([
-                self.small("keep", if r.kept { "replay-let-go" } else { "replay-keep" }, Some(Sign::Star)),
-                self.small("rename", "rename", None),
-                self.small("delete", "delete", Some(Sign::Cross)),
-            ]);
+            let act = self.in_short(self.replay_act(r), "behind:replay-rest");
             p = p.with("act", Body::Items(Items::new("replay-act", act)));
         }
         p
+    }
+
+    /// Everything that can be done with a replay, watching it first.
+    fn replay_act(&self, r: &Replay) -> Vec<Item> {
+        let mut act = vec![match &r.needs {
+            // (as high as for the others: which version it needs stands beside the list)
+            Some(n) => {
+                let way = self.release_button("watch", n, "watch");
+                Item { help: if way.help.is_empty() { way.name.clone() } else { way.help.clone() }, name: self.t("watch-replay").into(), ..way }
+            }
+            None => {
+                let watch = self.main("watch", "watch-replay", Some(Sign::Right));
+                let help = if r.still == Still::Here { self.t("replay-here") } else { r.name.clone() };
+                Item { locked: r.still == Still::Here, help: help.into(), ..watch }
+            }
+        }];
+        if self.films().iter().any(|r| r.goes_on()) {
+            act.push(self.small_if(r.goes_on(), "go-on", "replay-go-on", Some(Sign::Flag)));
+        }
+        if self.door_names().len() > 1 {
+            act.push(self.small_if(r.needs.is_none() && r.still != Still::Here, "together", "watch-together", Some(Sign::Person)));
+        }
+        act.extend([
+            self.small("keep", if r.kept { "replay-let-go" } else { "replay-keep" }, Some(Sign::Star)),
+            self.small("rename", "rename", None),
+            self.small("delete", "delete", Some(Sign::Cross)),
+        ]);
+        act
     }
 
     pub(crate) fn on_saves(&mut self, ui: &mut Ui, e: &Event, name: &str) {

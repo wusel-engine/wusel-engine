@@ -97,8 +97,20 @@ impl Menu {
             let device = if self.world.can.phone { 2 } else { 0 };
             let own = if self.world.lookup.is_some() { Lookup::default() } else { self.look_here() };
             self.at.help = Shown { device, own, ..Shown::default() };
+            self.at.help.tab = self.first_with_help();
         }
         self.open(ui, "help");
+    }
+
+    /// The first side of the page that has something to say.
+    fn first_with_help(&self) -> usize {
+        let (l, device) = (self.looked(), self.at.help.device);
+        let has = |at: &&str| match *at {
+            "how" => !self.rows_how(l).is_empty(),
+            "keys" => device == 2 || !self.key_entries(l, device == 1).is_empty(),
+            _ => !self.rows_here(l).is_empty(),
+        };
+        TABS.iter().position(|t| has(t)).unwrap_or(0)
     }
 
     /// What this page has that says what it is for.

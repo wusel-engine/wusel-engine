@@ -316,7 +316,8 @@ fn soldiers(cx: &Ctx, h: &House, name: &str, garrison: &Garrison) -> Layout {
     // Nine in a row: the houses of The Settlers II have no more.
     let (rows, w) = (i32::from(garrison.room.div_ceil(9).max(1)), 22 * garrison.room.min(9) as i32);
     let health = if cx.opt.soldier_health { 13 } else { 0 };
-    let g = l.group(113 - w / 2, 91 + more, w, rows * (24 + health));
+    // (they stand closer than they are wide: the last one reaches over the black)
+    let g = l.group(113 - w / 2, 91 + more, w + 2, rows * (24 + health));
     g.under = true;
     g.add(fill(rect(0, 0, w, rows * (24 + health)), [0, 0, 0, 150]));
     let mut soldiers = garrison.soldiers.clone();

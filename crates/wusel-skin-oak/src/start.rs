@@ -454,7 +454,9 @@ impl<'a> Maker<'a> {
         on.piece("cap", pole - 34.0 * z, 4.0, 0.9 * z);
         on.piece("stones-1", pole - 70.0 * z, h - 60.0 * z, z);
         let mut y = 58.0;
-        let sign_h = (58.0 * z).max(50.0).max(self.room.finger);
+        // (a long name takes two lines, and they need their height)
+        let long = t.more.iter().any(|i| wide(&i.name, 28.0) * 1.05 > w - 16.0 - 114.0);
+        let sign_h = (58.0 * z).max(if long { 74.0 } else { 50.0 }).max(self.room.finger);
         if let Some(n) = &t.news {
             let mut line: Vec<Node> = n.sign.map(|s| sign(s, 26.0).tone(Tone::Good)).into_iter().collect();
             line.push(note(&Hand::Told.short(&n.name, 26.0, w - 152.0, 1)).tone(BURNT).wide());

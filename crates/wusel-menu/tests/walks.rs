@@ -4112,13 +4112,13 @@ fn the_menu_of_an_original_game() {
     // that page looks the same whatever the menu looks like, and no other page does
     d.menu.open(&mut d.ui, "files");
     d.wait(0.3);
-    assert_ne!(d.ui.theme().name, "choice");
+    assert_ne!(d.ui.theme().name, "before");
     d.menu.open(&mut d.ui, "games");
     d.wait(0.3);
-    assert_eq!(d.ui.theme().name, "choice");
+    assert_eq!(d.ui.theme().name, "before");
     d.click("look:s4");
     d.wait(0.3);
-    assert_ne!(d.ui.theme().name, "choice");
+    assert_ne!(d.ui.theme().name, "before");
     assert_eq!((d.menu.page(), d.menu.world.only), ("start", Some(GameId::S4)));
     assert_eq!(d.asked(|o| *o == Out::Original(GameId::S4)), 1);
 
@@ -4144,17 +4144,25 @@ fn the_menu_of_an_original_game() {
     assert_eq!(names(&d, "main"), ["Base game", pack]);
     d.say("pack:The Settlers IV", What::Press);
     d.wait(0.3);
-    assert_eq!(names(&d, "main"), ["The Romans", "The Vikings", "The Dark Tribe"]);
+    // the one played last is open, and the others of the same pack are tabs over its missions
+    let tabs = |d: &Desk| match d.menu.shown().part("tabs") {
+        Some(Body::Pick(p)) => (p.names.iter().map(|n| n.to_string()).collect::<Vec<_>>(), p.at),
+        _ => Default::default(),
+    };
+    let base = ["The Romans", "The Vikings", "The Dark Tribe"].map(String::from).to_vec();
+    assert_eq!((d.menu.page(), &*d.menu.shown().title, tabs(&d)), ("campaign", "The Dark Tribe", (base.clone(), 2)));
+    d.say("campaign-of", What::Choose(0));
+    d.wait(0.3);
+    assert_eq!((d.menu.page(), &*d.menu.shown().title, tabs(&d)), ("campaign", "The Romans", (base, 0)));
     d.key(Key::Escape);
     d.wait(0.5);
     assert_eq!((d.menu.page(), names(&d, "main").len()), ("campaigns", 2));
     d.say(&format!("pack:{pack}"), What::Press);
     d.wait(0.3);
-    assert_eq!((names(&d, "main"), d.menu.shown().title.to_string()), (vec!["Trojan campaign".to_string()], pack.to_string()));
-    d.click("campaign:s4:mission-cd");
-    assert_eq!((d.menu.page(), &*d.menu.shown().title), ("campaign", "Trojan campaign"));
+    // (it has only one: no tabs)
+    assert_eq!((d.menu.page(), d.menu.shown().title.to_string(), tabs(&d).0.len()), ("campaign", format!("{pack}: Trojan campaign"), 0));
     // back is where they came from, and then the first page
-    for page in ["campaigns", "campaigns", "start"] {
+    for page in ["campaigns", "start"] {
         d.key(Key::Escape);
         d.wait(0.5);
         assert_eq!(d.menu.page(), page);

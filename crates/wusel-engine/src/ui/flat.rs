@@ -56,12 +56,14 @@ impl Ui {
         self.say(gpu, cache, batch, words, letters, colour, [left, y, h]);
     }
 
-    /// Something for everybody in the middle of the screen, so far down: the match pauses, somebody is missing.
+    /// Something for everybody in the middle of the land (the panel stays free), so far down: the match pauses, somebody is missing.
     pub(crate) fn draw_notice(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, batch: &mut Batch, words: &str, top: f32) {
-        let all = lines(&mut self.text, words, (self.screen.0 as f32 - 60.0).max(100.0), NOTE);
+        let screen = self.screen.0 as f32;
+        let left = self.panel_end().min(screen / 2.0);
+        let all = lines(&mut self.text, words, (screen - left - 60.0).max(100.0), NOTE);
         let wide = all.iter().map(|l| self.text.wide(l, NOTE.0, NOTE.1)).fold(0.0, f32::max) + 48.0;
         let high = all.len() as f32 * NOTE_LINE + 12.0;
-        let at = [((self.screen.0 as f32 - wide) / 2.0).round(), top.round(), wide, high];
+        let at = [(left + (screen - left - wide) / 2.0).round(), top.round(), wide, high];
         self.draw_sign(gpu, cache, batch, at, ALL);
         for (n, line) in all.iter().enumerate() {
             self.say_amid(gpu, cache, batch, line, NOTE, coat().ink, [at[0], at[1] + 6.0 + n as f32 * NOTE_LINE, wide, NOTE_LINE]);

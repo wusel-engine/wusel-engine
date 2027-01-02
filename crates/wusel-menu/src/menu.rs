@@ -916,6 +916,8 @@ impl Menu {
             Over::Behind(slot) if slot == "library-rest" => self.library_rest_sheet()?,
             Over::Behind(slot) if slot == "plan-rest" => self.plan_rest_sheet()?,
             Over::Behind(slot) if slot == "after-rest" => self.after_rest_sheet()?,
+            Over::Behind(slot) if slot == "save-rest" => self.save_rest_sheet()?,
+            Over::Behind(slot) if slot == "replay-rest" => self.replay_rest_sheet()?,
             Over::Behind(slot) if slot == "several" => self.several_sheet()?,
             Over::Behind(slot) if slot.starts_with("value:") => self.value_sheet(&slot[6..])?,
             // (its front page has no place for them, only the way there)
