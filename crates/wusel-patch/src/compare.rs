@@ -97,7 +97,8 @@ pub fn compare(old: &[u8], new: &[u8]) -> Steps {
         // (where we would be in the old text if nothing had been put in or taken out)
         let here = old.get(writer.base + at - writer.from..).unwrap_or_default();
         let run = common(here, &new[at..]);
-        if run < FINE && let Some((place, long)) = index.longest(&new[at..]) {
+        // (never at the very first byte: a step is not without any, see below)
+        if run < FINE && at > writer.from && let Some((place, long)) = index.longest(&new[at..]) {
             let same = here.iter().zip(&new[at..at + long]).filter(|(a, b)| a == b).count();
             if long > same + WORTH {
                 writer.go_on_from(at, place);
@@ -139,6 +140,10 @@ impl Writer<'_> {
             }
             ahead -= over - part;
             back -= part;
+        }
+        if back == gap.len() {
+            // (all of it goes with what comes now: one byte stays, as no step is without any)
+            back -= 1;
         }
         self.step(ahead, at - back, place - back);
     }

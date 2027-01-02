@@ -144,6 +144,23 @@ fn refuses_what_does_not_fit() {
     assert_eq!(files(&tar)[0], ("game/wusel".into(), new));
 }
 
+/// The very beginning is somewhere else in the old text: no step is without any bytes.
+#[test]
+fn begins_anywhere() {
+    let f = Folder::new("begin");
+    let to = f.tar("2.tar.gz", &[("top/a", &noise(7, 90_000))]);
+    let mut new = Vec::new();
+    io::copy(&mut flate2::read::GzDecoder::new(std::fs::File::open(&to).unwrap()), &mut new).unwrap();
+    // (the whole new package lies in an old file)
+    let old = [noise(8, 70_000), new.clone(), noise(9, 4_000)].concat();
+    let from = f.tar("1.tar.gz", &[("top/a", &old)]);
+    let (patch, tar) = (f.0.join("patch"), f.0.join("2.tar"));
+    make(&from, &to, &patch).unwrap();
+    assert!(std::fs::metadata(&patch).unwrap().len() < 2_000);
+    apply(&patch, &mut installed("a", old), &tar).unwrap();
+    assert!(std::fs::read(&tar).unwrap() == new);
+}
+
 /// Nothing in common, nothing large, and the same once more.
 #[test]
 fn goes_to_the_ends() {
