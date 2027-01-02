@@ -462,7 +462,8 @@ impl ui::Game for Answers<'_> {
                 alive: !state.defeated(*p),
                 ping: None,
                 alliance: if ally { ui::Treaty::Valid(None) } else { ui::Treaty::None },
-                peace: if *p != me && !state.hostile(me, *p) {
+                // (each side for itself: with one of them it is only an offer)
+                peace: if *p != me && !state.hostile(me, *p) && !state.hostile(*p, me) {
                     ui::Treaty::Valid(None)
                 } else if offers(me, *p) || offers(*p, me) {
                     ui::Treaty::Offered
