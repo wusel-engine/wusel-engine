@@ -25,8 +25,9 @@ const NOTE: &str = "wusel-copy.txt";
 /// In a copy: its files, each with its sum.
 const LIST: &str = "wusel-copy.list";
 const LIST_BEGINS: &str = "wusel-copy 2";
-/// Before a file in the list that was let go ([`let_go`]). Versions that do not know it keep such a line as it is.
-const GONE: &str = "gone - ";
+/// Before the sum and the path of a file in the list that was let go ([`let_go`]). Versions that do not know it keep such a
+/// line as it is.
+const GONE: &str = "gone ";
 /// Between two looks at whether somebody has stopped it.
 const BLOCK: usize = 1 << 20;
 /// Folders in folders; more of them are a link to itself.
@@ -302,8 +303,8 @@ struct Listed {
 #[derive(Default)]
 struct List {
     files: BTreeMap<PathBuf, Listed>,
-    /// Files that came once and are the player's since: also if they have thrown them away.
-    gone: BTreeSet<PathBuf>,
+    /// Files that came once, with these sums, and are the player's since: also if they have thrown them away.
+    gone: BTreeSet<(PathBuf, String)>,
     /// Lines that say nothing to us. They cost only their own files, and stay as they are.
     strange: Vec<String>,
 }
@@ -390,8 +391,10 @@ impl List {
         };
         let mut list = List::default();
         for line in lines {
-            if let Some(path) = line.strip_prefix(GONE).and_then(path_of_line) {
-                list.gone.insert(path);
+            if let Some((sum, path)) = line.strip_prefix(GONE).and_then(|l| l.split_once(' '))
+                && let Some(path) = path_of_line(path)
+            {
+                list.gone.insert((path, sum.to_owned()));
                 continue;
             }
             match one(line) {
@@ -405,7 +408,7 @@ impl List {
 
     fn write(&self, copy: &Path) -> Result<()> {
         let ours = self.files.iter().filter_map(|(path, l)| Some(format!("{} {} {} {}\n", l.sum, l.bytes, l.when, path_to_line(path)?)));
-        let gone = self.gone.iter().filter_map(|path| Some(format!("{GONE}{}\n", path_to_line(path)?)));
+        let gone = self.gone.iter().filter_map(|(path, sum)| Some(format!("{GONE}{sum} {}\n", path_to_line(path)?)));
         let lines: String = ours.chain(gone).chain(self.strange.iter().map(|l| format!("{l}\n"))).collect();
         crate::replace(&copy.join(LIST), format!("{LIST_BEGINS}\n{lines}").as_bytes())
     }
@@ -414,7 +417,6 @@ impl List {
         let Ok(about) = std::fs::metadata(copy.join(path)) else { return };
         if path_to_line(path).is_some() {
             self.files.insert(path.into(), Listed { sum, bytes: about.len(), when: seconds(&about) });
-            self.gone.remove(path);
         }
     }
 
@@ -498,26 +500,45 @@ pub fn seal(copy: &Path, names: &[PathBuf], watch: &Watch) -> Result<()> {
 /// remembers that ([`gone`]).
 pub fn let_go(copy: &Path, files: &[PathBuf]) -> Result<()> {
     let mut list = List::read(copy).ok_or(ErrorKind::NotFound)?;
-    list.files.retain(|path, _| !files.contains(path));
-    list.gone.extend(files.iter().cloned());
+    for path in files {
+        if let Some(l) = list.files.remove(path) {
+            list.gone.insert((path.clone(), l.sum));
+        }
+    }
     list.write(copy)?;
     note_size(copy, list.bytes())
 }
 
-/// Files that were let go in a copy.
+/// Files that the player has thrown away in a copy, or taken over.
 #[derive(Debug, Default)]
-pub struct Gone(BTreeSet<String>);
+pub struct Gone(BTreeMap<String, Vec<Once>>);
+
+#[derive(Debug)]
+struct Once {
+    sum: String,
+    /// Where it has to be, if nobody has looked yet whether it still is ([`look`]).
+    at: Option<PathBuf>,
+}
 
 impl Gone {
-    /// Whether this one was, however it is written: in another edition the same folder has other capitals.
-    pub fn has(&self, path: &Path) -> bool {
-        !self.0.is_empty() && self.0.contains(&slashes(path).to_lowercase())
+    /// Whether `from` is such a file, for this path in the copy, however it is written: in another edition the same folder
+    /// has other capitals. Another file of that name is a new one.
+    pub fn has(&self, path: &Path, from: &Path) -> bool {
+        let Some(all) = self.0.get(&slashes(path).to_lowercase()) else { return false };
+        let mut all = all.iter().filter(|o| o.at.as_ref().is_none_or(|f| matches!(f.try_exists(), Ok(false)))).peekable();
+        all.peek().is_some() && sum_of(from, &Watch::default()).is_ok_and(|sum| all.any(|o| o.sum == sum))
     }
 }
 
-/// What was let go in this copy. Nothing in a folder that is none.
+/// What was let go in this copy, or is about to be. Nothing in a folder that is none.
 pub fn gone(copy: &Path) -> Gone {
-    Gone(List::read(copy).map(|l| l.gone.iter().map(|p| slashes(p).to_lowercase()).collect()).unwrap_or_default())
+    let Some(list) = List::read(copy) else { return Gone::default() };
+    let here = list.files.into_iter().map(|(path, l)| (slashes(&path), Once { sum: l.sum, at: Some(copy.join(path)) }));
+    let mut all = Gone::default();
+    for (path, once) in list.gone.into_iter().map(|(path, sum)| (slashes(&path), Once { sum, at: None })).chain(here) {
+        all.0.entry(path.to_lowercase()).or_default().push(once);
+    }
+    all
 }
 
 /// The files of a copy and their sums, by their paths in it. Nothing without a list.
@@ -829,9 +850,16 @@ mod tests {
         assert_eq!(look(&place, &watch).unwrap(), [PathBuf::from("d")]);
         assert_eq!(sums(&place).len(), 4);
         // (it is the player's now)
+        let sum = sums(&place).remove(Path::new("d")).unwrap();
         let_go(&place, &["d".into()]).unwrap();
-        assert!(look(&place, &watch).unwrap().is_empty() && std::fs::read_to_string(place.join(LIST)).unwrap().ends_with("gone - d\nabc 4 5 ../d\nabc 4 5 a%2fb\nabc 4 5 100%\nabc\n"));
-        assert!(gone(&place).has(Path::new("D")) && !gone(&place).has(Path::new("films/b")) && !gone(&game).has(Path::new("d")));
+        assert!(look(&place, &watch).unwrap().is_empty() && std::fs::read_to_string(place.join(LIST)).unwrap().ends_with(&format!("gone {sum} d\nabc 4 5 ../d\nabc 4 5 a%2fb\nabc 4 5 100%\nabc\n")));
+        // another one of the same name is none of them, nor one that is there
+        std::fs::write(dir.join("as before"), "it").unwrap();
+        let (before, it) = (dir.join("as before"), sum_of(&dir.join("as before"), &watch).unwrap());
+        std::fs::write(place.join(LIST), format!("{LIST_BEGINS}\n{it} 2 5 gone too\n{it} 2 5 films/b\ngone {it} d\n")).unwrap();
+        let known = gone(&place);
+        assert!(known.has(Path::new("D"), &before) && !known.has(Path::new("d"), &place.join(LIST)) && !known.has(Path::new("d"), Path::new("/not/here")));
+        assert!(known.has(Path::new("gone too"), &before) && !known.has(Path::new("films/b"), &before) && !gone(&game).has(Path::new("d"), &before));
         std::fs::write(place.join(LIST), format!("{LIST_BEGINS}\nabc 4 5 ../d\n")).unwrap();
         assert!(!is_sealed(&place));
         std::fs::remove_dir_all(&dir).unwrap_or_else(|_| {

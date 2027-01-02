@@ -272,7 +272,7 @@ impl File {
 fn lent_maps(game: GameId) -> Vec<lends::Map> {
     let gone = wusel_match::files::folder(game).map(|f| wusel_files::carry::gone(&f)).unwrap_or_default();
     let mut all = lends::maps(game);
-    all.retain(|m| !m.own || !m.path.file_name().is_some_and(|n| gone.has(&Path::new(m.folder).join(n))));
+    all.retain(|m| !m.own || !m.path.file_name().is_some_and(|n| gone.has(&Path::new(m.folder).join(n), &m.path)));
     all
 }
 
