@@ -8,6 +8,7 @@ use crate::savegame::{Desk, Loaded};
 use wusel_match::ai::Crew;
 use wusel_match::cheats::{Said, Trick};
 use wusel_match::live::Live;
+use wusel_match::typed::{self, NoHearer};
 use wusel_match::{GameId, Match, Order};
 use wusel_net::loading::Loading;
 use wusel_net::lockstep::{GuestSession, Host, Line};
@@ -424,7 +425,7 @@ impl Session {
         match self {
             Session::Local { pending, past, .. } => match (cmd, past.as_mut().filter(|t| t.past.is_back())) {
                 // (nothing happens in the match by these)
-                (Order::Signal { .. }, Some(_)) => {}
+                (order, Some(_)) if wusel_match::signals::is_of_signal(&order) => {}
                 (look @ Order::Cheat(Trick::Look | Trick::DebugView), Some(turn)) => _ = turn.past.hold(issuer, look),
                 (order, Some(_)) if crate::home::cheating::asks_to_play_on(issuer, &order) => {}
                 (order, _) => pending.push((issuer, order)),
@@ -435,6 +436,15 @@ impl Session {
             Session::Guest(g) if g.players.contains(&issuer) => g.command_as(issuer, cmd),
             Session::Host(h) => h.command(cmd),
             Session::Guest(g) => g.command(cmd),
+        }
+    }
+
+    /// What a player shows the allies ([`wusel_match::signals::Signal::orders`]): all of it has to be there in
+    /// the same tick.
+    pub fn signal(&mut self, player: u8, orders: Vec<Order>) {
+        match self {
+            Session::Guest(g) if g.players.contains(&player) => g.commands_as(player, orders),
+            _ => orders.into_iter().for_each(|o| self.command(player, o)),
         }
     }
 
@@ -775,6 +785,23 @@ impl Session {
         matches!(self, Session::Replay(_))
     }
 
+    /// The match in the network goes on without the people here, or its host is gone.
+    pub fn is_cut_off(&self) -> bool {
+        matches!(self, Session::Guest(g) if g.host_lost || g.kicked.is_some())
+    }
+
+    /// Why the host does not want the people here any more. Nobody tries to come back then.
+    pub fn sent_away(&self) -> Option<&str> {
+        if let Session::Guest(g) = self { g.kicked.as_deref() } else { None }
+    }
+
+    /// Others watch this replay with the people here, who are the ones that show it.
+    pub fn shows_others(&self) -> bool {
+        let Session::Replay(v) = self else { return false };
+        let setup = v.room.as_ref().filter(|r| r.is_host()).and_then(crate::rooms::Room::setup);
+        setup.is_some_and(|s| s.machines.iter().any(|m| m.number != wusel_net::lobby::HOST))
+    }
+
     /// Host: give the game's spectators its stream, as `rec` records it
     /// (`Platform::serve_spectators`).
     pub fn serve_spectators(&mut self, rec: &mut crate::replay::Recorder) {
@@ -798,6 +825,9 @@ impl Session {
 
     /// Chat line from us to everybody, or a cheat of the original where the match allows them.
     pub fn say(&mut self, text: &str) {
+        if let Some(rest) = typed::whispered(text) {
+            return self.whisper(self.player(), rest).unwrap_or_else(crate::typing::say);
+        }
         if let Session::Replay(v) = self {
             return v.room.iter_mut().for_each(|r| r.say(text));
         }
@@ -823,8 +853,36 @@ impl Session {
         }
     }
 
+    /// `/w Name and the line`: only that one gets to see it. Whatever is wrong with it, it goes to nobody else.
+    fn whisper(&mut self, me: u8, rest: &str) -> Result<(), String> {
+        // (who watches a recording together has one line for all of them)
+        if self.is_replay() {
+            return Err(tr!("whisper-not-here"));
+        }
+        if self.is_multiplayer() && !self.chat_allowed() {
+            return Err(tr!("typed-no-chat"));
+        }
+        let names = self.player_names();
+        let people: Vec<(u8, String)> = self.others().into_iter().filter_map(|p| Some((p, names.get(&p)?.clone()))).collect();
+        if people.is_empty() {
+            return Err(tr!("chat-nobody"));
+        }
+        let (to, text) = typed::addressed(rest, &people).map_err(|no| {
+            let all = people.iter().map(|p| p.1.as_str()).collect::<Vec<_>>().join(", ");
+            match no {
+                NoHearer::Unknown(name) => tr!("whisper-unknown", name = name.as_str(), all = all.as_str()),
+                NoHearer::Several(name) => tr!("whisper-several", name = name.as_str()),
+                NoHearer::Empty => tr!("whisper-empty", all = all.as_str()),
+            }
+        })?;
+        self.tell(me, &[to], text)
+    }
+
     /// A chat line of player `me` at this machine for some only. `Err`: nothing was sent, and why.
     pub fn say_to(&mut self, me: u8, to: Hearers, text: &str) -> Result<(), String> {
+        if let Some(rest) = typed::whispered(text) {
+            return self.whisper(me, rest);
+        }
         // (whomever the lines are for, none of these is one)
         if let Some(taken) = crate::typing::take(self, me, text) {
             return taken;
@@ -846,14 +904,18 @@ impl Session {
             Hearers::One(p) => self.player_names().contains_key(&p).then_some(p).into_iter().collect(),
             Hearers::These(all) => all.into_iter().filter(|p| *p != me).collect(),
         };
+        self.tell(me, &to, text)
+    }
+
+    fn tell(&mut self, me: u8, to: &[u8], text: &str) -> Result<(), String> {
         if me == 0 || to.is_empty() {
             return Err(tr!("chat-nobody"));
         }
         match self {
             Session::Local { .. } | Session::Replay(_) => {}
-            Session::Host(h) => h.say_to(me, &to, text),
+            Session::Host(h) => h.say_to(me, to, text),
             Session::Guest(g) => {
-                if !g.say_to(me, &to, text) {
+                if !g.say_to(me, to, text) {
                     return Err(tr!("chat-no-team"));
                 }
             }
@@ -1078,7 +1140,7 @@ impl Session {
     /// It stands for a reason that is told elsewhere, so it is not slow: people are still loading it, it
     /// begins in a moment, or the connection to the host is gone.
     pub fn stands(&self) -> bool {
-        matches!(self, Session::Guest(g) if g.host_lost || g.kicked.is_some()) || self.begins().is_some() || self.loads().is_some()
+        self.is_cut_off() || self.begins().is_some() || self.loads().is_some()
     }
 
     /// The match stands still for people who are still loading it.

@@ -153,7 +153,7 @@ impl Guest {
     }
 
     pub fn point(&mut self, point: Point) {
-        self.out.push(Word::Point(point));
+        self.out.push(Word::Point(point.plain()));
     }
 
     pub fn hear(&mut self, word: Word) {

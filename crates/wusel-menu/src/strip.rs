@@ -2,7 +2,7 @@
 
 //! A narrow strip in the middle of the upper edge of a match, for whoever looks for a fault: whose
 //! view it is, and small buttons beside that. Below it, if somebody wants to read them, a few
-//! groups of lines.
+//! groups of lines. Without `whom` it is only the small buttons `after`: something else says whose view it is.
 //!
 //! Slots of the page over the land ([`crate::land`]): `whom` (one person: number and colour, name,
 //! and a note where there is room for it) between `before` and `after` (buttons with signs);
@@ -59,7 +59,7 @@ fn group(title: &str, text: &str) -> Node {
 }
 
 pub(crate) fn strip(page: &Page, room: &Room, theme: &Theme, high: f32) -> Option<Node> {
-    page.part("whom")?;
+    page.part("room")?;
     let given = if let Some(Body::Items(l)) = page.part("room") { l.items.first().and_then(|i| i.place) } else { None };
     let (far, above) = given.map_or((room.w - 40.0, 0.0), |(w, h)| (w.min(room.w - 40.0), h));
     let mut kids = buttons(page, "before", room);

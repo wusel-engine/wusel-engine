@@ -3,7 +3,7 @@
 //! The window with messages and chat: it looks like the window with the statistics, stands at the lower edge
 //! beside the side panel, and always has room for the line somebody writes, so that nothing jumps when they
 //! begin. It is taken by its first line and put somewhere else; then there is a button that puts it back, and
-//! two presses on that line do the same. Whoever has written sees the answer: it stays until its cross is pressed.
+//! two presses on that line do the same. Its upper edge and its right one can be pulled: it gets larger or smaller. Whoever has written sees the answer: it stays until its cross is pressed.
 
 use super::*;
 use crate::flat::{self, AROUND, BUTTON, CHOSEN, GROUND, INK, Look, NAME, OVER, QUIET};
@@ -74,8 +74,16 @@ pub(super) struct Laid {
     pub write: Option<[f32; 4]>,
 }
 
+/// An edge that can be pulled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Edge {
+    Top,
+    Right,
+}
+
 /// `left`: where the panel ends. `large`: it is the archive. `spot`: where somebody has put it, as a part of the way it can go.
-pub(super) fn lay([w, h]: [f32; 2], left: f32, touch: bool, large: bool, writes: bool, spot: Option<(f32, f32)>) -> Laid {
+/// `drawn`: how large they have drawn it: its part of the room beside the panel, and of the height of the screen.
+pub(super) fn lay([w, h]: [f32; 2], left: f32, touch: bool, large: bool, writes: bool, spot: Option<(f32, f32)>, drawn: Option<(f32, f32)>) -> Laid {
     let k = (h / USUAL).clamp(if touch { 0.85 } else { 0.7 }, 1.4);
     let px = |v: f32| (v * k).round();
     let least = |v: f32| if touch { px(v).max(FINGER) } else { px(v) };
@@ -85,10 +93,17 @@ pub(super) fn lay([w, h]: [f32; 2], left: f32, touch: bool, large: bool, writes:
     let rest = head + px(6.0) + field + px(12.0);
     let most = h * if large { PART_LARGE } else { PART };
     let fits = ((most - rest) / line).max(0.0) as usize;
-    let lines = if large { fits.max(FEWEST) } else { fits.clamp(FEWEST, LINES) };
+    let lines = match drawn {
+        _ if large => fits.max(FEWEST),
+        None => fits.clamp(FEWEST, LINES),
+        Some((_, high)) => {
+            let lines = |high: f32| ((high - rest) / line).max(0.0);
+            (lines(h * high).round() as usize).clamp(FEWEST, (lines(h * PART_LARGE) as usize).max(FEWEST))
+        }
+    };
     let apart = px(FREE);
     let free = (w - left - 2.0 * apart).max(1.0);
-    let wide = (free * WIDE).max(px(NARROW)).min(free).round();
+    let wide = (free * drawn.map_or(WIDE, |d| d.0)).max(px(NARROW)).min(free).round();
     let high = rest + lines as f32 * line;
     let (x, y) = match spot {
         Some((x, y)) => (left + (x * (w - left - wide)).round(), (y * (h - high).max(0.0)).round()),
@@ -246,8 +261,8 @@ impl News {
     }
 
     fn put_back(&mut self) {
-        (self.spot, self.held) = (None, None);
-        crate::settings::update(|s| s.chat_spot = None);
+        (self.spot, self.drawn_to, self.held) = (None, None, None);
+        crate::settings::update(|s| (s.chat_spot, s.chat_size) = (None, None));
     }
 }
 
@@ -298,13 +313,25 @@ pub(super) enum Holds {
     /// The window, this far from its corner.
     Window(f32, f32),
     Rail,
+    Edge(Edge),
+}
+
+/// Where an edge is taken: a little outside, and not where the buttons and the rail are.
+fn edge_of(laid: &Laid, edge: Edge, touch: bool) -> [f32; 4] {
+    let [x, y, wide, high] = laid.all;
+    let px = |v: f32| (v * laid.k).round();
+    let (within, out) = (px(5.0), if touch { FINGER / 2.0 } else { px(6.0) });
+    match edge {
+        Edge::Top => [x, y - out, wide, out + within],
+        Edge::Right => [x + wide - within, y - out, within + out, high + out],
+    }
 }
 
 impl Ui {
     /// From here on down is its usual place, whether it is there or not: nothing else puts itself there.
     pub(crate) fn news_begin(&self) -> Option<f32> {
         let screen = [self.screen.0 as f32, self.screen.1 as f32];
-        let usual = || lay(screen, super::super::edges::WIDTH, self.touch, false, self.news.may_write, None);
+        let usual = || lay(screen, super::super::edges::WIDTH, self.touch, false, self.news.may_write, None, None);
         self.has_chat().then(usual).map(|l| l.all[1] - (FREE * l.k).round())
     }
 
@@ -328,7 +355,7 @@ impl Ui {
 
     fn lay_window(&self) -> Laid {
         let screen = [self.screen.0 as f32, self.screen.1 as f32];
-        let lay = |left| lay(screen, left, self.touch, self.news.size == Size::Large, self.news.may_write, self.news.spot);
+        let lay = |left| lay(screen, left, self.touch, self.news.size == Size::Large, self.news.may_write, self.news.spot, self.news.drawn_to);
         // (beside a wide page of the panel that reaches down so far)
         let usual = lay(super::super::edges::WIDTH);
         lay(self.beside_pages(usual.all[3]))
@@ -338,8 +365,12 @@ impl Ui {
     pub(super) fn window_press(&mut self, x: f32, y: f32) -> bool {
         let Some(laid) = self.news.laid else { return false };
         let on = |p: Press| self.news.drawn.iter().any(|d| d.1 == p && inside(d.0, (x, y)));
+        // (what lies over an edge comes first)
+        let edge = [Edge::Top, Edge::Right].into_iter().find(|e| on(Press::Edge(*e)));
         if on(Press::PutBack) {
             self.news.put_back();
+        } else if let Some(edge) = edge.filter(|_| !self.news.drawn.iter().any(|d| !matches!(d.1, Press::Edge(_)) && inside(d.0, (x, y)))) {
+            self.news.held = Some(Holds::Edge(edge));
         } else if on(Press::Rail) {
             self.news.held = Some(Holds::Rail);
             self.news_pulled(x, y);
@@ -375,15 +406,40 @@ impl Ui {
                 let most = self.news.rows.saturating_sub(laid.lines);
                 self.news.back = ((1.0 - part) * most as f32).round() as usize;
             }
+            Holds::Edge(edge) => self.pull_edge(edge, &laid, (x, y)),
         }
         true
     }
 
+    /// The opposite edge stays where it is.
+    fn pull_edge(&mut self, edge: Edge, laid: &Laid, (x, y): (f32, f32)) {
+        let [at, top, wide, high] = laid.all;
+        let screen = [self.screen.0 as f32, self.screen.1 as f32];
+        let left = self.beside_pages(high);
+        let free = (screen[0] - left - 2.0 * (FREE * laid.k).round()).max(1.0);
+        let (wide, high) = match edge {
+            Edge::Right => (x.min(screen[0]) - at, high),
+            Edge::Top => (wide, top + high - y.max(0.0)),
+        };
+        // (the archive is as high as it gets: whoever draws at that wants to have another height)
+        if edge == Edge::Top && self.news.size == Size::Large {
+            self.news.size = Size::Open;
+        }
+        self.news.drawn_to = Some(((wide / free).clamp(0.05, 1.0), (high / screen[1]).clamp(0.05, 1.0)));
+        if self.news.spot.is_some() {
+            let now = self.lay_window().all;
+            let below = top + laid.all[3];
+            self.news.spot = Some(part_of(screen, left, now, (at, below - now[3])));
+        }
+        // (the next step goes on from here, also before it is drawn again)
+        self.news.laid = Some(self.lay_window());
+    }
+
     pub(in crate::ui) fn news_dropped(&mut self) {
-        if let Some(Holds::Window(..)) = self.news.held.take() {
+        if let Some(Holds::Window(..) | Holds::Edge(_)) = self.news.held.take() {
             self.news.wanted = true;
-            let spot = self.news.spot;
-            crate::settings::update(|s| s.chat_spot = spot);
+            let (spot, size, number) = (self.news.spot, self.news.drawn_to, self.news.size.number());
+            crate::settings::update(|s| (s.chat_spot, s.chat_size, s.message_bar) = (spot, size, number));
         }
     }
 
@@ -423,6 +479,14 @@ impl Ui {
         }
         let row = |(i, text): (usize, String)| Row { entry, first: i == 0, lead: std::mem::take(&mut lead), begins: if i == 0 { wide } else { 0.0 }, text: text.trim_start_matches(LEAD).into() };
         lines.into_iter().enumerate().map(row).collect()
+    }
+
+    /// What an entry is known by: whether it is a message, when it came, and its words.
+    fn told_in(&self, entry: Entry) -> (bool, u32, &str) {
+        match entry {
+            Entry::Note(n) => (true, self.script.messages[n].tick, &self.script.messages[n].text),
+            Entry::Talk(n) => (false, self.news.chat[n].tick, &self.news.chat[n].text),
+        }
     }
 
     /// What stands before the words: who has said it, or what sort of message it is.
@@ -483,9 +547,22 @@ impl Ui {
         let mut pen = Pen { gpu, cache, batch };
         let (pointer, touch) = (self.pointer, self.touch);
         let over = |at: [f32; 4]| !touch && inside(at, pointer);
-        let docked = self.news.spot.is_none();
+        let docked = self.news.spot.is_none() && self.news.drawn_to.is_none();
         pen.boxed(&mut kept, (px(12.0) as u32, px(2.0).max(1.0) as u32, GROUND, AROUND), laid.all);
         self.news.area = Some(laid.all);
+        // (whoever does not see that it can be drawn larger finds a handle in the middle of the edge)
+        let edges: &[Edge] = if self.has_boxes() { &[Edge::Top, Edge::Right] } else { &[] };
+        for (edge, place) in edges.iter().map(|e| (*e, edge_of(&laid, *e, touch))) {
+            let [x, y, wide, high] = laid.all;
+            let handle = match edge {
+                Edge::Top => [x + ((wide - px(44.0)) / 2.0).round(), y + px(2.0), px(44.0), px(3.0)],
+                Edge::Right => [x + wide - px(5.0), y + ((high - px(44.0)) / 2.0).round(), px(3.0), px(44.0)],
+            };
+            let held = self.news.held == Some(Holds::Edge(edge));
+            let colour = if held || over(place) { AROUND } else { GRIP };
+            pen.boxed(&mut kept, (1, 0, colour, colour), handle);
+            self.news.drawn.push((place, Press::Edge(edge), Some(tr!("window-pull"))));
+        }
 
         // the lists, how much is new in those that are not open, and the buttons
         let (notes, fight) = self.unseen();
@@ -542,13 +619,21 @@ impl Ui {
         let columns = Columns { time, names, k };
         let begins = left + columns.words();
         let room = left + wide - begins - px(6.0);
-        let wanted = laid.lines + self.news.back + 1;
         let (mut rows, mut entries) = (Vec::new(), 0);
+        // (who reads older ones goes on reading them: what has come below or gone there counts)
+        let mut stood = self.news.stood.take().filter(|_| self.news.back > 0);
         for &entry in all.iter().rev() {
             let buttons = laid.line * if matches!(entry, Entry::Note(_)) { 1.0 } else { 0.0 } + self.eye_of(entry, laid.line);
-            rows.extend(self.window_rows(entry, room - buttons, px(LETTERS)).into_iter().rev());
+            let more = self.window_rows(entry, room - buttons, px(LETTERS));
+            if let Some(s) = &stood
+                && let Some(below) = s.below(self.told_in(entry), rows.len(), more.len())
+            {
+                self.news.back = (below + self.news.back).saturating_sub(s.back);
+                stood = None;
+            }
+            rows.extend(more.into_iter().rev());
             entries += 1;
-            if rows.len() >= wanted {
+            if stood.is_none() && rows.len() > laid.lines + self.news.back {
                 break;
             }
         }
@@ -563,6 +648,11 @@ impl Ui {
             }, (px(LETTERS), false), QUIET, [left + px(12.0), top, laid.line]);
         }
         let seen = window(rows.len(), self.news.back, laid.lines);
+        self.news.stood = rows[..seen.end].last().filter(|_| self.news.back > 0).map(|lowest| {
+            let (note, tick, text) = self.told_in(lowest.entry);
+            let rest = rows[seen.end..].iter().take_while(|r| r.entry == lowest.entry).count();
+            Stood { note, tick, text: text.to_string(), rest, back: self.news.back }
+        });
         // (the newest stands at the bottom, close to the line for writing)
         let empty = laid.lines - seen.len();
         for (n, row) in rows[seen].iter().enumerate() {
@@ -795,7 +885,7 @@ mod tests {
         for (screen, touch) in SCREENS {
             for spot in [None, Some((0.0, 0.0)), Some((0.5, 0.3)), Some((1.0, 1.0))] {
                 for (large, writes) in [(false, true), (true, true), (false, false)] {
-                    let l = lay(screen, LEFT, touch, large, writes, spot);
+                    let l = lay(screen, LEFT, touch, large, writes, spot, None);
                     let told = format!("{screen:?} {touch} {large} {writes} {spot:?}: {l:?}");
                     assert!(holds([LEFT, 0.0, screen[0] - LEFT, screen[1]], l.all), "{told}");
                     let parts: Vec<[f32; 4]> = l.buttons.into_iter().chain([l.rows, l.rail]).chain(l.write).collect();
@@ -812,7 +902,7 @@ mod tests {
             }
         }
         // with a little land around it, and not over much of it
-        let l = lay([1920.0, 1080.0], LEFT, false, false, true, None);
+        let l = lay([1920.0, 1080.0], LEFT, false, false, true, None, None);
         assert_eq!((l.lines, l.all[1] + l.all[3], l.all[0]), (4, 1080.0 - FREE, LEFT + FREE));
         assert!((770.0..790.0).contains(&l.all[2]) && l.all[3] < 1080.0 / 4.0, "{l:?}");
     }
@@ -821,8 +911,8 @@ mod tests {
     #[test]
     fn four_lines_on_every_screen() {
         for screen in [[1280.0, 720.0], [1920.0, 1080.0], [2560.0, 1440.0], [3440.0, 1440.0], [3840.0, 2160.0]] {
-            assert_eq!(lay(screen, LEFT, false, false, true, None).lines, 4, "{screen:?}");
-            assert!(lay(screen, LEFT, false, true, true, None).lines > 8, "{screen:?}");
+            assert_eq!(lay(screen, LEFT, false, false, true, None, None).lines, 4, "{screen:?}");
+            assert!(lay(screen, LEFT, false, true, true, None, None).lines > 8, "{screen:?}");
         }
     }
 
@@ -835,7 +925,7 @@ mod tests {
             let mut words = crate::tr::Catalogs::new(lang);
             words.add(lang, ftl).unwrap();
             for (screen, touch) in SCREENS {
-                let l = lay(screen, LEFT, touch, false, true, Some((0.5, 0.5)));
+                let l = lay(screen, LEFT, touch, false, true, Some((0.5, 0.5)), None);
                 let px = |v: f32| (v * l.k).round();
                 let lists = [("messages-all", false), ("messages-chat", true), ("messages-notes", true)];
                 let wide: f32 = lists.iter().map(|(key, new)| list_wide(text.wide(&words.text(key), px(19.0), true), *new, l.k) + px(BESIDE)).sum();
@@ -907,16 +997,53 @@ mod tests {
     #[test]
     fn it_is_put_somewhere_and_back() {
         for (screen, touch) in SCREENS {
-            let docked = lay(screen, LEFT, touch, false, true, None);
+            let docked = lay(screen, LEFT, touch, false, true, None, None);
             let at = (LEFT + 40.0, 30.0);
-            let moved = lay(screen, LEFT, touch, false, true, Some(part_of(screen, LEFT, docked.all, at)));
+            let moved = lay(screen, LEFT, touch, false, true, Some(part_of(screen, LEFT, docked.all, at)), None);
             assert!((moved.all[0] - at.0).abs() <= 1.0 && (moved.all[1] - at.1).abs() <= 1.0, "{moved:?}");
             assert_eq!(moved.all[2..], docked.all[2..]);
             for far in [(-500.0, -500.0), (9000.0, 9000.0)] {
-                let l = lay(screen, LEFT, touch, false, true, Some(part_of(screen, LEFT, docked.all, far)));
+                let l = lay(screen, LEFT, touch, false, true, Some(part_of(screen, LEFT, docked.all, far)), None);
                 assert!(holds([LEFT, 0.0, screen[0] - LEFT, screen[1]], l.all), "{l:?}");
             }
         }
+    }
+
+    /// It gets as large as somebody draws it, never over the panel or out of the screen, and with every line whole.
+    #[test]
+    fn drawn_larger_and_smaller() {
+        for (screen, touch) in SCREENS {
+            for size in [(0.05, 0.05), (0.5, 0.3), (0.8, 0.6), (1.0, 1.0)] {
+                for spot in [None, Some((1.0, 1.0)), Some((0.0, 0.0))] {
+                    let l = lay(screen, LEFT, touch, false, true, spot, Some(size));
+                    assert!(holds([LEFT, 0.0, screen[0] - LEFT, screen[1]], l.all), "{size:?} {spot:?}: {l:?}");
+                    assert!(l.lines >= FEWEST && l.rows[3] == l.lines as f32 * l.line, "{l:?}");
+                    for edge in [Edge::Top, Edge::Right] {
+                        let at = edge_of(&l, edge, touch);
+                        assert!(!l.buttons.iter().chain(&l.write).any(|b| meet(at, *b)), "{edge:?} {l:?}");
+                    }
+                }
+            }
+        }
+        assert!(lay([1920.0, 1080.0], LEFT, false, false, true, None, Some((1.0, 0.8))).lines > 20);
+        // somebody draws at the upper edge: the lower one stays, wherever the window is
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        let mut ui = Ui::new(&dir, 0, rules.names()).unwrap();
+        (ui.screen, ui.news.size) = ((1920, 1080), Size::Open);
+        for spot in [None, Some((0.5, 0.5))] {
+            (ui.news.spot, ui.news.drawn_to) = (spot, None);
+            let before = ui.lay_window();
+            ui.pull_edge(Edge::Top, &before, (0.0, before.all[1] - 200.0));
+            let after = ui.news.laid.unwrap();
+            assert!(after.lines > before.lines && after.all[0] == before.all[0] && after.all[2] == before.all[2], "{after:?}");
+            assert!((after.all[1] + after.all[3] - before.all[1] - before.all[3]).abs() <= 1.0, "{after:?}");
+            ui.pull_edge(Edge::Right, &after, (after.all[0] + after.all[2] + 100.0, 0.0));
+            let wider = ui.news.laid.unwrap().all;
+            assert!((wider[2] - after.all[2] - 100.0).abs() <= 1.0 && (wider[0] - after.all[0]).abs() <= 1.0, "{wider:?}");
+        }
+        ui.news.put_back();
+        assert_eq!((ui.news.spot, ui.news.drawn_to), (None, None));
     }
 
     /// Its first line takes it along, two presses bring it back, and the lists in that line can still be chosen.

@@ -2320,6 +2320,7 @@ page-typed-help = Cet aperçu
 page-typed-ff = Abandonner : tout tombe, les unités restent sur place
 page-typed-delete = Tout ce qui est à vous disparaît, unités comprises
 page-typed-p = Montrer aux alliés l’endroit sous le pointeur
+page-typed-w = Chuchoter : seul celui que tu nommes lit la ligne
 page-vote = { $name } veut permettre la triche
 page-vote-help = Seulement si tout le monde est d’accord. La partie ne compte alors pour aucun classement ni succès.
 page-vote-left = encore { $seconds } s

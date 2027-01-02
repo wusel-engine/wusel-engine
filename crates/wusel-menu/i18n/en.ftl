@@ -2319,6 +2319,7 @@ page-typed-help = This overview
 page-typed-ff = Give up: everything falls, units stand still
 page-typed-delete = Everything of yours gone, units, too
 page-typed-p = Show your allies the place under the pointer
+page-typed-w = Whisper: only the one you name reads the line
 page-vote = { $name } wants to allow cheats
 page-vote-help = Only if everybody agrees. The match then counts for no ladder and no achievement.
 page-vote-left = { $seconds } s left

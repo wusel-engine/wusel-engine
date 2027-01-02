@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! A match in which somebody tries things: a panel beside the bar of the time
-//! ([`crate::home::playback`]) of a match that is played alone, in all games. Four pages: let it
+//! ([`crate::home::playback`]) of a match that is played alone, in all games. Five pages: let it
 //! go on until something happens, change things by hand ([`wusel_match::sandbox`]), who is played
-//! by the computer, and the ways the match has gone side by side.
+//! by the computer, the ways the match has gone side by side, and what whoever cheats can do.
 //!
 //! Everything done here is an order of the match, so going back, replays and savegames know it;
 //! a match in which something was changed counts for nothing outside itself.
 
 use wusel_game::beat::Beat;
+use crate::replay::Control;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -48,6 +49,7 @@ enum Part {
     Put,
     Players,
     Compare,
+    Cheats,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -253,8 +255,9 @@ pub struct About<'a> {
     /// The match as it is played.
     pub game: &'a Match,
     pub past: &'a Past,
-    /// Who sits here.
+    /// Who sits here, and whether they see all of the land.
     pub me: u8,
+    pub sees: bool,
 }
 
 /// What somebody wants with a press on the panel.
@@ -272,6 +275,8 @@ pub struct Wish {
     /// The other lines go on up to this tick.
     pub together: Option<u32>,
     pub way: Option<usize>,
+    /// A cheat. Before the first one in a match they are asked.
+    pub cheat: Option<Control>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -294,6 +299,8 @@ enum Press {
     Way(usize),
     Split,
     Together,
+    Win,
+    Lose,
 }
 
 impl Press {
@@ -317,6 +324,8 @@ impl Press {
             Press::Way(n) => id("lab-way").at(n),
             Press::Split => id("lab-split"),
             Press::Together => id("lab-together"),
+            Press::Win => id("lab-win"),
+            Press::Lose => id("lab-lose"),
         }
     }
 }
@@ -421,6 +430,20 @@ fn players(m: &Match) -> impl Iterator<Item = u8> + '_ {
 }
 
 impl Lab {
+    /// The bar's button for the cheats: it opens their page, and closes the panel from there.
+    pub fn turn_cheats(&mut self) {
+        self.open = !(self.open && self.part == Part::Cheats);
+        (self.part, self.armed) = (Part::Cheats, false);
+    }
+
+    /// To try things: any page but that of the cheats.
+    pub fn open_for_things(&mut self) {
+        self.open = true;
+        if self.part == Part::Cheats {
+            self.part = Part::Go;
+        }
+    }
+
     /// Somebody waits for something.
     pub fn waits(&self) -> bool {
         self.waits
@@ -587,9 +610,9 @@ impl Lab {
                 wish.orders = vec![(about.me, Order::Cheat(Trick::Look)), (0, Order::Computer { player: p, computer })];
                 wish.ahead = Some(1);
             }
-            (Press::Sight, Did::Switch(on)) => {
-                (wish.orders, wish.ahead) = (Self::trick(about, Trick::Sight(*on)), Some(1));
-            }
+            (Press::Sight, Did::Switch(on)) if *on != about.sees => wish.cheat = Some(Control::Sight),
+            (Press::Win, Did::Press) => wish.cheat = Some(Control::Win),
+            (Press::Lose, Did::Press) => wish.cheat = Some(Control::Lose),
             (Press::Number, Did::Choose(n)) => self.number = (*n).min(STRENGTH),
             (Press::Way(n), Did::Press) => wish.way = Some(n),
             (Press::Split, Did::Press) => wish.part = true,
@@ -601,7 +624,7 @@ impl Lab {
 
     /// Everything there is to press now.
     fn all(&self, about: &About) -> Vec<Press> {
-        let mut all: Vec<Press> = [Part::Go, Part::Put, Part::Players, Part::Compare].map(Press::Part).into();
+        let mut all: Vec<Press> = [Part::Go, Part::Put, Part::Players, Part::Compare, Part::Cheats].map(Press::Part).into();
         match self.part {
             Part::Go => {
                 all.extend([Press::Pace, Press::Minute, Press::GoMinute, Press::Stop]);
@@ -614,10 +637,8 @@ impl Lab {
                 all.extend(self.things(about.game).iter().map(|t| Press::Thing(t.kind)));
                 all.extend([Press::Site, Press::Count]);
             }
-            Part::Players => {
-                all.extend(players(about.game).map(Press::Computer));
-                all.push(Press::Sight);
-            }
+            Part::Players => all.extend(players(about.game).map(Press::Computer)),
+            Part::Cheats => all.extend([Press::Win, Press::Lose, Press::Sight]),
             Part::Compare => {
                 all.extend(players(about.game).map(Press::Of));
                 all.extend(about.past.lines().into_iter().map(|w| Press::Way(w.number)));
@@ -632,7 +653,13 @@ impl Lab {
         if !self.open {
             return None;
         }
-        let parts = [(Part::Go, Sign::Play, tr!("lab-go")), (Part::Put, Sign::Brush, tr!("lab-put")), (Part::Players, Sign::Person, tr!("lab-players")), (Part::Compare, Sign::Layers, tr!("lab-compare"))];
+        let parts = [
+            (Part::Go, Sign::Faster, tr!("lab-go")),
+            (Part::Put, Sign::Brush, tr!("lab-put")),
+            (Part::Players, Sign::Person, tr!("lab-players")),
+            (Part::Compare, Sign::Layers, tr!("lab-compare")),
+            (Part::Cheats, Sign::Star, tr!("cheats-sign")),
+        ];
         let one = |(part, sign, name): (Part, Sign, String)| Button { on: part == self.part, ..button(Press::Part(part), Some(sign), name) };
         let mut rows = vec![Row::Choose(parts.into_iter().map(one).collect())];
         let note = match self.part {
@@ -640,6 +667,7 @@ impl Lab {
             Part::Put => self.put_things(about, &mut rows),
             Part::Players => self.players(about, &mut rows),
             Part::Compare => self.compare(about, &mut rows),
+            Part::Cheats => cheats(about, &mut rows),
         };
         Some(Sheet { title: tr!("lab-title"), note, rows })
     }
@@ -720,7 +748,6 @@ impl Lab {
             let name = format!("{p} · {}", player_name(about, p));
             rows.push(Row::Set(Press::Computer(p).id(), name, Value::Switch(about.game.computer(p).is_some())));
         }
-        rows.push(Row::Set(Press::Sight.id(), tr!("lab-sight"), Value::Switch(about.game.cheats().sees_all(about.me))));
         tr!("lab-players-note")
     }
 
@@ -765,6 +792,19 @@ impl Lab {
         }
         if lines.len() > 1 { tr!("lab-compare-note") } else { tr!("lab-compare-first") }
     }
+}
+
+/// To win and to lose, where a match can be lost, and to see all of it.
+fn cheats(about: &About, rows: &mut Vec<Row>) -> String {
+    if about.game.losing(about.me).is_some() {
+        // (the others have no words for it in their chat)
+        let typed = |word: &str| if about.game.game_of(about.me) == GameId::S4 { word.to_owned() } else { String::new() };
+        let win = Button { note: typed("/win"), ..button(Press::Win, Some(Sign::Laurel), tr!("cheats-win")) };
+        let lose = Button { note: typed("/lose"), ..button(Press::Lose, Some(Sign::Flag), tr!("cheats-lose")) };
+        rows.push(Row::Acts(vec![win, lose]));
+    }
+    rows.push(Row::Set(Press::Sight.id(), tr!("lab-sight"), Value::Switch(about.sees)));
+    tr!("lab-cheats-note")
 }
 
 fn button(press: Press, sign: Option<Sign>, name: String) -> Button {

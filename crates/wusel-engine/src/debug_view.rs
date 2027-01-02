@@ -19,7 +19,6 @@ use crate::session::Session;
 use crate::sprite::{Atlas, Batch, SpritePipeline, SpriteRef};
 use crate::text::{Align, TextRenderer};
 use crate::home::strip::{self, Shown, Strip};
-use crate::rewind::Aids;
 use crate::{look, memory, options, painter, remembered, signals};
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
@@ -112,8 +111,8 @@ pub struct Looks {
     pub plays: bool,
     /// How fast the match is to go, if they can choose that.
     pub speed: Option<f32>,
-    /// The bar of the time and the panel for trying things, if they can have them.
-    pub aids: Option<Aids>,
+    /// They can have the bar of the time, with all there is to try.
+    pub aids: bool,
 }
 
 /// What else is on the screen, and how the game calls its buildings.
@@ -124,11 +123,13 @@ pub struct Beside<'a> {
     pub top: f32,
     pub left: f32,
     pub right: Option<f32>,
+    /// The bar of the time is there.
+    pub bar: bool,
     pub names: look::Names<'a>,
 }
 
 impl Beside<'_> {
-    pub const NOTHING: Beside<'static> = Beside { top: 0.0, left: 0.0, right: None, names: &|_| None };
+    pub const NOTHING: Beside<'static> = Beside { top: 0.0, left: 0.0, right: None, bar: false, names: &|_| None };
 }
 
 /// What somebody wants of the page.
@@ -138,8 +139,8 @@ pub enum Press {
     Done,
     /// Look at the next player, or at the one before.
     Look { back: bool },
-    /// Open or close the panel for trying things, or the bar of the time.
-    Aid { lab: bool },
+    /// Open the bar of the time.
+    Bar,
 }
 
 pub struct DebugView {
@@ -351,8 +352,7 @@ impl DebugView {
         Some(match id {
             strip::BEFORE => Press::Look { back: true },
             strip::NEXT => Press::Look { back: false },
-            strip::TIME => Press::Aid { lab: false },
-            strip::LAB => Press::Aid { lab: true },
+            strip::TIME => Press::Bar,
             strip::FOLD => {
                 self.open = !self.open;
                 remembered::set(OPEN, self.open.into());
@@ -432,7 +432,7 @@ impl DebugView {
         }
         let whom = look::whom(session, looks.at);
         let speed = looks.speed.map(|s| crate::pace::said(s, None)).unwrap_or_default();
-        let shown = Shown { plate: whom.plate, name: whom.name, turns: whom.turns && looks.may, aids: looks.aids, speed, open: self.open, raw: self.raw, groups, place: [beside.top, beside.left, beside.right.unwrap_or(size.0 as f32)] };
+        let shown = Shown { plate: whom.plate, name: whom.name, turns: whom.turns && looks.may, aids: looks.aids, bar: beside.bar, speed, open: self.open, raw: self.raw, groups, place: [beside.top, beside.left, beside.right.unwrap_or(size.0 as f32)] };
         let game = whom.plate.map_or_else(|| m.games().first().copied().unwrap_or(GameId::S4), |(p, _)| m.game_of(p));
         self.strip.show(game, size, shown);
     }

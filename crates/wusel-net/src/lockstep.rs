@@ -1599,7 +1599,13 @@ impl<T: Transport> GuestSession<T> {
 
     /// A command of one of the players at this machine.
     pub fn command_as(&mut self, player: u8, cmd: impl Into<Order>) {
-        self.send(&Msg::Commands { cmds: vec![(player, cmd.into())] });
+        self.commands_as(player, vec![cmd.into()]);
+    }
+
+    /// Several that belong together: they come in one message, so the host puts them into the same
+    /// tick.
+    pub fn commands_as(&mut self, player: u8, cmds: Vec<Order>) {
+        self.send(&Msg::Commands { cmds: cmds.into_iter().map(|c| (player, c)).collect() });
     }
 
     /// Lobby/game chat.

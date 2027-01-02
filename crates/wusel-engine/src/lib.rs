@@ -1728,6 +1728,11 @@ impl App {
                     self.pad_mods = Default::default();
                 }
                 pad::Action::Do(action) => hands::act(r, el, action),
+                pad::Action::Signal(down) => {
+                    if let Some(sc) = r.scene.as_mut() {
+                        sc.signal_key(down, signals::By::Pad);
+                    }
+                }
                 pad::Action::Before(act) => bar_act(r, 0, &act),
                 pad::Action::Pan(way, pixels, seconds) => {
                     if let Some(sc) = r.scene.as_mut() {
@@ -1810,6 +1815,15 @@ impl App {
                     self.pad_mods = Default::default();
                 }
                 pad::Action::Before(act) => bar_act(r, slot, &act),
+                pad::Action::Signal(down) => {
+                    let scene = match slot {
+                        0 => r.scene.as_mut(),
+                        _ => r.views.get_mut(slot - 1).map(|v| &mut v.scene),
+                    };
+                    if let Some(sc) = scene {
+                        sc.signal_key(down, signals::By::Pad);
+                    }
+                }
                 pad::Action::Do(action) => self.as_view(el, slot, |app, el| {
                     if let Some(r) = app.run.as_deref_mut() {
                         hands::act(r, el, action);
@@ -1964,7 +1978,10 @@ fn on_buttons(r: &mut Running, t: &winit::event::Touch) -> Vec<winit::event::Tou
             on = sc.press_button(&own);
             if starts {
                 // (the ring of orders is that of the first view, as everything a finger does without a view of its own)
-                r.touch.ring = n == 0 && on.is_none() && sc.may_ring(own.location.x as f32, own.location.y as f32);
+                r.touch.ring = n == 0 && on.is_none() && {
+                    let (x, y) = (own.location.x as f32, own.location.y as f32);
+                    sc.may_wheel(x, y) || sc.may_ring(x, y)
+                };
             }
             if on.is_none() && drawn.is_none() {
                 let back = |t: winit::event::Touch| {
@@ -2291,11 +2308,7 @@ impl ApplicationHandler for App {
         {
             match press {
                 debug_view::Press::Look { back } => look_further(r, back),
-                debug_view::Press::Aid { lab } => {
-                    if let Some(s) = r.table.as_mut().map(|t| &mut t.session).or(r.scene.as_mut().map(|s| &mut s.session)) {
-                        s.turn_aid(lab);
-                    }
-                }
+                debug_view::Press::Bar => open_bar(r),
                 debug_view::Press::Done => {}
             }
             r.window.request_redraw();
@@ -2665,6 +2678,19 @@ fn draw_whole_match(r: &mut Running, view: &wgpu::TextureView) {
     }
 }
 
+/// The bar of the time opens, also where somebody has put it away.
+fn open_bar(r: &mut Running) {
+    let (session, bar, paused) = match (&mut r.table, &mut r.scene) {
+        (Some(t), _) => t.bar(),
+        (_, Some(sc)) => (&mut sc.session, r.bar.as_mut(), &mut sc.net.local_paused),
+        _ => return,
+    };
+    session.open_bar();
+    if let (Some(bar), Some(mut time)) = (bar, session.timeline(paused)) {
+        bar.press(&mut *time, "bar", None);
+    }
+}
+
 /// An event of the window for the bar of the time. False: it is for the match.
 fn bar_event(r: &mut Running, event: &WindowEvent) -> bool {
     let (Some(sc), Some(bar)) = (r.scene.as_mut(), r.bar.as_mut()) else { return false };
@@ -2751,10 +2777,10 @@ fn looked_at() -> Option<u8> {
 /// Whom the people at this screen look at with the debug view.
 fn looks(r: &Running) -> debug_view::Looks {
     match (&r.table, &r.scene) {
-        (Some(t), _) => debug_view::Looks { may: t.may_look(), at: t.looks_at(), plays: !t.session.is_replay(), speed: t.speed_now(), aids: t.session.aids() },
+        (Some(t), _) => debug_view::Looks { may: t.may_look(), at: t.looks_at(), plays: !t.session.is_replay(), speed: t.speed_now(), aids: t.session.can_try_things() },
         (_, Some(sc)) => {
             let (may, plays) = (sc.may_look() && !r.is_split(), !sc.session.is_replay());
-            debug_view::Looks { may, at: sc.looks_at(), plays, speed: sc.speed_now(), aids: sc.session.aids() }
+            debug_view::Looks { may, at: sc.looks_at(), plays, speed: sc.speed_now(), aids: sc.session.can_try_things() }
         }
         _ => debug_view::Looks::default(),
     }
@@ -2800,19 +2826,19 @@ fn draw_debug(r: &mut Running, view: &wgpu::TextureView) {
         s.has_strip(shown);
     }
     let bar = r.table.as_ref().map_or(r.bar.as_ref(), |t| t.playback.as_ref());
-    let (top, right) = (bar.map_or(0.0, |b| b.lower()), bar.and_then(|b| b.side()));
+    let (top, right, bar) = (bar.map_or(0.0, |b| b.lower()), bar.and_then(|b| b.side()), bar.is_some_and(|b| b.is_shown()));
     if let Some(t) = &r.table {
         let games = t.session.running().games();
         let at = t.node_at(0, r.mouse.0 as f32, r.mouse.1 as f32);
         let under = games.first().zip(at).map(|(&game, at)| debug_view::Under { game, at });
-        let beside = debug_view::Beside { top, left: left_of(&t.session, size), right, ..debug_view::Beside::NOTHING };
+        let beside = debug_view::Beside { top, left: left_of(&t.session, size), right, bar, ..debug_view::Beside::NOTHING };
         r.debug.draw(&r.gpu, r.format, view, size, &t.session, || under, looks, beside);
         look_choice::draw(r, view, top);
     } else if let Some(sc) = &r.scene {
         let times = if r.is_split() { 1.0 } else { upscale::factor(size.1).max(1.0) };
         // (nor over how long the peace lasts)
         let top = top.max(sc.ui.peace_reaches() * sc.enlarged * times);
-        let beside = debug_view::Beside { top, left: ui::PANEL_WIDTH * sc.enlarged * times, right, names: &|word| sc.ui.called(word) };
+        let beside = debug_view::Beside { top, left: ui::PANEL_WIDTH * sc.enlarged * times, right, bar, names: &|word| sc.ui.called(word) };
         r.debug.draw(&r.gpu, r.format, view, size, &sc.session, || debug_view::Under::of_scene(sc, r.cursor), looks, beside);
         look_choice::draw(r, view, top);
     }
@@ -3024,7 +3050,7 @@ fn table_wish(r: &mut Running, wish: table::Out) {
             return;
         }
         table::Out::Saves { load } => return home::saving::open(r, load),
-        table::Out::SwitchLook => return look_choice::next(r, fade::Who::Table),
+        table::Out::SwitchLook => return look_choice::turn(r, fade::Who::Table, look_choice::Kind::Looks),
         table::Out::Display(action) => return look_choice::act(r, fade::Who::Table, action),
         table::Out::Choose(act) => return look_choice::pad(r, &act),
         table::Out::RelationColours => match table::turn_colors() {
@@ -3120,7 +3146,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
             return;
         }
         table::Out::Saves { load } => return home::saving::open(r, load),
-        table::Out::SwitchLook => return look_choice::next(r, fade::Who::Beside),
+        table::Out::SwitchLook => return look_choice::turn(r, fade::Who::Beside, look_choice::Kind::Looks),
         table::Out::Display(action) => return look_choice::act(r, fade::Who::Beside, action),
         table::Out::Choose(act) => return look_choice::pad(r, &act),
         table::Out::RelationColours => match table::turn_colors() {
@@ -3335,7 +3361,7 @@ fn without_window(args: Args) -> Result<()> {
                 let games = t.session.running().games();
                 let at = t.node_at(0, w as f32 / 2.0, h as f32 / 2.0);
                 let under = games.first().zip(at).map(|(&game, at)| debug_view::Under { game, at });
-                debug.draw(&gpu, format, view, (w, h), &t.session, || under, debug_view::Looks { may: t.may_look(), at: t.looks_at(), plays: true, speed: t.speed_now(), aids: t.session.aids() }, debug_view::Beside { left: left_of(&t.session, (w, h)), ..debug_view::Beside::NOTHING });
+                debug.draw(&gpu, format, view, (w, h), &t.session, || under, debug_view::Looks { may: t.may_look(), at: t.looks_at(), plays: true, speed: t.speed_now(), aids: t.session.can_try_things() }, debug_view::Beside { left: left_of(&t.session, (w, h)), ..debug_view::Beside::NOTHING });
             });
         }
         let mut debug = debug_view::DebugView::for_picture();
@@ -3760,7 +3786,7 @@ fn without_window(args: Args) -> Result<()> {
                 scene.loading()
             });
             let middle = (f64::from(w) / 2.0, f64::from(h) / 2.0);
-            let looks = debug_view::Looks { may: scene.may_look(), at: scene.looks_at(), plays: true, speed: scene.speed_now(), aids: scene.session.aids() };
+            let looks = debug_view::Looks { may: scene.may_look(), at: scene.looks_at(), plays: true, speed: scene.speed_now(), aids: scene.session.can_try_things() };
             debug.draw(&gpu, format, view, (w, h), &scene.session, || debug_view::Under::of_scene(&scene, middle), looks, debug_view::Beside { top: scene.ui.peace_reaches() * scene.enlarged, left: ui::PANEL_WIDTH * scene.enlarged, names: &|word| scene.ui.called(word), ..debug_view::Beside::NOTHING });
             if cursor::painted() {
                 let id = Some(cursor::choose(&scene, cursor::Input { scrolling: scene.scrolling, ..Default::default() }));
@@ -3932,7 +3958,7 @@ pub fn game_escape(r: &mut Running, el: &ActiveEventLoop) -> bool {
         return true;
     }
     let ended = sc.flow.ended.is_some();
-    if ended && (sc.session.is_replay() || !home::after::is_wanted()) {
+    if ended && !sc.session.shows_others() && (sc.session.is_replay() || !home::after::is_wanted()) {
         sc.flow.exit = true;
         return true;
     }
@@ -3947,6 +3973,10 @@ pub fn game_escape(r: &mut Running, el: &ActiveEventLoop) -> bool {
     let watching = matches!(sc.session, session::Session::Replay(_));
     if !watching && let Some(ev) = sc.ui.stay().or_else(|| sc.ui.ask_to_quit()) {
         ui_event(r, Some(ev));
+        return true;
+    }
+    // (whoever shows a replay to others is asked)
+    if watching && home::saving::ask(r) {
         return true;
     }
     leave_match(r, None);
@@ -4412,7 +4442,7 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
                 sc.find_settlers(t, m);
             }
         }
-        ui::UiEvent::SwitchLook => look_choice::next(r, fade::Who::Scene),
+        ui::UiEvent::SwitchLook => look_choice::turn(r, fade::Who::Scene, look_choice::Kind::Looks),
         ui::UiEvent::Display(action) => look_choice::act(r, fade::Who::Scene, action),
         ui::UiEvent::GiveUp => {
             let player = r.scene.as_ref().map_or(0, |sc| sc.player);
@@ -4599,11 +4629,12 @@ fn debug_ui_event(scene: &mut Scene, ev: Option<ui::UiEvent>) {
         }
         Some(ui::UiEvent::SwitchLook) => {
             // (no window: nobody could choose)
-            if let Some(all) = pictures::of_four(&scene.session.running().games())
-                && let Some(look) = all.after(all.now).map(|n| all.all[n].0)
+            let games = scene.session.running().games();
+            if let Some(all) = pictures::of_four(&games)
+                && let Some(look) = all.after(home::into_3d::is_ready(&games))
             {
                 pictures::show(look);
-                scene.ui.push_state(tr!("look-now-other", game = all.name(look)));
+                scene.ui.push_state(tr!("look-now-other", game = &all.name(look)));
             }
         }
         Some(ui::UiEvent::DeleteSave(p)) => {

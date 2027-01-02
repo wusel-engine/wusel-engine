@@ -16,8 +16,11 @@ pub(super) type Letters = (f32, bool);
 pub(super) const TITLE: Letters = (19.0, true);
 pub(super) const TEXT: Letters = (18.0, false);
 /// Something for everybody, and how high its lines are.
-const NOTE: Letters = (23.0, true);
-const NOTE_LINE: f32 = 28.0;
+const NOTE: Letters = (25.0, true);
+const NOTE_LINE: f32 = 30.0;
+/// What stands over the land as long as it is so, and how high its lines are.
+pub(super) const OVER_LAND: Letters = (20.0, false);
+pub(super) const OVER_LAND_LINE: f32 = 23.0;
 /// From one line to the next.
 pub(super) const LINE: f32 = 20.0;
 /// What is free in a label: at the sides, and above and below.

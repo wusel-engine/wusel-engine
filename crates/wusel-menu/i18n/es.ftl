@@ -2320,6 +2320,7 @@ page-typed-help = Este resumen
 page-typed-ff = Rendirse: todo cae, las unidades se quedan quietas
 page-typed-delete = Todo lo tuyo fuera, también las unidades
 page-typed-p = Mostrar a los aliados el lugar bajo el puntero
+page-typed-w = Susurrar: solo quien nombras lee la línea
 page-vote = { $name } quiere permitir trucos
 page-vote-help = Solo si todos aceptan. La partida no contará entonces para clasificaciones ni logros.
 page-vote-left = quedan { $seconds } s

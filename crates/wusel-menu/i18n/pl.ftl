@@ -2332,6 +2332,7 @@ page-typed-help = Ten przegląd
 page-typed-ff = Poddaj się: wszystko pada, jednostki stoją
 page-typed-delete = Wszystko twoje znika, także jednostki
 page-typed-p = Pokaż sojusznikom miejsce pod wskaźnikiem
+page-typed-w = Szept: wiersz czyta tylko osoba, którą wymienisz
 page-vote = { $name } chce zezwolić na oszustwa
 page-vote-help = Tylko jeśli wszyscy się zgodzą. Gra nie liczy się wtedy do rankingu ani osiągnięć.
 page-vote-left = jeszcze { $seconds } s

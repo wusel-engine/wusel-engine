@@ -13,9 +13,9 @@ use crate::sprite::Batch;
 /// The letters.
 const LETTERS: Letters = (SIZE, true);
 /// How large they are here, and those of the peace.
-pub(super) const SIZE: f32 = 20.0;
+pub(super) const SIZE: f32 = 23.0;
 /// How high the ground is.
-pub(super) const HIGH: f32 = 28.0;
+pub(super) const HIGH: f32 = 32.0;
 /// Between two numbers, between two things that belong together, and to the edge of the window.
 const GAP: f32 = 18.0;
 const NEAR: f32 = 6.0;
@@ -23,8 +23,8 @@ const SIDE: f32 = 12.0;
 
 /// The line below: how large its letters are, how high it is with what is free below it, and what is between its two
 /// halves.
-const SMALL: f32 = 16.0;
-const LOW: f32 = 19.0;
+const SMALL: f32 = 18.0;
+const LOW: f32 = 22.0;
 const BELOW: f32 = 4.0;
 const APART: f32 = 14.0;
 

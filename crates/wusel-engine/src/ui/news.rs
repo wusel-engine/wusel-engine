@@ -142,6 +142,8 @@ enum Press {
     PutBack,
     /// How far back its lines are.
     Rail,
+    /// Its upper edge or its right one: it is drawn larger or smaller.
+    Edge(window::Edge),
 }
 
 /// What a line is about: the message with this number, or what was said as the so-manieth.
@@ -184,8 +186,9 @@ fn by_time(notes: impl Iterator<Item = (usize, u32)>, talk: impl Iterator<Item =
 pub struct News {
     size: Size,
     tab: Tab,
-    /// So many lines back.
+    /// So many lines back, and then the line that was the lowest at last: it stays where it is.
     back: usize,
+    stood: Option<Stood>,
     chat: Vec<Said>,
     /// So many of these lines somebody has cleared away.
     cleared: usize,
@@ -216,6 +219,8 @@ pub struct News {
     /// Of the one window: where somebody has put it, where everything in it is, what the pointer holds of it, and
     /// when and where its first line was pressed last.
     spot: Option<(f32, f32)>,
+    /// How large they have drawn it, see [`window::lay`].
+    drawn_to: Option<(f32, f32)>,
     laid: Option<window::Laid>,
     held: Option<window::Holds>,
     pressed: Option<(Instant, (f32, f32))>,
@@ -236,6 +241,7 @@ impl Default for News {
             size: Size::kept(),
             tab: Tab::All,
             back: 0,
+            stood: None,
             chat: Vec::new(),
             cleared: 0,
             copied: None,
@@ -255,6 +261,7 @@ impl Default for News {
             area: None,
             signs: Signs::default(),
             spot: crate::settings::now().chat_spot,
+            drawn_to: crate::settings::now().chat_size,
             laid: None,
             held: None,
             pressed: None,
@@ -339,6 +346,29 @@ fn lasts(g: &Game, me: u8, spot: &Spot) -> bool {
 fn window(n: usize, back: usize, room: usize) -> std::ops::Range<usize> {
     let end = n - back.min(n.saturating_sub(room));
     end.saturating_sub(room)..end
+}
+
+/// Somebody reads older lines: what the lowest line to be seen is about. New ones come below it and
+/// others go, so neither a number nor a distance says which it was.
+#[derive(Debug, Clone, PartialEq)]
+struct Stood {
+    note: bool,
+    tick: u32,
+    text: String,
+    /// So many lines of the same are further down, and so far back the list was.
+    rest: usize,
+    back: usize,
+}
+
+impl Stood {
+    /// How many lines are below it now, if it is the one with these words, or the first older one
+    /// where it has gone. `after`: the lines below that one; `lines`: what it takes itself.
+    fn below(&self, (note, tick, text): (bool, u32, &str), after: usize, lines: usize) -> Option<usize> {
+        if (note, tick) == (self.note, self.tick) && text == self.text {
+            return Some(after + self.rest.min(lines.saturating_sub(1)));
+        }
+        (tick < self.tick).then_some(after)
+    }
 }
 
 impl News {
@@ -503,7 +533,7 @@ impl Ui {
             }
             Some(Press::Write) => return Some(UiEvent::Write),
             Some(Press::Hearers) => return Some(UiEvent::Hearers),
-            Some(Press::Said(_) | Press::PutBack | Press::Rail) | None => {}
+            Some(Press::Said(_) | Press::PutBack | Press::Rail | Press::Edge(_)) | None => {}
         }
         Some(UiEvent::Clicked)
     }
@@ -569,6 +599,27 @@ mod tests {
         assert_eq!(window(9, 2, 5), 2..7);
         assert_eq!(window(9, 90, 5), 0..5);
         assert_eq!(window(0, 3, 5), 0..0);
+    }
+
+    /// Otherwise the list moves on with every new message while somebody reads older ones.
+    #[test]
+    fn what_one_reads_stays() {
+        // (from the newest up: how many lines each takes)
+        let below = |stood: &Stood, list: &[(bool, u32, &str, usize)]| {
+            let mut after = 0;
+            list.iter().find_map(|&(note, tick, text, lines)| {
+                let found = stood.below((note, tick, text), after, lines);
+                after += lines;
+                found
+            })
+        };
+        let stood = Stood { note: false, tick: 50, text: "three lines".into(), rest: 1, back: 3 };
+        let (last, read, old) = ((true, 70, "a house", 2), (false, 50, "three lines", 3), (true, 20, "a tool", 1));
+        assert_eq!(below(&stood, &[last, read, old]), Some(3), "nothing new: nothing moves");
+        assert_eq!(below(&stood, &[(false, 90, "new", 4), last, read, old]), Some(7));
+        assert_eq!(below(&stood, &[read, old]), Some(1), "one below has gone");
+        assert_eq!(below(&stood, &[last, (true, 50, "three lines", 1), old]), Some(3), "it has gone itself: the next older one");
+        assert_eq!(below(&stood, &[last, (false, 50, "three lines", 1), old]), Some(2), "a wider window: it takes one line now");
     }
 
     /// What was said in the lobby is there to be read, but it is not new when the match begins.

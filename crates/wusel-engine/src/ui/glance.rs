@@ -913,17 +913,17 @@ impl Ui {
     }
 
     /// How wide a number is, and what stands beside it.
-    fn number_width(&mut self, c: &Count) -> i32 {
+    fn number_width(&mut self, c: &Count, font: u8) -> i32 {
         let mut wide = |text: &str, font: u8| self.text.line_width(text, font).ceil() as i32;
         let free = c.free.map_or(0, |f| 3 + wide(&f.0.to_string(), SMALL));
-        wide(&c.text(), NUMBER).max(wide("00", NUMBER)) + free
+        wide(&c.text(), font).max(wide("00", font)) + free
     }
 
     /// How many numbers of each kind there are, and how wide the widest of the large ones is.
     fn sorts(&mut self, shown: &[Count]) -> ([usize; 3], i32) {
         let numbers = [Sort::Goods, Sort::People, Sort::Strength].map(|sort| shown.iter().filter(|c| c.what.sort() == sort).count());
         let large = shown.iter().filter(|c| c.what.sort() != Sort::Strength);
-        (numbers, large.map(|c| self.number_width(c)).max().unwrap_or(0).max(self.text.line_width("000", NUMBER).ceil() as i32))
+        (numbers, large.map(|c| self.number_width(c, NUMBER)).max().unwrap_or(0).max(self.text.line_width("000", NUMBER).ceil() as i32))
     }
 
     /// How high a box with the numbers is with this much room, and how high at least if all of them
@@ -1072,11 +1072,11 @@ impl Ui {
                 outline(batch, white, rect(cell), if pull.is_some() { CHOSEN } else { UNDER });
             }
             if i >= all.low {
-                self.draw_count(gpu, cache, sets, batch, rect(cell), LOW.0 as f32, count);
+                self.draw_count(gpu, cache, sets, batch, rect(cell), LOW.0 as f32, count, NUMBER);
             } else if all.under {
                 self.draw_count_below(gpu, cache, sets, batch, rect(cell), all.pic as f32, count);
             } else {
-                self.draw_count(gpu, cache, sets, batch, rect(cell), all.pic as f32, count);
+                self.draw_count(gpu, cache, sets, batch, rect(cell), all.pic as f32, count, NUMBER);
             }
         }
         for &line in &all.lines {
@@ -1107,7 +1107,7 @@ impl Ui {
         }
         if let Some(count) = pull.and_then(|p| shown.get(p.from)) {
             let pic = all.pic as f32;
-            self.draw_count(gpu, cache, sets, batch, [hover.0 - pic / 2.0, hover.1 - pic / 2.0, pic + widest as f32 + 6.0, pic + 3.0], pic, count);
+            self.draw_count(gpu, cache, sets, batch, [hover.0 - pic / 2.0, hover.1 - pic / 2.0, pic + widest as f32 + 6.0, pic + 3.0], pic, count, NUMBER);
         }
         self.glance.drawn = Some(drawn);
         true
@@ -1183,25 +1183,35 @@ impl Ui {
             return;
         }
         let shown = self.glance.shown();
-        let sizes = Sizes { pic: if self.touch { 28 } else { 22 }, gap: if self.touch { 6 } else { 3 } };
         let clock = self.bar_has_time().then(|| super::script::hms(super::script::game_seconds(self.script.tick)));
-        let numbers: Vec<i32> = shown.iter().map(|c| self.number_width(c)).collect();
-        let mut wide = |text: &str| self.text.line_width(text, NUMBER).ceil() as i32;
-        let widest = numbers.iter().copied().max().unwrap_or(0).max(wide("000"));
-        let time = clock.as_ref().map_or(0, |c| wide(c).max(wide("0:00:00")));
         let (w, h) = (self.screen.0 as f32, self.screen.1 as i32);
         // beside the buttons for fingers, and at the other end the way back to the panel
         let buttons = self.finger_row();
         let left = (self.map_shape().w as f32).min(w / 2.0);
         let right = buttons.map_or(w, |b| b[0] - 4.0);
         let people = shown.iter().take_while(|c| !c.what.is_good()).count();
-        let back = sizes.pic + sizes.gap;
-        let room = Room { right: right as i32, top: 0, width: (right - left) as i32 - back, height: h };
-        let mut bar = places::bar(room, sizes, &numbers, people, time);
-        // (below the signs at the top, where the two would lie on each other)
-        if let Some((_, sign)) = self.top_sign().filter(|(_, r)| r[0] + r[2] > (bar.area[0] - back) as f32) {
-            bar = places::bar(Room { top: (sign[1] + sign[3]) as i32, ..room }, sizes, &numbers, people, time);
+        // (larger, if all of them have room like that)
+        let usual = Sizes { pic: if self.touch { 28 } else { 22 }, gap: if self.touch { 6 } else { 3 } };
+        let large = Sizes { pic: usual.pic.max(26), ..usual };
+        let mut laid = None;
+        for (sizes, font, clock_px) in [(large, crate::text::IN_BAR, 20.0), (usual, NUMBER, 16.0)] {
+            let numbers: Vec<i32> = shown.iter().map(|c| self.number_width(c, font)).collect();
+            let time = clock.as_ref().map_or(0, |c| self.text.wide(c, clock_px, true).max(self.text.wide("0:00:00", clock_px, true)).ceil() as i32);
+            let back = sizes.pic + sizes.gap;
+            let room = Room { right: right as i32, top: 0, width: (right - left) as i32 - back, height: h };
+            let mut bar = places::bar(room, sizes, &numbers, people, time);
+            // (below the signs at the top, where the two would lie on each other)
+            if let Some((_, sign)) = self.top_sign().filter(|(_, r)| r[0] + r[2] > (bar.area[0] - back) as f32) {
+                bar = places::bar(Room { top: (sign[1] + sign[3]) as i32, ..room }, sizes, &numbers, people, time);
+            }
+            let all = bar.cells.len() == shown.len();
+            laid = Some((bar, sizes, font, clock_px, back, numbers));
+            if all {
+                break;
+            }
         }
+        let Some((bar, sizes, font, clock_px, back, numbers)) = laid else { return };
+        let widest = numbers.iter().copied().max().unwrap_or(0).max(self.text.line_width("000", font).ceil() as i32);
         let places::Bar { area: [x, y, wide, high], cells, time: at_time, sign } = bar;
         let (area, pic) = ([x - back, y, wide + back, high], sizes.pic);
         let sides = flat::Sides { left: true, top: area[1] > 0, right: right < w, bottom: true };
@@ -1223,36 +1233,36 @@ impl Ui {
             if on(&cell, hover) {
                 outline(batch, white, rect(cell), if pull.is_some() { CHOSEN } else { UNDER });
             }
-            self.draw_count(gpu, cache, sets, batch, rect(cell), pic as f32, count);
+            self.draw_count(gpu, cache, sets, batch, rect(cell), pic as f32, count, font);
         }
         if let (Some(at), Some(clock)) = (at_time, clock) {
-            self.say_amid((device, queue), cache, batch, &clock, (16.0, true), flat::INK, rect(at));
+            self.say_amid((device, queue), cache, batch, &clock, (clock_px, true), flat::INK, rect(at));
         }
         let mut drawn = Drawn { area, cells, clock: true, back: Some(to_panel), ..Drawn::default() };
         if self.glance.open {
             // below the bar and the buttons for fingers
             let top = buttons.map_or(0, |b| (b[1] + b[3]) as i32).max(area[1] + area[3]) + 4;
-            self.draw_list(gpu, cache, sets, batch, (left as i32 + 4, top), &mut drawn, sizes.pic);
+            self.draw_list(gpu, cache, sets, batch, (left as i32 + 4, top), &mut drawn, usual.pic);
         }
         if let Some(count) = pull.and_then(|p| shown.get(p.from)) {
             let at = [hover.0 - pic as f32 / 2.0, hover.1 - pic as f32 / 2.0, (pic + widest + 6) as f32, (pic + 3) as f32];
-            self.draw_count(gpu, cache, sets, batch, at, pic as f32, count);
+            self.draw_count(gpu, cache, sets, batch, at, pic as f32, count, font);
         }
         self.glance.drawn = Some(drawn);
     }
 
     /// A picture and its number beside it.
     #[allow(clippy::too_many_arguments)]
-    fn draw_count(&mut self, (device, queue): (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, [x, y, w, h]: [f32; 4], pic: f32, count: &Count) {
+    fn draw_count(&mut self, (device, queue): (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, [x, y, w, h]: [f32; 4], pic: f32, count: &Count, font: u8) {
         let picture = self.glance_picture((device, queue), cache, sets, count.what);
         crate::guise::into_frame(batch, &picture, [x + 2.0, y + 1.0, pic, h - 2.0]);
         let text = count.text();
         let left = x + pic + 4.0;
-        self.text.draw(device, queue, &mut cache.atlas, batch, &text, NUMBER, [left, y, w, h], Align::Left, true, false);
+        self.text.draw(device, queue, &mut cache.atlas, batch, &text, font, [left, y, w, h], Align::Left, true, false);
         if let Some((free, falls)) = count.free {
-            let left = left + self.text.line_width(&text, NUMBER).ceil() + 3.0;
-            let font = if falls { super::wares::FALLS } else { SMALL };
-            self.text.draw(device, queue, &mut cache.atlas, batch, &free.to_string(), font, [left, y + 2.0, w, h], Align::Left, true, false);
+            let left = left + self.text.line_width(&text, font).ceil() + 3.0;
+            let small = if falls { super::wares::FALLS } else { SMALL };
+            self.text.draw(device, queue, &mut cache.atlas, batch, &free.to_string(), small, [left, y + 2.0, w, h], Align::Left, true, false);
         }
     }
 

@@ -18,10 +18,63 @@ pub enum Signal {
     Look,
     Attack,
     Help,
+    // Released versions do not know the following ones, and would understand nothing any more of a
+    // turn in which one of them comes. So they are never written: see [`Signal::orders`].
+    /// Danger here.
+    #[serde(skip)]
+    Careful,
+    /// We meet here.
+    #[serde(skip)]
+    Gather,
+    /// I am on my way there.
+    #[serde(skip)]
+    Coming,
+    /// Away from here.
+    #[serde(skip)]
+    Back,
 }
 
+/// [`Order::Answer`] to a script that no match has: nobody asks for it, and released versions
+/// ignore it.
+const NO_SCRIPT: u8 = u8::MAX;
+
 impl Signal {
-    pub const ALL: [Signal; 3] = [Signal::Look, Signal::Attack, Signal::Help];
+    pub const ALL: [Signal; 7] =
+        [Signal::Look, Signal::Attack, Signal::Help, Signal::Careful, Signal::Gather, Signal::Coming, Signal::Back];
+
+    /// The one that every version knows and shows in its place.
+    pub fn plain(self) -> Signal {
+        match self {
+            Signal::Look | Signal::Attack | Signal::Help => self,
+            Signal::Careful | Signal::Gather | Signal::Coming | Signal::Back => Signal::Look,
+        }
+    }
+
+    /// What a player gives to show it, in this order and in one tick: of the newer ones first a
+    /// note which one is meant, then the one that everybody knows.
+    pub fn orders(self, at: [u16; 2]) -> Vec<Order> {
+        let note = Order::Answer { script: NO_SCRIPT, question: place(at), choice: self as u8 };
+        let plain = Order::Signal { signal: self.plain(), at };
+        if self.plain() == self { vec![plain] } else { vec![note, plain] }
+    }
+}
+
+fn place([x, y]: [u16; 2]) -> u32 {
+    u32::from(x) | u32::from(y) << 16
+}
+
+/// Whether an order only belongs to a signal: nothing happens in the match by it.
+pub fn is_of_signal(order: &Order) -> bool {
+    matches!(order, Order::Signal { .. } | Order::Answer { script: NO_SCRIPT, .. })
+}
+
+/// What `player` means with a signal there, if a note among the orders before it says so.
+fn meant(before: &[(u8, Order)], player: u8, signal: Signal, at: [u16; 2]) -> Signal {
+    let noted = before.iter().rev().filter(|o| o.0 == player).find_map(|(_, order)| match order {
+        Order::Answer { script: NO_SCRIPT, question, choice } if *question == place(at) => Signal::ALL.get(usize::from(*choice)).copied(),
+        _ => None,
+    });
+    noted.filter(|n| *n != n.plain() && n.plain() == signal).unwrap_or(signal)
 }
 
 /// A signal of a player.
@@ -34,9 +87,11 @@ pub struct Shown {
     pub tick: u32,
 }
 
-/// So many of one player at most are to be seen at once: more would only
-/// disturb. Every machine counts for itself.
-const AT_ONCE: usize = 3;
+/// So many of one player at most are taken within [`LATELY`]: more would only
+/// disturb. Every machine counts for itself, whatever the others let through.
+pub const MOST: usize = 10;
+/// About ten seconds.
+const LATELY: u32 = 2 * NEWS_TICKS;
 
 /// A piece of a line of a player.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,24 +112,29 @@ const PIECES: usize = 25;
 impl Match {
     /// The signals after a tick, as far as the match still remembers them.
     pub fn signals(&self, after: u32) -> impl Iterator<Item = &Shown> {
-        later(&self.signals, after)
+        // (they are kept longer, only to be counted)
+        later(&self.signals, after.max(self.tick().saturating_sub(NEWS_TICKS)))
     }
 
     pub(crate) fn take_signals(&mut self, orders: &[(u8, Order)]) {
         let tick = self.tick();
         let mut new: Vec<Shown> = Vec::new();
-        for (player, order) in orders {
+        while self.signals.front().is_some_and(|(t, _)| t + LATELY <= tick) {
+            self.signals.pop_front();
+        }
+        for (n, (player, order)) in orders.iter().enumerate() {
             let Order::Signal { signal, at } = order else { continue };
             // (they come from the network)
             if *player == 0 || !self.plays(*player) || !self.is_on_land(*at) {
                 continue;
             }
-            let before = self.signals.iter().filter(|(t, _)| t + NEWS_TICKS > tick).map(|(_, s)| s);
-            if before.chain(&new).filter(|s| s.player == *player).count() < AT_ONCE {
-                new.push(Shown { player: *player, signal: *signal, at: *at, tick });
+            let before = self.signals.iter().map(|(_, s)| s);
+            if before.chain(&new).filter(|s| s.player == *player).count() < MOST {
+                let signal = meant(&orders[..n], *player, *signal, *at);
+                new.push(Shown { player: *player, signal, at: *at, tick });
             }
         }
-        add_news(&mut self.signals, tick, new);
+        self.signals.extend(new.into_iter().map(|s| (tick, s)));
     }
 
     /// The pieces of lines after a tick, as far as the match still remembers them.
@@ -210,16 +270,56 @@ mod tests {
         assert_eq!((a.signals(0).count(), a.state_hash()), (0, b.state_hash()));
     }
 
-    /// A few at once are enough, and nothing beyond the land.
+    /// Released versions would lose the match over a kind of signal that they do not know: only the
+    /// three old ones are ever written, and the others are told beside them.
+    #[test]
+    fn newer_ones_are_told_beside_an_old_one() {
+        for s in Signal::ALL {
+            for o in s.orders([30, 40]) {
+                assert!(is_of_signal(&o) && serde_json::to_string(&o).is_ok(), "{o:?}");
+                assert!(!matches!(o, Order::Signal { signal, .. } if signal as u8 > Signal::Help as u8), "{o:?}");
+            }
+        }
+        let Some((mut a, book)) = duel() else { return };
+        let mut b = Match::from_bytes(&a.to_bytes(), &book).unwrap();
+        for (tick, s) in (1..).zip(Signal::ALL) {
+            a.step(&s.orders([30, 40]).into_iter().map(|o| (1, o)).collect::<Vec<_>>());
+            b.step(&[]);
+            assert_eq!(a.signals(tick - 1).map(|s| (s.player, s.signal)).collect::<Vec<_>>(), [(1, s)]);
+        }
+        assert_eq!((a.state_hash(), a.to_bytes()), (b.state_hash(), b.to_bytes()));
+        // somebody else's note, one for another place, one that means nothing, one without a signal
+        let note = |player, at, choice| (player, Order::Answer { script: NO_SCRIPT, question: place(at), choice });
+        let back = Signal::Back as u8;
+        for wrong in [note(2, [1, 1], back), note(1, [2, 1], back), note(1, [1, 1], 200), note(1, [1, 1], Signal::Attack as u8)] {
+            // (so that none is too many)
+            (0..LATELY).for_each(|_| a.step(&[]));
+            let before = a.tick();
+            a.step(&[wrong.clone(), order(Signal::Look, [1, 1])]);
+            assert_eq!(a.signals(before).map(|s| s.signal).collect::<Vec<_>>(), [Signal::Look], "{wrong:?}");
+        }
+        let before = a.tick();
+        a.step(&[note(1, [1, 1], back)]);
+        assert_eq!(a.signals(before).count(), 0);
+    }
+
+    /// Ten in ten seconds are enough, whatever a machine sends, and nothing beyond the land.
     #[test]
     fn not_too_many() {
         let Some((mut m, _)) = duel() else { return };
         m.step(&[order(Signal::Look, [u16::MAX, 3]), (0, Order::Signal { signal: Signal::Look, at: [3, 3] })]);
         assert_eq!(m.signals(0).count(), 0);
-        m.step(&[order(Signal::Look, [1, 1]), order(Signal::Look, [2, 2])]);
-        m.step(&[order(Signal::Look, [3, 3]), order(Signal::Look, [4, 4])]);
-        assert_eq!(m.signals(0).map(|s| s.at[0]).collect::<Vec<_>>(), [1, 2, 3]);
+        let many: Vec<_> = (1..=30).map(|n| order(Signal::Look, [n, n])).collect();
+        m.step(&many[..4]);
+        m.step(&many[4..]);
+        assert_eq!(m.signals(0).map(|s| s.at[0]).collect::<Vec<_>>(), (1..=10).collect::<Vec<_>>());
         for _ in 0..NEWS_TICKS {
+            m.step(&[]);
+        }
+        // (they are no longer shown, but still count)
+        m.step(&[order(Signal::Help, [5, 5])]);
+        assert_eq!(m.signals(0).count(), 0);
+        for _ in NEWS_TICKS..LATELY {
             m.step(&[]);
         }
         m.step(&[order(Signal::Help, [5, 5])]);
