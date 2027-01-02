@@ -4125,7 +4125,14 @@ fn the_menu_of_an_original_game() {
     d.wait(0.3);
     d.click("extras");
     d.wait(0.3);
-    assert_eq!(ways(&d), ["tutorial", "manual", "controls", "report", "discord", "intro", "credits"]);
+    assert_eq!(ways(&d), ["tutorial", "manual", "controls", "book", "report", "discord", "chains", "intro", "credits"]);
+    // (without a key for the help there is no other way to these two)
+    for page in ["book", "chains"] {
+        d.click(page);
+        assert_eq!(d.menu.page(), page);
+        d.click("back");
+        assert_eq!(d.menu.page(), "extras");
+    }
     d.click("intro");
     assert_eq!(d.asked(|o| *o == Out::Intro(GameId::S4)), 1);
     d.menu.open(&mut d.ui, "start");
