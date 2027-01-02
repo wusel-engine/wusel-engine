@@ -201,7 +201,8 @@ terms! {
         Thief "thief" => Scout,
         Saboteur "saboteur" => Helper,
         Priest "priest" => TempleServant,
-        Bowman "bowman" => Hunter,
+        /// (a soldier with a bow, no hunter)
+        Bowman "bowman" => Private,
         /// With a lance, a sling, an axe, a blowpipe: whatever is special for a people
         Warrior "warrior" => Private,
         SquadLeader "squad-leader" => General,
