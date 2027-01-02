@@ -851,8 +851,35 @@ impl Menu {
         (here && self.world.can.minds && self.experiments()).then(|| self.small("minds", "minds", None))
     }
 
+    /// The same in our own menus: in three groups, and below them what is new in this version.
+    fn our_support_page(&self, g: GameId) -> Page {
+        let film = self.world.games.iter().any(|x| x.tag == tag(g) && x.intro);
+        let one = |name: &str, word: &str, sign: Sign, note: &str| Item { note: self.t(note).into(), ..self.small(name, word, Some(sign)) };
+        let learn = [
+            self.lessons(g).map(|_| one("tutorial", "lessons", Sign::House, "original-tutorial-help")),
+            self.start_entry(g, ("manual", "manual")).first().map(|_| one("manual", "manual", Sign::Layers, "support-manual")),
+            Some(one("controls", "controls", Sign::Keyboard, "support-controls")),
+        ];
+        let ask = [Some(one("report", "report-bug", Sign::Flag, "support-report")), Some(one("discord", "discord", Sign::Talk, "support-discord"))];
+        let about = [film.then(|| one("intro", "intro", Sign::Film, "support-intro")), Some(one("credits", "credits", Sign::Heart, "support-credits"))];
+        let groups: [(&str, Vec<Item>); 3] = [("help-learn", learn.into_iter().flatten().collect()), ("help-ask", ask.into_iter().flatten().collect()), ("help-game", about.into_iter().flatten().collect())];
+        let (mut all, mut heads) = (Vec::new(), Vec::new());
+        for (name, items) in groups {
+            heads.push((all.len(), self.t(name).into()));
+            all.extend(items);
+        }
+        let mut p = Page::new("extras", "extras", &self.t("support")).with("main", Body::Items(Items { heads: heads.into(), ..Items::new("extras-main", all) }));
+        if let Some((version, text)) = self.newest_lines(g) {
+            p = p.with("story", Body::Story { title: self.tw("news-new", &[("version", version)]).into(), text: text.into(), pic: None });
+        }
+        p.with("act", self.small_items("extras-news", vec![self.small("news", "news-everything", None)])).hint(Action::Confirm, &self.t("hint-choose"))
+    }
+
     /// All that explains the game, whom to tell about mistakes, the film it begins with and whose work all of this is.
     pub(crate) fn support_page(&self, g: GameId) -> Page {
+        if self.is_ours() {
+            return self.our_support_page(g);
+        }
         let more = |i: Item, key: &str| Item { note: self.t(key).into(), ..i };
         let film = self.world.games.iter().any(|x| x.tag == tag(g) && x.intro).then(|| more(self.small("intro", "intro", Some(Sign::Film)), "support-intro"));
         let manual = self.start_entry(g, ("manual", "manual")).into_iter().map(|i| Item { sign: Some(Sign::Layers), ..more(i, "support-manual") });
