@@ -70,6 +70,11 @@ pub(super) fn fine() -> bool {
     options::value("hd_graphics") > 0
 }
 
+/// There are finer pictures for the menu of this game.
+fn is_fine(g: GameId) -> bool {
+    g == GameId::S4 && crate::hd::folder().is_some()
+}
+
 /// The people somebody played last.
 fn played() -> String {
     settings::get().last_tribe.unwrap_or_default()
@@ -135,7 +140,7 @@ impl Asked {
     /// Looks at the disk.
     pub fn which(&self) -> Which {
         let of = |g: GameId| {
-            let fine = self.fine && g == GameId::S4 && crate::hd::folder().is_some();
+            let fine = self.fine && is_fine(g);
             if self.drawn { Which::Drawn(g, self.language, fine) } else { Which::Original(g, self.language, fine) }
         };
         if self.option != 0
@@ -161,8 +166,8 @@ fn made_of(g: GameId, copy: Option<PathBuf>) -> (Option<PathBuf>, u64) {
 impl Which {
     /// The menu of this game, ours for it or the one it had, whatever the player has chosen.
     pub(super) fn of_game(g: GameId, ours: bool) -> Which {
-        let language = language_of(&crate::tr::language());
-        if ours { Which::Drawn(g, language, fine()) } else { Which::Original(g, language, fine()) }
+        let (language, fine) = (language_of(&crate::tr::language()), fine() && is_fine(g));
+        if ours { Which::Drawn(g, language, fine) } else { Which::Original(g, language, fine) }
     }
 
     pub fn now(under: Under) -> Which {

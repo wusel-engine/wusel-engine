@@ -23,6 +23,7 @@ wusel-view-3d = { path = "../wusel-view-3d" }
 wgpu = "30.0.1"
 wusel-formats-s1 = { path = "../wusel-formats-s1" }
 wusel-formats-s2 = { path = "../wusel-formats-s2" }
+wusel-formats-s3 = { path = "../wusel-formats-s3", default-features = false }
 wusel-gpu = { path = "../wusel-gpu" }
 wusel-gpu3d = { path = "../wusel-gpu3d" }
 wusel-view-s2 = { path = "../wusel-view-s2" }

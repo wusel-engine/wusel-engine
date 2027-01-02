@@ -202,7 +202,7 @@ fn fit(game: Game, old: &Old, kind: &Kind, [left, right, up, down]: [f32; 4]) ->
     // (the towers of the fourth are broad and ours are slim: they would stand above everything)
     // (and somebody has to be able to go through the door of the smallest; only a yard has none)
     let least = if kind.house == terms::House::Stockyard { 0.0 } else { 1.0 };
-    let scale = if game == Game::Fourth { between.min(1.12 * upright).max(least) } else { between };
+    let scale = if matches!(game, Game::Third | Game::Fourth) { between.min(1.12 * upright).max(least) } else { between };
     let x = units(kind.from[0]) + wide / 2.0 - scale * (left + right) / 2.0;
     let z = (units(kind.from[1]) + high - scale * down) / old.sin;
     Fit { scale, off: [x, z], wide }

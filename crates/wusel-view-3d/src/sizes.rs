@@ -30,6 +30,11 @@ pub fn kinds(game: Game) -> &'static [Kind] {
     }
 }
 
+/// Where the picture of one of the third game's houses is, seen from its node, and how large.
+pub fn third(house: House) -> Option<([i16; 2], [i16; 2])> {
+    THIRD.iter().find(|kind| kind.house == house).map(|kind| (kind.from, kind.size))
+}
+
 const FIRST: &[Kind] = &[
     kind("Headquarters", [55, 97], [-28, -78], House::KnightsCastle),
     kind("Barracks", [31, 26], [-15, -20], House::Barracks),
@@ -130,6 +135,19 @@ const THIRD: &[Kind] = &[
     kind("Stock", [121, 103], [-61, -71], House::Storehouse),
     kind("Temple", [112, 174], [-52, -113], House::SmallTemple),
     kind("BigTemple", [170, 190], [-70, -125], House::LargeTemple),
+    // Those that the Romans don't have, as large as others that do the same (nobody has measured them)
+    kind("MarketPlace", [140, 100], [-70, -60], House::Market),
+    kind("SulfurMine", [89, 95], [-43, -62], House::SulfurMine),
+    kind("GemsMine", [93, 98], [-49, -62], House::GemMine),
+    kind("StoneMine", [89, 95], [-43, -62], House::GraniteMine),
+    kind("Brewery", [112, 110], [-54, -75], House::Brewery),
+    kind("RiceFarm", [130, 115], [-65, -65], House::RiceFarm),
+    kind("Beekeeping", [92, 95], [-45, -65], House::Beekeeper),
+    kind("Distillery", [110, 110], [-54, -75], House::Distillery),
+    kind("Laboratory", [110, 115], [-54, -78], House::Laboratory),
+    kind("MeadBrewery", [112, 110], [-54, -75], House::Meadery),
+    kind("MachineHall", [130, 115], [-60, -75], House::VehicleHall),
+    kind("PowderMaker", [110, 110], [-54, -75], House::AmmoMaker),
 ];
 
 const FOURTH: &[Kind] = &[

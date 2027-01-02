@@ -341,11 +341,11 @@ pub const OPTIONS: &[Opt] = &[
     local("look_amazons", C::Display, &[Widelands], PEOPLE, [0, 0, 0]),
     local("look_tribes", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("s3", "opt-look-s3")]), [0, 0, 0]),
     local("look_switch", C::Display, &[S1, S2, S3, S4, Widelands], Kind::Switch, [0, 1, 1]),
-    personal("view_3d", C::Display, &[S1, S2, S4], Kind::Switch, [0, 0, 0]),
+    personal("view_3d", C::Display, &[S1, S2, S3, S4], Kind::Switch, [0, 0, 0]),
     personal(
         "view_3d_detail",
         C::Display,
-        &[S1, S2, S4],
+        &[S1, S2, S3, S4],
         // (behind the first: the levels of `wusel_gpu3d::Care`)
         Kind::Choice(&[
             ("auto", "opt-view-3d-detail-auto"),
@@ -1198,7 +1198,7 @@ pub const GROUPS: &[Group] = &[
     of(STEERING, &[("", &["keys", "zoom_to_pointer", "wasd_scroll", "pointer_size"])]),
     of("s1", &[("", &["menu", "panel_size", "relation_colours", "view_3d", "view_3d_detail"])]),
     of("s2", &[("", &["menu", "panel_size", "graphics_packs", "relation_colours", "cd_music", "view_3d", "view_3d_detail"])]),
-    of("s3", &[("", &["menu", "panel_size", "graphics_packs", "relation_colours"])]),
+    of("s3", &[("", &["menu", "panel_size", "graphics_packs", "relation_colours", "view_3d", "view_3d_detail"])]),
     of("s4", &[("", &["overview", "menu", "panel_size", "ground_set", "hd_graphics", "relation_colours", "unit_pictures", "view_3d", "view_3d_detail"])]),
     of("widelands", &[("", &["menu", "panel_size", "smooth_pixels", "relation_colours"])]),
     Group {

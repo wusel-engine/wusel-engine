@@ -153,6 +153,19 @@ impl<'a> Blocks<'a> {
         column(kids).gap(10.0).wide()
     }
 
+    /// How high [`Self::acts`] are.
+    fn acts_high(&self, l: &Items) -> f32 {
+        let main = l.items.iter().filter(|i| i.rank == Rank::Main).count();
+        let more = l.items.iter().filter(|i| i.name.ends_with('…') && i.rank == Rank::Small).count();
+        let small = (l.items.len() - main - more).div_ceil(2);
+        (small + main.max(more.min(1))) as f32 * (self.high + 10.0)
+    }
+
+    /// What is left of the height below these lines of a page.
+    pub(super) fn below(&self, lines: &[Node]) -> f32 {
+        self.room.h - lines.len() as f32 * (self.high + self.gap)
+    }
+
     /// In two columns, the last of an odd number as wide as both.
     pub(super) fn pairs(&self, mut all: Vec<Node>) -> Node {
         let last = if all.len() % 2 == 1 { all.pop() } else { None };
@@ -374,24 +387,35 @@ impl<'a> Blocks<'a> {
         Some(turning(items.map(|i| self.button(i)).collect()).gap(10.0))
     }
 
-    /// The column at the right: the map, its name, what there is to say, and the buttons at its lower end.
-    pub(super) fn beside(&self, parts: &mut Parts, pictured: bool, covered: bool) -> Node {
+    /// The column at the right, `h` units high: the map, its name, what there is to say, and the buttons at its lower end.
+    pub(super) fn beside(&self, parts: &mut Parts, pictured: bool, covered: bool, h: f32) -> Node {
+        // (what is chosen for it stands right above the button that begins)
+        let chosen = parts.take_if(|p| ["level", "difficulty", "preset"].contains(&p.slot) && matches!(p.body, Body::Pick(_)));
+        let chosen: Vec<Node> = chosen.iter().filter_map(|p| if let Body::Pick(k) = &p.body { Some(self.choice(k)) } else { None }).collect();
+        let act = parts.take("act").or_else(|| parts.take("main"));
+        let acts = if let Some(Body::Items(l)) = act.map(|p| &p.body) { self.acts_high(l) } else { 0.0 };
+        let acts = acts + chosen.len().div_ceil(2) as f32 * (self.high + 40.0);
         let mut kids = Vec::new();
         let mut words = vec![space()];
         if let Some(Body::Story { title, text, pic }) = parts.take("story").map(|p| &p.body) {
             if pictured {
                 kids.push(self.land(*pic, covered && pic.is_none()));
             }
-            words = self.words(title, text);
+            // (with little room all of it moves, but for the buttons: two lines of a name, and a few of what is said)
+            let least = if pictured { self.land_size().1 } else { 0.0 } + 100.0 + 2.0 * self.room.finger.max(64.0) + acts;
+            if least > h {
+                kids.extend((!title.is_empty()).then(|| head(title).lines(2)));
+                kids.extend((!text.is_empty()).then(|| rich(text)));
+                let own = self.page.id.at(6).at(id(title).0 as usize);
+                words = vec![scroll(own, column(std::mem::take(&mut kids)).gap(12.0))];
+            } else {
+                words = self.words(title, text);
+            }
         }
         kids.extend(words);
-        // (what is chosen for it stands right above the button that begins)
-        let chosen = parts.take_if(|p| ["level", "difficulty", "preset"].contains(&p.slot) && matches!(p.body, Body::Pick(_)));
-        let chosen: Vec<Node> = chosen.iter().filter_map(|p| if let Body::Pick(k) = &p.body { Some(self.choice(k)) } else { None }).collect();
         if !chosen.is_empty() {
             kids.push(if chosen.len() > 1 { grid(180.0, 2, chosen).gap(10.0).wide() } else { column(chosen).wide() });
         }
-        let act = parts.take("act").or_else(|| parts.take("main"));
         kids.extend(act.map(|p| if let Body::Items(l) = &p.body { self.acts(l) } else { skin::part(&p.body, self.room) }));
         column(kids).gap(12.0).width(Len::Units(self.side)).tall()
     }
@@ -417,7 +441,7 @@ impl<'a> Blocks<'a> {
         // (of these nothing has a picture, or not everything)
         let shown = |p: &&Part| matches!(&p.body, Body::Story { pic: Some(_), .. });
         let pictured = list.is_some() && !["ranked", "minds", "my-reports"].contains(&&*self.page.kind) && (&*self.page.kind != "map-sources" || self.page.parts.iter().any(|p| shown(&p)));
-        let right = self.beside(parts, pictured, false);
+        let right = self.beside(parts, pictured, false, self.below(&out));
         let rest = self.rest(parts);
         out.push(self.two(column([left].into_iter().chain(rest).collect()).gap(12.0), right));
         out
@@ -444,7 +468,7 @@ impl<'a> Blocks<'a> {
         let preview = |e: &Entry| e.id == id("key-preview") && matches!(e.value, Value::Switch(false));
         let covered = matches!(&main.body, Body::Options(all) if all.iter().any(preview));
         // (an empty map looks like any other)
-        let right = self.beside(parts, self.page.id != id("new-map") && !["new-map", "duel"].contains(&&*self.page.kind), covered);
+        let right = self.beside(parts, self.page.id != id("new-map") && !["new-map", "duel"].contains(&&*self.page.kind), covered, self.below(&out));
         let left = column([scroll(self.page.id.at(2), left)].into_iter().chain(self.rest(parts)).collect());
         out.push(self.two(left.gap(12.0), right));
         out
@@ -565,12 +589,16 @@ impl<'a> Blocks<'a> {
         if let Some(Body::Items(l)) = parts.take("more").map(|p| &p.body) {
             ways.extend(l.items.iter().map(|i| self.button(i).wide()));
         }
+        let lines = ways.len().div_ceil(2);
         right.push(self.pairs(ways));
         let (chat, say, act) = (parts.take("chat"), parts.take("say"), parts.take("act"));
         let rest = self.rest(parts);
-        right.extend(rest);
         // (with little room all of it moves, but for the button of the page)
-        let low = self.room.h < 760.0;
+        let lines = lines + usize::from(rest.is_some()) + usize::from(say.is_some());
+        let acts = if let Some(Body::Items(l)) = act.map(|p| &p.body) { self.acts_high(l) } else { 0.0 };
+        let least = self.land_size().1 + 90.0 + lines as f32 * (self.high + 10.0) + if chat.is_some() { 2.0 * self.room.finger.max(64.0) + 20.0 } else { 0.0 } + acts;
+        let low = self.room.h < 760.0 || least > self.below(&out);
+        right.extend(rest);
         if let Some(Body::Story { text, .. }) = chat.map(|p| &p.body) {
             let said = scroll(self.page.id.at(4), rich(text)).at_end();
             right.push(column(vec![said]).plate(Plate::Row).wide().height(if low { Len::Units(150.0) } else { Len::Fill(1.0) }));

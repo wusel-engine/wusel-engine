@@ -46,16 +46,11 @@ fn around(all: &[(Pos, i32)], color: [u8; 3]) -> Ring {
 fn towers(place: &Place, a: Around, player: u8) -> Option<[Ring; 2]> {
     let (state, reader) = (a.state, a.state.read()?);
     let eyes = &a.shared.viewers[place.me.viewer].eyes;
-    let heights = eyes.scene.land.heights();
+    let seen = place.seen(a.shared);
     let of = |own: bool, color: [u8; 3]| {
         let towers = state.buildings.iter().filter(|b| matches!(&b.part, Part::Tower(t) if t.is_manned()));
         let towers = towers.filter(|b| if own { b.player == player } else { !reader.same_team(b.player, player) && eyes.sees(b.pos) });
-        let in_view = |&(at, range): &(Pos, i32)| {
-            // (a field is less than 32 pixels wide)
-            let edge = 32.0 * range as f32 * place.me.eye.zoom;
-            let [x, y] = place.me.eye.to_view(heights.place(at.x.into(), at.y.into()));
-            x > -edge && y > -edge && x < place.area.w as f32 + edge && y < place.area.h as f32 + edge
-        };
+        let in_view = |&(at, range): &(Pos, i32)| seen.reaches(at.x.into(), at.y.into(), range as f32);
         let all: Vec<(Pos, i32)> = towers.map(|b| (b.pos, from_tower(state, b.people))).filter(in_view).collect();
         around(&all, color)
     };
@@ -118,7 +113,7 @@ fn rings(place: &Place, a: Around) -> Vec<Ring> {
 /// The dots where the chosen building can stand.
 pub fn dots(place: &Place, a: Around, p: &mut Painter) {
     let Some(palette) = a.shared.options.site_colors else { return };
-    let heights = a.shared.viewers[place.me.viewer].eyes.scene.land.heights();
+    let seen = place.seen(a.shared);
     let (width, height) = place.ui.size();
     let scale = place.ui.scale();
     // (whole pixels of the interface)
@@ -126,7 +121,8 @@ pub fn dots(place: &Place, a: Around, p: &mut Painter) {
     let side = wide as u32 * scale;
     let mut known = a.shared.dots.borrow_mut();
     for &(x, y, digging) in &place.dots {
-        let [x, y] = place.me.eye.to_view(heights.place(x.into(), y.into())).map(|v| (v / scale as f32) as i32 - wide / 2);
+        let Some(at) = seen.place(x.into(), y.into()) else { continue };
+        let [x, y] = at.map(|v| (v / scale as f32) as i32 - wide / 2);
         if x < -wide || y < -wide || x > width || y > height {
             continue;
         }
@@ -141,7 +137,7 @@ pub fn draw(place: &Place, a: Around, p: &mut Painter) {
         return;
     }
     let ground = &a.shared.viewers[place.me.viewer].eyes.scene.land;
-    let heights = ground.heights();
+    let seen = place.seen(a.shared);
     let (width, height) = place.ui.size();
     let scale = place.ui.scale() as f32;
     let size = (ranges::dot(place.me.eye.zoom) / scale).round().max(1.0) as i32;
@@ -149,7 +145,7 @@ pub fn draw(place: &Place, a: Around, p: &mut Painter) {
         let on_screen = |dx: i32, dy: i32| {
             let (x, y) = middle.plus((dx, dy)).xy();
             let there = (0..ground.width as i32).contains(&x) && (0..ground.height as i32).contains(&y);
-            there.then(|| place.me.eye.to_view(heights.place(x, y)).map(|v| v / scale))
+            seen.place(x, y).filter(|_| there).map(|at| at.map(|v| v / scale))
         };
         for at in ranges::dots(&ring, on_screen, ranges::gap(size as f32)) {
             let [x, y] = at.map(|v| v as i32 - size / 2);

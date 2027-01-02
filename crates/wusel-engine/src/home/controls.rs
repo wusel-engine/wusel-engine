@@ -92,8 +92,9 @@ impl Set {
         Self::new("s2", "keys-s2", keys.actions.clone(), bindings, |i| i.context == Context::Match && keys.has(i.action))
     }
 
-    fn s3(changes: &Controls, layout: Layout) -> Self {
-        let keys = wusel_play_s3::keys::Keys::new(layout, changes.clone());
+    fn s3(changes: &Controls, layout: Layout, solid: bool) -> Self {
+        let mut keys = wusel_play_s3::keys::Keys::new(layout, changes.clone());
+        keys.solid = solid;
         let bindings = keys.bindings(pad_style(), options::on("more_keys"), false);
         Self::new("s3", "keys-s3", keys.actions.clone(), bindings, |i| i.context == Context::Match && keys.has(i.action))
     }
@@ -116,7 +117,7 @@ impl Set {
     fn of_games(changes: &Controls, layout: Layout, games: &[GameId], solid: bool) -> Vec<Self> {
         let set = |g: &GameId| match g {
             GameId::S1 | GameId::S2 => Self::s2(changes, layout, solid),
-            GameId::S3 => Self::s3(changes, layout),
+            GameId::S3 => Self::s3(changes, layout, solid),
             GameId::S4 => Self::s4(changes, layout, solid),
             GameId::Wl => Self::wl(changes, layout),
         };

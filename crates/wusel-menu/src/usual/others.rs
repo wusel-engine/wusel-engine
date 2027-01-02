@@ -95,15 +95,17 @@ fn briefing(b: &Blocks, parts: &mut Parts, out: &mut Vec<Node>) {
     let left = scroll(b.page.id.at(5), column(left).gap(20.0));
     let more = parts.take("more").and_then(|p| if let Body::Items(l) = &p.body { Some(turning(l.items.iter().map(|i| b.button(i)).collect()).gap(10.0)) } else { None });
     let mut right = Vec::new();
+    let mut high = b.below(out);
     if let Some(p) = parts.take("main") {
         let (w, h) = b.land_size();
+        high -= h + 12.0;
         let land = match &p.body {
             Body::Own(f) => f(&Room { w, h, ..*b.room }),
             body => skin::part(body, b.room),
         };
         right.push(land.width(Len::Units(w)).height(Len::Units(h)));
     }
-    right.push(b.beside(parts, false, false).tall());
+    right.push(b.beside(parts, false, false, high).tall());
     let right = column(right).gap(12.0).width(Len::Units(b.side)).tall();
     out.push(b.two(column([left].into_iter().chain(more).collect()).gap(12.0), right));
 }
