@@ -34,7 +34,7 @@ def sheep(h, x, z, turn=0.0, size=1.0, grazes=False, y=0.0):
             h.beam(np.add(head, (s * .08, .05, 0)), np.add(head, (s * .22, .02, -.03)), .1, .03, d, d)
 
 
-def deer(h, x, z, turn=0.0, size=1.0, tint=(1.7, 1.25, .85), horns="antlers", grazes=False, y=0.0):
+def deer(h, x, z, turn=0.0, size=1.0, tint=(2.2, 1.55, 1.0), horns="antlers", grazes=False, y=0.0):
     """Slender, with antlers, or with the straight horns of an antelope."""
     c = paint.HIDE.dyed(*tint)
     with h.at(x, y, z, turn=turn, size=size):
