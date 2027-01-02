@@ -11,7 +11,7 @@ fn rules() -> std::sync::Arc<wusel_game::rules::Rules> {
 use wusel_game::game::{Command, Game};
 use wusel_match::setup::MapData;
 use wusel_match::Match;
-use wusel_net::lockstep::{GuestSession, Host, Line};
+use wusel_net::lockstep::{GuestSession, Host, Line, is_same_match};
 use wusel_net::transport::loopback::{Endpoint, Hub};
 
 #[test]
@@ -624,6 +624,8 @@ fn resume_saved_game() {
     assert_eq!(h.player, 2);
     assert_eq!(h.paused, 2);
     assert!(h.waiting_for_seats);
+    // another number, by which everybody knows the match all the same
+    assert!(h.token != roster.token && is_same_match(h.token, roster.token) && !is_same_match(h.token, !h.token));
     hub.borrow_mut().join_as(10, 11, "hostacc");
     hub.borrow_mut().join_as(10, 12, "stranger");
     let mk = |id| {
