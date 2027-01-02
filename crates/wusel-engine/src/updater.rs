@@ -465,7 +465,7 @@ impl Package {
     }
 }
 
-pub(crate) fn sha256_hex(path: &Path) -> Result<String> {
+pub fn sha256_hex(path: &Path) -> Result<String> {
     let mut h = Sha256::new();
     let mut f = std::fs::File::open(path)?;
     std::io::copy(&mut f, &mut h)?;

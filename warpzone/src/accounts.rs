@@ -771,6 +771,8 @@ pub(crate) mod tests {
         assert!(!p.report_crash(&wusel_engine::platform::CrashReport::default()), "the public way");
         let online = p.online().unwrap();
         assert!(!online.opened() && !online.about().is_empty());
+        let lists = p.best_lists().unwrap();
+        assert!(!lists.opened() && lists.best("x", "x", wusel_match::season::List::Hghg, None).is_err());
         assert_eq!(online.asks_name().as_deref(), Some("Anna"));
         assert!(wusel_engine::online::provider().browser().trouble().is_none());
         assert_eq!(crate::achievements::unlock(&["campaign-mission"]), Vec::<String>::new());

@@ -655,6 +655,10 @@ impl Platform for Warpzone {
         Some(WZ.get_or_init(|| Arc::new(crate::net::WarpzoneOnline)).clone())
     }
 
+    fn best_lists(&self) -> Option<Arc<dyn wusel_engine::season::Lists>> {
+        Some(Arc::new(crate::lists::Boards))
+    }
+
     fn replays(&self) -> Option<Arc<dyn wusel_engine::replay::Store>> {
         static KIT: std::sync::OnceLock<Arc<dyn wusel_engine::replay::Store>> = std::sync::OnceLock::new();
         contact::opened().then(|| KIT.get_or_init(|| Arc::new(crate::replay_kit::KitStore)).clone())

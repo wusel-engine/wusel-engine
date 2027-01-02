@@ -168,6 +168,13 @@ title = { en = "Ranked 1 vs 1", de = "Rangliste 1 gegen 1", fr = "Classement 1 c
 teams = 2
 team_size = 1
 
+# One board for each season, list, map and tribe (warpzone/src/lists.rs)
+[[leaderboards]]
+id = "season"
+title = { en = "Settlers IV: best lists", de = "Siedler IV: Bestenlisten", fr = "The Settlers IV : classements", es = "The Settlers IV: clasificaciones", zh-Hans = "工人物语4：排行榜", ru = "The Settlers IV: списки лучших", pl = "The Settlers IV: listy najlepszych" }
+kind = "score"
+per_key = true
+
 [mods]
 max_size_mb = 50
 contains_code = false
@@ -294,7 +301,7 @@ online_players = 64
 online_native = false
 resilient = true
 ladder = true
-leaderboards = "n/a"
+leaderboards = true
 input = ["keyboard", "mouse", "controller", "touch"]
 offline = true
 mods = true

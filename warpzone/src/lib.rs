@@ -32,6 +32,7 @@ pub mod settings_common;
 pub mod intent;
 pub mod last_game;
 pub mod launcher_players;
+pub mod lists;
 pub mod net;
 pub mod online_warp;
 pub mod platform;
