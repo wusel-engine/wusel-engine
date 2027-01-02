@@ -1494,5 +1494,6 @@
  "Settlers IV: Everybody begins with a fighting strength of 25 %, however many players there are; missions and maps with a value of their own keep it.": "工人物语4：无论有多少玩家，所有人开局的战斗力都是 25%；自带数值的任务和地图保持不变。",
  "Settlers IV: Archers of all tribes shoot equally fast.": "工人物语4：所有民族的弓箭手射击速度相同。",
  "3D: a new lowest choice for the detail draws no shadows, and is chosen by itself where everything else is too slow.": "3D：细节新增“最低”一档，不绘制阴影；其他档位都太慢时会自动选用。",
- "3D: phones and computers with little memory begin with fewer details and smaller pictures, and far away houses take less time below the highest detail.": "3D：手机和内存较小的电脑一开始会使用较少的细节和较小的图像；未选最高细节时，远处的房屋耗时更少。"
+ "3D: phones and computers with little memory begin with fewer details and smaller pictures, and far away houses take less time below the highest detail.": "3D：手机和内存较小的电脑一开始会使用较少的细节和较小的图像；未选最高细节时，远处的房屋耗时更少。",
+ "Whoever chooses \"Later\" when asked about their installed games is not asked again after every match.": "在询问已安装游戏时选择“稍后”，就不会在每次对局后再次询问。"
 }

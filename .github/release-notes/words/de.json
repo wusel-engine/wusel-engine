@@ -1494,5 +1494,6 @@
  "Settlers IV: Everybody begins with a fighting strength of 25 %, however many players there are; missions and maps with a value of their own keep it.": "Die Siedler IV: Alle beginnen mit einer Kampfkraft von 25 %, egal wie viele Spieler dabei sind. Missionen und Karten mit eigenem Wert behalten ihn.",
  "Settlers IV: Archers of all tribes shoot equally fast.": "Die Siedler IV: Die Bogenschützen aller Völker schießen gleich schnell.",
  "3D: a new lowest choice for the detail draws no shadows, and is chosen by itself where everything else is too slow.": "3D: Die neue niedrigste Stufe der Details zeichnet keine Schatten. Sie wird von selbst gewählt, wo alles andere zu langsam ist.",
- "3D: phones and computers with little memory begin with fewer details and smaller pictures, and far away houses take less time below the highest detail.": "3D: Handys und Computer mit wenig Speicher beginnen mit weniger Details und kleineren Bildern. Weit entfernte Häuser brauchen unterhalb der höchsten Stufe weniger Zeit."
+ "3D: phones and computers with little memory begin with fewer details and smaller pictures, and far away houses take less time below the highest detail.": "3D: Handys und Computer mit wenig Speicher beginnen mit weniger Details und kleineren Bildern. Weit entfernte Häuser brauchen unterhalb der höchsten Stufe weniger Zeit.",
+ "Whoever chooses \"Later\" when asked about their installed games is not asked again after every match.": "Wer bei der Frage nach den installierten Spielen „Später“ wählt, wird nicht mehr nach jeder Partie erneut gefragt."
 }
