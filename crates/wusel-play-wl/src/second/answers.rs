@@ -166,7 +166,7 @@ impl<'a> Answers<'a> {
     /// An own building, or anybody's for somebody who watches.
     fn known(&self, at: Point) -> Option<(Id, &'a building::Building)> {
         let state = self.a.state;
-        if !state.ground.contains(pt(at)) {
+        if !state.ground.size.contains(pt(at)) {
             return None;
         }
         let id = orders::house_at(state, pt(at))?;
@@ -387,7 +387,7 @@ impl ui::Game for Answers<'_> {
 
     fn node(&self, at: Point) -> ui::Node {
         let (state, p) = (self.a.state, pt(at));
-        let Some(me) = self.player.filter(|_| self.rules && state.ground.contains(p)) else { return ui::Node::default() };
+        let Some(me) = self.player.filter(|_| self.rules && state.ground.size.contains(p)) else { return ui::Node::default() };
         let caps = state.ground.caps_for(me, p);
         let site = match caps & caps::SIZE {
             _ if caps & caps::MINE != 0 => Some(Size::Mine),
@@ -542,7 +542,7 @@ impl ui::Game for Answers<'_> {
 
     fn road(&self, road: &ui::Road, to: Point) -> Option<Vec<(ui::Direction, Point)>> {
         let (state, me) = (self.a.state, self.player.filter(|_| self.rules)?);
-        if !state.ground.contains(pt(to)) {
+        if !state.ground.size.contains(pt(to)) {
             return None;
         }
         let begun = seat::Road {

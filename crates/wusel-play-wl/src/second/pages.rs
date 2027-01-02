@@ -169,7 +169,7 @@ impl Answers<'_> {
         let mut sum = 0;
         for training in [true, false] {
             for (id, b) in ask.houses(player) {
-                let Some(there) = self.soldiers_in(id).filter(|_| matches!(b.part, Use::Training(_)) == training) else { continue };
+                let Some(there) = self.soldiers_in(id).filter(|_| matches!(b.part, Use::Training(..)) == training) else { continue };
                 if there.0.is_empty() && matches!(b.part, Use::Warehouse(_)) {
                     continue;
                 }
@@ -194,7 +194,7 @@ impl Answers<'_> {
         let b = self.a.state.as_building(id)?;
         match &b.part {
             Use::Military(m) => Some((self.a.state.stationed_soldiers(id), 1, m.capacity, m.most)),
-            Use::Training(t) => Some((t.soldiers.clone(), 0, t.capacity, t.most)),
+            Use::Training(_, t) => Some((t.soldiers.clone(), 0, t.capacity, t.most)),
             Use::Warehouse(w) if w.most > 0 => Some((w.soldiers.clone(), 0, w.garrison, w.most)),
             _ => None,
         }
@@ -310,7 +310,7 @@ impl Answers<'_> {
         let kind = self.pic(Item::Worker(self.a.state.tribe(self.a.state.owner(id)).soldier));
         let likes = match &b.part {
             Use::Military(m) => Some(m.preference),
-            Use::Training(t) => Some(t.preference),
+            Use::Training(_, t) => Some(t.preference),
             Use::Warehouse(w) => Some(w.preference),
             _ => None,
         };
