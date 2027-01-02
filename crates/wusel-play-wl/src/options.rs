@@ -40,6 +40,8 @@ pub struct Options {
     pub zoom: (f32, f32),
     /// Further out than the original, small maps until they are seen as a whole.
     pub free_zoom: bool,
+    /// The mouse wheel zooms towards the pointer, not from the middle of the picture.
+    pub zoom_to_pointer: bool,
     pub drag: Drag,
     /// No pointer is seen while the mouse drags the map.
     pub hide_dragging: bool,
@@ -115,6 +117,7 @@ impl Options {
             panel_size: 1.0,
             zoom: (0.25, 4.0),
             free_zoom: false,
+            zoom_to_pointer: false,
             drag: Drag::Land,
             hide_dragging: false,
             edge_scroll: false,

@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The choice of graphics over a match, and that of the size of the interface, in all games. One key goes on to the next
-//! graphics, softly ([`crate::fade`]); the choice comes up with it, shows which ones they are, and goes again by itself.
+//! The choice of graphics over a match, and that of the size of the interface, in all games. One key opens the one of the
+//! graphics and marks the next ones, a click marks others. Only a button or Enter switches to them, softly
+//! ([`crate::fade`]); Escape, the cross, a press beside it or time leave everything as it was.
 //! Another key opens and closes the one of the sizes, and two more go on to the next size and to the one before without
-//! it. A click takes one of them, and the match goes on below; a cross in the corner closes it. Only what is possible here stands in it
+//! it. A click takes one of those, and the match goes on below; a cross in the corner closes it. Only what is possible here stands in it
 //! ([`crate::pictures`], [`crate::panel_size`]). It looks like all else over a match ([`crate::flat`]).
 
 use crate::camera::Camera;
-use crate::fade::{Asked, What, Who};
+use crate::fade::{Asked, Who};
 use crate::flat::{self, Boxes};
 use crate::gpu::Gpu;
 use crate::pictures::{self, Look};
@@ -22,7 +23,7 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 type Rect = [f32; 4];
 
 /// So long the graphics stand there after the key or the pointer, and so long they take to go.
-const STAYS: Duration = Duration::from_secs(4);
+const STAYS: Duration = Duration::from_secs(20);
 const GOES: Duration = Duration::from_millis(300);
 /// The letters: of the title and of a name.
 const HEAD: f32 = 19.0;
@@ -65,18 +66,20 @@ pub(crate) struct List {
     now: usize,
     /// If there is only one: what is said instead.
     alone: Option<String>,
+    /// On the button that takes what is marked; `None`: a click on a name takes it at once.
+    take: Option<String>,
 }
 
 impl List {
     pub fn of_looks(looks: pictures::Looks) -> List {
-        List { title: tr!("look-choice"), all: looks.all.into_iter().map(|(l, name)| (Pick::Look(l), name)).collect(), now: looks.now, alone: looks.alone }
+        List { title: tr!("look-choice"), all: looks.all.into_iter().map(|(l, name)| (Pick::Look(l), name)).collect(), now: looks.now, alone: looks.alone, take: Some(tr!("look-take")) }
     }
 
     /// `at`: see [`panel_size::sizes`].
     pub fn of_sizes(at: impl Fn(u32) -> u32) -> List {
         let (all, now) = panel_size::sizes(at);
         let alone = (all.len() < 2).then(|| tr!("size-alone"));
-        List { title: tr!("size-choice"), all: all.into_iter().map(|p| (Pick::Size(p), format!("{p} %"))).collect(), now, alone }
+        List { title: tr!("size-choice"), all: all.into_iter().map(|p| (Pick::Size(p), format!("{p} %"))).collect(), now, alone, take: None }
     }
 }
 
@@ -98,6 +101,8 @@ pub(crate) struct Choice {
     /// Whose, and of what; closed: nobody's.
     open: Option<(Who, Kind)>,
     list: List,
+    /// Which of them is marked: it comes only when that is confirmed.
+    marked: usize,
     /// How large the window was.
     size: (u32, u32),
     /// The options when that was asked ([`options::version`]).
@@ -117,12 +122,14 @@ pub(crate) struct Choice {
 struct Laid {
     all: Rect,
     names: Vec<Rect>,
+    /// The button below them, if there is one.
+    take: Rect,
     cross: Rect,
 }
 
 /// Names that are so wide, in as many rows as they need, below a title: in the middle of a window that is so wide, from
-/// `top` on. `k`: how large everything is.
-fn laid(wide: &[f32], title: f32, window: f32, top: f32, k: f32) -> Laid {
+/// `top` on. `take`: how wide the letters on the button below them are; 0: there is none. `k`: how large everything is.
+fn laid(wide: &[f32], title: f32, take: f32, window: f32, top: f32, k: f32) -> Laid {
     let room = (window / k - 2.0 * PAD - 8.0).max(1.0);
     let high = LINE + 2.0 * INNER[1];
     let mut rows: Vec<Vec<f32>> = vec![Vec::new()];
@@ -135,8 +142,11 @@ fn laid(wide: &[f32], title: f32, window: f32, top: f32, k: f32) -> Laid {
     }
     // (the title is in the middle, with the cross beside it)
     let headed = title + 2.0 * (CORNER + CROSS + GAP - PAD);
-    let inner = rows.iter().map(|r| width(r)).fold(headed.min(room), f32::max);
-    let all = [((window - (inner + 2.0 * PAD) * k) / 2.0).round(), top, (inner + 2.0 * PAD) * k, (2.0 * PAD + TITLE + rows.len() as f32 * (high + GAP) - GAP) * k];
+    let button = if take > 0.0 { (take + 4.0 * INNER[0]).min(room) } else { 0.0 };
+    let inner = rows.iter().map(|r| width(r)).fold(headed.min(room), f32::max).max(button);
+    let below = PAD + TITLE + rows.len() as f32 * (high + GAP);
+    let high_all = if take > 0.0 { below + high + PAD } else { below - GAP + PAD };
+    let all = [((window - (inner + 2.0 * PAD) * k) / 2.0).round(), top, (inner + 2.0 * PAD) * k, high_all * k];
     let mut names = Vec::new();
     for (n, row) in rows.iter().enumerate() {
         let mut x = PAD + (inner - width(row)) / 2.0;
@@ -146,7 +156,8 @@ fn laid(wide: &[f32], title: f32, window: f32, top: f32, k: f32) -> Laid {
         }
     }
     let cross = [all[0] + all[2] - (CORNER + CROSS) * k, top + CORNER * k, CROSS * k, CROSS * k];
-    Laid { all, names, cross }
+    let take = if take > 0.0 { [all[0] + (PAD + (inner - button) / 2.0) * k, top + below * k, button * k, high * k] } else { Rect::default() };
+    Laid { all, names, take, cross }
 }
 
 fn on([x, y, w, h]: Rect, (px, py): (f32, f32)) -> bool {
@@ -160,6 +171,29 @@ impl Choice {
 
     pub fn close(&mut self) {
         (self.open, self.pressed, self.finger, self.laid, self.until) = (None, false, None, Laid::default(), None);
+    }
+
+    /// What there is to choose among has changed: the same one stays marked.
+    fn renew(&mut self, list: List) {
+        let marked = self.list.all.get(self.marked).filter(|_| self.marked != self.list.now).map(|l| l.0);
+        self.marked = marked.and_then(|m| list.all.iter().position(|l| l.0 == m)).unwrap_or(list.now);
+        self.list = list;
+    }
+
+    /// One of the names was pressed: it is marked, or taken at once if nobody has to confirm it.
+    fn chosen(&mut self, pick: Pick) -> Option<Pick> {
+        if self.list.take.is_none() {
+            return Some(pick);
+        }
+        self.marked = self.list.all.iter().position(|l| l.0 == pick).unwrap_or(self.marked);
+        None
+    }
+
+    /// The marked one is taken, and the choice closes. `None`: it is what there is already.
+    fn confirm(&mut self) -> Option<Pick> {
+        let pick = self.list.all.get(self.marked).filter(|_| self.marked != self.list.now).map(|l| l.0);
+        self.close();
+        pick
     }
 
     /// Somebody still looks at it.
@@ -189,15 +223,16 @@ impl Choice {
     }
 }
 
-/// The key for the graphics: the next ones come, and the choice shows which. Where there is only one thing that is said
-/// instead.
+/// The key for the graphics: the choice opens and marks the next ones, and the key again those after them. Nothing changes
+/// before that is confirmed. Where there is only one thing that is said instead.
 pub(crate) fn next(r: &mut Running, who: Who) {
     if r.choice.open.is_none_or(|o| o.1 != Kind::Looks) {
         turn(r, who, Kind::Looks);
     }
     if r.choice.is_open() {
         r.choice.until = Some(Instant::now() + STAYS);
-        r.fade.ask(Asked { who, what: What::Next });
+        let next = pictures::of(r, who).and_then(|l| l.after(r.choice.marked));
+        r.choice.marked = next.unwrap_or(r.choice.marked);
     }
 }
 
@@ -212,7 +247,8 @@ pub(crate) fn turn(r: &mut Running, who: Who, kind: Kind) {
         Some(why) if list.all.len() < 2 => crate::fade::say(r, who, &why.clone()),
         _ => {
             r.choice.close();
-            (r.choice.open, r.choice.list, r.choice.of) = (Some((who, kind)), list, options::version());
+            (r.choice.marked, r.choice.list) = (list.now, list);
+            (r.choice.open, r.choice.of) = (Some((who, kind)), options::version());
             r.choice.size = (r.config.width, r.config.height);
         }
     }
@@ -249,6 +285,8 @@ pub(crate) fn event(r: &mut Running, event: &WindowEvent) -> bool {
     }
     // (what began on it ends there, also when the cross has closed it meanwhile)
     match event {
+        // (the end of the last press may have gone to pages that opened over the match)
+        WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => r.choice.pressed = false,
         WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => return std::mem::take(&mut r.choice.pressed),
         WindowEvent::Touch(t) if r.choice.finger == Some(t.id) => {
             if matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled) {
@@ -261,6 +299,12 @@ pub(crate) fn event(r: &mut Running, event: &WindowEvent) -> bool {
     let Some((who, _)) = r.choice.open else { return false };
     let at = match event {
         WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !event.repeat => {
+            let takes = matches!(event.physical_key, PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter));
+            // (who writes a line of chat or a name sends it with Enter)
+            if takes && r.choice.list.take.is_some() && crate::entering::field(r).is_none() {
+                confirm(r, who);
+                return true;
+            }
             let leaves = matches!(event.physical_key, PhysicalKey::Code(KeyCode::Escape | KeyCode::BrowserBack));
             if leaves {
                 r.choice.close();
@@ -286,10 +330,24 @@ pub(crate) fn event(r: &mut Running, event: &WindowEvent) -> bool {
         _ => r.choice.pressed = true,
     }
     r.choice.stay();
-    if let Some(pick) = pick {
+    if let Some(pick) = pick.and_then(|pick| r.choice.chosen(pick)) {
         take(r, who, pick);
+    } else if on(r.choice.laid.take, at) {
+        confirm(r, who);
+        // (what began on the button ends there, too)
+        match event {
+            WindowEvent::Touch(t) => r.choice.finger = Some(t.id),
+            _ => r.choice.pressed = true,
+        }
     }
     true
+}
+
+fn confirm(r: &mut Running, who: Who) {
+    if let Some(pick) = r.choice.confirm() {
+        take(r, who, pick);
+    }
+    r.window.request_redraw();
 }
 
 /// Somebody has chosen this one. The land in 3D may still need something: then they are asked.
@@ -297,7 +355,7 @@ fn take(r: &mut Running, who: Who, pick: Pick) {
     match pick {
         Pick::Size(percent) => panel_size::choose(percent),
         Pick::Look(Look::Solid) if !home::into_3d::is_ready(&home::into_3d::games(r)) => home::into_3d::ask(r),
-        Pick::Look(look) => r.fade.ask(Asked { who, what: What::This(look) }),
+        Pick::Look(look) => r.fade.ask(Asked { who, look }),
     }
 }
 
@@ -310,7 +368,10 @@ pub(crate) fn draw(r: &mut Running, view: &wgpu::TextureView, top: f32) {
     let size = (r.config.width, r.config.height);
     if r.choice.of != options::version() || r.choice.size != size {
         match list(r, who, kind) {
-            Some(list) => (r.choice.list, r.choice.of, r.choice.size) = (list, options::version(), size),
+            Some(list) => {
+                r.choice.renew(list);
+                (r.choice.of, r.choice.size) = (options::version(), size);
+            }
             None => return r.choice.close(),
         }
     }
@@ -320,7 +381,7 @@ pub(crate) fn draw(r: &mut Running, view: &wgpu::TextureView, top: f32) {
 
 /// For a picture without a window.
 pub(crate) fn picture(gpu: &Gpu, format: wgpu::TextureFormat, view: &wgpu::TextureView, size: (u32, u32), list: List) {
-    let mut c = Choice { open: Some((Who::Scene, Kind::Looks)), list, ..Choice::default() };
+    let mut c = Choice { open: Some((Who::Scene, Kind::Looks)), marked: list.now, list, ..Choice::default() };
     paint(&mut c, gpu, format, view, size, (0.0, TOP));
 }
 
@@ -339,8 +400,9 @@ fn paint(c: &mut Choice, gpu: &Gpu, format: wgpu::TextureFormat, view: &wgpu::Te
     let k = signals::scale(size.1 as f32).max(1.0);
     let title = pane.text.wide(&c.list.title, (HEAD * k).round(), true) / k;
     let wide: Vec<f32> = c.list.all.iter().map(|l| pane.text.wide(&l.1, (LETTERS * k).round(), true) / k).collect();
-    c.laid = laid(&wide, title, size.0 as f32, top.max(least * k), k);
-    pane.draw(gpu, view, size, k, &c.laid, &c.list, c.pointer, share);
+    let take = c.list.take.as_ref().map_or(0.0, |words| pane.text.wide(words, (LETTERS * k).round(), true) / k);
+    c.laid = laid(&wide, title, take, size.0 as f32, top.max(least * k), k);
+    pane.draw(gpu, view, size, k, &c.laid, (&c.list, c.marked), c.pointer, share);
 }
 
 /// What it is drawn with.
@@ -360,7 +422,7 @@ impl Pane {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, (w, h): (u32, u32), k: f32, laid: &Laid, list: &List, pointer: (f32, f32), share: f32) {
+    fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, (w, h): (u32, u32), k: f32, laid: &Laid, (list, marked): (&List, usize), pointer: (f32, f32), share: f32) {
         let (dev, q) = (&gpu.device, &gpu.queue);
         let [x, y, wide, _] = laid.all;
         self.batch.clear();
@@ -373,12 +435,19 @@ impl Pane {
         say(&list.title, HEAD, flat::INK, [x, y + PAD * 0.75 * k, wide, LINE * k], &mut self.batch, &mut self.atlas);
         for (n, (r, (_, name))) in laid.names.iter().zip(&list.all).enumerate() {
             let (look, ink) = match () {
-                _ if n == list.now => (flat::CHOSEN, flat::NAME),
+                _ if n == marked => (flat::CHOSEN, flat::NAME),
+                // (what the match is shown with now keeps the colour of its name)
+                _ if n == list.now => (if on(*r, pointer) { flat::OVER } else { flat::BUTTON }, flat::NAME),
                 _ if on(*r, pointer) => (flat::OVER, flat::INK),
                 _ => (flat::BUTTON, flat::INK),
             };
             self.boxes.draw((dev, q), &mut self.atlas, &mut self.batch, flat::larger(look, k), r.map(f32::round), flat::ALL);
             say(name, LETTERS, ink, *r, &mut self.batch, &mut self.atlas);
+        }
+        if let Some(words) = &list.take {
+            let look = if on(laid.take, pointer) { flat::OVER } else { flat::BUTTON };
+            self.boxes.draw((dev, q), &mut self.atlas, &mut self.batch, flat::larger(look, k), laid.take.map(f32::round), flat::ALL);
+            say(words, LETTERS, flat::INK, laid.take, &mut self.batch, &mut self.atlas);
         }
         if on(laid.cross, pointer) {
             self.boxes.draw((dev, q), &mut self.atlas, &mut self.batch, flat::larger(flat::OVER, k), laid.cross.map(f32::round), flat::ALL);
@@ -417,7 +486,8 @@ mod tests {
     #[test]
     fn it_fits_into_every_window() {
         for (window, k) in [(1920.0, 1.35), (1280.0, 1.0), (360.0, 1.0), (800.0, 3.0), (3840.0, 2.7)] {
-            let l = laid(&[70.0, 20.0, 74.0, 76.0], 60.0, window, 40.0, k);
+            let l = laid(&[70.0, 20.0, 74.0, 76.0], 60.0, 90.0, window, 40.0, k);
+            assert!(inside(l.take, l.all) && l.names.iter().all(|r| r[1] + r[3] <= l.take[1]), "{window} {k}: {l:?}");
             assert_eq!(l.names.len(), 4);
             assert!(l.all[0] >= 0.0 && l.all[0] + l.all[2] <= window, "{window} {k}: {l:?}");
             assert!(l.names.iter().chain([&l.cross]).all(|r| inside(*r, l.all)), "{window} {k}: {l:?}");
@@ -429,7 +499,7 @@ mod tests {
             }
         }
         // in one row where there is room, and in several on a phone held upright
-        let rows = |window: f32| laid(&[70.0, 20.0, 74.0, 76.0], 60.0, window, 40.0, 1.0).names.iter().map(|r| r[1] as i32).collect::<std::collections::BTreeSet<_>>().len();
+        let rows = |window: f32| laid(&[70.0, 20.0, 74.0, 76.0], 60.0, 0.0, window, 40.0, 1.0).names.iter().map(|r| r[1] as i32).collect::<std::collections::BTreeSet<_>>().len();
         assert_eq!((rows(1280.0), rows(300.0)), (1, 2));
     }
 
@@ -453,11 +523,33 @@ mod tests {
         assert_eq!((c.until, at(&c, STAYS * 100)), (None, 1.0));
     }
 
+    /// The key and a click only mark other graphics; they come when that is confirmed, and not if it is closed.
+    #[test]
+    fn graphics_change_only_when_that_is_confirmed() {
+        let looks = [Look::Land(Shown::Originals), Look::Solid, Look::Land(Shown::Game(1))];
+        let list = |now| List { all: looks.map(|l| (Pick::Look(l), String::new())).into(), now, take: Some("Switch".into()), ..List::default() };
+        let open = || Choice { open: Some((Who::Table, Kind::Looks)), list: list(0), ..Choice::default() };
+        let mut c = open();
+        assert_eq!((c.chosen(Pick::Look(looks[2])), c.marked, c.list.now), (None, 2, 0));
+        c.close();
+        assert!(!c.is_open() && c.list.now == 0);
+        // the same one stays marked if the options change meanwhile
+        let mut c = open();
+        c.chosen(Pick::Look(looks[1]));
+        c.renew(list(2));
+        assert_eq!((c.marked, c.confirm(), c.is_open()), (1, Some(Pick::Look(looks[1])), false));
+        // what there is already needs no switch
+        assert_eq!(open().confirm(), None);
+        // sizes come at once
+        let mut sizes = Choice { list: List { take: None, ..list(0) }, ..open() };
+        assert_eq!(sizes.chosen(Pick::Size(75)), Some(Pick::Size(75)));
+    }
+
     #[test]
     fn a_click_takes_what_is_there() {
         let own = Pick::Look(Look::Land(Shown::Originals));
         let all = vec![(own, "II".to_string()), (Pick::Size(75), "75 %".into())];
-        let mut c = Choice { list: List { all, ..List::default() }, laid: laid(&[70.0, 20.0], 60.0, 1280.0, 40.0, 1.0), ..Choice::default() };
+        let mut c = Choice { list: List { all, ..List::default() }, laid: laid(&[70.0, 20.0], 60.0, 0.0, 1280.0, 40.0, 1.0), ..Choice::default() };
         let middle = |r: Rect| (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
         let names = c.laid.names.clone();
         assert_eq!(c.press(middle(names[0])), Some(Some(own)));

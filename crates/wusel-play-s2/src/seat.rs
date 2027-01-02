@@ -826,7 +826,9 @@ impl Place {
         let scale = self.near;
         let low = wusel_gpu::farthest(low, scale as f32, self.area.size(), self.land(shared).size());
         let zoom = (self.eye.zoom * by).clamp(low, high);
-        let [x, y] = self.local();
+        let middle = [self.area.w as f32 / 2.0, self.area.h as f32 / 2.0];
+        // (two fingers hold what is between them)
+        let [x, y] = if self.touch || shared.options.zoom_to_pointer { self.local() } else { middle };
         let solid = self.posed(shared, |pose, site| {
             // (whoever walks rises instead)
             let zoom = if pose.walks() { site.camera.zoom * by } else { zoom * scale as f32 };
@@ -836,8 +838,7 @@ impl Place {
             (self.eye.center, self.eye.zoom) = (camera.center, camera.zoom / scale as f32);
             return;
         }
-        let at = [x - self.area.w as f32 / 2.0, y - self.area.h as f32 / 2.0];
-        self.eye.zoom_to(self.land(shared), scale, zoom, at);
+        self.eye.zoom_to(self.land(shared), scale, zoom, [x - middle[0], y - middle[1]]);
     }
 
     /// Moves, zooms and turns the view while keys or sticks are held.

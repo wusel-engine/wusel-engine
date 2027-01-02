@@ -848,6 +848,7 @@ fn options(state: &wusel_s2::State, game: GameId) -> s2::Options {
         panel_size: crate::panel_size::percent(),
         zoom: if on("free_zoom") { (0.25, 4.0) } else { (1.0, 2.0) },
         free_zoom: on("free_zoom"),
+        zoom_to_pointer: on("zoom_to_pointer"),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
         hide_dragging: crate::options::dragging() == crate::options::Dragging::Hidden,
         edge_scroll: on("edge_scroll"),
