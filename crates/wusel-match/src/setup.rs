@@ -716,7 +716,7 @@ impl Setup {
             MapData::S2(m) => {
                 let number = |c: wusel_s2::campaign::Character| S2_NATIONS.iter().position(|n| *n == c.nation()).unwrap_or(0) as u8;
                 if campaign == lessons::CAMPAIGN {
-                    let number = |n: wusel_s2::settings::Nation| S2_NATIONS.iter().position(|s| *s == n).unwrap_or(0) as u8;
+                    let number = |n: wusel_s2::data::Nation| S2_NATIONS.iter().position(|s| *s == n).unwrap_or(0) as u8;
                     lessons::nations(mission)?.into_iter().map(|n| (Tribe { game: GameId::S2, number: number(n) }, None)).collect()
                 } else if by_players(campaign) {
                     // who plays stands in the map; what else its script says is not known here

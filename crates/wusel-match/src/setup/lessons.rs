@@ -11,14 +11,14 @@ mod land;
 use std::path::{Path, PathBuf};
 use wusel_formats_s2::Map;
 use wusel_s2::arena::ObjId;
-use wusel_s2::data::{BuildingType as B, Good, Job, SOLDIERS, TOOLS_DEFAULT};
+use wusel_s2::data::{BuildingType as B, Good, Job, Nation, SOLDIERS, TOOLS_DEFAULT};
 use wusel_s2::geometry::{Dir, Pt};
-use wusel_s2::numbers::Changes;
 use wusel_s2::object::Kind;
 use wusel_s2::opening::{build_near_headquarters, connect};
 use wusel_s2::roads::RoadKind;
-use wusel_s2::settings::{Control, Exploration, Nation, Objective, PlayerSetup, Settings, StartWares};
+use wusel_s2::settings::{Control, Exploration, Objective, PlayerSetup, Settings, StartWares};
 use wusel_s2::{State, loader::LoadError};
+use wusel_stats::Changes;
 
 /// The campaign they are, see [`super::Setup::mission`].
 pub const CAMPAIGN: &str = "s2:tutorial";
