@@ -166,11 +166,11 @@ impl Home {
     pub(super) fn confirmed(&mut self, games: &[GameId]) {
         own::confirm(games);
         self.menu.world.to_confirm = own::to_confirm();
+        // (first a folder that was there already, or a copy of an earlier version: nothing else would look at them afterwards)
+        self.complete_copies();
         for g in games {
             self.fetch_copy(*g, true);
         }
-        // (a folder that was there already, or a copy of an earlier version)
-        self.complete_copies();
     }
 
     pub(super) fn settled(&mut self, game: GameId) {
@@ -289,7 +289,9 @@ impl Home {
         // (the HD graphics come with their game)
         let now = copies.and_then(|c| c.now.as_ref()).and_then(|n| if n.0 == HD { Some(GameId::S4) } else { gather::game_of(&n.0) });
         let wanted = wanted(COPIES);
-        let waits = |g: &GameId| copies.is_some() && (now == Some(*g) || wanted.iter().any(|t| t == tag(*g)) && own::awaits_copy(*g));
+        // (nobody waits for a copy of what cannot be copied; only as long as such a folder may still become one of ours)
+        let comes = |g: GameId| own::awaits_copy(g) && (own::can_copy(g) || self.tends_copies());
+        let waits = |g: &GameId| copies.is_some() && (now == Some(*g) || wanted.iter().any(|t| t == tag(*g)) && comes(*g));
         let here = || GameId::ALL.into_iter().filter(|g| files::folder(*g).is_some());
         let names = |all: Vec<GameId>| all.into_iter().map(|g| tag(g).to_owned()).collect();
         Getting {
