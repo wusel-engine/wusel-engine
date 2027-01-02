@@ -317,4 +317,4 @@ def scout_house():
     return h
 
 
-HOUSES = {"barracks": barracks, "citadel": citadel, "high-tower": high_tower, "sentry": sentry, "scout-house": scout_house}
+HOUSES = {"recruit-hall": barracks, "citadel": citadel, "high-tower": high_tower, "sentry": sentry, "scout-house": scout_house}

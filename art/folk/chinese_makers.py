@@ -8,7 +8,8 @@ import paint
 from african_farms import bed
 from chinese import END, WOOD, basket, gate, hole, jar, lantern, plinth, post, rail, swept, tub, walls
 from chinese_town import RED, banner, gong, halberds, panes, sides, stone_lamp, tree
-from roman_makers import hung, loom
+from roman_crafts import table
+from roman_makers import anvil, cuirass, fire_arch, helmet, hung, loom
 from roman_town import BLUE, CLOTH, YELLOW
 from roman_town import RED as RED_CLOTH
 from roman_yards import boat, fish
@@ -480,5 +481,44 @@ def ferry_yard():
     return h
 
 
-HOUSES = {"barracks": barracks, "outpost": outpost, "high-tower": high_tower, "scout-house": scout_house, "gold-spinner": gold_spinner, "weaving-mill": weaving_mill, "spider-farm": spider_farm, "smokery": smokery,
-          "fish-breeder": fish_breeder, "second-crop": second_crop, "ferry-yard": ferry_yard}
+def armor_smithy():
+    """Two fires burn under a great chimney beside the house; round shields and armour lie and stand before them."""
+    h = House(168)
+    x, z, low = -1.9, -4.1, .35
+    w, d = 2.3, 1.8
+    _, entry = hall(h, x, z, w, d, low, 3.1, 4.9, 1.3, paint.ROOF_RED, door=paint.PLAIN_DOOR, front=(.95, 3.65), side=(.95, 2.6), back=(1.2, 3.4), area=paint.BARS, rows=(1.0, 2.0))
+    brick = paint.BRICKS.dyed(.8, .78, .86)
+    l, r, f, k = .9, 4.3, -2.9, -5.6
+    h.wall((l, f), (r, f), 2.7, brick, -.3, holes=[h.gap(.95, 1.0, 1.55, .5), h.gap(2.45, 1.0, 1.55, .5)])
+    h.wall((r, k), (l, k), 2.7, brick, -.3)
+    h.wall((r, f), (r, k), 2.7, brick, -.3)
+    h.wall((l, k), (l, f), 2.7, brick, -.3)
+    with h.on((l, f), (r, f)):
+        for a in (.95, 2.45):
+            fire_arch(h, a, 1.0, 1.55, .5)
+        h.box((0, .28, 0), (3.4, .48, .35), paint.PALE_BLOCKS, top=paint.PALE_BLOCKS)
+    swept(h, (r - l) / 2, (f - k) / 2, 2.7, 4.1, .9, .6, .35, (l + r) / 2, (f + k) / 2, paint.ROOF_RED, paint.CREST, r=.17)
+    h.box((2.1, 3.0, -4.75), (3.1, 6.2, -3.75), brick)
+    h.box((1.96, 5.75, -4.89), (3.24, 6.0, -3.61), paint.PALE_BLOCKS, top=paint.SOOT, bottom=True)
+    h.burst("smoke", (2.6, 6.3, -4.25))
+    anvil(h, 1.9, -1.2, 20)
+    def steel(a, y, b, turn, size, tint, lean=-16):
+        """A round shield that leans back, a boss in its middle."""
+        with h.at(a, y, b, turn=turn, lean=lean, size=size), h.at(0, .6, 0, lean=90):
+            h.round([(.6, -.04), (.6, .04), (.5, .1), (.2, .17)], paint.IRON.dyed(*tint), 14, repeat=2)
+            h.round([(.2, .16), (.14, .26), (0, .3)], GOLD, 9)
+            h.round([(.62, -.05), (.62, .07), (.54, .1)], GOLD, 14)
+    table(h, 3.7, -1.1, 1.7, .9, .8, -8)
+    for a, t in ((3.3, (1.3, 1.3, 1.4)), (4.1, None)):
+        helmet(h, a, .8, -1.1, 15, .95, RED_CLOTH if t else BLUE, t)
+    cuirass(h, -3.9, 0, -.9, 20, (.95, .95, 1.05), 1.0)
+    for a, b, turn, tint in ((-2.95, -1.35, 10, (1.25, 1.3, 1.45)), (2.75, -2.25, -6, (1.1, 1.2, 1.45)), (4.75, -2.45, 24, (1.25, 1.3, 1.45))):
+        steel(a, .0, b, turn, 1.1, tint)
+    tub(h, .75, -.5, .4, .55, paint.LAKE, 10)
+    tree(h, -5.0, -5.4, 2.3)
+    h.entry = entry
+    return h
+
+
+HOUSES = {"recruit-hall": barracks, "outpost": outpost, "high-tower": high_tower, "scout-house": scout_house, "gold-spinner": gold_spinner, "weaving-mill": weaving_mill, "spider-farm": spider_farm, "smokery": smokery,
+          "fish-breeder": fish_breeder, "second-crop": second_crop, "ferry-yard": ferry_yard, "armor-smithy": armor_smithy}
