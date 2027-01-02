@@ -510,7 +510,10 @@ impl Menu {
                     self.at.online.tab = 0;
                 }
             }
-            "profile" => self.out(Out::Look(false)),
+            "profile" => {
+                self.at.online.face = 0;
+                self.out(Out::Look(false));
+            }
             "briefing" if self.world.speaking => self.out(Out::Speak(None)),
             "people" => self.out(Out::Joining(false)),
             "duel" => {
@@ -586,7 +589,7 @@ impl Menu {
                 return self.refresh(ui);
             }
             // (from one's friends to the matches)
-            "online" if self.at.online.tab == 1 && self.is_page_of_four() && !self.comes_from("online", "profile") => {
+            "online" if self.at.online.tab == 1 && self.one_page() && !self.comes_from("online", "profile") => {
                 self.at.online.tab = 0;
                 return self.refresh(ui);
             }
@@ -882,6 +885,8 @@ impl Menu {
             Over::Behind(slot) if slot == "land" => self.land_sheet()?,
             Over::Behind(slot) if slot == "free-rest" => self.free_rest_sheet()?,
             Over::Behind(slot) if slot == "map-rest" => self.map_rest_sheet()?,
+            Over::Behind(slot) if slot == "options-rest" => self.options_rest_sheet()?,
+            Over::Behind(slot) if slot == "campaign-rest" => self.campaign_rest_sheet()?,
             Over::Behind(slot) if slot == "library-rest" => self.library_rest_sheet()?,
             Over::Behind(slot) if slot == "plan-rest" => self.plan_rest_sheet()?,
             Over::Behind(slot) if slot == "several" => self.several_sheet()?,

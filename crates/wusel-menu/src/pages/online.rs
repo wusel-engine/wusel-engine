@@ -33,6 +33,8 @@ pub struct Online {
     pub lan: Option<bool>,
     /// Only matches somebody they know takes part in (Settlers IV: the friends are no tab there, but a filter).
     pub known: bool,
+    /// Which tab of the profile is open in our own menus: 0 the profile, 1 the friends, 2 the account.
+    pub face: usize,
 }
 
 impl Menu {
@@ -76,8 +78,8 @@ impl Menu {
 
     fn room_items(&self) -> Items {
         let l = &self.at.online.rooms;
-        let known = self.at.online.known && self.is_page_of_four();
-        let lan = self.is_page_of_four().then(|| self.shows_lan());
+        let known = self.at.online.known && self.one_page();
+        let lan = self.one_page().then(|| self.shows_lan());
         let shown = |r: &&Room| self.lists_any(l, &r.games) && lan.is_none_or(|on| r.lan == on) && (!known || lan == Some(true) || self.with_friends(r));
         self.kept("room-list", l, || {
             let make = |r: &Room| {
@@ -135,12 +137,12 @@ impl Menu {
         if let Some(s) = self.state(&net.state, "looking") {
             p = p.note(&s);
         }
-        let mut tabs = vec![self.t("net-online")];
-        tabs.extend((can.ranked && !new).then(|| self.t("league")));
-        tabs.extend(can.lan.then(|| self.t("net-lan")));
-        let at = if lan { tabs.len() - 1 } else { 0 };
-        p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("net", "", tabs, at) }));
-        if !lan && can.friends && !new {
+        let last = usize::from(can.ranked && !new) + usize::from(can.lan);
+        p = p.with("tabs", Body::Pick(self.net_tabs(if lan { last } else { 0 })));
+        if !lan && can.friends && !new && self.is_drawn() {
+            let names = vec![self.t("rooms-all"), self.t("rooms-friends")];
+            p = p.with("kind", Body::Pick(self.pick("room-known", "", names, o.known as usize)));
+        } else if !lan && can.friends && !new {
             let known = Entry::new(self.id("room-known"), &self.t("rooms-friends"), &self.t("rooms-friends-help"), Value::Switch(o.known));
             p = p.with("known", Body::Options(vec![known].into()));
         }
@@ -194,6 +196,15 @@ impl Menu {
             p = p.with("more", self.small_items("online-more", more));
         }
         p.hint(Action::Confirm, &self.t("hint-choose"))
+    }
+
+    /// The matches from afar, those for a place in the ranking, and those of the local network.
+    fn net_tabs(&self, at: usize) -> Pick {
+        let can = &self.world.can;
+        let mut tabs = vec![self.t("net-online")];
+        tabs.extend((can.ranked && !matches!(self.world.online.service, Service::New { .. })).then(|| self.t("league")));
+        tabs.extend(can.lan.then(|| self.t("net-lan")));
+        Pick { tabs: true, ..self.pick("net", "", tabs, at) }
     }
 
     /// A friend takes part, or it is open for friends.
@@ -261,16 +272,22 @@ impl Menu {
         Body::Story { title: r.name.as_str().into(), text: format!("{problem}{}", plain(&lines.join("\n"))).into(), pic: None }
     }
 
+    /// The friends are shown, not the matches: here, or as a tab of the profile.
+    pub(crate) fn at_friends(&self) -> bool {
+        let o = &self.at.online;
+        self.world.can.friends && if self.page() == "profile" { o.face == 1 } else { o.tab == 1 }
+    }
+
     pub(crate) fn online(&self) -> Page {
         let (o, can, net) = (&self.at.online, &self.world.can, &self.world.online);
         // (friends and rated matches are the service's, and nobody has asked it for anything yet)
         let new = matches!(net.service, Service::New { .. });
-        let friends = o.tab == 1 && can.friends && !new;
-        if self.is_page_of_four() && !friends {
+        let friends = self.at_friends() && !new;
+        if self.one_page() && !friends {
             return self.online_of_four();
         }
         let mut p = Page::new("online", "online", &self.t(if self.world.only.is_some() { "original-multi" } else { "online" }));
-        if self.is_page_of_four() {
+        if self.one_page() {
             // (a page of its own, from the profile)
             p.title = self.t("friends").into();
         } else if can.friends && !new {
@@ -391,6 +408,11 @@ impl Menu {
         let net = &self.world.online;
         let mut p = Page::new("ranked", "ranked", &self.t("ranked"));
         let (at, ladders) = (self.ladder_at(), self.ladders());
+        if self.is_ours() {
+            // (the same tabs as over the matches)
+            p.title = self.t("original-multi").into();
+            p = p.with("tabs", Body::Pick(self.net_tabs(1)));
+        }
         if ladders.len() > 1 {
             let names = ladders.iter().map(|l| badge(tag(l.game)).into()).collect();
             p = p.with("game", Body::Pick(Pick { tabs: true, ..self.pick("ladder", "", names, at) }));
@@ -425,10 +447,16 @@ impl Menu {
     }
 
     pub(crate) fn on_online(&mut self, ui: &mut Ui, e: &Event, name: &str) {
-        let friends = self.at.online.tab == 1 && self.world.can.friends;
+        let friends = self.at_friends();
         match (&e.what, name) {
             (What::Choose(n), "tab") => self.at.online.tab = *n,
             (What::Switch(on), "room-known") => self.at.online.known = *on,
+            (What::Choose(n), "room-known") => self.at.online.known = *n == 1,
+            (What::Choose(1), "net") if self.page() == "ranked" => {}
+            (What::Choose(n), "net") if self.page() == "ranked" => {
+                self.at.online.lan = Some(*n > 1);
+                self.open(ui, "online");
+            }
             // (the matches for a place in the ranking have a page of their own)
             (What::Choose(1), "net") if self.world.can.ranked && !matches!(self.world.online.service, Service::New { .. }) => self.open(ui, "ranked"),
             (What::Choose(n), "net") => self.at.online.lan = Some(*n > 0),
@@ -475,7 +503,7 @@ impl Menu {
             (What::Press, "join" | "watch" | "accept" | "decline" | "remove") => self.with_chosen(ui, name),
             (What::Press, _) if name.starts_with("room:") || name.starts_with("friend:") || name.starts_with("request:") => {
                 let items = if friends { self.friend_items() } else { self.room_items() };
-                if self.choose_row("online", &items, name) {
+                if self.choose_row(if friends && self.page() == "profile" { "profile" } else { "online" }, &items, name) {
                     self.with_chosen(ui, if name.starts_with("request:") { "accept" } else { "join" });
                 }
             }
@@ -510,7 +538,7 @@ impl Menu {
 
     /// Do something with the room or friend that is chosen.
     fn with_chosen(&mut self, ui: &mut Ui, what: &str) {
-        let friends = self.at.online.tab == 1 && self.world.can.friends;
+        let friends = self.at_friends();
         let (items, list) = if friends { (self.friend_items(), &self.at.online.friends) } else { (self.room_items(), &self.at.online.rooms) };
         let Some(name) = self.chosen_row(&items, list) else { return };
         let Some((_, id)) = name.split_once(':') else { return };

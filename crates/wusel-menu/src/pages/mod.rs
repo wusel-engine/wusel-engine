@@ -193,6 +193,7 @@ impl Pages {
             "sources" => &mut self.sources.list,
             "online" if self.online.tab == 1 => &mut self.online.friends,
             "online" => &mut self.online.rooms,
+            "profile" => &mut self.online.friends,
             "saves" => &mut self.saves,
             "saving" => &mut self.saving.list,
             "replays" => &mut self.replays,

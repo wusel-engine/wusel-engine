@@ -1046,11 +1046,26 @@ impl Menu {
         let heads = places.iter().enumerate().filter_map(|(n, p)| Some((n, p.2.as_deref()?.into()))).collect();
         let p = p.with("tabs", Body::Pick(Pick { tabs: true, heads, ..self.pick("category", "options-category", names, at) })).opening("category");
         let mut more: Vec<Item> = self.to_help().into_iter().chain([self.small("sources", "sources", None)]).collect();
-        if !self.world.presets.is_empty() {
-            more.push(self.small("presets", "presets", None));
+        let rest = self.options_rest();
+        if self.is_drawn() && self.has_profile() {
+            more.push(self.small("profile", "profile-and-friends", None));
+            more.extend((!rest.is_empty()).then(|| self.small("behind:options-rest", "presets-other", None)));
+        } else {
+            more.extend(rest);
         }
-        more.extend(self.to_minds());
         p.with("more", self.small_items("options-more", more))
+    }
+
+    /// What is seldom needed beside the settings.
+    fn options_rest(&self) -> Vec<Item> {
+        let presets = (!self.world.presets.is_empty()).then(|| self.small("presets", "presets", None));
+        presets.into_iter().chain(self.to_minds()).collect()
+    }
+
+    pub(crate) fn options_rest_sheet(&self) -> Option<Page> {
+        let rest = self.options_rest();
+        let first = rest.first()?.id;
+        Some(Page::new("behind", "behind", &self.t("options")).with("act", self.small_items("options-rest", rest)).first(first))
     }
 
     /// A few options that belong together.
@@ -1208,7 +1223,9 @@ impl Menu {
                 names.push(self.t("options-found"));
             }
             let at = if finding { groups.len() } else { at };
-            p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("group", "", names, at) })).opening("group");
+            // (our own menus choose both from a list: the group, and beside it for what)
+            let drawn = self.is_drawn();
+            p = p.with(if drawn { "group" } else { "tabs" }, Body::Pick(Pick { tabs: !drawn, ..self.pick("group", "", names, at) })).opening("group");
         }
         let names = vec![self.t("keyboard"), self.t("controller")];
         let mut act = vec![self.small("reset", "reset-keys", None)];

@@ -114,6 +114,8 @@ impl Menu {
             let first = p.all.first()?;
             let ready = p.all.iter().any(|c| c.ready());
             let item = Item {
+                // (our own menus show that as a bar, too)
+                progress: (ready && self.is_drawn()).then(|| done as f32 / all.max(1) as f32),
                 note: if ready { self.tw("missions-done", &[("done", &done.to_string()), ("n", &all.to_string())]) } else { self.t("files-missing") }.into(),
                 pic: self.painting(first),
                 badge: pack_number(first).to_string().into(),
@@ -123,11 +125,27 @@ impl Menu {
         };
         let items: Vec<Item> = self.packs_shown().into_iter().filter(|p| !p.lessons).filter_map(one).collect();
         let first = items.first().map(|i| i.id).unwrap_or_default();
-        Page::new("campaigns", "campaigns", &self.t("campaigns"))
-            .with("main", Body::Items(Items::new("campaign-packs", items)))
-            .with("level", Body::Pick(self.level_pick()))
-            .first(first)
+        let p = Page::new("campaigns", "campaigns", &self.t("campaigns")).with("main", Body::Items(Items::new("campaign-packs", items)));
+        // (our own menus ask for it beside the mission)
+        let p = if self.is_drawn() { p.with("more", self.kept_progress()) } else { p.with("level", Body::Pick(self.level_pick())) };
+        p.first(first)
             .hint(Action::Confirm, &self.t("hint-choose"))
+    }
+
+    /// What is won, to a file and back.
+    fn kept_progress(&self) -> Body {
+        let more = [("keep-progress", Sign::Save), ("take-progress", Sign::Down)].map(|(n, sign)| self.small(n, n, Some(sign)));
+        self.small_items("campaigns-more", more.into())
+    }
+
+    /// The campaigns that stand as tabs over the missions of one of them, in our own menu for Settlers IV: those of its pack.
+    fn beside_campaign(&self, c: &Campaign) -> Vec<&Campaign> {
+        if !self.is_page_of_four() || !self.is_drawn() || c.kind == Kind::Tutorial {
+            return Vec::new();
+        }
+        let same = |o: &&Campaign| o.source == c.source && o.pack == c.pack && o.kind != Kind::Tutorial && o.ready();
+        let all: Vec<&Campaign> = self.world.campaigns.iter().filter(same).collect();
+        if all.len() > 1 { all } else { Vec::new() }
     }
 
     fn open_pack_of_four(&mut self, ui: &mut Ui, name: &str) {
@@ -137,6 +155,13 @@ impl Menu {
         let missing = p.all.first().filter(|_| ready.is_empty()).map(|c| format!("campaign:{}", c.id));
         if let Some(c) = missing {
             return self.on_campaigns(ui, &Event { seat: 0, page: self.top(), id: c.as_str().into(), index: 0, what: What::Press }, &c);
+        }
+        if self.is_drawn() {
+            // (its campaigns are tabs over their missions: the one played last is open)
+            let last = self.world.progress.last.as_ref().filter(|l| ready.contains(l));
+            let Some(id) = last.or(ready.first()).cloned() else { return };
+            self.at.campaigns.chosen = format!("pack:{name}");
+            return self.open_campaign(ui, &id);
         }
         (self.at.pack, self.at.campaigns) = (Some(of), List::default());
         self.refresh(ui);
@@ -345,9 +370,8 @@ impl Menu {
             // (the rules stand before each mission, and what is kept of the progress on the page of the account)
             return p.first(last.map_or(Id::NONE, |l| self.id(&l))).hint(Action::Confirm, &self.t("hint-choose"));
         }
-        let more = [("keep-progress", Sign::Save), ("take-progress", Sign::Down)].map(|(n, sign)| self.small(n, n, Some(sign)));
         p.with("preset", Body::Pick(Pick { key: Some(Action::Extra), ..self.campaign_preset() }))
-            .with("more", Body::Items(Items::new("campaigns-more", more.into())))
+            .with("more", self.kept_progress())
             .with("help", Body::Explain(2))
             .first(last.map_or(Id::NONE, |l| self.id(&l)))
             .hint(Action::Confirm, &self.t("hint-choose"))
@@ -461,7 +485,8 @@ impl Menu {
         let chosen = self.chosen_row(&items, l).and_then(|n| mission(&n));
         let first = chosen.map_or(String::new(), |m| format!("mission:{}", m.id));
         let (done, all) = count(&self.world.progress, [c]);
-        let note = self.tw("missions-done", &[("done", &done.to_string()), ("n", &all.to_string())]);
+        let lessons = c.kind == Kind::Tutorial;
+        let note = self.tw(if lessons { "lessons-done" } else { "missions-done" }, &[("done", &done.to_string()), ("n", &all.to_string())]);
         let mut p = Page::new("campaign", "campaign", &self.campaign_title(c)).note(&note).with("main", Body::Items(items));
         let about = c.story.as_ref().map_or(String::new(), |s| plain(&self.cat(s)));
         p.about = Some(About { text: about.into(), pic: self.painting(c) });
@@ -477,13 +502,57 @@ impl Menu {
             p = p.with("story", Body::Story { title: self.cat(&m.title).into(), text: text.into(), pic: self.pic(pic) });
         }
         // (a lesson has nothing to choose or to read before it: it begins right here)
-        let (name, key) = if c.kind == Kind::Tutorial { ("play", "play") } else { ("briefing", "briefing-open") };
+        let won = lessons && chosen.is_some_and(|m| self.world.progress.win(&c.id, &m.id).is_some());
+        let (name, key) = match () {
+            _ if won => ("play", "again"),
+            _ if lessons => ("play", "play"),
+            _ => ("briefing", "briefing-open"),
+        };
         let on = self.main_for(name, key, Some(Sign::Flag), &chosen.map_or(String::new(), |m| self.cat(&m.title)));
-        p.with("act", Body::Items(Items::new("campaign-act", vec![on])))
+        let mut act = vec![on];
+        if self.is_drawn() {
+            let beside = self.beside_campaign(c);
+            if let Some(at) = beside.iter().position(|o| o.id == c.id) {
+                let names = beside.iter().map(|c| self.campaign_title(c)).collect();
+                p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("campaign-of", "", names, at) }));
+            }
+            if c.difficulties.len() > 1 && !lessons {
+                p = p.with("difficulty", Body::Pick(self.difficulty_pick(c)));
+            }
+            act.push(self.small("behind:campaign-rest", "presets-other", None));
+        }
+        p.with("act", Body::Items(Items::new("campaign-act", act)))
             .with("help", Body::Explain(2))
             .first(self.id(&first))
             .hint(Action::Confirm, &self.t(if name == "play" { "play" } else { "hint-choose" }))
             .hint(Action::Extra, &self.t(key))
+    }
+
+    fn difficulty_pick(&self, c: &Campaign) -> Pick {
+        let at = c.difficulties.iter().position(|d| Some(*d) == self.at.campaign.difficulty).unwrap_or(0);
+        let names = c.difficulties.iter().map(|d| self.cat(&d.text())).collect();
+        self.pick("difficulty", "difficulty", names, at)
+    }
+
+    fn choose_difficulty(&mut self, n: usize) {
+        self.at.campaign.difficulty = self.campaign_open().and_then(|c| c.difficulties.get(n).copied());
+        // (in Settlers IV it holds for all campaigns)
+        if self.is_page_of_four() && self.is_drawn() {
+            self.at.level = self.at.campaign.difficulty;
+        }
+    }
+
+    /// What is seldom needed beside the missions.
+    pub(crate) fn campaign_rest_sheet(&self) -> Option<Page> {
+        let c = self.campaign_open()?;
+        let closed = self.open_missions(c).iter().any(|open| !open);
+        let mut all = Vec::new();
+        if closed {
+            all.push(self.small("open-all", "open-all", None));
+        }
+        all.extend([self.small("keep-progress", "keep-progress", None), self.small("take-progress", "take-progress", None)]);
+        let first = all[0].id;
+        Some(Page::new("behind", "behind", &self.campaign_title(c)).with("act", self.small_items("campaign-rest", all)).first(first))
     }
 
     /// The mission that is chosen, and its number from 0.
@@ -530,10 +599,8 @@ impl Menu {
             p = p.with("main", Body::Own(Rc::new(move |_| whole(land))));
         }
         p = p.with("story", story).with("act", Body::Items(Items::new("briefing-act", act)));
-        if c.difficulties.len() > 1 {
-            let at = c.difficulties.iter().position(|d| Some(*d) == self.at.campaign.difficulty).unwrap_or(0);
-            let names = c.difficulties.iter().map(|d| self.cat(&d.text())).collect();
-            p = p.with("difficulty", Body::Pick(self.pick("difficulty", "difficulty", names, at)));
+        if c.difficulties.len() > 1 && !self.is_drawn() {
+            p = p.with("difficulty", Body::Pick(self.difficulty_pick(c)));
         }
         let mut more = Vec::new();
         if m.speech.is_some() && self.world.can.speak {
@@ -571,13 +638,16 @@ impl Menu {
         let story = m.story.as_ref().or(of_all).map_or(String::new(), words);
         p = p.with("task", Body::Story { title: self.cat(&m.title).into(), text: task.into(), pic: None });
         p = p.with("story", Body::Story { title: "".into(), text: story.into(), pic: None });
-        if let Some(t) = &m.tips {
+        if let Some(t) = m.tips.as_ref().filter(|_| !self.is_drawn() || self.at.tips) {
             p = p.with("tips", Body::Story { title: self.t("mission-tips").into(), text: words(t).into(), pic: None });
         }
         let films = self.films_of(c, m);
         let mut more = Vec::new();
         if m.speech.is_some() && self.world.can.speak {
             more.push(self.small("listen", if self.world.speaking { "briefing-hush" } else { "briefing-listen" }, None));
+        }
+        if m.tips.is_some() && self.is_drawn() {
+            more.push(self.small("tips", if self.at.tips { "briefing-no-tips" } else { "mission-tips" }, None));
         }
         more.extend(films.before.then(|| self.small("film", "mission-film", None)));
         more.extend(films.after.then(|| self.small("film-won", "mission-film-won", None)));
@@ -634,9 +704,7 @@ impl Menu {
                     self.choose_campaign_preset(n);
                 }
             }
-            (What::Choose(n), "difficulty") => {
-                self.at.campaign.difficulty = self.campaign_open().and_then(|c| c.difficulties.get(*n).copied());
-            }
+            (What::Choose(n), "difficulty") => self.choose_difficulty(*n),
             (What::Press, "play" | "together") => self.play(ui, name == "together"),
             (What::Press, "film" | "film-won") => {
                 let Some((c, _, m)) = self.mission_open() else { return };
@@ -662,6 +730,19 @@ impl Menu {
                 let (_, tags) = self.game_tabs("", |t| self.world.campaigns.iter().any(|c| c.source == t));
                 self.at.campaigns.game = tags.get(*n).copied().unwrap_or("").into();
                 self.at.shelf = None;
+            }
+            (What::Choose(n), "difficulty") => self.choose_difficulty(*n),
+            (What::Choose(n), "campaign-of") => {
+                let other = self.campaign_open().and_then(|c| self.beside_campaign(c).get(*n).map(|c| c.id.clone()));
+                if let Some(id) = other {
+                    self.open_campaign(ui, &id);
+                }
+            }
+            (What::Press, "open-all") => {
+                let Some(c) = self.campaign_open().map(|c| c.id.clone()) else { return };
+                let q = self.question("open-all", "open-all-text", &["back", "open-all"]);
+                let chosen = self.at.campaign.list.chosen.trim_start_matches("mission:").to_string();
+                return self.over(ui, None, Place::Center, Over::Ask(q, Then::OpenAnyway(c, chosen)));
             }
             (What::Choose(n), "campaign-level") => self.at.level = Some([Difficulty::Easy, Difficulty::Normal][(*n).min(1)]),
             (What::Press, _) if name.starts_with("pack:") && self.is_page_of_four() => self.open_pack_of_four(ui, &name[5..]),
@@ -695,9 +776,18 @@ impl Menu {
                 let from = self.campaign_source(c);
                 self.no_files(ui, &self.campaign_title(c), text, &from);
             }
+            // (in our own menus the first press shows what it is about; on a map of the world that stands there already)
+            (What::Press, _) if name.starts_with("mission:") && self.is_drawn() && self.only_shows(name) => {}
             (What::Press, _) if name.starts_with("mission:") => self.open_briefing(ui, &name["mission:".len()..]),
             _ => {}
         }
+    }
+
+    /// Another mission of the list is chosen now.
+    fn only_shows(&mut self, name: &str) -> bool {
+        let Some(c) = self.campaign_open().filter(|c| c.missions.iter().all(|m| m.place.is_none())) else { return false };
+        let items = self.mission_items(c);
+        !self.choose_row("campaign", &items, name)
     }
 
     /// Where its files are to be had: the page of a campaign made by players,
