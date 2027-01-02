@@ -89,6 +89,8 @@ pub struct Viewer {
     /// The seat whose picture is in the view: things can only be found under
     /// its pointer.
     pub shows: Option<usize>,
+    /// What they see in 3D, if that is ready.
+    pub solid: Option<crate::solid::Scenery>,
 }
 
 /// How everything looks.
@@ -127,7 +129,7 @@ pub struct Shared {
     peoples: Vec<wusel_s3::kinds::People>,
     /// Points of the map.
     size: (i32, i32),
-    format: wgpu::TextureFormat,
+    pub(crate) format: wgpu::TextureFormat,
     /// Finer pictures for the looks of all views.
     finer: Option<Maker>,
     /// See [`View::still`].
@@ -143,6 +145,8 @@ pub struct Shared {
     pub open: bool,
     /// Only the interface is drawn, for weak machines.
     pub blind: bool,
+    /// The flat pictures that come next are not ready: until then it stays in 3D.
+    pub solid_stays: bool,
     /// See [`crate::Table::set_among`].
     pub among: Option<Among>,
     /// Seconds since the table was made.
@@ -194,6 +198,7 @@ impl Shared {
             bare: false,
             open: false,
             blind: false,
+            solid_stays: false,
             among: None,
             clock: 0.0,
             buttons: RefCell::default(),
@@ -209,6 +214,16 @@ impl Shared {
     pub fn is_same_match(&self, state: &State) -> bool {
         let people = state.players.iter().map(|p| p.people);
         state.size() == self.size && people.eq(self.peoples.iter().copied())
+    }
+
+    /// Shall the land be seen in 3D?
+    pub fn wants_solid(&self) -> bool {
+        (self.options.solid || self.solid_stays) && self.among.is_none() && !self.bare && !self.blind
+    }
+
+    /// What a viewer sees in 3D, if they do.
+    pub(crate) fn solid(&self, viewer: usize) -> Option<&crate::solid::Show> {
+        self.viewers[viewer].solid.as_ref().filter(|_| self.wants_solid()).map(|s| &s.played)
     }
 
     /// Whether everybody's number is to be seen beside their colour.
@@ -332,7 +347,7 @@ impl Shared {
         if let Some(among) = &self.among {
             eyes.set_among(state, &self.terrain, among.seen.clone());
         }
-        self.viewers.push(Viewer { player, eyes, view, minis: Minis::default(), shows: None });
+        self.viewers.push(Viewer { player, eyes, view, minis: Minis::default(), shows: None, solid: None });
         Ok(self.viewers.len() - 1)
     }
 

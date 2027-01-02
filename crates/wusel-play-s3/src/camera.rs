@@ -163,13 +163,18 @@ impl Eye {
     }
 
     pub fn zoom_by(&mut self, options: &Options, by: f32, at: [f32; 2]) {
+        self.zoom_to(self.allowed(options, self.zoom * by), at);
+    }
+
+    /// The nearest size to this one that the options allow.
+    pub fn allowed(&self, options: &Options, zoom: f32) -> f32 {
         let (low, high) = options.zoom;
         // every row begins half a point further to the left
         let (points, rows) = (self.map.0 as f32 + self.map.1 as f32 / 2.0, self.map.1 as f32);
         let land = [points * POINT_WIDTH, rows * self.rows.0];
         let view = (self.size.0 - self.covered, self.size.1);
         let low = wusel_gpu::farthest(low, self.scale as f32, view, land);
-        self.zoom_to((self.zoom * by).clamp(low, high), at);
+        zoom.clamp(low, high)
     }
 
     /// The size of the land is one that the options allow.

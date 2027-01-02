@@ -5388,12 +5388,15 @@ dependencies = [
  "wusel-drawings",
  "wusel-formats-s3",
  "wusel-gpu",
+ "wusel-gpu3d",
  "wusel-input",
+ "wusel-land",
  "wusel-looks",
  "wusel-players",
  "wusel-s3",
  "wusel-sound",
  "wusel-ui-s3",
+ "wusel-view-3d",
  "wusel-view-s3",
 ]
 
