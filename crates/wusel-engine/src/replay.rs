@@ -614,7 +614,7 @@ impl Recorder {
     /// It could not be written, and perhaps it can now.
     fn again(&mut self, whole: Whole) -> Result<()> {
         let Some(own) = &self.own else { return Ok(()) };
-        if matches::glance(&self.path).is_none() {
+        if matches::is_bare(&self.path) {
             // (nothing has come as far as that)
             _ = std::fs::remove_file(&self.path);
         }

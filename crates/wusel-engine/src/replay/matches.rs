@@ -817,6 +817,24 @@ pub fn glance(path: &Path) -> Option<Glance> {
     Some(Glance { chapter: last_of(&mut parts, &chapters)?, note: last_of(&mut parts, &notes)? })
 }
 
+/// Whether there is not one state in a file that was begun here. (A disk that does not answer says nothing about it.)
+pub(super) fn is_bare(path: &Path) -> bool {
+    let look = || -> Result<bool> {
+        let file = File::open(path)?;
+        if file.metadata()?.len() <= file::MAGIC.len() as u64 {
+            return Ok(true);
+        }
+        let mut parts = Parts::new(file)?;
+        while let Some(place) = parts.next_one()? {
+            if place.kind == STATE {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    };
+    look().unwrap_or_default()
+}
+
 fn last_of<T: DeserializeOwned>(parts: &mut Parts<File>, places: &[Place]) -> Option<T> {
     places.iter().rev().find_map(|p| serde_json::from_slice(&parts.read(p).ok()??).ok())
 }
@@ -1306,9 +1324,11 @@ pub(crate) mod tests {
         let whole = std::fs::read(&path).unwrap();
         let first = Found::read(&path, true).unwrap().states.all[0].place;
         std::fs::write(&path, &whole[..first.at as usize]).unwrap();
-        assert!(!is_broken(&path) && load(&path).is_err() && is_broken(&path));
+        assert!(!is_broken(&path) && load(&path).is_err() && is_broken(&path) && is_bare(&path));
         std::fs::write(&path, &whole).unwrap();
         assert!(load(&path).is_ok() && !is_broken(&path));
+        // (only what has never had a state is thrown away)
+        assert!(!is_bare(&path) && !is_bare(&folder.0) && !is_bare(&folder.0.join("gone.wuselmatch")));
     }
 
     /// The host has sent the match anew: the same file goes on from there, and is watched from there.
