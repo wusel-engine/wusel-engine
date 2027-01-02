@@ -608,6 +608,9 @@ pub struct Tweaks {
     /// Ferries can be told where to let people out ([`Command::UnloadAt`]). In the original they only do
     /// it where they are.
     pub unload_there: bool,
+    /// Who plays the Dark Tribe has the rules of `dark/full.rs`, and not those with towers and a slave camp of
+    /// the matches before (`dark/play.rs`). Settled when the match begins: `DarkPlayer::full`.
+    pub dark_full: bool,
     /// What the players have agreed on (`agreed.rs`).
     pub agreed: crate::agreed::Agreed,
 }
@@ -698,15 +701,15 @@ impl Game {
         ai_slots: bool,
         starts: &[Option<Pos>],
     ) -> wusel_formats::Result<Self> {
-        let (tribes, united) = (setup.tribes.clone(), setup.united);
+        let (tribes, united, dark_full) = (setup.tribes.clone(), setup.united, setup.dark_full);
         // who has chosen the Dark Tribe (a map that prescribes it means that of the campaigns)
         let played: Vec<crate::dark::DarkPlayer> = map
             .players()?
             .iter()
             .enumerate()
-            .map(|(i, p)| crate::dark::DarkPlayer {
-                playable: p.tribe > 4 && tribes.get(i) == Some(&crate::military::DARK_TRIBE),
-                ..Default::default()
+            .map(|(i, p)| {
+                let playable = p.tribe > 4 && tribes.get(i) == Some(&crate::military::DARK_TRIBE);
+                crate::dark::DarkPlayer { playable, full: playable && dark_full, ..Default::default() }
             })
             .collect();
         let world = World::from_map(map)?;
@@ -787,7 +790,7 @@ impl Game {
             veh: Default::default(),
             dark: Default::default(),
             explore: None,
-            tweaks: Tweaks { united_scripts: united, ..Tweaks::default() },
+            tweaks: Tweaks { united_scripts: united, dark_full, ..Tweaks::default() },
             forbidden: Vec::new(),
             revealed: Vec::new(),
             guest_eyes: Vec::new(),

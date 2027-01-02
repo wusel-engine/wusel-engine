@@ -111,6 +111,9 @@ pub struct GameSetup {
     /// `Tweaks::united_scripts`: the script is read before the match gets its options.
     #[serde(default)]
     pub united: bool,
+    /// `Tweaks::dark_full`: the start is made before the match gets its options.
+    #[serde(default)]
+    pub dark_full: bool,
     /// Not kept: a script that asks for it has it in its own state from the beginning on.
     #[serde(skip)]
     pub began: Began,
@@ -228,6 +231,7 @@ impl GameSetup {
             script,
             names: map.players().map(|p| p.into_iter().map(|p| p.name).collect()).unwrap_or_default(),
             united: false,
+            dark_full: false,
             began: Began::default(),
         }
     }

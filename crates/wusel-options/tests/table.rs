@@ -120,6 +120,7 @@ fn shared_or_personal() {
         "level_first",
         "seats_count",
         "unload_there",
+        "dark_full",
         "first_fog",
         "more_tribes",
         "handicap",

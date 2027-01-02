@@ -1033,6 +1033,7 @@ pub fn launch_game(
     let mut tweaks = options::tweaks();
     tweaks.quarter_strength &= !is_mission && !setup.tutorial;
     setup.united = tweaks.united_scripts;
+    setup.dark_full = tweaks.dark_full;
     setup.began.language = tr::language();
     setup.began.clock = dates::on_the_wall();
     let mut game = wusel_game::game::Game::from_map_with(&map, rules, setup)?;

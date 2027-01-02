@@ -2066,6 +2066,7 @@ impl Setup {
         }
         let tweaks = options::s4(&self.options);
         setup.united = tweaks.united_scripts;
+        setup.dark_full = tweaks.dark_full;
         if setup.united && setup.script_name.ends_with(".map") && !self.map.name.is_empty() {
             // (such a script can ask for it, and the file may be called something else elsewhere)
             setup.script_name = format!("{}.map", self.map.name);

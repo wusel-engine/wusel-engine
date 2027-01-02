@@ -132,7 +132,7 @@ impl Game {
 
     /// The rules this game needs: with the tribe's buildings if it is played.
     pub(crate) fn dark_rules(&self, rules: Arc<Rules>) -> Arc<Rules> {
-        if self.any_dark_playable() { set::extend(rules) } else { rules }
+        if self.any_dark_playable() { set::extend(rules, self.dark.players.iter().any(|p| p.full)) } else { rules }
     }
 
     /// A building of the Dark Tribe of the campaigns: it falls when its land
@@ -338,9 +338,10 @@ impl Game {
     /// A building is paid and starts to rise. The ground gives way at once.
     pub(crate) fn place_dark_site(&mut self, player: u8, btype: u16, at: Pos) -> Option<Id> {
         let house = set::house(btype)?;
+        let price = self.dark_price(player, btype);
         let info = self.building_info(DARK_TRIBE, btype)?;
         let check = self.check_build(player, btype, at)?;
-        if self.player_mut(player)?.mana < house.mana {
+        if self.player_mut(player)?.mana < price {
             return None;
         }
         self.dark_swallow(&info, at);
@@ -357,7 +358,7 @@ impl Game {
         if let Some(t) = self.tiling.as_mut() {
             t.update(&self.world, &cells);
         }
-        self.player_mut(player)?.mana -= house.mana;
+        self.player_mut(player)?.mana -= price;
         self.sched.register(id, 16);
         self.happens_to(id, |player, building, at| crate::happened::Happened::Placed { player, building, at });
         Some(id)
@@ -378,7 +379,7 @@ impl Game {
 
     /// Half the price comes back when somebody pulls down his own building.
     pub(crate) fn dark_refund(&mut self, owner: u8, btype: u16) {
-        let back = set::house(btype).map_or(0, |h| h.mana / 2);
+        let back = self.dark_price(owner, btype) / 2;
         if let Some(p) = self.player_mut(owner) {
             p.mana += back;
         }
@@ -424,7 +425,7 @@ impl Game {
     /// Without a farm there is no mana and without mana no farm: the towers
     /// draw as much as the first one costs.
     fn dark_poor(&mut self, player: u8) {
-        let price = set::house(set::FARM).map_or(0, |h| h.mana);
+        let price = self.dark_price(player, set::FARM);
         if self.players[usize::from(player) - 1].mana >= price
             || self.entities.of(player).any(|e| {
                 e.alive && e.owner == player && matches!(&e.kind, Kind::Building(b) if b.btype == set::FARM)

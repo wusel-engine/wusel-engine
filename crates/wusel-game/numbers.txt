@@ -159,12 +159,16 @@ bowman1.cost.mana 3
 bowman1.cost.weapons -
 bowman1.damage 0 1 2 3 4 5 6 7 8
 bowman1.health 0 1 2 3 4 5 6 7 8
+bowman1.level2.mana 3
+bowman1.level3.mana 3
+bowman1.played.mana 3
+bowman1.played.time 3
 bowman1.range.max -
 bowman1.range.min -
 bowman1.sight -
-bowman1.start.high 0 1 2 4
-bowman1.start.low 0 1 2 4
-bowman1.start.normal 0 1 2 4
+bowman1.start.high 0 1 2 3 4
+bowman1.start.low 0 1 2 3 4
+bowman1.start.normal 0 1 2 3 4
 bowman1.step -
 bowman1.view -
 bowman2.armor 0 1 2 4 5 6 7 8
@@ -296,9 +300,17 @@ convertspell.increase.max 0 1 2 4 5 6 7 8
 convertspell.mana 0 1 2 4 5 6 7 8
 convertspell.radius 0 1 2 4 5 6 7 8
 darkgardener.cost.mana 3
+darkgardener.played.mana 3
+darkgardener.played.time 3
+darkgardener.start.high 3
+darkgardener.start.low 3
+darkgardener.start.normal 3
 darkgardener.step -
 darktemple.damage -
+darktemple.mana.high 3
+darktemple.mana.low 3
 darktemple.mana.min -
+darktemple.mana.normal 3
 defencespell.amount.max 0 1 2 4 5 6 7 8
 defencespell.amount.min 0 1 2 4 5 6 7 8
 defencespell.duration 0 1 4 6 7 8
@@ -461,6 +473,7 @@ forester.cost.stone 0 1 2 4 5 6 7 8
 forester.health 0 1 2 4 5 6 7 8
 forester.pause 0 1 2 4 5 6 7 8
 forester.radius 0 1 2 4 5 6 7 8
+fortress.played.mana 3
 freeze.duration -
 gardener.radius -
 gardener.step -
@@ -569,7 +582,9 @@ manacopter.cost.iron 3
 manacopter.cost.mana 3
 manacopter.health 3
 manacopter.load 3
+manacopter.played.mana 3
 manacopter.step 3
+manacopterhall.played.mana 3
 marketplace.armor 0 1 2 4 5 6 7 8
 marketplace.cost.boards 0 1 2 4 5 6 7 8
 marketplace.cost.gold 0 1 2 4 5 6 7 8
@@ -637,6 +652,8 @@ miner.start.low 0 1 2 4
 miner.start.normal 0 1 2 4
 mines.favourite -
 mines.other -
+mushroomfarm.mana.minute 3
+mushroomfarm.played.mana 3
 mushroomfarm.radius 3
 mushroomfarmer.cost.mana 3
 mushroomfarmer.step -
@@ -742,7 +759,12 @@ shaman.cost.mana 3
 shaman.enslave.mana 3
 shaman.health 3
 shaman.mana 3
+shaman.played.mana 3
+shaman.played.time 3
 shaman.rot.mana 3
+shaman.start.high 3
+shaman.start.low 3
+shaman.start.normal 3
 shaman.step -
 shaman.teleport.mana 3
 shaman.view -
@@ -763,6 +785,11 @@ slaughterhouse.cost.stone 0 1 2 4 5 6 7 8
 slaughterhouse.health 0 1 2 4 5 6 7 8
 slaughterhouse.output -
 slaughterhouse.pause 0 1 2 4 5 6 7 8
+slave.played.mana 3
+slave.played.time 3
+slave.start.high 3
+slave.start.low 3
+slave.start.normal 3
 slave.step -
 slinger1.armor 5
 slinger1.attack.time -
@@ -946,10 +973,14 @@ swordsman1.cost.mana 3
 swordsman1.cost.weapons -
 swordsman1.damage 0 1 2 3 4 5 6 7 8
 swordsman1.health 0 1 2 3 4 5 6 7 8
+swordsman1.level2.mana 3
+swordsman1.level3.mana 3
+swordsman1.played.mana 3
+swordsman1.played.time 3
 swordsman1.sight -
-swordsman1.start.high 0 1 2 4
-swordsman1.start.low 0 1 2 4
-swordsman1.start.normal 0 1 2 4
+swordsman1.start.high 0 1 2 3 4
+swordsman1.start.low 0 1 2 3 4
+swordsman1.start.normal 0 1 2 3 4
 swordsman1.step -
 swordsman1.view -
 swordsman2.armor 0 1 2 4 5 6 7 8

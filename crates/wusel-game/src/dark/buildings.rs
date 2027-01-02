@@ -601,6 +601,9 @@ impl Game {
 
     /// Stock a hall needs for a manakopter: (boards, iron bars, mana).
     pub fn kopter_requirements(&self, owner: u8) -> (u8, u8, u32) {
+        if self.dark_full(owner) {
+            return (0, 0, self.numbers().dark.kopter.max(0) as u32);
+        }
         if self.dark_playable(owner) {
             return (0, 0, super::play::KOPTER_MANA);
         }

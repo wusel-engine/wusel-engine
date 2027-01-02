@@ -10,13 +10,17 @@
 //!   `gardener_heals` → `turn_green`).
 //! * `shaman.rs`: shamans (enslave, rot, teleport).
 //! * `kopter.rs`: the manakopter (flying transport).
-//! * `play.rs`, `set.rs`: the tribe as people and computers play it, and its
-//!   buildings. Everything else is the Dark Tribe of the campaigns.
+//! * `full.rs`: the tribe as people and computers play it, with the temple it
+//!   must not lose. `set.rs`: its buildings.
+//! * `play.rs`: what `full.rs` goes by, too, and the rules from before it, with
+//!   towers and a slave camp, for the matches that began with them. Everything
+//!   else is the Dark Tribe of the campaigns.
 //!
 //! All state lives in [`DarkState`] (`Game::dark`).
 
 mod ai;
 mod buildings;
+pub mod full;
 mod kopter;
 pub(crate) mod land;
 pub mod play;
@@ -122,6 +126,10 @@ pub struct DarkPlayer {
     pub playable: bool,
     /// Own dark land in cells, counted every ten seconds.
     pub land: u32,
+    /// Plays with the rules of `full.rs` instead (then `playable`, too).
+    pub full: bool,
+    /// What its swordsmen and its bowmen have learned: 0 for level 1, up to 2.
+    pub levels: [u8; 2],
 }
 
 /// State of a gardener / Dark Tribe worker / slave (`Activity::Dark`).
