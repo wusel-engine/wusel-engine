@@ -394,8 +394,17 @@ impl<'a> Blocks<'a> {
         let chosen = parts.take_if(|p| ["level", "difficulty", "preset"].contains(&p.slot) && matches!(p.body, Body::Pick(_)));
         let chosen: Vec<Node> = chosen.iter().filter_map(|p| if let Body::Pick(k) = &p.body { Some(self.choice(k)) } else { None }).collect();
         let act = parts.take("act").or_else(|| parts.take("main"));
-        let acts = if let Some(Body::Items(l)) = act.map(|p| &p.body) { self.acts_high(l) } else { 0.0 };
-        let acts = acts + chosen.len().div_ceil(2) as f32 * (self.high + 40.0);
+        let mut buttons = if let Some(Body::Items(l)) = act.map(|p| &p.body) { Some(l.clone()) } else { None };
+        // (so many that they leave no room for the words: the small ones move with them)
+        let mut moved = None;
+        if let Some(l) = buttons.as_mut().filter(|l| self.acts_high(l) > h * 0.6) {
+            let (stay, small): (Vec<Item>, Vec<Item>) = l.items.iter().cloned().partition(|i| i.rank == Rank::Main || i.name.ends_with('…'));
+            if !stay.is_empty() && !small.is_empty() {
+                moved = Some(Items { items: small.into(), ..l.clone() });
+                l.items = stay.into();
+            }
+        }
+        let acts = buttons.as_ref().map_or(0.0, |l| self.acts_high(l)) + chosen.len().div_ceil(2) as f32 * (self.high + 40.0);
         let mut kids = Vec::new();
         let mut words = vec![space()];
         if let Some(Body::Story { title, text, pic }) = parts.take("story").map(|p| &p.body) {
@@ -404,9 +413,10 @@ impl<'a> Blocks<'a> {
             }
             // (with little room all of it moves, but for the buttons: two lines of a name, and a few of what is said)
             let least = if pictured { self.land_size().1 } else { 0.0 } + 100.0 + 2.0 * self.room.finger.max(64.0) + acts;
-            if least > h {
+            if least > h || moved.is_some() {
                 kids.extend((!title.is_empty()).then(|| head(title).lines(2)));
                 kids.extend((!text.is_empty()).then(|| rich(text)));
+                kids.extend(moved.take().map(|l| self.acts(&l)));
                 let own = self.page.id.at(6).at(id(title).0 as usize);
                 words = vec![scroll(own, column(std::mem::take(&mut kids)).gap(12.0))];
             } else {
@@ -417,7 +427,9 @@ impl<'a> Blocks<'a> {
         if !chosen.is_empty() {
             kids.push(if chosen.len() > 1 { grid(180.0, 2, chosen).gap(10.0).wide() } else { column(chosen).wide() });
         }
-        kids.extend(act.map(|p| if let Body::Items(l) = &p.body { self.acts(l) } else { skin::part(&p.body, self.room) }));
+        // (there are no words that they could move with)
+        kids.extend(moved.map(|l| self.acts(&l)));
+        kids.extend(act.map(|p| buttons.as_ref().map_or_else(|| skin::part(&p.body, self.room), |l| self.acts(l))));
         column(kids).gap(12.0).width(Len::Units(self.side)).tall()
     }
 

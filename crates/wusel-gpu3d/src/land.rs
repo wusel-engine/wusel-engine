@@ -78,6 +78,10 @@ struct Told {
     more: [f32; 4],
 }
 
+/// How large that is, for the test of the shaders.
+#[cfg(test)]
+pub(crate) const TOLD: usize = size_of::<Told>();
+
 /// A tile that is drawn, as the shader wants it.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -118,6 +122,8 @@ pub struct Terrain {
     /// The water around the map
     sea: Option<(wgpu::Buffer, wgpu::Buffer)>,
     grass: Grass,
+    /// See [`Look::large`]
+    large: f32,
     /// How often the ground of the last picture had to become less sharp, so that there are enough pages
     sharp: i32,
     // What the next picture shows
@@ -148,6 +154,21 @@ const NETS: usize = tiles::CELLS as usize + 1;
 const TILES: usize = 4096;
 /// A dot of a page is at most so many times as large as a pixel.
 const SHARP: f32 = 1.25;
+/// So far from an eye in the world the water itself goes up and down with its waves, and no corners of its net are further
+/// apart there; both for land as in the fourth game. Further away they are only painted.
+const SWELL: (f32, f32) = (90.0, 1.5);
+
+/// The net of a tile of water, 2 to the power of this cells each way, that is fine enough for its waves. `wide`: units
+/// across the tile, for land as in the fourth game.
+fn rolls(wide: f32) -> i8 {
+    ((wide / SWELL.1).log2().ceil() as i8).clamp(0, tiles::CELLS)
+}
+
+/// Fields from corner to corner in the coarsest of those nets. `field`: units across one, for land as in the fourth game.
+fn lattice(field: f32) -> f32 {
+    (-(field / SWELL.1).log2().ceil()).exp2()
+}
+
 /// So many times what is far away gets less sharp before all of it does.
 const FAR_LESS: i32 = 4;
 
@@ -274,7 +295,7 @@ impl Renderer {
                 land.shape.round.unwrap_or(0) as f32,
                 roads.per as f32,
             ],
-            more: [look.lively, look.bald, 0.0, 0.0],
+            more: [look.lively, look.bald, lattice(land.shape.field / look.large), 0.0],
         };
         let told = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("3d land"),
@@ -322,6 +343,7 @@ impl Renderer {
             net: (index_buffer(gpu, bytemuck::cast_slice(&corners)), kinds),
             sea,
             grass: Grass::new(gpu, &land, if self.care.grass { look.grass } else { 0.0 }, look.reach, look.tufts),
+            large: look.large,
             sharp: 0,
             told: gpu.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("3d land"),
@@ -628,7 +650,11 @@ impl Terrain {
         let ground = seen.iter().filter(|s| s.dry).zip(&shown);
         self.ground = runs(&mut told, ground.map(|(s, shown)| tiled(&s.tile, s.cells, (s.off, false), Some(shown))));
         let water = seen.iter().filter(|s| s.wet);
-        self.water = runs(&mut told, water.map(|s| tiled(&s.tile, s.waves, (s.level.unwrap_or(0.0), s.level.is_some()), None)));
+        let rolling = renderer.care.waves && view.eye[3] > 0.0;
+        let waves = |s: &Seen| {
+            if rolling && s.away < SWELL.0 * self.large { s.waves.max(rolls(s.tile.wide() * self.shape.field / self.large)) } else { s.waves }
+        };
+        self.water = runs(&mut told, water.map(|s| tiled(&s.tile, waves(s), (s.level.unwrap_or(0.0), s.level.is_some()), None)));
         self.shading = suns.all.map(|sun| {
             let tiles = if sun.new { tiles.shading(&sun.matrix, &rounds, sun.pixel) } else { Vec::new() };
             runs(&mut told, tiles.iter().map(|(tile, cells, off)| tiled(tile, *cells, (*off, false), None)))
@@ -696,6 +722,24 @@ mod tests {
     #[test]
     fn short_numbers() {
         assert_eq!([0.0, 1.0, -0.5, 0.333, 1e-6].map(short), [0, 0x3c00, 0xb800, 0x3554, 0]);
+    }
+
+    #[test]
+    fn nets_are_fine_enough_for_waves() {
+        for wide in [0.8f32, 1.5, 6.0, 12.0, 47.0] {
+            let corners = wide / f32::from(rolls(wide)).exp2();
+            assert!(corners <= SWELL.1, "{wide}: {corners}");
+        }
+        assert_eq!((rolls(0.5), rolls(1000.0)), (0, tiles::CELLS));
+        // All have the same corners, whatever the size of the tile, if it isn't smaller than that
+        for field in [0.8f32, 1.5, 2.0, 4.3] {
+            for size in 2..5i8 {
+                let wide = f32::from(size).exp2();
+                assert_eq!(wide / f32::from(rolls(wide * field)).exp2(), lattice(field), "{field} {size}");
+            }
+        }
+        // (the shader has the same idea of how far that is needed)
+        assert!(include_str!("land.wgsl").contains(&format!("const SWELL: f32 = {:.1};", SWELL.0)));
     }
 
     #[test]

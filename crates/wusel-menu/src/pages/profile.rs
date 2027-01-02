@@ -109,7 +109,7 @@ impl Menu {
 
         // (what stands over the two lists, and in them while there is nothing)
         let over = |name: &str, key: &str, none: &str| Item { help: self.t(none).into(), ..Item::new(self.id(name), &self.t(key)) };
-        p.aside = vec![over("profile-last", "profile-last", "replays-none-text"), over("friends", "friends", if service { "friends-none-text" } else { "friends-offline" })];
+        p.aside = vec![over("profile-last", "profile-last", "saves-none-text"), over("friends", "friends", if service { "friends-none-text" } else { "friends-offline" })];
 
         let mut more = Vec::new();
         if service && beside && !self.at.online.friend.trim().is_empty() {
@@ -127,7 +127,7 @@ impl Menu {
             more.extend(self.online_button());
         }
         more.push(self.small("account", "account", None));
-        for (name, on) in [("replays", !w.replays.is_empty()), ("honours", !w.honours.is_empty()), ("people", w.can.people > 1)] {
+        for (name, on) in [("replays", !self.films().is_empty()), ("honours", !w.honours.is_empty()), ("people", w.can.people > 1)] {
             if on {
                 more.push(self.small(name, name, None));
             }
@@ -147,8 +147,7 @@ impl Menu {
             _ if self.at.online.face == 1 && faces.contains(&1) => self.on_online(ui, e, name),
             _ if self.at.online.face == 2 && !faces.is_empty() => self.on_account(ui, e, name),
             (What::Press, _) if name.starts_with("last:") => {
-                self.at.replays.chosen = format!("replay:{}", &name[5..]);
-                self.open(ui, "replays");
+                self.to_film(ui, &name[5..]);
             }
             (What::Press, _) if name.starts_with("shown:") => {
                 self.at.honours.chosen = format!("honour:{}", &name[6..]);

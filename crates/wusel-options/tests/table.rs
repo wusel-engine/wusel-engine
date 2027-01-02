@@ -245,6 +245,7 @@ fn shared_or_personal() {
         "look_switch",
         "view_3d",
         "view_3d_detail",
+        "view_3d_days",
         "national_catapults",
         "smooth_pixels",
         "soft_pictures",
@@ -395,9 +396,11 @@ fn the_wheel_zooms_from_the_middle() {
 
 /// Original and the preset beside it differ in how a game plays, never in its graphics: those are the best there are in
 /// both. (IV: one line for all of its graphics is made in another place.)
+/// (And night never falls in an original.)
 #[test]
 fn graphics_are_the_same_in_every_preset() {
-    for o in OPTIONS.iter().filter(|o| o.in_presets() && o.cat == Category::Display && o.games.iter().any(|g| *g != Game::S4)) {
+    assert_eq!(find("view_3d_days").unwrap().presets, [0, 0, 1]);
+    for o in OPTIONS.iter().filter(|o| o.key != "view_3d_days" && o.in_presets() && o.cat == Category::Display && o.games.iter().any(|g| *g != Game::S4)) {
         assert_eq!(o.presets[VANILLA_PLUS], o.presets[RECOMMENDED], "{}", o.key);
     }
     assert_eq!(find("sharpen").unwrap().games, [Game::S4], "no other game is ever sharpened");

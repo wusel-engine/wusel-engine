@@ -165,6 +165,19 @@ impl Builder {
     }
 }
 
+/// Somebody may see with other eyes from now on than `before`: with a cheat they know the whole map, for example. What
+/// they see it in is the same, so nobody waits for all of it once more, and it is on the card only once.
+pub(crate) fn hand_on(shared: &mut Shared, before: &[usize], places: &[Place]) {
+    for (&from, to) in before.iter().zip(places.iter().map(|place| place.viewer)) {
+        let left = places.iter().all(|place| place.viewer != from);
+        if left && shared.viewers[to].solid.is_none() {
+            shared.viewers[to].solid = shared.viewers[from].solid.take();
+            // (it is told everything: of what was to be seen before some may be unknown now)
+            shared.viewers[to].eyes.forget();
+        }
+    }
+}
+
 /// The whole map, each node once.
 pub(crate) fn all(land: &Land) -> Window {
     Window { x: 0, y: 0, columns: land.width.into(), rows: land.height.into() }

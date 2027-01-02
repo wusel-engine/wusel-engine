@@ -239,7 +239,8 @@ pub trait Platform: Send + Sync {
     fn host_visibility(&self) -> crate::online::HostVis {
         crate::online::HostVis::default()
     }
-    /// Where replays are kept (and how a game streams to spectators).
+    /// Where the recordings of earlier releases are, and how a match gets to its spectators. (What is
+    /// played now is in the engine's own files: `replay::matches`.)
     fn replays(&self) -> Option<Arc<dyn crate::replay::Store>> {
         None
     }

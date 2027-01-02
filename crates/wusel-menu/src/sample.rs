@@ -778,6 +778,7 @@ pub fn full() -> World {
         rules: (n % 5 > 0).then(|| RulesName { id: ["recommended", "vanilla"][n % 2].into(), name: String::new(), changed: n % 5 == 3 }),
         players: (n % 5) as u8,
         unsaved: n == 6,
+        whole: false,
         written: 1_760_000_000 - 7200 * n as u64,
     };
     let replay = |n: usize| Replay {

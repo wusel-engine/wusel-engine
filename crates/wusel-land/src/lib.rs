@@ -156,6 +156,8 @@ pub struct Way {
     pub to: [f32; 2],
     /// Across
     pub wide: f32,
+    /// Has it stones, or is it bare earth?
+    pub paved: bool,
 }
 
 /// Yards and ways by squares of the world, so that nobody has to look at all of them.
@@ -188,7 +190,7 @@ impl Yard {
     }
 
     fn way(&self) -> Way {
-        Way { from: self.at, to: self.way, wide: self.across }
+        Way { from: self.at, to: self.way, wide: self.across, paved: false }
     }
 }
 
@@ -601,7 +603,7 @@ impl Land {
         for [x, z] in self.copies() {
             for way in ways {
                 let moved = |p: [f32; 2]| [p[0] + x, p[1] + z];
-                self.squares.way(Way { from: moved(way.from), to: moved(way.to), wide: way.wide });
+                self.squares.way(Way { from: moved(way.from), to: moved(way.to), ..*way });
             }
         }
         ways.iter().for_each(|way| self.worn_by([way.from, way.to], way.wide));
@@ -612,7 +614,7 @@ impl Land {
         for [x, z] in self.copies() {
             for way in ways {
                 let moved = |p: [f32; 2]| [p[0] + x, p[1] + z];
-                let old = Way { from: moved(way.from), to: moved(way.to), wide: way.wide };
+                let old = Way { from: moved(way.from), to: moved(way.to), ..*way };
                 self.squares.remove(1, [old.from, old.to], old.reach(), |all, n| all.ways[n] == old);
             }
         }
@@ -625,8 +627,8 @@ impl Land {
     }
 
     /// The same as a picture with `per` dots for a field, row by row: roads are narrower than the
-    /// ground has corners.
-    pub fn roads(&self, per: i32) -> Vec<u8> {
+    /// ground has corners. The second number of a dot: how much of that is paved.
+    pub fn roads(&self, per: i32) -> Vec<[u8; 2]> {
         let shape = self.shape.finer(per);
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get()) as i32;
         let rows = (shape.rows + cores - 1) / cores;
@@ -639,10 +641,10 @@ impl Land {
     }
 
     /// Only these dots of it.
-    pub fn roads_on(&self, per: i32, area: Area) -> Vec<u8> {
+    pub fn roads_on(&self, per: i32, area: Area) -> Vec<[u8; 2]> {
         let shape = self.shape.finer(per);
         let [wide, high] = area.size();
-        let mut dots = vec![0u8; (wide * high) as usize];
+        let mut dots = vec![[0u8; 2]; (wide * high) as usize];
         // What is near, each once
         let ([west, _], [east, _]) = (shape.place((area.from[0], area.to[1])), shape.place((area.to[0], area.from[1])));
         let [north, south] = [area.from[1], area.to[1]].map(|row| shape.place((0, row))[1]);
@@ -655,7 +657,7 @@ impl Land {
             all.dedup();
         });
         // Puts something on it that lies between two places and reaches so far around them
-        let mut put = |[a, b]: [[f32; 2]; 2], reach: f32, trodden: &dyn Fn([f32; 2]) -> f32| {
+        let mut put = |[a, b]: [[f32; 2]; 2], reach: f32, paved: bool, trodden: &dyn Fn([f32; 2]) -> f32| {
             let [x, z] = [0, 1].map(|k| [a[k].min(b[k]) - reach, a[k].max(b[k]) + reach]);
             let [from, to] = z.map(|z| shape.grid(0.0, z)[1]);
             for row in (from.ceil() as i32).max(area.from[1])..=(to.floor() as i32).min(area.to[1]) {
@@ -663,16 +665,16 @@ impl Land {
                 for column in (from.ceil() as i32).max(area.from[0])..=(to.floor() as i32).min(area.to[0]) {
                     let on = (trodden(shape.place((column, row))) * 255.0).round() as u8;
                     let dot = &mut dots[((row - area.from[1]) * wide + column - area.from[0]) as usize];
-                    *dot = on.max(*dot);
+                    *dot = [on.max(dot[0]), if paved { on.max(dot[1]) } else { dot[1] }];
                 }
             }
         };
         for (yard, _) in near[0].iter().map(|n| &self.squares.yards[*n as usize]) {
-            put([yard.at; 2], 1.3 * yard.wide, &|at| yard.trodden(at));
-            put([yard.at, yard.way], yard.across, &|at| yard.way().trodden(at));
+            put([yard.at; 2], 1.3 * yard.wide, false, &|at| yard.trodden(at));
+            put([yard.at, yard.way], yard.across, false, &|at| yard.way().trodden(at));
         }
         for way in near[1].iter().map(|n| &self.squares.ways[*n as usize]) {
-            put([way.from, way.to], way.wide, &|at| way.trodden(at));
+            put([way.from, way.to], way.wide, way.paved, &|at| way.trodden(at));
         }
         dots
     }
@@ -1105,7 +1107,7 @@ mod tests {
             let mut roads = land.roads(6);
             let places = [(1, 1), (0, 7), (5, 3)].map(|n| shape.place(n));
             let yard = |i: usize| Yard { at: places[i], wide: 5.0, level: 5.0, way: [places[i][0], places[i][1] + 9.0], across: 0.8 };
-            let way = Way { from: places[0], to: places[2], wide: 1.0 };
+            let way = Way { from: places[0], to: places[2], wide: 1.0, paved: true };
             land.build(&[yard(1), yard(0)]);
             land.tread(&[way]);
             land.raze(&[yard(1)]);
@@ -1165,12 +1167,13 @@ mod tests {
                 assert!(close(&net.faces[i], &new.faces[i]), "{round:?} {at:?}: {:?} {:?}", net.faces[i], new.faces[i]);
                 assert!(net.mixes[i].iter().zip(new.mixes[i]).all(|(a, b)| a.abs_diff(b) < 2), "{round:?} {at:?}");
             }
-            assert!(roads.iter().zip(other.roads(6)).all(|(a, b)| a.abs_diff(b) < 2));
+            assert!(roads.iter().zip(other.roads(6)).all(|(a, b)| a[0].abs_diff(b[0]) < 2 && a[1].abs_diff(b[1]) < 2));
+            assert!(roads.iter().any(|dot| dot[1] > 200) && roads.iter().all(|dot| dot[1] <= dot[0]));
             // The picture says the same as the land
             let dots = (0..fine.rows).flat_map(|r| (0..fine.columns).map(move |c| (c, r)));
             for (dot, on) in dots.zip(other.roads(6)) {
                 let [x, z] = fine.place(dot);
-                assert_eq!((other.worn(x, z) * 255.0).round() as u8, on, "{round:?} {dot:?}");
+                assert_eq!((other.worn(x, z) * 255.0).round() as u8, on[0], "{round:?} {dot:?}");
             }
         }
     }
@@ -1180,7 +1183,7 @@ mod tests {
         let mut land = land(Some(4), |_, _| Ground::Meadow);
         let [a, b] = [(3, 3), (4, 3)].map(|n| land.shape.place(n));
         let high = land.height(a[0] + 3.0, a[1]);
-        land.tread(&[Way { from: a, to: b, wide: 1.0 }]);
+        land.tread(&[Way { from: a, to: b, wide: 1.0, paved: false }]);
         assert_eq!(land.height(a[0] + 3.0, a[1]), high);
         assert!(land.worn(a[0] + 3.0, a[1] + 0.2) > 0.99 && land.worn(a[0] + 3.0, a[1] + 0.8) < 0.01);
         let [right, _] = land.shape.again().unwrap();

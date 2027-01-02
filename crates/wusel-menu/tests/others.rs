@@ -346,3 +346,19 @@ fn no_connection() {
     d.click("look-again");
     assert_eq!(d.asked(|o| *o == Out::Look(true)), before + 1);
 }
+
+/// "Load" is the same page in our menus of all games: the maps and what was saved of them in one list, and recordings beside it.
+#[test]
+fn loading_in_our_menus() {
+    for game in [GameId::S3, GameId::S4] {
+        let mut d = ours(game);
+        d.show("saves");
+        d.wait(0.3);
+        let page = d.menu.shown();
+        assert!(page.part("tabs").is_none() && page.part("folders").is_none(), "{game:?}");
+        assert!(page.part("list").is_some() && page.item("replays".into()).is_some(), "{game:?}");
+        d.say("replays", What::Press);
+        assert_eq!(d.menu.page(), "replays");
+        assert!(d.menu.shown().part("tabs").is_none(), "{game:?}");
+    }
+}

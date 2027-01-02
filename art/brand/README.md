@@ -10,7 +10,7 @@ the original games.
 | `compose.py` | gradient and dark rim of the letters, evening sky, shadow and glow; a sheet that shows a banner and an icon as small as they are used |
 | `finish.py` | the finished pictures: the README's banner, the picture for links to the project, Warpzone's and Steam's pictures, the picture for handhelds |
 | `icons.py` | the icon in all sizes and places |
-| `files.py` | the symbols of savegames, replays and maps, drawn for each size |
+| `files.py` | the symbols of savegames, replays, maps and matches, drawn for each size |
 | `signs.py` | the README's download buttons, on the red board `board-red.webp` |
 | `games.py` | our own signs for the five games, for the page where one chooses a game: a number of stone, bronze, marble or iron and a wooden W, each with something beside it; made after no picture and no letters of a game |
 | `games_pack.py` | cuts them alike and puts them into `crates/wusel-menu/signs` |

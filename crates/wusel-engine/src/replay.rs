@@ -39,11 +39,14 @@ use crate::moments::Moments;
 use wusel_net::show::{Ask, Clock, Film, ROW, Screen, Shelf, USUAL, Who, times};
 
 pub mod behind;
+pub(crate) mod file;
+pub mod matches;
+pub(crate) mod onward;
+pub mod space;
 
 use behind::{Behind, Pack, Tick};
+use matches::Whole;
 
-/// Replays kept on this machine; older ones are deleted when a game starts.
-pub const KEEP: usize = 40;
 /// Ticks per second of Settlers IV.
 pub const TICK_RATE: u32 = BEAT.per_second();
 /// Keyframes every two minutes of game time (whole game states: megabytes
@@ -174,6 +177,19 @@ impl Header {
         names
     }
 
+    /// Those people for the lists. `debug`: who had the debug view.
+    pub(crate) fn people(&self, debug: &[u8]) -> Vec<String> {
+        let known = |p: u8, name: &str| if debug.contains(&p) { wusel_match::cheats::marked(name) } else { name.to_owned() };
+        self.seats.iter().filter_map(|s| Some(known(s.0, s.1.as_ref()?))).collect()
+    }
+
+    /// See [`Entry::parent`].
+    fn came_from(&self) -> Option<(i64, u64)> {
+        let p = self.parent.as_ref()?;
+        let began = matches::began(&p.id).or_else(|| Some(parse_name(Path::new(&format!("{}.{EXTENSION}", p.id)))?.0));
+        Some((began.unwrap_or(0), seconds(p.tick, &self.rules)))
+    }
+
     /// Of `game` as it is now, for a recording that begins with it.
     pub fn of(game: &Match, multiplayer: bool, texture_set: u32, map: &str, seats: &[SeatInfo]) -> Header {
         Header {
@@ -227,7 +243,12 @@ pub fn is_kept(replay: &Path) -> bool {
     keeper(replay).is_file()
 }
 
+/// A favourite, or no longer one. Those among the matches have only so much room ([`space`]).
 pub fn keep(replay: &Path, on: bool) -> Result<()> {
+    if matches::is_one(replay) { space::favourite(replay, on) } else { mark(replay, on) }
+}
+
+fn mark(replay: &Path, on: bool) -> Result<()> {
     let file = keeper(replay);
     match on {
         true => std::fs::write(&file, "")?,
@@ -238,13 +259,19 @@ pub fn keep(replay: &Path, on: bool) -> Result<()> {
 }
 
 pub fn delete(replay: &Path) -> Result<()> {
+    if matches::is_one(replay) {
+        return matches::delete(replay);
+    }
     std::fs::remove_file(replay).with_context(|| replay.display().to_string())?;
-    keep(replay, false)
+    mark(replay, false)
 }
 
 /// Replays are named after the map; the beginning of the file's name (when,
 /// which kind) stays.
 pub fn rename(replay: &Path, name: &str) -> Result<()> {
+    if matches::is_one(replay) {
+        return matches::rename(replay, name);
+    }
     let old = replay.file_stem().and_then(|s| s.to_str()).context("a replay without a name")?;
     let head = old.splitn(3, '-').take(2).collect::<Vec<_>>().join("-");
     let extension = replay.extension().and_then(|e| e.to_str()).unwrap_or(EXTENSION);
@@ -255,8 +282,8 @@ pub fn rename(replay: &Path, name: &str) -> Result<()> {
     anyhow::ensure!(!new.exists(), "{} is there already", new.display());
     let kept = is_kept(replay);
     std::fs::rename(replay, &new)?;
-    keep(replay, false)?;
-    keep(&new, kept)
+    mark(replay, false)?;
+    mark(&new, kept)
 }
 
 /// The same for a recording of which only these are known; `rules` may be empty.
@@ -268,8 +295,11 @@ pub fn is_ours(version: &str, rules: &str) -> bool {
 #[derive(Clone, Debug, Default)]
 pub struct Entry {
     pub path: PathBuf,
+    /// Empty: as its map.
+    pub name: String,
     pub map: String,
     pub multiplayer: bool,
+    /// Of a match with a file of its own: when it was played last.
     pub started: i64,
     /// Humans by name.
     pub players: Vec<String>,
@@ -283,6 +313,8 @@ pub struct Entry {
     pub parent: Option<(i64, u64)>,
     /// Somebody cheated in it.
     pub cheated: bool,
+    /// A favourite. (Of those of a platform [`is_kept`] says so.)
+    pub kept: bool,
 }
 
 /// Writes a recording.
@@ -295,6 +327,16 @@ pub trait Writer: Send {
     /// what is written after that tick is taken back. False: this one cannot do that.
     fn turn(&mut self, _tick: u32, _film: &Arc<Film>) -> Result<bool> {
         Ok(false)
+    }
+    /// All that belongs to the match now, after the tick before. Only the file of a match needs it.
+    fn whole(&mut self, _whole: Whole) -> Result<()> {
+        Ok(())
+    }
+    /// Waits until the last of them is written.
+    fn settle(&mut self) {}
+    /// It would have to wait for that now.
+    fn is_busy(&self) -> bool {
+        false
     }
     fn path(&self) -> &Path;
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
@@ -408,15 +450,19 @@ pub fn store() -> Arc<dyn Store> {
 
 /// Any recording, wherever it lies and whatever it is called.
 pub fn open(path: &Path) -> Result<Recording> {
+    if matches::is_one(path) {
+        return matches::open(path).with_context(|| format!("opening {}", path.display()));
+    }
     crate::platform::get().replay_reader(path).unwrap_or_else(store).open(path)
 }
 
+/// All there is on this machine, the newest first: the files of matches, with what was played of them before
+/// somebody went back, and the recordings of older versions.
 pub fn list() -> Vec<Entry> {
-    store().list()
-}
-
-pub fn any() -> bool {
-    store().any()
+    let mut all = store().list();
+    all.extend(matches::list().iter().map(matches::Listed::entry));
+    all.sort_by_key(|e| std::cmp::Reverse(e.started));
+    all
 }
 
 /// A recording that somebody here is to watch now, alone or with others. Also the number of its
@@ -432,23 +478,57 @@ pub(crate) fn read(path: &Path) -> Result<(Recording, Option<u64>)> {
     Ok((recording, Some(token)))
 }
 
-/// Records a running game.
+/// Writes a running match down.
 pub struct Recorder {
     writer: Option<Box<dyn Writer>>,
     pub path: PathBuf,
+    /// For the file of a match ([`matches`]). None: a recording without the rest.
+    own: Option<Own>,
     /// Others take part, and nobody is to see what it shows before the match is over.
     secret: Option<secret::Guard>,
     over: bool,
+    /// Whoever falls over from now on is not asked about this match.
+    well: bool,
+}
+
+/// What the file of a match needs besides.
+struct Own {
+    folder: PathBuf,
+    header: Header,
+    /// From this tick on it wants the whole match again.
+    due: u32,
+    /// Spectators get the match from here (`Platform::serve_spectators`), and nobody needs it afterwards.
+    stream: Option<Box<dyn Writer>>,
+    /// There is to be such a stream.
+    streams: bool,
 }
 
 impl Recorder {
-    /// Start recording `game` (at its current state). `multiplayer`: with people at other machines.
+    /// The file of a match as it is now and goes on from now on: the one it was loaded from, else a new one.
     /// `stream`: also for spectators (where the platform has them).
-    pub fn start(game: &Match, multiplayer: bool, texture_set: u32, map: &str, seats: &[SeatInfo], stream: bool) -> Result<Recorder> {
-        Self::start_with(&*store(), game, multiplayer, texture_set, map, seats, stream)
+    pub fn of_match(header: Header, whole: Whole, stream: bool) -> Result<Recorder> {
+        let parent = NEXT_PARENT.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let game = whole.kept.game.clone();
+        let from = matches::next(game.tick());
+        let mut rec = Self::in_folder(&matches::folder(), from, Header { parent, ..header }, whole)?;
+        rec.own.iter_mut().for_each(|o| o.streams = stream);
+        rec.give_stream(&game);
+        crate::report::crashed::records(Some(rec.path.clone()));
+        space::tidy();
+        Ok(rec)
     }
 
-    /// [`Recorder::start`] into `store`.
+    /// The same in this folder.
+    fn in_folder(folder: &Path, from: Option<PathBuf>, header: Header, whole: Whole) -> Result<Recorder> {
+        let due = next_state(&whole);
+        let writer = matches::begin(folder, from, header.clone(), whole)?;
+        let path = writer.path().to_path_buf();
+        log::info!("the match is written to {}", path.display());
+        let own = Own { folder: folder.into(), header, due, stream: None, streams: false };
+        Ok(Recorder { writer: Some(Box::new(writer)), path, own: Some(own), secret: None, over: false, well: false })
+    }
+
+    /// A recording alone, into `store`.
     pub fn start_with(store: &dyn Store, game: &Match, multiplayer: bool, texture_set: u32, map: &str, seats: &[SeatInfo], stream: bool) -> Result<Recorder> {
         let parent = NEXT_PARENT.lock().unwrap_or_else(|e| e.into_inner()).take();
         let header = Header { parent, ..Header::of(game, multiplayer, texture_set, map, seats) };
@@ -456,7 +536,7 @@ impl Recorder {
         let path = writer.path().to_path_buf();
         log::info!("recording the game to {}", path.display());
         crate::report::crashed::records(Some(path.clone()));
-        Ok(Recorder { writer: Some(writer), path, secret: None, over: false })
+        Ok(Recorder { writer: Some(writer), path, own: None, secret: None, over: false, well: false })
     }
 
     /// It is of a network match with this number.
@@ -465,25 +545,111 @@ impl Recorder {
         self
     }
 
+    fn give_stream(&mut self, game: &Match) {
+        let Some(own) = self.own.as_mut().filter(|o| o.streams && o.stream.is_none()) else { return };
+        let Some(store) = crate::platform::get().replays() else { return };
+        match store.create(own.header.clone(), game, true) {
+            Ok(w) => own.stream = Some(w),
+            Err(e) => log::warn!("nobody can watch: {e:#}"),
+        }
+    }
+
     /// One tick ran with `cmds`; `game` is the state after it.
     pub fn tick(&mut self, cmds: &[(u8, Order)], game: &Match) {
-        let Some(w) = self.writer.as_mut() else { return };
-        if let Err(e) = w.tick(cmds, game) {
-            log::warn!("replay {}: {e:#}; recording stops", self.path.display());
-            self.writer = None;
+        if let Some(own) = &mut self.own
+            && let Some(Err(e)) = own.stream.as_mut().map(|s| s.tick(cmds, game))
+        {
+            log::warn!("nobody can watch any more: {e:#}");
+            own.stream = None;
+        }
+        if let Some(Err(e)) = self.writer.as_mut().map(|w| w.tick(cmds, game)) {
+            self.stops(e);
         }
         if self.secret.is_some() && game.tick() % TICK_RATE == 0 {
             self.over |= secret::is_over(game);
         }
     }
 
+    /// The disk is full, or something like it.
+    fn stops(&mut self, e: anyhow::Error) {
+        log::warn!("{}: {e:#}; nothing of the match is written for now", self.path.display());
+        self.writer = None;
+        if self.own.is_some() {
+            crate::savegame::autosaved(&self.path, &Err(e));
+        }
+    }
+
+    /// The file that has the match up to now.
+    pub fn file(&self) -> Option<&Path> {
+        (self.own.is_some() && self.writer.is_some()).then_some(&*self.path)
+    }
+
+    /// Whether it is time for [`Recorder::whole`]. (A large match that runs fast is there before the last state is
+    /// packed: the next one comes a little later then, and no picture waits for it.)
+    pub fn wants(&self, tick: u32) -> bool {
+        self.own.as_ref().is_some_and(|o| tick >= o.due) && !self.writer.as_ref().is_some_and(|w| w.is_busy())
+    }
+
+    /// Everything there is of the match now, after all of its ticks: from here it can go on another time.
+    pub fn whole(&mut self, whole: Whole) {
+        let Some(own) = &mut self.own else { return };
+        own.due = next_state(&whole);
+        self.give_stream(&whole.kept.game);
+        let done = match self.writer.as_mut() {
+            Some(w) => w.whole(whole),
+            None => self.again(whole),
+        };
+        if let Err(e) = done {
+            self.stops(e);
+        }
+    }
+
+    /// The match is another one now, as its host has sent it anew: the file goes on from there.
+    pub fn replaced(&mut self, whole: Whole) {
+        let Some(own) = &mut self.own else { return };
+        own.due = next_state(&whole);
+        if let Some(Err(e)) = self.writer.take().map(|mut w| w.finish()) {
+            log::warn!("{}: {e:#}", self.path.display());
+        }
+        if let Err(e) = self.again(whole) {
+            self.stops(e);
+        }
+    }
+
+    /// It could not be written, and perhaps it can now.
+    fn again(&mut self, whole: Whole) -> Result<()> {
+        let Some(own) = &self.own else { return Ok(()) };
+        if matches::is_bare(&self.path) {
+            // (nothing has come as far as that)
+            _ = std::fs::remove_file(&self.path);
+        }
+        let writer = matches::begin(&own.folder, Some(self.path.clone()), own.header.clone(), whole)?;
+        self.path = writer.path().to_path_buf();
+        self.writer = Some(Box::new(writer));
+        Ok(())
+    }
+
+    /// Waits until the last whole state is written.
+    pub fn settle(&mut self) {
+        self.writer.iter_mut().for_each(|w| w.settle());
+    }
+
     /// The match has gone back to `tick` and from there on as in `film` ([`crate::rewind`]): the
     /// recording has what was played in the end. False: there has to be another one from now on.
     pub fn turn(&mut self, tick: u32, film: &Arc<Film>) -> bool {
+        if let Some(own) = &mut self.own {
+            own.due = 0;
+            // (spectators begin anew with the next state)
+            own.stream.take().into_iter().for_each(end_stream);
+        }
         let Some(w) = self.writer.as_mut() else { return true };
         match w.turn(tick, film) {
             Ok(true) => return true,
             Ok(false) => {}
+            Err(e) if self.own.is_some() => {
+                self.stops(e);
+                return true;
+            }
             Err(e) => log::warn!("replay {}: {e:#}; another one begins", self.path.display()),
         }
         self.finish();
@@ -494,25 +660,62 @@ impl Recorder {
 
     /// The store's writer (a platform serving spectators from it).
     pub fn writer_mut(&mut self) -> Option<&mut dyn std::any::Any> {
-        self.writer.as_mut().map(|w| w.as_any_mut())
+        let writer = match &mut self.own {
+            Some(own) => own.stream.as_mut(),
+            None => self.writer.as_mut(),
+        };
+        writer.map(|w| w.as_any_mut())
+    }
+
+    /// The match is left. What is still to be written of it takes a while, and nobody waits for that.
+    pub fn let_go(mut self) {
+        self.is_well();
+        crate::savegame::in_background(move || self.finish());
+    }
+
+    fn is_well(&mut self) {
+        // (whoever falls over is asked about the match: it is still the last one then)
+        if !std::thread::panicking() && !std::mem::replace(&mut self.well, true) {
+            crate::report::crashed::records(None);
+        }
     }
 
     /// Close the file (also on drop).
     pub fn finish(&mut self) {
+        self.is_well();
         if let Some(s) = self.secret.take().filter(|_| self.over) {
             s.over();
         }
+        let own = self.own.take();
+        let is_match = own.is_some();
+        own.and_then(|o| o.stream).into_iter().for_each(end_stream);
         if let Some(mut w) = self.writer.take() {
-            // (whoever falls over is asked about the match: it is still the last one then)
-            if !std::thread::panicking() {
-                crate::report::crashed::records(None);
-            }
             match w.finish() {
                 Ok(t) => log::info!("replay saved: {} ({t} ticks)", self.path.display()),
                 Err(e) => log::warn!("replay {}: {e:#}", self.path.display()),
             }
+            drop(w);
+            if is_match {
+                // (nobody plays it any more, and the lists show that)
+                crate::savegame::has_written();
+            }
         }
     }
+}
+
+/// When the next one is due after this.
+fn next_state(whole: &Whole) -> u32 {
+    whole.kept.game.tick().saturating_add(KEYFRAME_TICKS as u32)
+}
+
+/// The match is in its own file.
+fn end_stream(mut stream: Box<dyn Writer>) {
+    if let Err(e) = stream.finish() {
+        log::warn!("the spectators' recording: {e:#}");
+    }
+    let path = stream.path().to_path_buf();
+    drop(stream);
+    _ = std::fs::remove_file(path);
 }
 
 impl Drop for Recorder {
@@ -571,6 +774,11 @@ pub fn is_plain(path: &Path) -> bool {
     std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut first)).is_ok() && first == *MAGIC
 }
 
+/// Whether a file is a recording, whoever's format it has.
+pub(crate) fn is_one(path: &Path) -> bool {
+    is_plain(path) || matches::is_one(path) || crate::platform::get().replay_reader(path).is_some()
+}
+
 impl FileStore {
     /// The replay files, newest first (names start with the time).
     /// Those of an older release get today's ending; where that name is taken they stay as they are.
@@ -591,18 +799,11 @@ impl FileStore {
         v
     }
 
-    /// Keep the newest `KEEP - 1` replays (one is about to be written).
-    fn prune(&self) {
-        for old in self.files().into_iter().filter(|p| !is_kept(p)).skip(KEEP - 1) {
-            let _ = std::fs::remove_file(old);
-        }
-    }
 }
 
 impl Store for FileStore {
     fn create(&self, header: Header, game: &Match, _stream: bool) -> Result<Box<dyn Writer>> {
         std::fs::create_dir_all(&self.dir).with_context(|| format!("creating {}", self.dir.display()))?;
-        self.prune();
         let kind = if header.multiplayer { "mp" } else { "sp" };
         let name = |n: u32| {
             let n = if n == 0 { String::new() } else { n.to_string() };
@@ -637,17 +838,12 @@ impl Store for FileStore {
             .filter_map(|path| {
                 let (started, multiplayer, _, map) = parse_name(&path)?;
                 let r = FileReader::open(&path).ok()?;
-                let known = |p: u8, name: &str| if r.debug.contains(&p) { wusel_match::cheats::marked(name) } else { name.to_owned() };
-                let players = r.header.seats.iter().filter_map(|s| Some(known(s.0, s.1.as_ref()?))).collect();
-                let seconds = |ticks: u64| seconds(ticks, &r.header.rules);
+                let (players, parent) = (r.header.people(&r.debug), r.header.came_from());
                 let needs = (!r.header.is_ours()).then(|| r.header.version.clone());
-                let parent = r.header.parent.as_ref().map(|p| {
-                    let began = parse_name(Path::new(&format!("{}.{EXTENSION}", p.id))).map_or(0, |n| n.0);
-                    (began, seconds(p.tick))
-                });
-                let seconds = seconds(u64::from(r.end.saturating_sub(r.start)));
+                let seconds = seconds(u64::from(r.end.saturating_sub(r.start)), &r.header.rules);
                 let games = r.header.map_of.into_iter().chain(r.header.games).collect();
-                (seconds > 0).then_some(Entry { path, map, multiplayer, started, players, seconds, games, needs, parent, cheated: r.cheated })
+                let kept = is_kept(&path);
+                (seconds > 0).then_some(Entry { path, name: String::new(), map, multiplayer, started, players, seconds, games, needs, parent, cheated: r.cheated, kept })
             })
             .collect()
     }

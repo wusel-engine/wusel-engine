@@ -175,7 +175,8 @@ impl Menu {
     /// All that belong here, in the order of the page.
     fn saves_of_match(&self) -> Vec<&Save> {
         let v = self.world.saving.clone().unwrap_or_default();
-        let ours = |s: &&Save| !s.elsewhere && s.network == v.network && (v.games.is_empty() || s.games.iter().any(|g| v.games.contains(g)));
+        // (the one that it writes itself goes on all the time: the note says so)
+        let ours = |s: &&Save| !s.elsewhere && s.id != v.file && s.network == v.network && (v.games.is_empty() || s.games.iter().any(|g| v.games.contains(g)));
         let mut all: Vec<&Save> = self.world.saves.iter().filter(ours).collect();
         let map = self.map_of_match();
         // (they come sorted by when they were written)
@@ -267,7 +268,12 @@ impl Menu {
 
     pub(crate) fn saving(&self) -> Page {
         let Some(v) = &self.world.saving else { return Page::new("saving", "saving", &self.t("saving")) };
-        let mut p = Page::new("saving", "saving", &self.t("saving")).note(&self.map_of_match());
+        let map = self.map_of_match();
+        let about = match v.file.is_empty() {
+            true => map,
+            false => Menu::line(&[&map, &clock(v.seconds), &self.t("match-saved")]),
+        };
+        let mut p = Page::new("saving", "saving", &self.t("saving")).note(&about);
         let l = &self.at.saving.list;
         let mut first = Id::NONE;
         // what they came for is the button that stands out
@@ -334,7 +340,7 @@ impl Menu {
             }
             // (the next one that is written by itself would take its place)
             // (and a match of other games would be another file)
-            if !v.name.is_empty() && !s.auto && !s.unsaved && s.build.is_none() && (v.games.is_empty() || s.games == v.games) {
+            if !v.name.is_empty() && !s.auto && !s.unsaved && !s.whole && s.build.is_none() && (v.games.is_empty() || s.games == v.games) {
                 act.push(self.small("overwrite", "overwrite", Some(Sign::Save)));
             }
             if s.build.is_none() {
@@ -382,7 +388,7 @@ impl Menu {
         let typed = self.at.saving.name.trim();
         let name = if typed.is_empty() { v.name.clone() } else { file_name(typed) };
         // (also one of another game: they lie in the same folder, those of another build do not)
-        let same = |s: &&Save| !s.elsewhere && !s.unsaved && s.build.is_none() && s.network == v.network && s.name.to_lowercase() == name.to_lowercase();
+        let same = |s: &&Save| !s.elsewhere && !s.unsaved && !s.whole && s.build.is_none() && s.network == v.network && s.name.to_lowercase() == name.to_lowercase();
         match self.world.saves.iter().find(same).map(|s| s.name.clone()) {
             Some(old) => self.ask_overwrite(ui, &old),
             None => self.out(Out::SaveMatch(name)),
@@ -408,7 +414,7 @@ impl Menu {
                     self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::Load(s.id)])));
                 }
             },
-            "overwrite" if s.build.is_none() => self.ask_overwrite(ui, &s.name),
+            "overwrite" if s.build.is_none() && !s.whole => self.ask_overwrite(ui, &s.name),
             "rename" if s.build.is_none() => self.rename(ui, "save", &s.id, &s.name),
             "delete" => self.delete_save(ui, &s),
             _ => {}

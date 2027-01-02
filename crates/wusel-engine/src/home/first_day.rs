@@ -14,8 +14,9 @@ pub(super) fn offered() -> FirstDay {
 }
 
 fn first_day(w: &World) -> FirstDay {
-    // (a platform keeps its replays itself)
-    let replays = if crate::platform::get().replays().is_some() { 0 } else { w.replays.len() };
+    // (a platform keeps its replays itself, and the files of matches are among the savegames)
+    let apart = w.replays.iter().filter(|r| !r.id.ends_with(crate::replay::matches::EXTENSION));
+    let replays = if crate::platform::get().replays().is_some() { 0 } else { apart.count() };
     let presets = options::store().own().presets.iter().filter(|p| wusel_options::working(&p.0.id).is_none()).count();
     let count = |part: &str| match part {
         "presets" => presets + w.plans.len() + w.starts.len(),

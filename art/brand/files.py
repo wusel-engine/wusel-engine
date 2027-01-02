@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
-"""The symbols of our files (savegame, replay, map), drawn anew for every size: files.py [SHEET.png]
+"""The symbols of our files (savegame, replay, map, match), drawn anew for every size: files.py [SHEET.png]
 
 A sheet in the blue of the icon with a golden sign on it. The edges lie on whole pixels in each size, and the small ones have
-fewer and larger parts. Writes packaging/files/{save,replay,map}-<size>.png and packaging/windows/{save,replay,map}.ico."""
+fewer and larger parts. Writes packaging/files/<kind>-<size>.png and packaging/windows/<kind>.ico."""
 import io
 import math
 import os
@@ -14,7 +14,7 @@ HOME = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 SIZES = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
 # (the sizes that desktops of Linux ask for)
 LINUX = (16, 24, 32, 48, 64, 128, 256)
-KINDS = ("save", "replay", "map")
+KINDS = ("save", "replay", "map", "match")
 
 GOLD = ((255, 236, 164), (245, 190, 70), (190, 116, 26))
 PAPER = ((255, 247, 222), (240, 222, 176), (214, 186, 130))
@@ -186,9 +186,33 @@ def map_(p, x0, y0, x1, y1):
     p.paint(p.poly(*[(c[0] + a, c[1] + b) for a, b in cross]), RED)
 
 
+def match(p, x0, y0, x1, y1):
+    """A flag, as on the button with which a match goes on."""
+    n = p.n
+    h = round((y1 - y0) * (.9 if n <= 24 else .76))
+    w = round((x1 - x0) * (.8 if n <= 24 else .66))
+    x, y = round((x0 + x1 - w) / 2), round((y0 + y1 - h) / 2)
+    pole = max(1 if n < 24 else 2, round(n * .045))
+    top, low = y + (0 if n <= 24 else round(h * .06)), y + round(h * .6)
+    rim = max(.6, n / 56)
+    if n <= 24:
+        cloth = p.poly((x + pole, top), (x + w, top + (low - top) * .5), (x + pole, low))
+    else:
+        # (it waves: both edges go down and up once)
+        steps, wave = 24, h * .06
+        edge = [(x + pole + (w - pole) * k / steps, wave * math.sin(math.tau * k / steps)) for k in range(steps + 1)]
+        cloth = p.poly(*[(a, top + wave + b) for a, b in edge], *[(a, low - wave + b) for a, b in reversed(edge)])
+    p.raised(cloth, RED, rim)
+    p.raised(p.box(x, y, x + pole, y + h, pole * .3), GOLD, rim)
+    if n >= 48:
+        r = pole * .95
+        cx = x + pole / 2
+        p.raised(p.shape(lambda d: d.ellipse([c * K for c in (cx - r, y - r, cx + r, y + r)], 255)), GOLD, rim)
+
+
 def picture(kind, n):
     p = Page(n)
-    {"save": save, "replay": replay, "map": map_}[kind](p, *sheet(p))
+    {"save": save, "replay": replay, "map": map_, "match": match}[kind](p, *sheet(p))
     return p.done()
 
 
@@ -213,8 +237,8 @@ def main():
         with open(os.path.join(HOME, f"packaging/windows/{kind}.ico"), "wb") as f:
             f.write(ico(pictures))
     if len(sys.argv) > 1:
-        out = Image.new("RGB", (1180, 850), (242, 242, 242))
-        ImageDraw.Draw(out).rectangle((590, 0, 1180, 850), fill=(32, 32, 36))
+        out = Image.new("RGB", (1180, 1130), (242, 242, 242))
+        ImageDraw.Draw(out).rectangle((590, 0, 1180, 1130), fill=(32, 32, 36))
         for row, kind in enumerate(KINDS):
             for half in (0, 590):
                 x = 10
