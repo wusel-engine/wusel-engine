@@ -48,6 +48,12 @@ impl Game {
         self.tiling().sector(&self.world, c)
     }
 
+    /// Somebody at `from` can walk to a manakopter at `at`, or at least to a cell right beside it.
+    fn reaches(&self, from: Pos, at: Pos) -> bool {
+        let land = self.land_of(from);
+        land != 0 && (0..6).map(|d| at.step(d)).chain([at]).any(|c| self.world.inside(c) && self.land_of(c) == land)
+    }
+
     /// Where it is docked or flies to.
     fn kopter_place(&self, kopter: Id) -> Option<Pos> {
         self.kopter_rec(kopter)?.dest.or_else(|| self.entities.get(kopter).map(|e| e.pos))
@@ -211,15 +217,18 @@ impl Game {
         for (id, uid) in waiting {
             let comes = self.kopter_expects(kopter, id, uid);
             let here = comes && self.entity_pos(id).dist(at) <= DOOR;
+            // (who stands beside it, but on the other side of a river, cannot be called once more)
+            let stops = comes && !here && self.unit(id).is_some_and(|u| u.dest.is_none());
+            let lost = stops && !self.reaches(self.entity_pos(id), at);
             if here {
                 self.kopter_enter(kopter, id);
             }
-            if here || !comes {
+            if here || lost || !comes {
                 // (also who finds no seat)
                 if let Some(k) = self.dark.kopters.get_mut(&kopter) {
                     k.boarding.retain(|b| b.0 != id);
                 }
-            } else if self.unit(id).is_some_and(|u| u.dest.is_none()) {
+            } else if stops {
                 self.kopter_calls(player, kopter, id, at);
             }
         }
