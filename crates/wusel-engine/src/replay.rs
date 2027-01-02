@@ -334,6 +334,10 @@ pub trait Writer: Send {
     }
     /// Waits until the last of them is written.
     fn settle(&mut self) {}
+    /// It would have to wait for that now.
+    fn is_busy(&self) -> bool {
+        false
+    }
     fn path(&self) -> &Path;
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
 }
@@ -580,9 +584,10 @@ impl Recorder {
         (self.own.is_some() && self.writer.is_some()).then_some(&*self.path)
     }
 
-    /// Whether it is time for [`Recorder::whole`].
+    /// Whether it is time for [`Recorder::whole`]. (A large match that runs fast is there before the last state is
+    /// packed: the next one comes a little later then, and no picture waits for it.)
     pub fn wants(&self, tick: u32) -> bool {
-        self.own.as_ref().is_some_and(|o| tick >= o.due)
+        self.own.as_ref().is_some_and(|o| tick >= o.due) && !self.writer.as_ref().is_some_and(|w| w.is_busy())
     }
 
     /// Everything there is of the match now, after all of its ticks: from here it can go on another time.

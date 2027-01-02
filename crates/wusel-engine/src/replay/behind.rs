@@ -5,8 +5,9 @@
 use super::matches::Whole;
 use super::{KEYFRAME_TICKS, TICK_RATE, marks, tick_bytes};
 use anyhow::{Context, Result};
+use std::cell::Cell;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::JoinHandle;
 use wusel_match::{Match, Order};
 use wusel_net::show::Film;
@@ -56,7 +57,7 @@ pub struct Behind {
     work: Option<Sender<Work>>,
     /// Says that a state is packed.
     packed: Receiver<()>,
-    packing: bool,
+    packing: Cell<bool>,
     /// Ticks since the beginning.
     passed: u64,
     /// Every so many of them the match as it is then goes along.
@@ -99,7 +100,7 @@ impl Behind {
             pack.finish()
         };
         let thread = std::thread::Builder::new().name("recording".into()).spawn(write)?;
-        Ok(Behind { work: Some(work), packed, packing: true, passed: 0, states: false, marks: vec![0], thread: Some(thread) })
+        Ok(Behind { work: Some(work), packed, packing: Cell::new(true), passed: 0, states: false, marks: vec![0], thread: Some(thread) })
     }
 
     /// One tick ran with `cmds`; `game` is the match after it.
@@ -140,12 +141,20 @@ impl Behind {
     /// an error if the thread has ended: [`Self::send`] says so.)
     fn packs(&mut self) {
         self.settle();
-        self.packing = true;
+        self.packing.set(true);
+    }
+
+    /// Whether the last state is still being packed.
+    pub fn is_busy(&self) -> bool {
+        if self.packing.get() && self.packed.try_recv() != Err(TryRecvError::Empty) {
+            self.packing.set(false);
+        }
+        self.packing.get()
     }
 
     /// Waits until the last state is written, and everything before it.
     pub fn settle(&mut self) {
-        if std::mem::replace(&mut self.packing, false) {
+        if self.packing.replace(false) {
             let _ = self.packed.recv();
         }
     }
@@ -221,6 +230,22 @@ mod tests {
             assert_eq!((checksum, state), (passed % u64::from(TICK_RATE) == 0, passed % KEYFRAME_TICKS == 0), "{passed}");
         }
         assert!(b.finish().is_err(), "closed is closed");
+    }
+
+    /// Whoever asks first never waits.
+    #[test]
+    fn it_says_whether_it_is_busy() {
+        let (open, gate) = channel();
+        let begin = move || {
+            gate.recv()?;
+            Ok(Notes(Default::default()))
+        };
+        let mut b = Behind::by_hand(begin).unwrap();
+        assert!(b.is_busy() && b.is_busy());
+        open.send(()).unwrap();
+        b.settle();
+        assert!(!b.is_busy());
+        b.finish().unwrap();
     }
 
     /// What goes wrong on the other thread is heard of.

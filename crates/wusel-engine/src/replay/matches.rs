@@ -323,6 +323,10 @@ impl Writer for MatchWriter {
         self.behind.settle();
     }
 
+    fn is_busy(&self) -> bool {
+        self.behind.is_busy()
+    }
+
     fn finish(&mut self) -> Result<u64> {
         self.behind.finish()
     }
@@ -1033,6 +1037,7 @@ pub(crate) mod tests {
         for _ in 0..ticks {
             game.step(&[]);
             rec.tick(&[], game);
+            rec.settle();
             if rec.wants(game.tick()) {
                 rec.whole(whole(game));
             }
@@ -1289,6 +1294,7 @@ pub(crate) mod tests {
         // (nobody had ordered anything)
         let film = Arc::new(Film { start: then.tick(), end: then.tick(), ..Film::default() });
         assert!(rec.turn(then.tick(), &film));
+        rec.settle();
         assert!(rec.wants(then.tick()));
         let mut game = then.clone();
         rec.whole(whole(&game));
