@@ -1167,16 +1167,7 @@ impl Game {
             return;
         }
         self.mil.barracks.remove(&id);
-        let recruits: Vec<Id> = self
-            .mil
-            .units
-            .iter()
-            .filter(|(_, u)| u.recruit.as_ref().is_some_and(|r| r.barracks == id))
-            .map(|(&i, _)| i)
-            .collect();
-        for r in recruits {
-            self.cancel_recruit(r);
-        }
+        self.recruits_give_up(id);
         self.demolish(id, true);
     }
 

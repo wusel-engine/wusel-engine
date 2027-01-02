@@ -1375,17 +1375,7 @@ impl Game {
         }
         self.mil.barracks.remove(&id);
         self.mil.lookouts.remove(&id);
-        // recruits on their way give up
-        let recruits: Vec<Id> = self
-            .mil
-            .units
-            .iter()
-            .filter(|(_, u)| u.recruit.as_ref().is_some_and(|r| r.barracks == id))
-            .map(|(&i, _)| i)
-            .collect();
-        for r in recruits {
-            self.cancel_recruit(r);
-        }
+        self.recruits_give_up(id);
         self.demolish(id, false);
     }
 
