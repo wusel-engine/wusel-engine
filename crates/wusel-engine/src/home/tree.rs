@@ -33,7 +33,9 @@ pub(crate) fn begin() {
         return;
     }
     let (folders, games) = (gather::library_folders(), home::copies());
-    for copies in own::places() {
+    // (a program that keeps its things in the usual place reads the copies there: they are tidied another time)
+    let read = paths::user_dir() != home::usual() && crate::edition::free_to_change(&home::usual()).is_err();
+    for copies in own::places().into_iter().filter(|c| !read || *c == games) {
         carry::tidy(&copies, &|name| in_use(&copies, name) || settling::wants(name) || folders.goes_on(name));
     }
     settling::tidy(&folders.data);

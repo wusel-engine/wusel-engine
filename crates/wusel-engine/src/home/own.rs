@@ -190,15 +190,23 @@ fn giver(game: GameId, copy: &Path, here: Vec<PathBuf>) -> Option<PathBuf> {
 /// So much stays free where the copies are, when nobody has asked for more.
 const SPARE: u64 = 1 << 30;
 
-/// Two programs may run at once: only one of them works on the copies. `None`: that is another one.
-pub(super) fn only_one() -> Option<home::Lock> {
-    let lock = home::lock(&paths::user_dir().join("running").join("copies"));
-    (!matches!(lock, home::Lock::Taken)).then_some(lock)
+/// Two programs may run at once: only one of them works on the copies. `None`: that is another one. ([`places`] has the folder
+/// of a program that keeps its things in the usual place, too, when this one keeps them elsewhere: then nobody may work there.)
+pub(super) fn only_one() -> Option<Vec<home::Lock>> {
+    let usual = home::usual();
+    let other = usual != paths::user_dir() && usual.is_dir() && home::usual_copies().is_dir();
+    alone_in(&[Some(paths::user_dir()), other.then_some(usual)])
+}
+
+/// In all of these folders for data, or in none.
+fn alone_in(all: &[Option<PathBuf>]) -> Option<Vec<home::Lock>> {
+    let locks = all.iter().flatten().map(|data| home::lock(&data.join("running").join("copies")));
+    locks.map(|l| (!matches!(l, home::Lock::Taken)).then_some(l)).collect()
 }
 
 /// The same for what somebody waits for. It may be only a look at the copies, which is soon done; else the pages say what it
 /// waits for, and it goes on when the other one has ended.
-fn our_turn(watch: &Watch, tell: &Sender<News>) -> Result<home::Lock> {
+fn our_turn(watch: &Watch, tell: &Sender<News>) -> Result<Vec<home::Lock>> {
     let since = std::time::Instant::now();
     let mut told = false;
     loop {
@@ -880,7 +888,8 @@ impl Home {
         }
         files::drop_folders(&all);
         hd::look_again();
-        self.copy_with(Vec::new(), 0, move |_, _, _| {
+        self.copy_with(Vec::new(), 0, move |_, watch, tell| {
+            let _only = our_turn(watch, tell)?;
             let of = |c: &PathBuf| places().into_iter().find(|p| c.starts_with(p));
             // (the graphics that were copied with their game go with it, those that were loaded stay, and so do all of a damaged
             // copy: nobody was asked about them)
@@ -1192,6 +1201,21 @@ mod tests {
         assert_eq!(read(&copy, "Worlds/b.swd").unwrap(), "Worlds/b.swd");
         assert!(!carry::is_locked(&copy.join("Worlds/b.swd")) && carry::is_locked(&copy.join("Worlds/a.swd")));
         carry::unlock_all(&top);
+        std::fs::remove_dir_all(&top).unwrap();
+    }
+
+    /// A program with its things in one folder, and another one that works in two.
+    #[test]
+    fn two_at_work_on_the_same_copies() {
+        let top = std::env::temp_dir().join(format!("wusel-own-alone-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&top);
+        let (usual, portable) = (Some(top.join("usual")), Some(top.join("portable")));
+        let installed = alone_in(&[usual.clone(), None]).unwrap();
+        assert!(alone_in(&[portable.clone(), usual.clone()]).is_none());
+        let other = alone_in(&[portable.clone(), None]);
+        assert!(other.is_some(), "whoever has to wait holds nothing");
+        drop((installed, other));
+        assert_eq!(alone_in(&[portable, usual]).map(|l| l.len()), Some(2));
         std::fs::remove_dir_all(&top).unwrap();
     }
 
