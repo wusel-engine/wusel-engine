@@ -3573,6 +3573,9 @@ impl Scene {
                 continue;
             }
             let g = self.session.game();
+            if what == wusel_game::notices::Notice::PeaceOver && g.agreed.wall != wusel_game::wall::OFF {
+                self.audio.play(crate::audio::SOUND_HORN);
+            }
             let spot = || {
                 let here = |e: &&wusel_game::entity::Entity| e.alive && e.pos == at && e.owner == self.player && matches!(e.kind, wusel_game::entity::Kind::Building(_));
                 let house = g.entities.iter().find(here).map(|e| (e.id, e.uid));

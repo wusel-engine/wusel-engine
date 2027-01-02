@@ -193,6 +193,8 @@ const AMBIENT: [(u8, u16); 6] = [
     (0x04, 36),
 ];
 const SOUND_WORK_TREEFALL: u16 = 96;
+/// The horn of a lookout tower: the wall of peace falls.
+pub const SOUND_HORN: u16 = 105;
 /// So many equal sounds of work at a time with [`Audio::few_equal`].
 const EQUAL: usize = 3;
 /// Ticks of fight music after the last fighting animation.

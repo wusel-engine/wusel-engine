@@ -193,6 +193,21 @@ fn is_start(o: &Opt) -> bool {
     o.key.starts_with("start_") && o.key != "start_kind"
 }
 
+/// The peace at the beginning, and what it brings with it.
+pub(super) fn is_of_peace(key: &str) -> bool {
+    matches!(key, "peace_time" | "peace_wall" | "peace_machines")
+}
+
+/// Whether that means something in this match: a wall needs peace, and nothing waits after one that never ends.
+fn counts_in_peace(s: &Setup, key: &str) -> bool {
+    let on = |key: &str| s.options.iter().any(|v| v.0 == key && v.1 != 0);
+    match key {
+        "peace_wall" => on("peace_time") || on("peaceful"),
+        "peace_machines" => on("peace_time") && !on("peaceful"),
+        _ => true,
+    }
+}
+
 /// Somebody took a seat at this screen or left it.
 pub enum Seated {
     Joined(Device),
@@ -1518,7 +1533,7 @@ impl Menu {
             }));
             out.extend(self.goods_line(s));
             out.extend(self.goal_lines(s).into_iter().map(|e| Entry { help: format!("{} {}", e.note, e.help).trim().into(), note: "".into(), ..e }));
-            out.extend(self.options_of_match(s, |o| o.key == "peace_time"));
+            out.extend(self.options_of_match(s, |o| is_of_peace(&o.key) && counts_in_peace(s, &o.key)));
             out.extend(self.options_of_match(s, |o| o.key == SEEN_IF_SET).into_iter().filter(|e| e.changed));
         }
         // whoever has room for one line only says what the value is about
@@ -1722,7 +1737,7 @@ impl Menu {
         }
         let mut out = vec![(self.t("rules-of-match"), of_match), (self.t("rules-tribes"), tribes)];
         // how people begin has a page of its own; here is only what is behind it
-        let elsewhere = |o: &Opt| is_start(o) || matches!(o.key.as_str(), "repeat_map" | "goal" | "goal_time" | "peace_time");
+        let elsewhere = |o: &Opt| is_start(o) || matches!(o.key.as_str(), "repeat_map" | "goal" | "goal_time") || is_of_peace(&o.key);
         let mut categories: Vec<(usize, String)> = self.world.options.iter().filter(|o| o.lobby).map(|o| self.category_of(o)).collect();
         categories.sort();
         categories.dedup();
@@ -1763,7 +1778,7 @@ impl Menu {
         let find = self.at.free.find.trim();
         if !find.is_empty() {
             // (also what stands beside the players)
-            let peace = self.options_of_match(s, |o| o.key == "peace_time");
+            let peace = self.options_of_match(s, |o| is_of_peace(&o.key));
             let first = self.rules_entry(s).into_iter().chain(self.goods_line(s)).chain(self.goal_lines(s)).chain(peace).filter(|_| !s.campaign).collect();
             groups.insert(0, (self.t("rules-first"), first));
             groups.iter_mut().for_each(|(title, all)| all.retain(|e| Menu::fits(find, &[&e.name, &e.help, title])));

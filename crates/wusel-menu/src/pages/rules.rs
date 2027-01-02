@@ -4,7 +4,7 @@
 //! to choose from. Only what is agreed for a match counts here. Menus, looks and handling belong to whoever sits
 //! at the screen: no choice on the page of a match changes them, and they change nothing about its rules.
 
-use super::{List, free::Peace, options::is_trial};
+use super::{List, free::{Peace, is_of_peace}, options::is_trial};
 use crate::{
     menu::Menu,
     words::plain,
@@ -302,7 +302,7 @@ impl Menu {
         // (these stand beside the players)
         let has = |o: &Opt| {
             let id = self.id(&format!("opt:{}", o.key));
-            ["goal", "goal_time", "peace_time"].contains(&o.key.as_str()) || groups.iter().flat_map(|g| &g.1).any(|e| e.id == id)
+            ["goal", "goal_time"].contains(&o.key.as_str()) || is_of_peace(&o.key) || groups.iter().flat_map(|g| &g.1).any(|e| e.id == id)
         };
         let line = |o: &Opt| {
             let value = Self::rule_in(s, o).unwrap_or(0);
