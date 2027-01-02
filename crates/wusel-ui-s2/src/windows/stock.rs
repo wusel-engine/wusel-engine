@@ -276,11 +276,16 @@ pub fn buildings(cx: &Ctx) -> Layout {
     let all = own.unwrap_or(&BUILDINGS).iter().enumerate().map(|(i, b)| (place(i), *b)).collect();
     let pages: [Vec<(usize, Building)>; 2] = [all, extra.into_iter().enumerate().collect()];
     for (n, page) in pages.into_iter().enumerate().filter(|(_, p)| !p.is_empty()) {
-        let g = l.group(14, 21, 0, 0);
+        // (every row of a small view is a group: what is too much for one page goes on to the next)
+        let full = if small { cols.min(page.len() as i32) * w } else { 0 };
+        let mut g = l.group(14, 21, full, 0);
         g.page = small && n > 0;
         for (i, b) in page {
             let i = i as i32;
-            let (x, y) = (i % cols * w, i / cols * h);
+            if small && i > 0 && i % cols == 0 {
+                g = l.group(14, 21, full, 0);
+            }
+            let (x, y) = (i % cols * w, if small { 0 } else { i / cols * h });
             let (built, sites) = cx.game.buildings(b);
             let at = rect(x + (w - 32) / 2, if small { y } else { y - 1 }, 32, 32);
             let act = find(cx, b);
