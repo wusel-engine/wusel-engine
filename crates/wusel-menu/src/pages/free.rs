@@ -28,6 +28,7 @@ use wusel_match::{
     GameId,
     ai::{self, Computer, Temper},
     same_tribes::EACH,
+    starts::Kind as How,
     setup::{Device, GOODS, MINIMAL, MINIMAL_PLUS, Place as Start, Problem, Setup, Tribe, WL_GOALS, WL_STARTS, Wish, WlGame, known_goods},
 };
 use wusel_ui::{
@@ -196,6 +197,14 @@ fn is_start(o: &Opt) -> bool {
 /// The peace at the beginning, and what it brings with it.
 pub(super) fn is_of_peace(key: &str) -> bool {
     matches!(key, "peace_time" | "peace_wall" | "peace_machines")
+}
+
+/// The choice "own area" of the option `peace_wall`.
+const WALL_OWN: i32 = 2;
+
+/// The value of an option of the match.
+fn option_of(s: &Setup, key: &str) -> i32 {
+    s.options.iter().find(|v| v.0 == key).map_or(0, |v| v.1)
 }
 
 /// Whether that means something in this match: a wall needs peace, and nothing waits after one that never ends.
@@ -1495,7 +1504,11 @@ impl Menu {
             Picture::Generated(_) => f.on.path.clone().map_or(p, Picture::MapLarge),
             _ => p,
         };
-        let pic = self.match_picture(s).and_then(|p| self.pic(large(p)));
+        let walled = |p| match (p, self.walled_sides(s)) {
+            (Picture::MapLarge(path), Some(sides)) => Picture::Walled(path, sides),
+            (p, _) => p,
+        };
+        let pic = self.match_picture(s).and_then(|p| self.pic(walled(large(p))));
         let size = match s.repeat.sides() {
             Some((w, h)) if w > 0 => self.size(w.into(), h.into()),
             _ => self.map_here(s).map_or(String::new(), |m| self.size(m.width, m.height)),
@@ -1510,6 +1523,70 @@ impl Menu {
             sign: trial.then_some(Sign::Trial),
             ..super::named(item, &s.title())
         }
+    }
+
+    /// On which side of the wall of peace each place is, and the colour of that side; `None`: there is no wall, or
+    /// nobody knows yet where it stands.
+    fn walled_sides(&self, s: &Setup) -> Option<Vec<Option<(u8, u8)>>> {
+        let (wall, ends, stays) = (option_of(s, "peace_wall"), option_of(s, "peace_time") != 0, option_of(s, "peaceful") != 0);
+        let own = wall == WALL_OWN;
+        // (between teams it is part of a peace that ends)
+        let stands = wall != 0 && if own { ends || stays } else { ends && !stays };
+        let of_map = s.starts.kind == How::Map && s.repeat.is_once() && !s.campaign;
+        if !stands || !of_map || (s.map.game, s.rules()) != (GameId::S4, GameId::S4) {
+            return None;
+        }
+        if own {
+            return Some((1..).zip(&s.places).map(|(n, p)| Some((n, p.color))).collect());
+        }
+        let teams = s.teams();
+        let sides = |plays: &dyn Fn(u8) -> bool| -> Option<Vec<Option<(u8, u8)>>> {
+            let there: Vec<Option<(u8, u8)>> = (1..).zip(&teams).zip(&s.places).map(|((n, t), p)| plays(n).then_some((*t, p.color))).collect();
+            let first = there.iter().flatten().next()?.0;
+            there.iter().flatten().any(|x| x.0 != first).then_some(there)
+        };
+        // (as long as there is nobody else: where it will stand when the others have come)
+        let (taken, free) = (s.players(), s.free_places());
+        sides(&|n| taken.contains(&n)).or_else(|| sides(&|n| taken.contains(&n) || free.contains(&n)))
+    }
+
+    /// What the wall of peace means for the sides, as soon as its picture is made: who has a bad place, and how much
+    /// land each of them has. With `short` only the first.
+    fn wall_told(&self, s: &Setup, short: bool) -> String {
+        /// No more of the one and of the other: it is one line.
+        const WARNINGS: usize = 2;
+        const SIDES: usize = 4;
+        let Some(parts) = self.map_item().pic.and_then(|p| self.world.walls.get(&p)) else { return String::new() };
+        let own = option_of(s, "peace_wall") == WALL_OWN;
+        let (teams, players) = (s.teams(), s.players());
+        let name = |side: u8| {
+            let n = if own { side } else { (1..).zip(&teams).find(|x| *x.1 == side).map_or(side, |x| x.0) };
+            match s.place(n) {
+                Some(p) if !own && p.team != 0 => self.team_name(side),
+                _ => self.who_at(s, n),
+            }
+        };
+        // (an area where nobody begins is closed, but nobody has to know how large it is)
+        let parts: Vec<_> = parts.iter().filter(|p| !own || players.contains(&p.side)).collect();
+        let mut all = Vec::new();
+        for p in &parts {
+            for (is, key) in [(p.split, "wall-split"), (p.small, "wall-small"), (p.no_stone, "wall-no-stone")] {
+                if is && all.len() < WARNINGS {
+                    all.push(self.tw(key, &[("name", &name(p.side))]));
+                }
+            }
+        }
+        if !short && !parts.is_empty() {
+            all.push(if parts.len() > SIDES {
+                let shares = || parts.iter().map(|p| p.share);
+                let (least, most) = (shares().min().unwrap_or(0), shares().max().unwrap_or(0));
+                self.tw("wall-shares-many", &[("least", &least.to_string()), ("most", &most.to_string())])
+            } else {
+                let share = |p: &&wusel_catalog::Part| self.tw("wall-share", &[("name", &name(p.side)), ("percent", &p.share.to_string())]);
+                self.tw("wall-shares", &[("sides", &parts.iter().map(share).collect::<Vec<_>>().join(", "))])
+            });
+        }
+        all.join(" ")
     }
 
     /// What stands beside the players: whose rules, the goods at the start, how the match is won and the peace at
@@ -2063,8 +2140,9 @@ impl Menu {
         let cheats = if w.together() && self.with_cheats() { self.t("with-cheats") } else { String::new() };
         let marked = w.setup.as_ref().is_some_and(|s| !s.campaign && s.computer_places().iter().any(|n| s.at(*n).next().is_none() && s.place(*n).and_then(|p| p.computer.as_ref()).is_some_and(self::cheats)));
         let marked = if marked { self.star_means() } else { String::new() };
+        let wall = w.setup.as_ref().map(|s| self.wall_told(s, !hint.is_empty())).unwrap_or_default();
         // (what is in the way comes first, and until it is gone nobody has to know how it was last time)
-        let note = state.unwrap_or_else(|| Menu::line(&[if hint.is_empty() { &rules } else { &hint }, &cheats, &marked]));
+        let note = state.unwrap_or_else(|| Menu::line(&[if hint.is_empty() { &rules } else { &hint }, &wall, &cheats, &marked]));
         if !note.is_empty() {
             p = p.note(&note);
         }

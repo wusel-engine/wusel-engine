@@ -74,6 +74,7 @@ mod progress;
 mod scan;
 mod search;
 mod texts;
+mod walls;
 pub mod worlds;
 
 pub use campaigns::{Campaign, Mission};
@@ -88,3 +89,4 @@ pub use progress::{CampaignProgress, Damage, ORIGINAL_FILE, Progress, Win};
 pub use scan::{MapList, Request, Stats};
 pub use search::{Filter, SizeClass, SortBy, find, fold};
 pub use texts::MissionTexts;
+pub use walls::{Part, Sides, Walled, walled};

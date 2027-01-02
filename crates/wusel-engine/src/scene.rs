@@ -3573,7 +3573,7 @@ impl Scene {
                 continue;
             }
             let g = self.session.game();
-            if what == wusel_game::notices::Notice::PeaceOver && g.agreed.wall != wusel_game::wall::OFF {
+            if what == wusel_game::notices::Notice::PeaceOver && g.tweaks.agreed.wall != wusel_game::wall::OFF {
                 self.audio.play(crate::audio::SOUND_HORN);
             }
             let spot = || {

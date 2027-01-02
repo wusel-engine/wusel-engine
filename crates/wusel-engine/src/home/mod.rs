@@ -1464,6 +1464,10 @@ impl Home {
             self.ui.land(pic, &i);
             self.fresh.push_back((pic, i));
         }
+        for (pic, parts) in self.pictures.take_walls() {
+            self.menu.world.walls.insert(pic, parts);
+            changed = true;
+        }
         if self.maps.poll() {
             let w = &mut self.menu.world;
             // (when they are read again, the old list stays until the new one is
