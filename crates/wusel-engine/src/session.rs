@@ -609,12 +609,6 @@ impl Session {
                         return;
                     }
                 }
-                let ready = g.ready_ticks();
-                // (many ticks may also be there because the way is long and the match fast)
-                let time = ready as f32 * tick_ms / speed;
-                if ready >= wusel_net::lockstep::MAX_LEAD * 2 / 3 && (time >= 300.0 || time > 1.5 * g.round_trip().unwrap_or(0) as f32) {
-                    g.lagged = Some(Instant::now());
-                }
                 g.run(acc, passed, speed, |game, ran| pace.allows(game, ran), on_tick);
             }
         }

@@ -339,6 +339,20 @@ pub(crate) fn new_token() -> u64 {
     h.finish() | 1
 }
 
+/// The token of a match that goes on from its savegame. It is another one (whoever has watched meanwhile what was recorded
+/// of it may play on), but its first half stays, by which [`is_same_match`] knows it.
+fn next_token(before: u64) -> u64 {
+    match before >> 32 {
+        0 => new_token(),
+        half => half << 32 | new_token() & u64::from(u32::MAX),
+    }
+}
+
+/// Whether two tokens are of the same match, which was hosted again from its savegame meanwhile.
+pub fn is_same_match(a: u64, b: u64) -> bool {
+    a >> 32 != 0 && a >> 32 == b >> 32
+}
+
 impl<T: Transport> Host<T> {
     /// `slots`: player numbers available to joining guests, in order.
     pub fn new(transport: T, game: impl Into<Match>, player: u8, slots: Vec<u8>) -> Self {
@@ -474,6 +488,7 @@ impl<T: Transport> Host<T> {
         let mut h = Host::with_players(transport, game, players, Vec::new());
         h.seats = seats;
         h.archon = roster.archon;
+        h.token = next_token(roster.token);
         h.identity = me.map(str::to_string);
         h.texture_set = roster.texture_set;
         h.paused = h.player.max(1);
@@ -1733,7 +1748,7 @@ impl<T: Transport> GuestSession<T> {
         let due = (*acc / tick_ms) as u32;
         // catch up quickly when far behind
         let stay = (keep * speed / tick_ms).ceil() as u32;
-        let most = if ready > stay + 8 { due.max(ready - stay - 4) } else { due };
+        let most = if reaction::is_far(ready, stay) { due.max(ready - stay - 4) } else { due };
         let mut ran = 0;
         while ran < most && self.game.as_ref().is_some_and(|g| allows(g, ran)) && self.try_tick() {
             ran += 1;
@@ -1748,6 +1763,9 @@ impl<T: Transport> GuestSession<T> {
                 self.store.runs_dry();
                 *acc = tick_ms - 1.0;
             }
+        }
+        if reaction::is_behind(self.ready_ticks(), stay) {
+            self.lagged = Some(Instant::now());
         }
     }
 

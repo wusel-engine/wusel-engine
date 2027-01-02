@@ -3,7 +3,7 @@
 //! Choosing a map.
 
 use super::{List, sources};
-use crate::{menu::{Menu, Over}, out::Out, words::plain, world::*};
+use crate::{menu::{Menu, Over, Then}, out::Out, words::plain, world::*};
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
@@ -37,11 +37,14 @@ pub struct Maps {
 pub(crate) const FILTERS: [(&str, usize); 6] = [("players", 7), ("size", 5), ("kind", 3), ("origin", 3), ("land", 7), ("sort", 3)];
 
 /// What the page of Settlers IV has besides: whose maps there are (all, the game's, the player's from the time before, those made here,
-/// and loaded ones), and whether the list is sorted the other way round. They have a place of their own: the other menus
+/// loaded ones, and those with a star), whether the list is sorted the other way round, and whether there is a sea (all, with, without). They have a place of their own: the other menus
 /// have other choices there.
-pub(crate) const OF_FOUR: [(&str, usize); 2] = [("whose", 5), ("falls", 2)];
+pub(crate) const OF_FOUR: [(&str, usize); 3] = [("whose", 6), ("falls", 2), ("sea", 3)];
 const WHOSE: usize = 0;
 const FALLS: usize = 1;
+const SEA: usize = 2;
+/// Of the choices of `whose`: those with a star.
+const STARRED: usize = 5;
 
 /// Where the originals kept their maps, as choices of the filters `kind` and `origin`. The first:
 /// all of them.
@@ -121,6 +124,26 @@ impl Menu {
             Some(p) if m.own && !super::shipped::is_shipped(p) => 2,
             _ => 1,
         }
+    }
+
+    /// The player has given it a star.
+    fn is_starred(&self, m: &MapEntry) -> bool {
+        m.path().and_then(|p| p.to_str()).is_some_and(|p| self.world.memory.stars.contains(p))
+    }
+
+    /// What deletes it, if that is for the player to do: one of their own that lies in our folder, or one that was loaded and
+    /// came alone. Those of a game stay, and so does what would take other maps with it.
+    fn deletes(&self, m: &MapEntry) -> Option<Out> {
+        let path = m.path()?;
+        if m.own && self.world.maps_folder.as_ref().is_some_and(|f| path.starts_with(f)) {
+            return Some(Out::DeleteMap(path.into()));
+        }
+        Some(Out::Forget(self.origin(m)?.alone.clone()?))
+    }
+
+    /// In our own menus the maps can be told apart by whether there is a sea. (Nobody has ships in Settlers I.)
+    fn asks_for_sea(&self) -> bool {
+        self.is_ours() && self.world.only != Some(GameId::S1)
     }
 
     /// The folders there is something in.
@@ -235,6 +258,7 @@ impl Menu {
             sizes: size.checked_sub(1).map(|n| sizes[n]).into_iter().collect(),
             lands: land.checked_sub(1).map(|n| Land::ALL[n]).into_iter().collect(),
             single_player: [None, Some(false), Some(true)][kind],
+            sea: [None, Some(true), Some(false)][if self.asks_for_sea() { m.of_four[SEA] } else { 0 }],
             language: self.world.language,
             ..Filter::default()
         };
@@ -259,6 +283,7 @@ impl Menu {
             let shown = |x: &MapEntry| {
                 let whose = match own {
                     0 => true,
+                    STARRED if self.one_page() => self.is_starred(x),
                     n if self.one_page() => self.whose(x) == n,
                     n => (n == 2) == x.own,
                 };
@@ -293,7 +318,10 @@ impl Menu {
             cells: cells.into(),
             map: true,
             pic: m.path().and_then(|p| self.pic(Picture::Map(p.into()))),
-            sign: matches!(m.what, Map::Random(_)).then_some(Sign::Dice),
+            sign: match m.what {
+                Map::Random(_) => Some(Sign::Dice),
+                _ => (self.one_page() && self.is_starred(m)).then_some(Sign::Star),
+            },
             ..Item::new(self.id(&key(m)), &self.cat(&m.name))
         };
         match &m.needs {
@@ -359,6 +387,10 @@ impl Menu {
             }
             false => p.with("filter", Body::Options(self.map_filters().into())),
         };
+        if self.asks_for_sea() {
+            let names = (0..OF_FOUR[SEA].1).map(|n| self.t(&format!("maps-sea-{n}"))).collect();
+            p = p.with("kind", Body::Pick(self.pick("map-sea", "", names, m.of_four[SEA])));
+        }
         match seen {
             Some(x) => {
                 let first = items.chosen.map(|n| items.items[n].id).unwrap_or_default();
@@ -405,6 +437,9 @@ impl Menu {
     /// What is seldom done with a map.
     fn map_rest(&self, x: &MapEntry) -> Vec<Item> {
         let mut rest = Vec::new();
+        if self.one_page() && x.path().is_some_and(|p| p.to_str().is_some()) {
+            rest.push(self.small("star", if self.is_starred(x) { "map-unstar" } else { "map-star" }, Some(Sign::Star)));
+        }
         if self.world.can.editor && !self.at.maps.for_editor && x.path().is_some() {
             rest.push(self.small("edit", "maps-to-editor", None));
         }
@@ -413,6 +448,9 @@ impl Menu {
         }
         if self.world.can.folders && !self.world.can.phone && x.own {
             rest.push(self.small("folder", "show-folder", None));
+        }
+        if self.deletes(x).is_some() {
+            rest.push(self.small("delete", "delete", None));
         }
         rest
     }
@@ -536,6 +574,8 @@ impl Menu {
         if self.one_page() && now != 0 && now != whose {
             self.at.maps.of_four[WHOSE] = 0;
         }
+        // (nobody knows yet whether it has one)
+        self.at.maps.of_four[SEA] = 0;
         let of = if single { SINGLE } else { SEVERAL };
         let folder = if self.one_page() || !self.folders().contains(&OWN) { of } else { OWN };
         self.set_folder(folder);
@@ -580,7 +620,8 @@ impl Menu {
                 let now = &mut self.at.maps.of_four[WHOSE];
                 *now = if n == now { 0 } else { (*n).min(OF_FOUR[WHOSE].1 - 1) };
             }
-            (What::Press, "map-from") => self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat)),
+            (What::Choose(n), "map-sea") => self.at.maps.of_four[SEA] = (*n).min(OF_FOUR[SEA].1 - 1),
+            (What::Press, "map-from" | "map-sea") => self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat)),
             (What::Text(t), "search") => self.at.maps.list.text = t.clone(),
             (What::Press, "sort:name" | "sort:players" | "sort:size") => {
                 let by = ["sort:name", "sort:players", "sort:size"].iter().position(|s| *s == name).unwrap_or(0);
@@ -619,6 +660,19 @@ impl Menu {
                 let chosen = self.chosen_row(&items, &self.at.maps.list);
                 let Some(path) = chosen.and_then(|n| Some(self.map_named(&n)?.path()?.to_path_buf())) else { return };
                 self.out(if name == "edit" { Out::EditMap(path) } else { Out::ShowFolder(path) });
+            }
+            (What::Press, "star" | "delete") => {
+                let chosen = self.chosen_row(&self.map_items(), &self.at.maps.list);
+                let Some(m) = chosen.and_then(|n| self.map_named(&n)) else { return };
+                if name == "delete" {
+                    let (title, then) = (self.cat(&m.name), self.deletes(m));
+                    return then.into_iter().for_each(|out| self.ask_delete(ui, &title, Then::Do(vec![out])));
+                }
+                let Some(path) = m.path().and_then(|p| p.to_str()).map(String::from) else { return };
+                let stars = &mut self.world.memory.stars;
+                if !stars.remove(&path) {
+                    stars.insert(path);
+                }
             }
             (What::Press, _) if name.starts_with("map:") => {
                 let items = self.map_items();

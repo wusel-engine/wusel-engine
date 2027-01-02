@@ -202,6 +202,7 @@ impl Home {
             Out::Download(id) => self.download(&id),
             Out::StopDownload(id) => self.stop_download(&id),
             Out::Remove(id) => self.remove(&id),
+            Out::DeleteMap(path) => self.delete_map(&path),
             Out::ShowFolder(path) if path.is_dir() => _ = outside::folder(&path),
             Out::ShowFolder(path) => _ = outside::folder(path.parent().unwrap_or(&path)),
 
@@ -371,6 +372,8 @@ impl Home {
                 }
             }
             Out::Next => self.next_mission(),
+            // (over the match it has to be left first)
+            Out::Again if self.menu.world.ended.is_some() => self.acts.push(Act::Again),
             Out::Again => self.again(),
             Out::GiveUp(player) => self.acts.push(Act::GiveUp(player)),
             Out::Ended { leave } => self.acts.push(Act::Ended { leave }),
@@ -632,7 +635,7 @@ impl Home {
     }
 
     /// The same match once more.
-    fn again(&mut self) {
+    pub(super) fn again(&mut self) {
         if let Some(m) = self.mission.clone() {
             return self.mission(m, true);
         }
@@ -761,6 +764,19 @@ impl Home {
         }
         self.menu.world.replays = gather::replays();
         self.saves_changed();
+        // (what was old may be gone now)
+        crate::replay::space::look_ahead();
+    }
+
+    /// One of the player's own. It is gone from the list at once; the rest is read again.
+    fn delete_map(&mut self, path: &Path) {
+        if let Err(e) = gather::delete_map(path, &gather::own_maps()) {
+            self.error(&format!("{e:#}"));
+        } else {
+            self.menu.world.maps.retain(|m| m.path() != Some(path));
+        }
+        self.maps = wusel_catalog::MapList::start(super::maps_to_read());
+        self.menu.refresh(&mut self.ui);
     }
 
     /// Other games are here, or the texts have another language.

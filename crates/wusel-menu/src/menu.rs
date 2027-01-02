@@ -577,6 +577,8 @@ impl Menu {
             // these are left with their buttons, or by the client
             "loading" if self.world.loading.can_stop => return self.stop_loading(ui),
             "loading" | "welcome" => return,
+            // (from all numbers to the page that they came from)
+            "result" if self.leave_numbers() => return self.refresh(ui),
             // (whoever closes the window about a match that has ended stays there)
             "result" if self.world.over.is_some() && self.world.ended.is_some() => return self.out(Out::Ended { leave: false }),
             "start" if self.at.single => return self.open_single(ui, 0, false),
@@ -767,6 +769,7 @@ impl Menu {
             "my-starts" | ALL_RULES => "topic",
             // (over a match it is a window, and the match stays in sight around it)
             "help" if self.world.lookup.is_some() => crate::usual::HELPING,
+            "result" if self.is_after() => if self.is_window() { crate::usual::AFTER_IT } else { crate::usual::AFTER },
             "result" if self.is_window() => crate::usual::STANDING,
             "commands" => crate::usual::TYPING,
             "vote" => crate::usual::VOTING,
@@ -891,6 +894,7 @@ impl Menu {
             Over::Behind(slot) if slot == "campaign-rest" => self.campaign_rest_sheet()?,
             Over::Behind(slot) if slot == "library-rest" => self.library_rest_sheet()?,
             Over::Behind(slot) if slot == "plan-rest" => self.plan_rest_sheet()?,
+            Over::Behind(slot) if slot == "after-rest" => self.after_rest_sheet()?,
             Over::Behind(slot) if slot == "several" => self.several_sheet()?,
             Over::Behind(slot) if slot.starts_with("value:") => self.value_sheet(&slot[6..])?,
             // (its front page has no place for them, only the way there)
@@ -1295,7 +1299,7 @@ impl Menu {
         let other = match e.what {
             What::Text(_) => name == "search",
             What::Press => name.starts_with("sort:"),
-            What::Choose(_) => ["map-from", "library-group", "library-players", "source-what"].contains(&&*name),
+            What::Choose(_) => ["map-from", "map-sea", "library-group", "library-players", "source-what"].contains(&&*name),
             _ => false,
         };
         if other {
