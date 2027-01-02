@@ -241,7 +241,7 @@ impl Menu {
         // (our own menus say in a sentence what the page is for)
         let about = || Body::Story { title: "".into(), text: self.t("people-add-help").into(), pic: None };
         let p = if self.is_drawn() && self.world.can.people > 1 { p.with("story", about()) } else { p };
-        p            .with("people", Body::People(People { id: self.id("seats"), columns, rows }))
+        p.with("people", Body::People(People { id: self.id("seats"), columns, rows }))
             .with("act", Body::Items(Items::new("people-act", act)))
             .with("help", Body::Explain(2))
             .hint(Action::Confirm, &self.t("hint-join"))

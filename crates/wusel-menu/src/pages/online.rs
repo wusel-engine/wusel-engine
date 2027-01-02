@@ -157,7 +157,13 @@ impl Menu {
         p = p.with("host", self.small_items("online-host", vec![self.small("host", "create-game", None)]));
         let items = self.room_items();
         let of = |name: &str| net.rooms.iter().find(|r| name.strip_prefix("room:") == Some(r.id.as_str()));
+        // (the matches of the local network are there all the same)
+        let away = self.is_ours() && !lan && net.service == Service::On && net.rooms.is_empty() && matches!(net.state, Net::Failed(_));
         match self.seen_row(&items, &o.rooms).and_then(|n| of(&n)) {
+            None if away => {
+                let text = if can.lan { "online-away-text" } else { "online-away-check" };
+                p = p.with("story", self.empty("online-away", text)).with("act", Body::Items(Items::new("online-act", vec![self.main("look-again", "online-again", None)])));
+            }
             Some(r) => {
                 let mut story = self.room_story(r);
                 if let Body::Story { pic, .. } = &mut story {
@@ -451,6 +457,7 @@ impl Menu {
         match (&e.what, name) {
             (What::Choose(n), "tab") => self.at.online.tab = *n,
             (What::Switch(on), "room-known") => self.at.online.known = *on,
+            (What::Press, "look-again") => self.out(Out::Look(true)),
             (What::Choose(n), "room-known") => self.at.online.known = *n == 1,
             (What::Choose(1), "net") if self.page() == "ranked" => {}
             (What::Choose(n), "net") if self.page() == "ranked" => {

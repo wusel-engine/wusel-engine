@@ -281,3 +281,68 @@ fn what_became_of_my_reports() {
     d.show("options");
     assert!(!names(&d).contains(&"my-reports".to_owned()));
 }
+
+fn ours(game: GameId) -> Desk {
+    desk(sample::drawn(sample::original(game), true))
+}
+
+fn tabs(d: &Desk) -> Vec<String> {
+    let page = d.menu.shown();
+    if let Some(Body::Pick(k)) = page.part("tabs") { k.names.iter().map(|n| n.to_string()).collect() } else { Vec::new() }
+}
+
+/// In our own menus the first press on a mission shows it, the second leads to it; what is seldom needed is behind "More …".
+#[test]
+fn missions_in_our_menus() {
+    let mut d = ours(GameId::S4);
+    d.menu.open_campaign(&mut d.ui, "s4:dark");
+    d.wait(0.3);
+    assert!(tabs(&d).len() > 1, "the campaigns beside it: {:?}", tabs(&d));
+    d.say("behind:campaign-rest", What::Press);
+    d.wait(0.3);
+    assert!(d.ui.is_open("behind") && d.at("open-all").is_some() && d.at("keep-progress").is_some());
+    d.click("open-all");
+    d.wait(0.3);
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| matches!(o, Out::OpenAnyway { campaign, .. } if campaign == "s4:dark")), 1);
+    d.say("mission:2", What::Press);
+    d.wait(0.3);
+    assert_eq!(d.menu.page(), "campaign");
+    d.say("mission:2", What::Press);
+    d.wait(0.3);
+    assert_eq!(d.menu.page(), "briefing");
+}
+
+/// The profile, the friends and the account are tabs of one page.
+#[test]
+fn a_profile_with_tabs() {
+    let mut d = ours(GameId::S4);
+    d.menu.world.online.service = Service::On;
+    d.show("profile");
+    let all = tabs(&d);
+    assert_eq!(all.len(), 3, "{all:?}");
+    d.say("profile-tab", What::Choose(1));
+    assert_eq!((d.menu.page(), tabs(&d)), ("profile", all.clone()));
+    let friend = d.menu.world.online.friends[0].id.clone();
+    d.say(&format!("friend:{friend}"), What::Press);
+    assert_eq!(d.menu.page(), "profile");
+    d.say("profile-tab", What::Choose(2));
+    assert_eq!((d.menu.page(), d.asked(|o| *o == Out::LookAccount)), ("profile", 1));
+}
+
+/// Without the internet the page says so, and what can be played all the same.
+#[test]
+fn no_connection() {
+    let mut d = ours(GameId::S4);
+    d.show("online");
+    d.say("net", What::Choose(0));
+    let net = &mut d.menu.world.online;
+    (net.service, net.state) = (Service::On, Net::Failed("away".into()));
+    net.rooms.clear();
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(d.reads("No connection to the internet"), "{:?}", d.texts());
+    let before = d.asked(|o| *o == Out::Look(true));
+    d.click("look-again");
+    assert_eq!(d.asked(|o| *o == Out::Look(true)), before + 1);
+}
