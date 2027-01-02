@@ -139,13 +139,14 @@ pub trait Finer: Send {
     fn is_busy(&self) -> bool;
 }
 
+#[derive(Clone)]
 struct Shelf {
     y: u32,
     h: u32,
     x: u32,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Layer {
     shelves: Vec<Shelf>,
     bottom: u32,
@@ -177,6 +178,7 @@ impl Layer {
 }
 
 /// Which places on the layers are taken.
+#[derive(Clone)]
 struct Space {
     layers: Vec<Layer>,
     most: usize,
@@ -213,6 +215,27 @@ impl Space {
         Some(Spot { layer: open as u32, age: layer.age, at })
     }
 
+    /// Places for all of these, or for none: what belongs together is of no use in parts, and would
+    /// only take the room of something else.
+    fn place_all(&mut self, sizes: impl IntoIterator<Item = [u32; 2]>, extra: bool) -> Option<Vec<Spot>> {
+        let mut tried = self.clone();
+        let spots = sizes.into_iter().map(|[w, h]| tried.place(w, h, extra)).collect::<Option<_>>()?;
+        *self = tried;
+        Some(spots)
+    }
+
+    /// What was put on this layer is not there any more.
+    fn clear(&mut self, layer: usize) {
+        if let Some(l) = self.layers.get_mut(layer) {
+            *l = Layer { age: l.age.wrapping_add(1), extra: l.extra, ..Default::default() };
+        }
+    }
+
+    /// So many layers pictures may have that one can do without.
+    fn most_extra(&self) -> usize {
+        (self.most * EXTRA / 4).max(1)
+    }
+
     /// Nothing that was put anywhere is there any more.
     fn forget(&mut self) {
         for l in &mut self.layers {
@@ -223,7 +246,7 @@ impl Space {
 
     fn empty_layer(&mut self, extra: bool) -> Option<usize> {
         let extras = self.layers.iter().filter(|l| l.extra).count();
-        let enough = extra && extras >= (self.most * EXTRA / 4).max(1);
+        let enough = extra && extras >= self.most_extra();
         if !enough && self.layers.len() < self.most {
             self.layers.push(Layer { extra, ..Default::default() });
             return Some(self.layers.len() - 1);
@@ -362,25 +385,53 @@ impl FineStore {
         }
     }
 
-    /// Store a picture. `None`: everything there is in use, or it is too big. `extra`: one can
-    /// do without it, and it leaves some room for the others.
-    pub fn add(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, p: &Picture, extra: bool) -> Option<Spot> {
-        let [w, h] = p.size;
-        if p.levels.len() < LEVELS as usize || w % CELL != 0 || h % CELL != 0 {
+    /// The picture put at `spot` is still there. Does not keep it.
+    pub fn holds(&self, layer: u32, age: u32) -> bool {
+        self.space.layers.get(layer as usize).is_some_and(|l| l.age == age)
+    }
+
+    /// So many pixels there are for pictures one can do without, with the gaps between them.
+    pub fn extra_pixels(&self) -> u64 {
+        self.space.most_extra() as u64 * u64::from(PAGE) * u64::from(PAGE)
+    }
+
+    /// The layers that hold such pictures.
+    pub fn extra_layers(&self) -> Vec<u32> {
+        (0..).zip(&self.space.layers).filter(|(_, l)| l.extra).map(|(i, _)| i).collect()
+    }
+
+    /// Everything on this layer goes, to make room.
+    pub fn clear(&mut self, layer: u32) {
+        self.space.clear(layer as usize);
+    }
+
+    /// Store pictures that are of use only together. `None`: there is no room for all of them now, and nothing has
+    /// changed. `extra`: one can do without them, and they leave some room for the others.
+    pub fn add(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pictures: &[&Picture], extra: bool) -> Option<Vec<Spot>> {
+        let fits = |p: &Picture, mask: bool, levels: &[Vec<u8>]| {
+            let size = |level: usize| self.form.rows(mask, p.size[0] >> level, p.size[1] >> level);
+            let whole = levels.len() >= LEVELS as usize && p.size.iter().all(|s| s % CELL == 0);
+            whole && levels.iter().take(LEVELS as usize).enumerate().all(|(n, data)| data.len() == (size(n).0 * size(n).1) as usize)
+        };
+        if !pictures.iter().all(|p| fits(p, false, &p.levels) && p.mask.as_ref().is_none_or(|m| fits(p, true, m))) {
+            log::warn!("finer pictures with too much or too little in them");
             return None;
         }
-        let spot = self.space.place(w, h, extra)?;
-        if spot.layer >= self.arrays.layers {
+        let spots = self.space.place_all(pictures.iter().map(|p| p.size), extra)?;
+        while spots.iter().any(|s| s.layer >= self.arrays.layers) {
             self.grow(device, queue);
         }
+        for (p, spot) in pictures.iter().zip(&spots) {
+            self.write(queue, p, *spot);
+        }
+        Some(spots)
+    }
+
+    fn write(&self, queue: &wgpu::Queue, p: &Picture, spot: Spot) {
         for (mask, levels) in [(false, Some(&p.levels)), (true, p.mask.as_ref())] {
             for (level, data) in levels.into_iter().flatten().enumerate().take(LEVELS as usize) {
-                let (w, h) = (w >> level, h >> level);
+                let (w, h) = (p.size[0] >> level, p.size[1] >> level);
                 let (row, rows) = self.form.rows(mask, w, h);
-                if data.len() != (row * rows) as usize {
-                    log::warn!("finer picture with {} instead of {} bytes", data.len(), row * rows);
-                    return None;
-                }
                 queue.write_texture(
                     wgpu::TexelCopyTextureInfo {
                         texture: &self.arrays.textures[mask as usize],
@@ -394,7 +445,6 @@ impl FineStore {
                 );
             }
         }
-        Some(spot)
     }
 
     /// Everything goes, and most of the memory: the machine needs it for something else.
@@ -497,6 +547,23 @@ mod tests {
         }
         space.layers[3].used = 5000;
         assert!(space.place(PAGE, PAGE, false).is_none() && space.place(16, 16, true).is_none());
+    }
+
+    #[test]
+    fn what_belongs_together_is_placed_as_a_whole() {
+        let mut space = Space::new(2);
+        let half = [PAGE, PAGE / 2];
+        assert_eq!(space.place_all([half, half, half], false).map(|s| s.len()), Some(3));
+        // the last one of these has no place, so the first one takes none either
+        assert!(space.place_all([half, half], false).is_none());
+        assert_eq!(space.layers.iter().map(|l| l.bottom).collect::<Vec<_>>(), [PAGE, PAGE / 2]);
+        assert_eq!(space.place_all([half], false).map(|s| (s[0].layer, s[0].at)), Some((1, [0, PAGE / 2])));
+        // one is given up for something better
+        space.clear(0);
+        assert_eq!(space.layers[0].age, 1);
+        space.now = 5000;
+        space.layers[1].used = 5000;
+        assert_eq!(space.place_all([half, half], false).map(|s| (s[0].layer, s[0].age)), Some((0, 2)));
     }
 
     #[test]
