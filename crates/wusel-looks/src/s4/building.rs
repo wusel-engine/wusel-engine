@@ -210,7 +210,7 @@ impl Model {
     }
 
     /// A building of our own.
-    fn drawn(files: &Files, tribe: Tribe, kind: Building, own: Kind) -> Option<Self> {
+    pub(super) fn drawn(files: &Files, tribe: Tribe, kind: Building, own: Kind) -> Option<Self> {
         let art = wusel_drawings::art(own, manner_s4(tribe))?;
         let number = wusel_drawings::all().iter().position(|a| std::ptr::eq(a, art))?;
         let picture = |what| pictures::own_building(number as u32, what);

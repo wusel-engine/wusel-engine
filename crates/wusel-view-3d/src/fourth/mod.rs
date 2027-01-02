@@ -1274,7 +1274,7 @@ impl Fourth {
         let (at, turn, owner) = ([x, ground.height(x, z), z], way(&self.shape, pier.dir.into()), self.color(pier.owner));
         stage.stand(spot(pier.id, At::Pier), digest((at.map(f32::to_bits), pier.dir, owner)), |stock, puts| {
             let made = wild::put(stock.nature(PIER), &maps::made(PIER, PIERS), 0, at, Country::Green);
-            puts.extend(made.map(|(kind, place)| (kind, Place { turn, ..place }.owned(owner))));
+            puts.extend(made.map(|(kind, place)| (kind, Place::new(place.at, turn, place.size).owned(owner))));
         });
     }
 

@@ -163,7 +163,7 @@ impl S4Look {
 }
 
 fn own_number(own: Kind, tribe: Tribe) -> usize {
-    own as usize * 5 + tribe as usize
+    own.number() * 5 + tribe as usize
 }
 
 /// The buildings of Settlers II with those of its addons.

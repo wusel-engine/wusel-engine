@@ -53,6 +53,10 @@ ONE = {
     "trojan4-tannery": dict(gain=1.4, gamma=1.15, color=.95),
     "trojan4-vineyard": dict(gain=1.35, gamma=1.15),
 }
+for one, its in dict(roman4=dict(gain=1.06, color=.83), viking4=dict(gain=1.35), mayan4=dict(gain=1.2, gamma=1.06, color=.92),
+                     trojan4=dict(gain=1.26, gamma=1.06, color=.92)).items():
+    for trade in wl4_needs.NEEDS[one]:
+        ONE.setdefault(f"{one}-{trade}", its)
 # What is half built, where it needs its own. The Vikings' trades have golden brown timber, as the farms, craftsmen and homes in
 # the game; their mines, towers, stores and smiths have pale timber there. The Romans' is not toned down with their tiles.
 FRAME = {}
