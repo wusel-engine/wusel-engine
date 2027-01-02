@@ -752,6 +752,13 @@ distribution:
   menus write "since December 2026" beside the names; 0 is "not known" and writes
   nothing. Whatever is kept about somebody goes by `Transport::peer_identity` (the
   number of the account), never by the name: people can change that;
+- a service with best lists for Settlers IV answers `Platform::best_lists` (`season::Lists`: fetch a list, enter a
+  match with its recording, fetch the recording of an entry). Without it the page "Season" has the lists of this
+  machine. As with `Online` nothing is asked before `opened` says yes, and nothing is entered before the player has said
+  yes to that, too (`seasons.json` beside the savegames). Which matches there are, their rules and what counts is in
+  `wusel_match::season`; its `SEASON` names the season, the engine knows no dates. A service need not believe a
+  result: `wusel-engine --check <recording>` plays the match again without a window and prints what it is worth, or
+  ends with an error. The version has to have the same rules (`Rules::word`);
 - how long orders wait in a match follows what a transport says about its line: `Transport::rtt_ms`
   and, if it knows that, `Transport::rtt_spread_ms` (without it an eighth of the former is taken);
 - a platform with recordings in a form of its own keeps them through `Platform::replays` and says

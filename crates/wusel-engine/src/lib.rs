@@ -106,6 +106,7 @@ pub mod report;
 pub mod savegame;
 pub mod scene;
 mod screens;
+pub mod season;
 pub mod session;
 pub mod settings;
 pub mod setup;
@@ -256,6 +257,11 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
             // (into the lobby, and with the menu; another release starts this one like that)
             "--invite" => intent = Some(menu::LaunchIntent::Join(online::Target::Code(it.next().context("--invite ADDRESS")?))),
             "--join" => join = Some(it.next().context("--join CODE")?),
+            // (a recording for a best list is played again, without a window)
+            "--check" => {
+                season::print_check(Path::new(&it.next().context("--check RECORDING")?))?;
+                std::process::exit(0);
+            }
             "--build" => build.push(it.next().context("--build BUILDING_NAME")?),
             "--audio-test" => {
                 let data = install::find().context("game data not found; set WUSEL_DATA")?;

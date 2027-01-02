@@ -1,6 +1,7 @@
 //! How long the peace lasts that people have agreed on before the match ([`Peace`]): a sign at the top
 //! of the land as large as the numbers in the corner (`pulse.rs`), and for a while the word that it is over. Above
-//! it stands, as long as it is so, that the player has cheats.
+//! it stands, as long as it is so, that the player has cheats, and in a match for a best list the time and what the
+//! own army is worth.
 
 use super::Ui;
 use super::flat::{ALL, CHEATS, Letters, Sides, coat};
@@ -24,15 +25,16 @@ const LETTERS: Letters = (SIZE, true);
 impl Ui {
     /// How far down this sign reaches.
     pub(crate) fn peace_reaches(&self) -> f32 {
-        HIGH * (u8::from(self.script.peace.is_some()) + u8::from(self.script.cheats)) as f32
+        HIGH * (u8::from(self.script.peace.is_some()) + u8::from(self.script.cheats) + u8::from(self.script.might.is_some())) as f32
     }
 
-    /// At the very top that the player has cheats, in red, and below it the peace, yellow in its last minutes. And
+    /// At the very top that the player has cheats, in red, below it the army for a best list and then the peace, yellow in its last minutes. And
     /// where the box around both is.
     pub(super) fn top_sign(&mut self) -> Option<(Vec<(String, [u8; 3])>, [f32; 4])> {
         let cheats = self.script.cheats.then(|| (tr!("cheats-on"), CHEATS));
+        let might = self.script.might.map(|(s, might)| (tr!("might-sign", time = super::script::hms(s).as_str(), might = might), coat().ink));
         let peace = self.script.peace.map(|p| (text(p), if p.warns() { coat().notice } else { coat().ink }));
-        let all: Vec<_> = cheats.into_iter().chain(peace).collect();
+        let all: Vec<_> = cheats.into_iter().chain(might).chain(peace).collect();
         // (as wide as with the widest numbers of that length: it stands still)
         let wide = all.iter().map(|(text, _)| self.text.wide(&widest(text), LETTERS.0, LETTERS.1)).fold(0.0, f32::max);
         let w = (wide + 28.0).round();

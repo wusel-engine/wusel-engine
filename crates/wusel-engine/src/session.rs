@@ -8,6 +8,7 @@ use crate::savegame::{Desk, Loaded};
 use wusel_match::ai::Crew;
 use wusel_match::cheats::{Said, Trick};
 use wusel_match::live::Live;
+use wusel_match::season::{self, Contest};
 use wusel_match::typed::{self, NoHearer};
 use wusel_match::{GameId, Match, Order};
 use wusel_net::loading::Loading;
@@ -123,12 +124,23 @@ pub enum Session {
         chat: Vec<Line>,
         /// What was played of it, to go back in ([`crate::rewind`]).
         past: Option<Box<Turn>>,
+        /// For a best list it stands still, see [`Session::stands_still`].
+        still: Still,
     },
     Host(Box<Host<DynLink>>),
     Guest(Box<GuestSession<DynLink>>),
     /// Watching a replay or, as a spectator, a live game (replay.rs):
     /// commands go nowhere.
     Replay(Box<crate::replay::Viewer>),
+}
+
+/// A match for a best list takes no orders while it is paused.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Still {
+    on: bool,
+    /// Somebody has given one, and was told.
+    refused: bool,
+    told: bool,
 }
 
 impl Session {
@@ -168,6 +180,33 @@ impl Session {
         }
     }
 
+    /// It is a match for a best list ([`crate::season`]), played to the end or not.
+    pub fn contest(&self) -> Option<&Contest> {
+        if let Session::Local { desk, .. } = self { desk.contest.as_ref() } else { None }
+    }
+
+    /// The same as long as it goes on, with all that is fixed in it.
+    pub fn in_contest(&self) -> Option<&Contest> {
+        self.contest().filter(|c| !c.done)
+    }
+
+    pub(crate) fn set_contest(&mut self, contest: Contest) {
+        if let Session::Local { desk, .. } = self {
+            desk.contest = Some(contest);
+        }
+    }
+
+    /// Before every frame: whether it is paused. True once in every pause: somebody has given an order, and has to
+    /// know why nothing comes of it.
+    pub(crate) fn stands_still(&mut self, on: bool) -> bool {
+        let Session::Local { still, .. } = self else { return false };
+        if !on {
+            *still = Still::default();
+        }
+        still.on = on;
+        still.refused && !std::mem::replace(&mut still.told, true)
+    }
+
     /// Go on with a savegame, alone.
     pub fn loaded(saved: Loaded, me: u8) -> Session {
         saved.begins();
@@ -177,7 +216,7 @@ impl Session {
 
     fn alone(game: Match, crew: Crew, me: u8, desk: Desk) -> Session {
         let game = Box::new(alone(game, crew));
-        Session::Local { game, pending: Vec::new(), begun: None, me, desk, chat: Vec::new(), past: None }
+        Session::Local { game, pending: Vec::new(), begun: None, me, desk, chat: Vec::new(), past: None, still: Still::default() }
     }
 
     /// Another match in place of the running one. False in a network game.
@@ -211,8 +250,8 @@ impl Session {
     pub fn take_desk(&mut self) -> Desk {
         match self {
             Session::Local { desk, .. } => {
-                let again = desk.again;
-                std::mem::replace(desk, Desk { again, ..Desk::default() })
+                let (again, contest) = (desk.again, desk.contest.clone());
+                std::mem::replace(desk, Desk { again, contest, ..Desk::default() })
             }
             _ => Desk::default(),
         }
@@ -423,6 +462,9 @@ impl Session {
         if m.is_too_late(issuer, &cmd) || !self.is_replay() && crate::home::cheating::holds_back(m, issuer, &cmd) {
             return;
         }
+        if self.refuses(issuer, &cmd) {
+            return;
+        }
         match self {
             Session::Local { pending, past, .. } => match (cmd, past.as_mut().filter(|t| t.past.is_back())) {
                 // (nothing happens in the match by these)
@@ -440,6 +482,16 @@ impl Session {
         }
     }
 
+    /// What nobody may do in a match for a best list, or not while it is paused.
+    fn refuses(&mut self, issuer: u8, order: &Order) -> bool {
+        if self.in_contest().is_none() {
+            return false;
+        }
+        let Session::Local { still, me, .. } = self else { return false };
+        still.refused |= still.on;
+        still.on || season::forbids(*me, issuer, order)
+    }
+
     /// What a player shows the allies ([`wusel_match::signals::Signal::orders`]): all of it has to be there in
     /// the same tick.
     pub fn signal(&mut self, player: u8, orders: Vec<Order>) {
@@ -453,6 +505,9 @@ impl Session {
     /// which only a single-player game or the host may give.
     pub fn system_command(&mut self, cmd: impl Into<Order>) {
         let cmd = cmd.into();
+        if self.in_contest().is_some() {
+            return;
+        }
         match self {
             Session::Local { pending, .. } => pending.push((0, cmd)),
             Session::Replay(_) => {}

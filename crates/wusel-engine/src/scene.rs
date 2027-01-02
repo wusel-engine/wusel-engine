@@ -1477,7 +1477,8 @@ impl Scene {
             return;
         }
         (self.rec_started, self.rec_resyncs) = (true, self.session.resyncs());
-        if !crate::replay::recording() {
+        // (one for a best list is nothing without its recording)
+        if !crate::replay::recording() && self.session.contest().is_none() {
             return;
         }
         let g = self.session.game();
@@ -1502,7 +1503,8 @@ impl Scene {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| self.flow.info.title.clone());
         let network = self.session.is_multiplayer();
-        let header = crate::replay::Header::of(m, network, self.texture_set, &map, &seats);
+        let contest = self.session.contest().cloned();
+        let header = crate::replay::Header { contest, ..crate::replay::Header::of(m, network, self.texture_set, &map, &seats) };
         let mut desk = self.desk();
         desk.people.extend(self.company.iter().cloned());
         // (spectators get what the host writes)
@@ -1777,7 +1779,7 @@ impl Scene {
         let known = || self.session.player_names().remove(&player);
         let name = self.name.clone().or_else(known).unwrap_or_else(|| crate::platform::own_name());
         let name = self.session.running().known_as(player, &name);
-        crate::savegame::Desk { map: self.flow.info.title.clone(), words: crate::map_words::kept(self.map_words()), people: vec![(player, name)], again: self.session.is_again(), curves: self.ui.kept_history(), ..Default::default() }
+        crate::savegame::Desk { map: self.flow.info.title.clone(), words: crate::map_words::kept(self.map_words()), people: vec![(player, name)], again: self.session.is_again(), contest: self.session.contest().cloned(), curves: self.ui.kept_history(), ..Default::default() }
     }
 
     /// Write a savegame of a match that is played alone.
@@ -1796,6 +1798,9 @@ impl Scene {
     pub fn advance_views(&mut self, ms: f32, views: &mut [(u8, &mut crate::mil_view::MilView)]) {
         // (somebody may go back and forth meanwhile)
         let paused = self.net.paused(&self.session);
+        if self.session.stands_still(paused) {
+            self.ui.push_message(tr!("season-paused"), None, false);
+        }
         if paused && !self.session.is_on_its_way() {
             // (whoever looks around meanwhile may want the fog away)
             self.follow_cheats();
@@ -1938,12 +1943,15 @@ impl Scene {
     /// How many times as fast as normal the game runs: what whoever plays alone has chosen (the
     /// `game_speed` option), or the host for everybody.
     pub fn game_speed(&self) -> f32 {
-        match self.session {
+        // (slower is no way to get further in a best list)
+        let least = if self.session.in_contest().is_some() { 1.0 } else { 0.0 };
+        let speed = match self.session {
             Session::Local { .. } if self.cheats_on() || crate::pace::beyond() || self.session.is_tried() => self.speed.max(RANGE.0),
             Session::Local { .. } if crate::options::on("game_speed") => self.speed.clamp(RANGE.0, RANGE.1),
             Session::Host(_) | Session::Guest(_) => crate::options::match_speed(),
             _ => 1.0,
-        }
+        };
+        speed.max(least)
     }
 
     /// How fast it should be, and what slows it down. Whoever watches a replay or looks back decides

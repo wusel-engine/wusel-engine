@@ -255,6 +255,10 @@ pub trait Platform: Send + Sync {
     fn online(&self) -> Option<Arc<dyn crate::online::Online>> {
         None
     }
+    /// The best lists of everybody. `None`: only those of this machine are there.
+    fn best_lists(&self) -> Option<Arc<dyn crate::season::Lists>> {
+        None
+    }
 
     // ---- while the window is open ----
 

@@ -328,6 +328,7 @@ impl Store for KitStore {
             map_of: None,
             rules: crate::release::rules_of(&h.game_version, &h.build),
             network_values: Some(network_values),
+            contest: None,
         };
         let mut player = ReplayPlayer::new(reader)?;
         let film = film(&mut player, &header).with_context(|| format!("reading {}", path.display()))?;
@@ -599,6 +600,7 @@ pub fn live_viewer(transport: crate::wz::WzTransport, map: String, timeout: Dura
         map_of: None,
         rules: String::new(),
         network_values: Some(seed & OWN_VALUES == 0),
+        contest: None,
     };
     let v = Viewer::live(Box::new(live), &header)?;
     let ts = v.texture_set;

@@ -12,6 +12,7 @@ use wusel_game::game::Command;
 use wusel_game::grid::Pos;
 use wusel_game::screen::News;
 use wusel_game::script::ScriptOutput;
+use wusel_match::season::{self, Army, Contest};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -223,6 +224,7 @@ impl Scene {
         }
         self.check_end();
         self.follow_cheats();
+        self.measure_army();
         if self.counts() && !self.hold && !self.frozen {
             let new = crate::platform::get().progress(self);
             self.net.toasts.extend(new.into_iter().map(|n| (n, Instant::now())));
@@ -231,6 +233,43 @@ impl Scene {
         // statistics history (also while no frames are drawn)
         let g = self.session.game();
         self.ui.record_history(g);
+    }
+
+    /// In a match for a best list: what the own army is worth stands on top, and after its last minute the
+    /// match is entered.
+    fn measure_army(&mut self) {
+        let Some(contest) = self.session.in_contest().cloned() else {
+            self.ui.script.might = None;
+            return;
+        };
+        let (own, m) = (self.own_player(), self.session.running());
+        let second = m.seconds() as i64;
+        if self.ui.script.might.is_none_or(|s| s.0 != second) {
+            self.ui.script.might = m.s4().map(|g| (second, wusel_match::figures::might(g, own)));
+            if let Some(armies) = contest.score(m, own) {
+                self.enter(contest, armies);
+            }
+        }
+    }
+
+    /// It has been played to the end for its list; from now on it is a match like any other.
+    fn enter(&mut self, contest: Contest, armies: [Army; 2]) {
+        let counts = !self.session.is_again() && !self.session.running().cheats().used();
+        self.session.set_contest(Contest { done: true, ..contest.clone() });
+        self.ui.script.might = None;
+        // (with the last minute in it, whatever happens afterwards)
+        self.write_down(self.desk());
+        let file = self.replay_rec.as_ref().and_then(|r| r.file()).map(Path::to_path_buf);
+        let result = season::result(armies[0].might, armies[1].might);
+        let text = match counts {
+            true => {
+                let name = self.desk().people.into_iter().next().map_or_else(String::new, |p| p.1);
+                let best = crate::season::finished(contest, name, armies, file);
+                if best { tr!("season-done-best", result = result) } else { tr!("season-done", result = result) }
+            }
+            false => tr!("season-done-not", result = result),
+        };
+        self.ui.push_message(text, None, false);
     }
 
     /// Carriers the player had made into specialists (geologists, pioneers, thieves, …) are selected

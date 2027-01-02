@@ -200,11 +200,15 @@ impl Session {
     /// Before every frame in a window: what is played is kept, so that somebody can go back in
     /// it, if the player wants it so.
     pub fn keep_past(&mut self) {
+        let fixed = self.in_contest().is_some();
         let Session::Local { game, past, me, .. } = self else { return };
         let taught = game.s4().is_some_and(|g| g.script.setup.tutorial);
         let cheated = game.cheats().used();
         let wanted = past.as_ref().is_some_and(|t| t.wanted);
-        if (crate::options::on("turn_back") || wanted || cheated) && !taught {
+        if fixed {
+            // (nobody goes back in a match for a best list)
+            *past = None;
+        } else if (crate::options::on("turn_back") || wanted || cheated) && !taught {
             let turn = past.get_or_insert_with(|| Box::new(Turn::new(game)));
             turn.moments.tend(game);
             if !turn.past.is_back() {
@@ -219,6 +223,9 @@ impl Session {
     /// The panel for whoever tries things, in a match that is played alone. `from_now`: it counts
     /// for nothing from now on, whatever is done.
     pub fn try_things(&mut self, from_now: bool) {
+        if self.in_contest().is_some() {
+            return;
+        }
         let Session::Local { game, past, pending, .. } = self else { return };
         let turn = past.get_or_insert_with(|| Box::new(Turn::new(game)));
         (turn.wanted, turn.open, turn.ways) = (true, true, false);
@@ -246,6 +253,9 @@ impl Session {
 
     /// What is played is kept from now on, whatever the options say.
     pub fn have_past(&mut self) {
+        if self.in_contest().is_some() {
+            return;
+        }
         if let Session::Local { game, past, .. } = self {
             past.get_or_insert_with(|| Box::new(Turn::new(game))).wanted = true;
         }
@@ -300,7 +310,7 @@ impl Session {
 
     /// Somebody could try things in this match: they play it alone, and nobody teaches them.
     pub fn can_try_things(&self) -> bool {
-        matches!(self, Session::Local { game, .. } if !game.s4().is_some_and(|g| g.script.setup.tutorial))
+        matches!(self, Session::Local { game, .. } if !game.s4().is_some_and(|g| g.script.setup.tutorial)) && self.in_contest().is_none()
     }
 
     /// The game's own menu has a way to that panel.

@@ -263,11 +263,17 @@ fn standing(r: &Running) -> Option<Outcome> {
         return Some(Outcome { title, rewatch: !v.is_live() && v.may_steer(), ..window::with_figures(m, window::standing(m, &names, &[], true)) });
     }
     let here = here(r);
-    let all = Outcome { title, ..window::with_figures(m, window::standing(m, &names, &here, true)) };
+    let mut all = Outcome { title, ..window::with_figures(m, window::standing(m, &names, &here, true)) };
     // (where it has ended for all of a team it is no secret any more)
     let ours = |p: &u8| here.iter().any(|own| own == p || m.are_allies(*own, *p));
     let over = || (1..=m.players()).filter(|p| m.plays(*p) && ours(p)).all(|p| window::ended(m, p).is_some());
     let (over, alone) = (over(), !session.is_multiplayer());
+    if !over {
+        // (what the army of another is worth nobody learns before the end, whatever else they may compare)
+        for f in all.groups.iter_mut().flat_map(|g| &mut g.all).filter(|f| f.key == "might") {
+            f.lines.retain(|l| here.contains(&l.0));
+        }
+    }
     let known = |p: u8| over || here.iter().any(|own| m.may_compare(*own, p, alone));
     Some(if r.scene.is_some() { known_of_s4(all, known) } else { known_of(all, known) })
 }

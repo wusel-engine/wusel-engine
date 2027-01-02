@@ -592,6 +592,9 @@ impl MatchPack {
         self.states.push(StateAt { tick, needs: before.is_some(), place, after });
         self.before = Some(raw).filter(|r| r.len() <= KEPT);
         (self.last, self.small_from) = (tick, tick);
+        if let Some(c) = &whole.desk.contest {
+            crate::season::reached(c, tick, &self.path);
+        }
         savegame::has_written();
         Ok(())
     }

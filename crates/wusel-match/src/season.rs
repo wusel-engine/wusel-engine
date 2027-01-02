@@ -15,6 +15,7 @@ use crate::setup::{Device, MapData, RulesName, Setup, Tribe, Wish};
 use crate::{GameId, Match, Order};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
+use std::path::PathBuf;
 use wusel_options::{Game as Family, Preset};
 
 /// The season that matches begun now count for. Every season has lists of its own.
@@ -153,14 +154,23 @@ impl Contest {
 
     /// Both measurements, once the match has come so far.
     pub fn score(&self, m: &Match, player: u8) -> Option<[Army; 2]> {
-        let [first, second] = self.list.minutes().map(|minute| m.army_at(player, minute));
-        Some([first?, second?])
+        let [first, second] = self.list.minutes();
+        // (most of the time it is not so late yet)
+        let second = m.army_at(player, second)?;
+        Some([m.army_at(player, first)?, second])
+    }
+
+    /// The file the map would be called after ([`MapData::open`] needs no file for it). It is fixed here, as one
+    /// key makes different land with and without rivers that reach the sea.
+    pub fn file(&self) -> PathBuf {
+        format!("RD_{}-sea.s4world", self.map).into()
     }
 }
 
-/// An order nobody may give in such a match, whoever sends it.
-pub fn forbids(order: &Order) -> bool {
-    matches!(order, Order::Cheat(_) | Order::Computer { .. })
+/// An order that there cannot be in such a match of `player`: only that one plays, without cheats and without
+/// a computer player in the own place.
+pub fn forbids(player: u8, issuer: u8, order: &Order) -> bool {
+    issuer != player || matches!(order, Order::Cheat(_) | Order::Computer { .. })
 }
 
 /// The place that is furthest to the left on the screen, where the land is a slanted rectangle.

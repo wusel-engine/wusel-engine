@@ -71,6 +71,8 @@ pub struct ScriptUi {
     pub(super) peace: Option<wusel_match::agreed::Peace>,
     /// The player has cheats now.
     pub(crate) cheats: bool,
+    /// In a match for a best list: how many seconds it has lasted, and what the own army is worth.
+    pub(crate) might: Option<(i64, u32)>,
     /// The minutes the match still runs ahead, and how much of the first of them is over.
     pub ahead: Option<(u32, f32)>,
     /// How fast the match runs, if not as usual.

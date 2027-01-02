@@ -162,6 +162,9 @@ pub struct Header {
     /// `multiplayer` does not tell; `None`: an older release, where it does.
     #[serde(default)]
     pub network_values: Option<bool>,
+    /// It is a match for a best list ([`crate::season`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contest: Option<wusel_match::season::Contest>,
 }
 
 impl Header {
@@ -207,6 +210,7 @@ impl Header {
             map_of: game.map_of(),
             rules: Rules::own().word_for(game).unwrap_or_default(),
             network_values: game.s4().map(|g| g.rules().multiplayer),
+            contest: None,
         }
     }
 

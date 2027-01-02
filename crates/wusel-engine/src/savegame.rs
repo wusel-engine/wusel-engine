@@ -9,6 +9,7 @@ use wusel_game::rules::Rules;
 use std::path::Path;
 use wusel_match::{GameId, Match, Rulebook};
 use wusel_match::ai::Crew;
+use wusel_match::season::Contest;
 use wusel_match::setup::RulesName;
 use wusel_options::balances;
 use crate::replay::{file, matches};
@@ -299,6 +300,9 @@ pub struct Desk {
     pub mission: Option<(String, String)>,
     /// It goes on from a replay ([`crate::session::Session::is_again`]).
     pub again: bool,
+    /// It is a match for a best list ([`crate::season`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contest: Option<Contest>,
     /// The curves of Settlers IV's statistics (`ui::history`); empty: not known.
     #[serde(skip)]
     pub curves: Vec<u8>,
@@ -334,6 +338,9 @@ pub struct Head {
     pub players: u8,
     /// What the rules of the match are called; nothing in those of older versions.
     pub rules: Option<RulesName>,
+    /// It is a match for a best list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contest: Option<Contest>,
 }
 
 /// The match goes on by the table of soldiers that belongs to it (`wusel_match::options::values_alone`), whichever the
@@ -531,6 +538,10 @@ fn bytes_of(m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<Vec
 /// The savegame of any game. Those of Settlers IV need its rules. The file of a match and a recording go
 /// on, too, from their last whole state ([`matches::load`], [`crate::replay::onward`]).
 pub fn load(path: &Path, book: impl Into<Rulebook>) -> Result<Loaded> {
+    load_any(path, book).map(crate::season::goes_on)
+}
+
+fn load_any(path: &Path, book: impl Into<Rulebook>) -> Result<Loaded> {
     if matches::is_one(path) {
         return matches::load(path).map(|l| l.0).with_context(|| path.display().to_string());
     }
@@ -609,6 +620,7 @@ pub(crate) fn head_for(m: &Match, texture_set: u32, desk: &Desk) -> Head {
         again: desk.again,
         players: playing(m),
         rules: rules_of(m),
+        contest: desk.contest.clone(),
     }
 }
 
@@ -722,7 +734,7 @@ fn load_match(d: &[u8], book: &Rulebook) -> Result<Loaded> {
     let mut game = Match::from_bytes(&body, book)
         .map_err(|e| anyhow::anyhow!("{e} (written by version {version})"))?;
     right_table(&mut game, head.mission.is_some())?;
-    let desk = Desk { map: head.map, words: head.words, people: head.people, memory, mission: head.mission, again: head.again, curves };
+    let desk = Desk { map: head.map, words: head.words, people: head.people, memory, mission: head.mission, again: head.again, contest: head.contest, curves };
     Ok(Loaded { game, crew: Crew::from_bytes(&crew), texture_set: head.texture_set, desk, notice: None, file: None })
 }
 
@@ -811,7 +823,7 @@ fn save_s4(m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<Vec<
     let seconds = m.seconds() as u32;
     let (map, words, mission) = (desk.map.clone(), desk.words.clone(), desk.mission.clone());
     let (cheated, players) = (m.cheats().used(), playing(m));
-    let head = Head { game: Some(GameId::S4), map, words, seconds, texture_set, mission, again: desk.again, cheated, players, rules: rules_of(m), ..Head::default() };
+    let head = Head { game: Some(GameId::S4), map, words, seconds, texture_set, mission, again: desk.again, cheated, players, rules: rules_of(m), contest: desk.contest.clone(), ..Head::default() };
     let players = bincode::serialize(&(m.extras(), crew, serde_json::to_vec(&head)?, &desk.curves))?;
     out.extend_from_slice(&(players.len() as u32).to_le_bytes());
     out.extend_from_slice(&players);
@@ -911,6 +923,7 @@ fn load_s4(d: &[u8], path: &Path, rules: Arc<Rules>) -> Result<Loaded> {
         game.set_extras(&extras).map_err(anyhow::Error::msg)?;
         crew = Crew::from_bytes(&remembered);
         (desk.map, desk.words, desk.mission, desk.again, desk.curves) = (head.map, head.words, head.mission, head.again, curves);
+        desk.contest = head.contest;
     }
     // (only now it has the numbers that were changed for this match)
     right_table(&mut game, desk.mission.is_some())?;
@@ -1268,7 +1281,7 @@ mod tests {
     }
 
     fn desk_of(h: &Head) -> Desk {
-        Desk { map: h.map.clone(), words: h.words.clone(), people: h.people.clone(), again: h.again, ..Desk::default() }
+        Desk { map: h.map.clone(), words: h.words.clone(), people: h.people.clone(), again: h.again, contest: h.contest.clone(), ..Desk::default() }
     }
 
     #[test]
@@ -1401,7 +1414,7 @@ mod tests {
             m.step(&[]);
         }
         let people = vec![(1, "Ann".to_owned())];
-        let desk = Desk { map: "Test".into(), words: "Find „gold“.".into(), people: people.clone(), memory: vec![(1, "a letter\n".into())], mission: Some(("a".into(), "b".into())), again: true, curves: vec![7; 9] };
+        let desk = Desk { map: "Test".into(), words: "Find „gold“.".into(), people: people.clone(), memory: vec![(1, "a letter\n".into())], mission: Some(("a".into(), "b".into())), again: true, contest: Some(Contest { done: true, ..Contest::new(Default::default(), "JSHKFBH0", 1, 5) }), curves: vec![7; 9] };
         let path = std::env::temp_dir().join(format!("wusel-{}-test.wsave", std::process::id()));
         save_with(&path, &m, &Crew::default().to_bytes(), 0, &desk).unwrap();
         let data = std::fs::read(&path).unwrap();
@@ -1413,7 +1426,7 @@ mod tests {
         assert_eq!(back.game.scenery().landscape(), m.scenery().landscape());
         assert_eq!(back.people(), people);
         assert_eq!((back.game.state_hash(), &back.desk), (m.state_hash(), &desk));
-        let head = Head { game: Some(GameId::S2), map: "Test".into(), words: desk.words, seconds: 10, people, mission: desk.mission, cheated: true, again: desk.again, players: playing(&m), rules: rules_of(&m), ..Default::default() };
+        let head = Head { game: Some(GameId::S2), map: "Test".into(), words: desk.words, seconds: 10, people, mission: desk.mission, cheated: true, again: desk.again, players: playing(&m), rules: rules_of(&m), contest: desk.contest, ..Default::default() };
         let (found, _, start) = head_of(&data).unwrap();
         assert_eq!(found, head);
         assert!(head.players > 0);
