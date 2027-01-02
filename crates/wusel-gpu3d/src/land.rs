@@ -158,15 +158,26 @@ const SHARP: f32 = 1.25;
 /// apart there; both for land as in the fourth game. Further away they are only painted.
 const SWELL: (f32, f32) = (90.0, 1.5);
 
-/// The net of a tile of water, 2 to the power of this cells each way, that is fine enough for its waves. `wide`: units
-/// across the tile, for land as in the fourth game.
-fn rolls(wide: f32) -> i8 {
-    ((wide / SWELL.1).log2().ceil() as i8).clamp(0, tiles::CELLS)
+/// Nets that are fine enough for waves have at least 2 to the power of this cells for a field, each way. `field`: units
+/// across one, for land as in the fourth game.
+fn swelling(field: f32) -> i8 {
+    (field / SWELL.1).log2().ceil() as i8
 }
 
-/// Fields from corner to corner in the coarsest of those nets. `field`: units across one, for land as in the fourth game.
+/// Of a tile of this size: 2 to the power of this cells each way. No net has enough for one larger than [`calm`].
+fn rolls(size: i8, field: f32) -> i8 {
+    (size + swelling(field)).clamp(0, tiles::CELLS)
+}
+
+/// The size of the largest tiles with such a net. Near the eye there are larger ones if the picture is small, or if
+/// the ground is less sharp because there are not enough pages: their water is drawn in parts.
+fn calm(field: f32) -> i8 {
+    tiles::CELLS - swelling(field)
+}
+
+/// Fields from corner to corner in the coarsest of those nets.
 fn lattice(field: f32) -> f32 {
-    (-(field / SWELL.1).log2().ceil()).exp2()
+    f32::from(-swelling(field)).exp2()
 }
 
 /// So many times what is far away gets less sharp before all of it does.
@@ -649,12 +660,19 @@ impl Terrain {
         let mut told = Vec::new();
         let ground = seen.iter().filter(|s| s.dry).zip(&shown);
         self.ground = runs(&mut told, ground.map(|(s, shown)| tiled(&s.tile, s.cells, (s.off, false), Some(shown))));
-        let water = seen.iter().filter(|s| s.wet);
         let rolling = renderer.care.waves && view.eye[3] > 0.0;
-        let waves = |s: &Seen| {
-            if rolling && s.away < SWELL.0 * self.large { s.waves.max(rolls(s.tile.wide() * self.shape.field / self.large)) } else { s.waves }
-        };
-        self.water = runs(&mut told, water.map(|s| tiled(&s.tile, waves(s), (s.level.unwrap_or(0.0), s.level.is_some()), None)));
+        let field = self.shape.field / self.large;
+        let mut water = Vec::new();
+        for s in seen.iter().filter(|s| s.wet) {
+            let level = (s.level.unwrap_or(0.0), s.level.is_some());
+            if rolling && s.away < SWELL.0 * self.large {
+                let parts = tiles.divided(&s.tile, calm(field));
+                water.extend(parts.iter().map(|tile| tiled(tile, s.waves.max(rolls(tile.size, field)), level, None)));
+            } else {
+                water.push(tiled(&s.tile, s.waves, level, None));
+            }
+        }
+        self.water = runs(&mut told, water.into_iter());
         self.shading = suns.all.map(|sun| {
             let tiles = if sun.new { tiles.shading(&sun.matrix, &rounds, sun.pixel) } else { Vec::new() };
             runs(&mut told, tiles.iter().map(|(tile, cells, off)| tiled(tile, *cells, (*off, false), None)))
@@ -734,17 +752,16 @@ mod tests {
 
     #[test]
     fn nets_are_fine_enough_for_waves() {
-        for wide in [0.8f32, 1.5, 6.0, 12.0, 47.0] {
-            let corners = wide / f32::from(rolls(wide)).exp2();
-            assert!(corners <= SWELL.1, "{wide}: {corners}");
-        }
-        assert_eq!((rolls(0.5), rolls(1000.0)), (0, tiles::CELLS));
-        // All have the same corners, whatever the size of the tile, if it isn't smaller than that
-        for field in [0.8f32, 1.5, 2.0, 4.3] {
-            for size in 2..5i8 {
-                let wide = f32::from(size).exp2();
-                assert_eq!(wide / f32::from(rolls(wide * field)).exp2(), lattice(field), "{field} {size}");
+        // (those of all games are among them, as large as they are for the fourth one: 1.5, 3.6 and 3.75)
+        for field in [0.8f32, 1.5, 2.0, 3.6, 3.75, 4.3, 6.0] {
+            assert!(lattice(field) * field <= SWELL.1, "{field}");
+            // All have the same corners, whatever the size of the tile, if it isn't smaller than that
+            for size in -swelling(field)..=calm(field) {
+                assert_eq!(f32::from(size - rolls(size, field)).exp2(), lattice(field), "{field} {size}");
             }
+            // One that is smaller is a single cell, and for a larger one no net is fine enough
+            assert_eq!(rolls(-swelling(field) - 1, field), 0);
+            assert!(f32::from(calm(field) + 1 - rolls(calm(field) + 1, field)).exp2() > lattice(field));
         }
         // (the shader has the same idea of how far that is needed)
         assert!(include_str!("land.wgsl").contains(&format!("const SWELL: f32 = {:.1};", SWELL.0)));
