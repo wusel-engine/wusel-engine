@@ -5,7 +5,7 @@
 use super::{Campaign, Difficulty, Kind, Mission, game, map_file, missing, mission};
 use crate::{Language, Text, files::Files, texts::S4Texts};
 use std::path::PathBuf;
-use wusel_formats::cfg::{Config, Value};
+use wusel_formats::{cfg::{Config, Value}, checksum::checksum};
 use wusel_match::GameId;
 
 struct Row {
@@ -222,12 +222,30 @@ pub fn of_stored_name(stem: &str) -> Option<(String, String)> {
 }
 
 /// Which number of the original's file tells of which campaigns, four bits for each, the lowest first: as many
-/// missions as were won, from the first on. `Data01` to `Data04` (the campaigns of the game itself) are locked in a way nobody here
-/// knows; of `Data07` (The New World) it is not known whose bits are whose.
-const ORIGINAL: [(&str, [&str; 5]); 2] = [
-    ("Data05", ["md_dark", "md_conquer", "md_historical", "md_eco", "md_conflict"]),
-    ("Data06", ["ao_roman", "ao_viking", "ao_maya", "ao_settle", "trojan"]),
+/// missions as were won, from the first on. It does not keep who won the bonus mission (only that it is open)
+/// or a mission of the Great Campaigns.
+const ORIGINAL: [(&str, &[&str]); 3] = [
+    ("Data05", &["md_dark", "md_conquer", "md_historical", "md_eco", "md_conflict"]),
+    ("Data06", &["ao_roman", "ao_viking", "ao_maya", "ao_settle", "trojan"]),
+    ("Data07", &["md2_roman", "md2_viking", "md2_maya", "md2_trojan"]),
 ];
+
+/// The campaigns of the game itself, one in each of `Data01` to `Data04`.
+const ORIGINAL_BASE: [&str; 4] = ["roman", "viking", "maya", "dark"];
+
+/// How many missions of [`ORIGINAL_BASE`] were won, by those four numbers. They belong together: as 16 bytes, the
+/// lowest first, they are mixed with a fixed pattern. Then every fourth byte from the first on counts one campaign,
+/// and bytes 3 and 6 hold a CRC-16 of all the others. If that is wrong, the original takes nothing as won, and neither do we.
+fn won_in_base(numbers: [i32; 4]) -> [usize; 4] {
+    const PATTERN: u128 = u128::from_le_bytes([0x09, 0x80, 0x25, 0xbe, 0x3a, 0x03, 0x1c, 0xe4, 0x18, 0x70, 0x90, 0x77, 0xee, 0xe4, 0x2f, 0xe8]);
+    let mixed = numbers.iter().rev().fold(0, |all, n| all << 32 | u128::from(*n as u32));
+    let mut bytes = (mixed ^ PATTERN).to_le_bytes();
+    let sum = [std::mem::take(&mut bytes[6]), std::mem::take(&mut bytes[3])];
+    if checksum(&bytes).to_be_bytes() != sum {
+        return [0; 4];
+    }
+    [0, 4, 8, 12].map(|i| bytes[i].into())
+}
 
 /// The missions won in the original by the text of its file: campaign and mission id. `None`: that
 /// is another file.
@@ -236,16 +254,16 @@ pub fn won_in_original(text: &str) -> Option<Vec<(String, String)>> {
     let mut file = Config::default();
     file.load_str(text, &Default::default(), Some(SECTION));
     file.sections.get(SECTION)?;
-    let mut won = Vec::new();
+    // (what was never won has no line)
+    let number = |key| if let Some(&Value::Int(n)) = file.get(SECTION, key) { n } else { 0 };
+    let base = won_in_base(["Data01", "Data02", "Data03", "Data04"].map(number));
+    let mut last: Vec<(&str, usize)> = ORIGINAL_BASE.into_iter().zip(base).collect();
     for (key, campaigns) in ORIGINAL {
-        let Some(&Value::Int(all)) = file.get(SECTION, key) else { continue };
-        for (i, id) in campaigns.into_iter().enumerate() {
-            let last = (all as u32 >> (4 * i) & 15) as usize;
-            let missions = ROWS.iter().find(|r| r.id == id).map_or(0, |r| r.count);
-            won.extend((1..=last.min(missions)).map(|m| (format!("s4:{id}"), m.to_string())));
-        }
+        let all = number(key) as u32;
+        last.extend(campaigns.iter().enumerate().map(|(i, id)| (*id, (all >> (4 * i) & 15) as usize)));
     }
-    Some(won)
+    let missions = |id: &str| ROWS.iter().find(|r| r.id == id).map_or(0, |r| r.count);
+    Some(last.into_iter().flat_map(|(id, n)| (1..=n.min(missions(id))).map(move |m| (format!("s4:{id}"), m.to_string()))).collect())
 }
 
 #[cfg(test)]
@@ -257,7 +275,7 @@ mod tests {
         // the Trojans' twelve and two of the Mayans; on the Mission CD all of the first, one conflict
         let file = |five: u32, six: u32| {
             let (five, six) = (five as i32, six as i32);
-            format!("//\r\n// made by the game\r\n\r\n[MISCDATA2]\r\n{{\r\n    Data01 = 77\r\n    Data05 = {five}\r\n    Data06 = {six}\r\n    Data07 = 4369\r\n}}\r\n")
+            format!("//\r\n// made by the game\r\n\r\n[MISCDATA2]\r\n{{\r\n    Data01 = 77\r\n    Data05 = {five}\r\n    Data06 = {six}\r\n}}\r\n")
         };
         let of = |five, six| {
             let mut all = std::collections::BTreeMap::new();
@@ -279,9 +297,55 @@ mod tests {
             assert!(won_in_original(&broken).is_some(), "{line}");
             assert!(won_in_original(&broken.replace('\n', "\r")).is_some(), "{line}");
         }
-        for (_, campaigns) in ORIGINAL {
-            assert!(campaigns.iter().all(|id| ROWS.iter().any(|r| r.id == *id)));
+        for id in ORIGINAL.iter().flat_map(|o| o.1).chain(&ORIGINAL_BASE) {
+            assert!(ROWS.iter().any(|r| r.id == *id), "{id}");
         }
+    }
+
+    /// The New World has an order of its own there, and the game itself its four numbers that belong together.
+    #[test]
+    fn what_was_won_in_the_original_game_itself() {
+        // (how many of each campaign; those with none are left out)
+        let of = |lines: &[(&str, i32)]| {
+            let lines: String = lines.iter().map(|(key, n)| format!("    {key} = {n}\r\n")).collect();
+            let won = won_in_original(&format!("// \r\n\r\n[MISCDATA2]\r\n{{\r\n{lines}}}")).unwrap();
+            let mut all: Vec<(String, usize)> = Vec::new();
+            for (campaign, mission) in won {
+                if all.last().is_none_or(|l| l.0 != campaign) {
+                    all.push((campaign, 0));
+                }
+                let last = all.last_mut().unwrap();
+                last.1 += 1;
+                assert_eq!(mission, last.1.to_string());
+            }
+            all.into_iter().map(|(c, n)| format!("{} {n}", &c[3..])).collect::<Vec<_>>().join(", ")
+        };
+        let base = |n: [i32; 4]| of(&[("Data01", n[0]), ("Data02", n[1]), ("Data03", n[2]), ("Data04", n[3])]);
+        for (numbers, won) in [
+            ([774209544, -455277766, 2005954584, -399514386], "roman 1"),
+            ([-551190517, -459472070, 2005954584, -399514386], "roman 2"),
+            ([1327857674, -463731910, 2005954584, -399514386], "roman 3"),
+            ([-2010808310, -458947784, 2005954584, -399514386], "roman 3, viking 2"),
+            ([-1658486774, -454753480, 2005954587, -399514386], "roman 3, viking 2, maya 3"),
+            ([-853180406, -454687944, 2005954587, -399514398], "roman 3, viking 2, maya 3, dark 12"),
+            ([-802848757, -463469765, 2005954584, -399514389], "roman 2, viking 1, dark 5"),
+        ] {
+            assert_eq!(base(numbers), won);
+            // one bit that is not right, wherever it is, and none of the four counts
+            for bit in 0..128 {
+                let mut broken = numbers;
+                broken[bit / 32] ^= 1 << (bit % 32);
+                assert_eq!(base(broken), "", "{won}, bit {bit}");
+            }
+        }
+        assert_eq!(base([0; 4]), "");
+        // the others do not depend on them
+        let new_world = ("Data07", 0x1112);
+        assert_eq!(of(&[new_world]), "md2_roman 2, md2_viking 1, md2_maya 1, md2_trojan 1");
+        assert_eq!(of(&[("Data01", 774209544), new_world]), "md2_roman 2, md2_viking 1, md2_maya 1, md2_trojan 1");
+        assert_eq!(of(&[("Data07", 0x5300)]), "md2_maya 3, md2_trojan 5");
+        // all there is on the Mission CD: the bonus mission is open, nobody knows whether it was won
+        assert_eq!(of(&[("Data05", 0x8003_3555_u32 as i32)]), "md_dark 5, md_conquer 5, md_historical 5, md_eco 3, md_conflict 3");
     }
 
     /// The player's language first; German for others only where nobody could know better.

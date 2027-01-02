@@ -2184,7 +2184,7 @@ screenshot-saved = Picture saved: { $file }
 screenshot-failed = The picture could not be saved: { $error }
 text-saved = Saved as a file: { $file }
 progress-taken = Progress loaded. Missions won that were not won here: { $n }
-progress-original = Progress of the original loaded. Missions won that were not won here: { $n }. Its campaigns of the base game (Romans, Vikings, Mayans, Dark Tribe) and of The New World cannot be read.
+progress-original = Progress of the original loaded. Missions won that were not won here: { $n }. The original does not save wins in the Great Campaigns or in the bonus mission of the Mission CD.
 
 # Random maps
 gen-group-map = Map

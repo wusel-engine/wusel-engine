@@ -2191,7 +2191,7 @@ screenshot-saved = Obraz zapisany: { $file }
 screenshot-failed = Nie udało się zapisać obrazu: { $error }
 text-saved = Zapisano jako plik: { $file }
 progress-taken = Postępy wczytane. Wygrane misje, które nie były wygrane tutaj: { $n }
-progress-original = Postępy z oryginału wczytane. Wygrane misje, które nie były wygrane tutaj: { $n }. Nie da się odczytać kampanii z podstawowej gry (Rzymianie, Wikingowie, Majowie, Mroczne Plemię) ani z Nowego Świata.
+progress-original = Postępy z oryginału wczytane. Wygrane misje, które nie były wygrane tutaj: { $n }. Oryginał nie zapisuje zwycięstw w Wielkich kampaniach ani w misji dodatkowej z Mission CD.
 
 # Random maps
 gen-group-map = Mapa

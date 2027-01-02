@@ -264,7 +264,7 @@ impl Progress {
     }
 
     /// What has been won in the original Settlers IV by the text of its file ([`ORIGINAL_FILE`]), which is
-    /// only read. `None` if that is another file. Not everything in it can be read.
+    /// only read. `None` if that is another file. Not every win is in it.
     pub fn of_original(text: &str) -> Option<Self> {
         let mut p = Self::default();
         for (campaign, mission) in s4::won_in_original(text)? {

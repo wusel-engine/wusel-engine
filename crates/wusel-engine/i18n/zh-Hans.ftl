@@ -2173,7 +2173,7 @@ screenshot-saved = 图片已保存：{ $file }
 screenshot-failed = 无法保存图片：{ $error }
 text-saved = 已保存为文件：{ $file }
 progress-taken = 进度已载入。此处新增的已赢任务：{ $n }
-progress-original = 原版进度已载入。此处新增的已赢任务：{ $n }。原版本体的战役（罗马、维京、玛雅、黑暗部族）和“新世界”的战役无法读取。
+progress-original = 原版进度已载入。此处新增的已赢任务：{ $n }。原版不会保存“伟大战役”和任务光盘奖励任务的胜利。
 
 # Random maps
 gen-group-map = 地图
