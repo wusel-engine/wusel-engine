@@ -83,7 +83,7 @@ pub fn fonts(folder: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
         ("ii-small", content::resource::FONT_SMALL, 0),
     ] {
         let f = all.font_like(file).ok_or_else(|| format!("no font {file}"))?;
-        out.push((name.into(), letters::font(&letters_of(f, step), (u32::from(f.height) - 2, 2))));
+        out.push((name.into(), letters::font(&letters_of(f, step), (u32::from(f.height).saturating_sub(2), 2))));
     }
     Ok(out)
 }

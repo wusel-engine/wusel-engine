@@ -220,9 +220,11 @@ impl Archive {
     /// edition in another language may call its fonts otherwise: then the one
     /// that is nearest in height.
     pub fn font_like(&self, name: &str) -> Option<&Font> {
+        /// Nobody could read anything lower: it is damaged.
+        const LOWEST: u8 = 5;
         self.font_named(name).or_else(|| {
             let height: u8 = name.trim_start_matches(|c: char| !c.is_ascii_digit()).parse().ok()?;
-            let fonts = (0..self.len()).filter_map(|i| self.font(i)).filter(|f| !f.unicode);
+            let fonts = (0..self.len()).filter_map(|i| self.font(i)).filter(|f| !f.unicode && f.height >= LOWEST);
             fonts.min_by_key(|f| f.height.abs_diff(height))
         })
     }
@@ -343,6 +345,8 @@ mod tests {
         a.entries.push(font("font09", 20, false));
         assert_eq!(height(&a, "font09"), Some(20), "its name counts first");
         assert_eq!(height(&a, "other"), None);
+        let damaged = Archive { entries: vec![font("a", 0, false), font("b", 1, false), font("c", 30, false)] };
+        assert_eq!(height(&damaged, "font09"), Some(30));
         assert_eq!(height(&Archive::default(), "font09"), None);
     }
 }
