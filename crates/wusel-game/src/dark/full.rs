@@ -16,7 +16,7 @@
 use super::{BOWMAN, DARK_GARDENER, DarkEvent, ENDLESS, Farm, ORDER_SLOTS, SHAMAN, SLAVE, SPHERE, SWORDSMAN, Task, bt, play, set};
 use crate::entity::{Id, Kind};
 use crate::game::{Command, Game};
-use crate::grid::{Pos, Spiral};
+use crate::grid::{Pos, SPIRAL_MAX_RING, Spiral};
 use crate::start_goods::Least;
 use crate::world::flag;
 
@@ -40,8 +40,9 @@ const FULL_FARM: u32 = 60;
 const FARM_UPDATE: u32 = 14;
 /// A gardener of another tribe who is sent this near to a house is sent to the house.
 const AT_HOUSE: i32 = 12;
-/// How far around the start the temple looks for its place.
+/// How far around the start the temple looks for its place, and how far where there is none.
 const START_RING: usize = 40;
+const FAR_RING: usize = SPIRAL_MAX_RING as usize;
 
 /// What the two smallest starts give people: mana, slaves, gardeners, swordsmen, bowmen.
 fn least_start(least: Least) -> (i32, i32, i32, i32, i32) {
@@ -119,6 +120,18 @@ impl Game {
 
     // ------------------------------------------------------------ start
 
+    /// The temple wants more room than the towers of the others. Where there is none near the start the next place on the same
+    /// land will do, and in the end one on another land: all he has is there with it, and there he begins.
+    fn dark_first_temple(&mut self, player: u8, start: Pos) -> Option<Id> {
+        let ways = [(START_RING, true), (FAR_RING, true), (FAR_RING, false)];
+        let id = ways.into_iter().find_map(|(ring, same_land)| self.dark_first_house(player, start, bt::DARK_TEMPLE, ring, same_land))?;
+        let at = self.entities.get(id)?.pos;
+        if at.dist(start) > START_RING as i32 {
+            self.players[usize::from(player) - 1].start = at;
+        }
+        Some(id)
+    }
+
     /// What `player` begins with: the temple on free land, all of it around dark and his own, a farm,
     /// people and mana.
     pub(super) fn dark_full_start(&mut self, player: u8, ai: u8) {
@@ -135,7 +148,7 @@ impl Game {
             swords += 5; // as the other tribes' computers
         }
         let has = self.entities.of(player).find(|e| e.owner == player && matches!(&e.kind, Kind::Building(b) if b.btype == bt::DARK_TEMPLE));
-        let temple = has.map(|e| e.id).or_else(|| self.dark_first_house(player, start, bt::DARK_TEMPLE, START_RING));
+        let temple = has.map(|e| e.id).or_else(|| self.dark_first_temple(player, start));
         let at = temple.and_then(|id| self.entities.get(id)).map_or(start, |e| e.pos);
         // what the map gives him he has only where it is dark
         let given: Vec<usize> = (0..self.world.cells()).filter(|&i| self.world.owner[i] == player && self.world.flags[i] & flag::DARK == 0).collect();

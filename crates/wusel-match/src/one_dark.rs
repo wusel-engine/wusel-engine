@@ -3,7 +3,10 @@
 //! Each team can have one Dark Tribe, whoever plays it: people, computer players, and those whom chance gives a tribe.
 //! Whoever is in no team is a team of their own. What a map itself says stays, and so do campaigns and the settlements of a
 //! replay.
+//!
+//! Where its temple has no place whoever has it plays another tribe.
 
+use crate::Match;
 use crate::setup::{DARK_TRIBE, Setup, Tribe};
 
 impl Setup {
@@ -42,6 +45,26 @@ impl Setup {
         for n in order.into_iter().rev() {
             self.gives_way(n);
         }
+    }
+
+    /// In the match that has been begun somebody has the Dark Tribe where its temple has no place, however far one looks: they
+    /// would have lost in the first moment. They get another tribe, the same one on every machine, and the match has to be begun
+    /// again.
+    pub(crate) fn without_temple(&mut self, begun: &Match, seed: u64) -> bool {
+        let Some(g) = begun.s4().filter(|_| !self.campaign) else { return false };
+        let none = |n: &u8| self.tribe_of(*n) == Some(DARK_TRIBE) && g.dark_full(*n) && g.dark_seats(*n).is_empty();
+        let without: Vec<u8> = self.players().into_iter().filter(none).collect();
+        without.into_iter().fold(false, |changed, n| self.gets_another(n, seed) || changed)
+    }
+
+    fn gets_another(&mut self, player: u8, seed: u64) -> bool {
+        let mut others = self.tribes(player);
+        others.retain(|t| t.game == DARK_TRIBE.game && *t != DARK_TRIBE);
+        let at = seed.wrapping_add(player.into()) % others.len().max(1) as u64;
+        let other = others.get(at as usize).copied();
+        let Some(p) = self.place_mut(player).filter(|p| !p.fixed && other.is_some()) else { return false };
+        (p.tribe, p.guise) = (other, None);
+        true
     }
 }
 
@@ -159,6 +182,21 @@ mod tests {
         s.share_teams(0);
         assert!(takes(&mut s, 0, DARK_TRIBE));
         assert_eq!(dark(&s), [1, 2, 3, 4]);
+    }
+
+    /// Nobody draws it again there, and every machine has the same result.
+    #[test]
+    fn without_a_place_it_is_another_tribe() {
+        for seed in 0..20 {
+            let mut s = setup(4, 0);
+            assert!(takes(&mut s, 0, DARK_TRIBE) && s.give_tribe(4, Some(DARK_TRIBE)));
+            let mut there = s.clone();
+            for n in [1, 4] {
+                assert!(s.gets_another(n, seed) && there.gets_another(n, seed));
+                let tribe = s.place(n).unwrap().tribe.unwrap();
+                assert!(tribe.game == GameId::S4 && tribe != DARK_TRIBE && there.place(n).unwrap().tribe == Some(tribe));
+            }
+        }
     }
 
     #[test]

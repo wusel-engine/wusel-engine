@@ -198,7 +198,7 @@ impl Game {
         if home.is_none() {
             // the temple wants room: something smaller if there is none
             for (btype, ring) in [(set::TEMPLE, 40), (set::FORTRESS, 40), (set::TOWER, 60)] {
-                home = self.dark_first_house(player, start, btype, ring);
+                home = self.dark_first_house(player, start, btype, ring, true);
                 if let Some(id) = home {
                     self.add_soldier_to_start_tower(id, BOWMAN);
                     break;
@@ -267,16 +267,16 @@ impl Game {
             .max_by_key(|&c| (self.mushroom_room(player, c, false).min(START_ROOM), -c.dist(at)))
     }
 
-    /// Builds the nearest one to the start that can be walked to from there: not on the island
-    /// next to it.
-    pub(super) fn dark_first_house(&mut self, player: u8, start: Pos, btype: u16, ring: usize) -> Option<Id> {
+    /// Builds the nearest one to the start, `same_land`: that can be walked to from there, not on the
+    /// island next to it.
+    pub(super) fn dark_first_house(&mut self, player: u8, start: Pos, btype: u16, ring: usize, same_land: bool) -> Option<Id> {
         let land = |g: &Game, c: Pos| if g.world.inside(c) { g.tiling().sector(&g.world, c) } else { 0 };
         let own = land(self, start);
         let military = self.is_military_type(self.tribe_of(player), btype);
         for e in Spiral::get().up_to(ring) {
             let c = start.offset(e.dx.into(), e.dy.into());
             // (the start itself can lie in a wood or in the water)
-            if own != 0 && land(self, c) != own {
+            if same_land && own != 0 && land(self, c) != own {
                 continue;
             }
             let id = self.script_building_at(player, btype, c, military);

@@ -107,6 +107,40 @@ fn it_begins_with_a_temple() {
     assert!(!g.loss_rule(DARK.into()) && !g.loss_rule(ROMANS.into()));
 }
 
+/// At every starting place of some maps there is room for the temple and a farm. (`examples/temples.rs` looks at all maps.)
+#[test]
+fn the_temple_has_a_place() {
+    let (Some(rules), Some(folder)) = (rules(), install::find()) else { return };
+    let mut maps: Vec<_> = std::fs::read_dir(folder.join("Map/Multiplayer")).unwrap().flatten().map(|e| e.path()).collect();
+    maps.retain(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("map")));
+    maps.sort();
+    let mut looked = 0;
+    for path in maps.iter().step_by(9) {
+        let map = wusel_game::randmap::open_map(path).unwrap();
+        for n in 0..map.players().unwrap().len() {
+            let mut setup = GameSetup::from_map(&map);
+            setup.start_resources = 2;
+            setup.dark_full = true;
+            setup.tribes.resize(setup.slots.len(), 0);
+            setup.tribes[n] = 3;
+            setup.slots.iter_mut().enumerate().for_each(|(k, s)| *s = Slot { team: k as u8 + 1, kind: 1 });
+            let g = Game::from_map_with(&map, rules.clone(), setup).unwrap();
+            let player = n as u8 + 1;
+            if !g.dark_full(player) {
+                continue;
+            }
+            let (temple, farms) = (houses(&g, player, bt::DARK_TEMPLE), houses(&g, player, bt::MUSHROOM_FARM).len());
+            assert_eq!((temple.len(), farms), (1, 1), "{}, player {player}", path.display());
+            let start = map.players().unwrap()[n].start;
+            let far = pos(&g, temple[0]).dist(Pos::new(start.0 as i32, start.1 as i32));
+            // (whoever has his temple further away begins there)
+            assert!(far <= 40 || g.players[n].start == pos(&g, temple[0]), "{}, player {player}: {far} cells away", path.display());
+            looked += 1;
+        }
+    }
+    assert!(looked > 5);
+}
+
 #[test]
 fn the_temple_trains_all_kinds_side_by_side() {
     let Some(rules) = rules() else { return };

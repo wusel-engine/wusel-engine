@@ -1768,6 +1768,12 @@ impl Setup {
             MapData::Wl(m) => s.begin_wl(m, book, seed),
             MapData::S1(world) => s.begin_s1(world, seed),
         }?;
+        if s.without_temple(&m, seed) {
+            // (all others keep what chance has given them)
+            let mut other = self.clone();
+            other.places.iter_mut().zip(&s.places).for_each(|(p, now)| (p.tribe, p.guise) = (now.tribe, now.guise));
+            return other.begin(of_map, path, book, seed);
+        }
         if let (MapData::S2(land), Some(_)) = (of_map, &converted) {
             m.scenery = Scenery::beside_widelands(land).map_err(|e| e.to_string())?;
         }
