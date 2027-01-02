@@ -17,4 +17,4 @@ pub mod stage;
 
 pub use map::MapLook;
 pub use own::OwnLook;
-pub use stage::{GRID, Stage, Tables};
+pub use stage::{GRID, Stage, Tables, split};

@@ -1,0 +1,284 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! From what somebody does in the windows to an order for the rules of Widelands.
+
+use super::{Memo, pt};
+use std::cmp::Reverse;
+use wusel_formats_wl::model::{BuildingId, Item, WareId, WorkerId};
+use wusel_s2::geometry::{Dir, Pt};
+use wusel_ui_s2::game::{self, Action, Direction, Kept, Point, StoreCommand};
+use wusel_ui_s2::item::Act;
+use wusel_wl::economy::{Policy, Priority};
+use wusel_wl::ship::Goal;
+use wusel_wl::soldier::Preference;
+use wusel_wl::{Id, Order, State};
+
+// What only Widelands has, in `game::Order::kind`. `at`: the building, if it is about one.
+/// `what`: the economy's number, `at`: the item, `value`: how much.
+pub const TARGET: u16 = 1;
+/// `what`: the item.
+pub const QUEUE: u16 = 2;
+pub const PRIORITY: u16 = 3;
+pub const ENDLESS: u16 = 4;
+/// `what`: the building that it becomes.
+pub const ENHANCE: u16 = 5;
+pub const DISMANTLE: u16 = 6;
+pub const SOLDIERS: u16 = 7;
+pub const PREFER: u16 = 8;
+/// `what`, `value`: somebody, see [`who`].
+pub const DROP_SOLDIER: u16 = 9;
+pub const EVICT: u16 = 10;
+/// Ships: `what`, `value`: which, `at.x`: the direction.
+pub const COURSE: u16 = 12;
+pub const AROUND: u16 = 13;
+pub const LAND: u16 = 14;
+pub const HOME: u16 = 15;
+pub const SINK: u16 = 16;
+/// `at`: a port, or a place for one.
+pub const SAIL: u16 = 17;
+pub const EXPEDITION: u16 = 18;
+pub const LUGGAGE: u16 = 19;
+/// The chosen soldiers go.
+pub const ATTACK: u16 = 20;
+// Notes, which only change [`Memo`].
+/// `what`: a soldier's number, `value`: with them or not.
+pub const CHOOSE: u16 = 21;
+/// `value`: everybody or nobody.
+pub const CHOOSE_ALL: u16 = 22;
+pub const DESTROY: u16 = 23;
+
+/// A button that gives such an order.
+pub fn act(kind: u16, at: Point, what: u32, value: i32) -> Act {
+    Act::Game(Action::Other(game::Order { kind, at, what, value }))
+}
+
+/// A button that only changes what the windows show.
+pub fn note(kind: u16, at: Point, what: u32, value: i32) -> Act {
+    Act::Game(Action::Note(game::Order { kind, at, what, value }))
+}
+
+/// An item as one number.
+pub fn code(item: Item) -> u32 {
+    match item {
+        Item::Ware(w) => u32::from(w.0),
+        Item::Worker(w) => 1 << 16 | u32::from(w.0),
+    }
+}
+
+fn item(code: u32) -> Item {
+    if code >> 16 == 0 { Item::Ware(WareId(code as u16)) } else { Item::Worker(WorkerId(code as u16)) }
+}
+
+/// An item as a place.
+pub fn spot(item: Item) -> Point {
+    let code = code(item);
+    Point { x: code as u16, y: (code >> 16) as u16 }
+}
+
+/// Somebody in two numbers.
+pub fn who(id: Id) -> (u32, i32) {
+    let n = id.packed();
+    (n as u32, (n >> 32) as i32)
+}
+
+fn id(what: u32, value: i32) -> Id {
+    Id::unpacked(u64::from(value as u32) << 32 | u64::from(what))
+}
+
+pub fn item_of(kept: Kept) -> Option<Item> {
+    match kept {
+        Kept::Good(g) => Some(Item::Ware(WareId(g.other()?))),
+        Kept::Job(j) => Some(Item::Worker(WorkerId(j.other()?))),
+        Kept::Donkey => None,
+    }
+}
+
+pub fn dir(d: Direction) -> Dir {
+    match d {
+        Direction::East => Dir::E,
+        Direction::SouthEast => Dir::SE,
+        Direction::SouthWest => Dir::SW,
+        Direction::West => Dir::W,
+        Direction::NorthWest => Dir::NW,
+        Direction::NorthEast => Dir::NE,
+    }
+}
+
+pub fn direction(d: Dir) -> Direction {
+    match d {
+        Dir::E => Direction::East,
+        Dir::SE => Direction::SouthEast,
+        Dir::SW => Direction::SouthWest,
+        Dir::W => Direction::West,
+        Dir::NW => Direction::NorthWest,
+        Dir::NE => Direction::NorthEast,
+    }
+}
+
+/// The ways a ship can go, as the windows of Settlers II show them: clockwise from the one at the top. (There a ship goes
+/// straight up and down, here to both sides.)
+pub const WAYS: [Dir; 6] = [Dir::NW, Dir::NE, Dir::E, Dir::SE, Dir::SW, Dir::W];
+
+pub const PRIORITIES: [Priority; 5] = [Priority::VeryLow, Priority::Low, Priority::Normal, Priority::High, Priority::VeryHigh];
+pub const PREFERENCES: [Preference; 3] = [Preference::Any, Preference::Rookies, Preference::Heroes];
+
+/// Everybody who plays, by number. The windows count them from nought on.
+pub fn playing(state: &State) -> Vec<u8> {
+    (0..state.players.len()).filter(|n| state.players[*n].plays && !state.players[*n].hidden).map(|n| n as u8).collect()
+}
+
+/// The building at a place.
+pub fn house_at(state: &State, p: Pt) -> Option<Id> {
+    let id = state.thing_at(p)?.0;
+    state.as_building(id).map(|_| id)
+}
+
+pub fn flag_at(state: &State, p: Pt) -> Option<Id> {
+    let id = state.thing_at(p)?.0;
+    state.as_flag(id).map(|_| id)
+}
+
+/// A player's ships in the order of the windows.
+pub fn ships(state: &State, player: u8) -> Vec<Id> {
+    state.ships(player).collect()
+}
+
+/// Who can attack a building, the strongest first.
+pub fn attackers(state: &State, player: u8, target: Id) -> Vec<Id> {
+    let Some(b) = state.as_building(target) else { return Vec::new() };
+    let owner = state.owner(target);
+    if !state.hostile(player, owner) || !state.attackable(target) || !state.sees(player, b.at) {
+        return Vec::new();
+    }
+    let mut all = state.attackers(player, state.ground.next(b.at, Dir::SE));
+    all.sort_by_key(|id| (Reverse(state.as_soldier(*id).map_or(0, |s| s.levels.iter().map(|l| u32::from(*l)).sum::<u32>())), id.number));
+    all
+}
+
+/// What the rules have to do, if that is possible here.
+pub fn order(state: &State, player: u8, memo: &Memo, action: &Action) -> Option<Order> {
+    let mine = |id: &Id| state.owner(*id) == player;
+    let house = |p: Point| house_at(state, pt(p)).filter(mine);
+    let flag = |p: Point| flag_at(state, pt(p)).filter(mine);
+    Some(match action {
+        Action::SetFlag(p) => Order::Flag(pt(*p)),
+        Action::PullDownFlag(p) => Order::Remove { id: flag(*p)?, all: false },
+        Action::DigUpRoad(p) => {
+            let id = state.thing_at(pt(*p))?.0;
+            state.as_road(id)?;
+            Order::Remove { id, all: false }
+        }
+        Action::BuildRoad(r) => Order::Road { from: pt(r.start), dirs: r.route.iter().map(|d| dir(*d)).collect(), waterway: r.water },
+        Action::Build(p, kind) => Order::Build { at: pt(*p), kind: BuildingId(kind.other()?) },
+        Action::Demolish(p) => Order::Remove { id: house(*p)?, all: false },
+        Action::CallGeologist(p) => Order::Geologist(flag(*p)?),
+        Action::SendScout(p) => Order::Scout(flag(*p)?),
+        Action::Attack { at, soldiers, strong, .. } => {
+            let target = house_at(state, pt(*at))?;
+            let mut all = attackers(state, player, target);
+            if !strong {
+                all.reverse();
+            }
+            all.truncate(usize::from(*soldiers));
+            Order::Attack { target, soldiers: Some(all).filter(|a| !a.is_empty())?, take: true }
+        }
+        Action::Production { at, stopped } => Order::Stop { building: house(*at)?, on: *stopped },
+        Action::Store { at, item, command, on } => {
+            let policy = match (on, command) {
+                (false, _) => Policy::Normal,
+                (true, StoreCommand::TakeOut) => Policy::Remove,
+                (true, StoreCommand::Stop) => Policy::DontStock,
+                (true, StoreCommand::Collect) => Policy::Prefer,
+            };
+            Order::Policy { house: house(*at)?, item: item_of(*item)?, policy }
+        }
+        Action::Expedition { at, .. } => Order::Expedition(house(*at)?),
+        Action::ShipWay { ship, way } => Order::Course { ship: *ships(state, player).get(*ship)?, dir: Some(*WAYS.get(usize::from(*way))?) },
+        Action::ShipLand { ship } => Order::Land(*ships(state, player).get(*ship)?),
+        Action::ShipCancel { ship } => Order::Return(*ships(state, player).get(*ship)?),
+        Action::Treaty { player: with, accept, .. } => Order::Peace { player: *playing(state).get(*with)?, on: *accept },
+        Action::Other(o) => return own(state, player, memo, o),
+        _ => return None,
+    })
+}
+
+fn own(state: &State, player: u8, memo: &Memo, o: &game::Order) -> Option<Order> {
+    let building = || house_at(state, pt(o.at)).filter(|id| state.owner(*id) == player);
+    let (this, amount) = (id(o.what, o.value), o.value.max(0) as u32);
+    Some(match o.kind {
+        TARGET => {
+            let economy = state.economies(player).find(|e| e.0.number == o.what)?.0;
+            Order::Target { economy, item: item(u32::from(o.at.y) << 16 | u32::from(o.at.x)), amount }
+        }
+        QUEUE => Order::Queue { building: building()?, item: item(o.what), wanted: amount },
+        PRIORITY => Order::Priority { building: building()?, ware: WareId(o.what as u16), priority: *PRIORITIES.get(amount as usize)? },
+        ENDLESS => Order::Endless { building: building()?, on: o.value != 0 },
+        ENHANCE => Order::Enhance { building: building()?, into: BuildingId(o.what as u16), keep: true },
+        DISMANTLE => Order::Dismantle { building: building()?, keep: true },
+        SOLDIERS => Order::Soldiers { building: building()?, wanted: amount },
+        PREFER => Order::Prefer { building: building()?, preference: *PREFERENCES.get(amount as usize)? },
+        DROP_SOLDIER => Order::DropSoldier { building: building()?, soldier: this },
+        EVICT => Order::Evict(this),
+        COURSE => Order::Course { ship: this, dir: (o.at.x < 6).then(|| Dir::from_index(u32::from(o.at.x))) },
+        AROUND => Order::Around { ship: this, clockwise: o.at.x != 0 },
+        LAND => Order::Land(this),
+        HOME => Order::Return(this),
+        SINK => Order::Sink(this),
+        SAIL => {
+            let port = building().and_then(|port| state.dock_of(port));
+            Order::Sail { ship: this, goal: Some(port.map_or(Goal::Space(pt(o.at)), Goal::Dock)) }
+        }
+        EXPEDITION => Order::Expedition(building()?),
+        LUGGAGE => Order::Luggage { port: building()?, item: item(o.what), add: o.value != 0 },
+        ATTACK => {
+            let target = house_at(state, pt(o.at))?;
+            let mut soldiers = attackers(state, player, target);
+            soldiers.retain(|s| memo.target == Some(pt(o.at)) && memo.chosen.contains(&s.number));
+            Order::Attack { target, soldiers: Some(soldiers).filter(|s| !s.is_empty())?, take: !memo.destroy }
+        }
+        _ => return None,
+    })
+}
+
+/// What a note changes.
+pub fn remember(state: &State, player: u8, memo: &mut Memo, o: &game::Order) {
+    let at = pt(o.at);
+    if memo.target != Some(at) {
+        *memo = Memo { target: Some(at), ..Memo::default() };
+    }
+    match o.kind {
+        CHOOSE => {
+            memo.chosen.retain(|n| *n != o.what);
+            if o.value != 0 {
+                memo.chosen.push(o.what);
+            }
+        }
+        CHOOSE_ALL => {
+            let all = house_at(state, at).filter(|_| o.value != 0).map_or_else(Vec::new, |target| attackers(state, player, target));
+            memo.chosen = all.iter().map(|id| id.number).collect();
+        }
+        DESTROY => memo.destroy = o.value != 0,
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_and_back() {
+        for i in [Item::Ware(WareId(7)), Item::Worker(WorkerId(300))] {
+            assert_eq!(item(code(i)), i);
+            let p = spot(i);
+            assert_eq!(item(u32::from(p.y) << 16 | u32::from(p.x)), i);
+        }
+        let somebody = Id::unpacked(0x0000_0102_0000_0304);
+        let (what, value) = who(somebody);
+        assert_eq!(id(what, value), somebody);
+        for d in Dir::ALL {
+            assert_eq!(dir(direction(d)), d);
+            assert!(WAYS.contains(&d));
+        }
+    }
+}

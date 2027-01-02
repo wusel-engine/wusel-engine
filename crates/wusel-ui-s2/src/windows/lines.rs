@@ -36,8 +36,21 @@ pub fn house(cx: &Ctx, h: &House, page: Page, next: usize, state: &State) -> Lay
     l
 }
 
-fn page_of(cx: &Ctx, page: Page, state: &State) -> Layout {
+/// A line that is nothing but words.
+fn is_text(line: &Line) -> bool {
+    line.name.is_empty() && line.pic.is_none() && line.count.is_none() && line.presses.is_empty()
+}
+
+fn page_of(cx: &Ctx, mut page: Page, state: &State) -> Layout {
     let (w, step) = cx.small.map_or((WIDTH, 30), |s| (WIDTH.min(s.0 - LEFT - RIGHT), SMALL_BUTTON + 2));
+    // Words of any length go on in the next line.
+    let all = std::mem::take(&mut page.lines).into_iter().flat_map(|line| {
+        if !is_text(&line) {
+            return vec![line];
+        }
+        cx.look.wrap(Font::Medium, &line.words, w).into_iter().map(|words| Line { words, tone: line.tone, ..Line::default() }).collect()
+    });
+    page.lines = all.collect();
     // A small view folds them itself.
     let each = if cx.is_small() { usize::MAX } else { ROWS };
     let pages = page.lines.len().div_ceil(each).max(1);
