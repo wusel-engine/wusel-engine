@@ -23,12 +23,6 @@ const REACH: i32 = 40;
 #[derive(Default, Serialize, Deserialize)]
 pub struct Areas {
     looked: BTreeMap<Id, u32>,
-    /// Foresters whose area has been moved off the river.
-    moved: Vec<u32>,
-    /// When the common ground of each forester was looked for.
-    shared: BTreeMap<Id, u32>,
-    /// The piece of ground before the door of each woodcutter, and when it was chosen.
-    fields: BTreeMap<Id, (Pos, u32)>,
 }
 
 impl Areas {
@@ -44,8 +38,8 @@ impl Areas {
         }
         // (the farmers get theirs at once, before they sow anywhere else)
         for h in v.houses.iter().filter(|h| h.built && h.btype == b::FARM) {
-            let at = h.pos.offset(2, 7);
-            if g.entities.building(h.id).is_some_and(|x| x.work_center != (2, 7)) && g.work_center(h.id, at) == Some(at) {
+            let at = h.pos.offset(crate::ground::GRAIN_MIDDLE.0, crate::ground::GRAIN_MIDDLE.1);
+            if g.entities.building(h.id).is_some_and(|x| x.work_center != crate::ground::GRAIN_MIDDLE) && g.work_center(h.id, at) == Some(at) {
                 orders.push(Command::SetWorkArea { id: h.id, at });
             }
         }

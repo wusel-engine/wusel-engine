@@ -48,6 +48,10 @@ pub struct Land {
     /// Land that one can live on and nobody has, and that of others.
     free: Vec<i32>,
     others: Vec<i32>,
+    /// Goals no tower brings its border nearer to: for the pioneers.
+    pub blocked: Vec<Pos>,
+    /// Where its towers stood, those that are gone again as well.
+    pub stood: Vec<Pos>,
 }
 
 /// The kind of ore a mine digs for, as the map names it.
@@ -182,7 +186,7 @@ impl Land {
         let (w, h) = ((world.w + SQUARE - 1) / SQUARE, (world.h + SQUARE - 1) / SQUARE);
         let none = || vec![0; (w * h) as usize];
         let ore = std::array::from_fn(|_| none());
-        let mut l = Land { w, h, made: g.tick, own_rocks: 0, own_ore: [0; 3], own: Vec::new(), trees: none(), new_trees: none(), new_rocks: none(), rocks: none(), river: none(), fish: none(), ore, free: none(), others: none() };
+        let mut l = Land { w, h, made: g.tick, blocked: Vec::new(), stood: Vec::new(), own_rocks: 0, own_ore: [0; 3], own: Vec::new(), trees: none(), new_trees: none(), new_rocks: none(), rocks: none(), river: none(), fish: none(), ore, free: none(), others: none() };
         for i in 0..world.owner.len() {
             let p = world.pos(i);
             let s = (p.y / SQUARE * w + p.x / SQUARE) as usize;
@@ -261,6 +265,12 @@ impl Land {
         n
     }
 
+    /// Coal, iron and gold that nobody has yet and a tower at `p` would take in.
+    fn won_ore(&self, p: Pos, reach: i32) -> i32 {
+        let middle = |i: usize| Pos::new(i as i32 % self.w * SQUARE + SQUARE / 2, i as i32 / self.w * SQUARE + SQUARE / 2);
+        (0..self.free.len()).filter(|i| self.free[*i] > SQUARE * SQUARE / 2 && middle(*i).dist(p) <= reach).map(|i| self.ore[..3].iter().map(|o| o[i]).sum::<i32>()).sum()
+    }
+
     /// What towers that are still being built are going to take in is not free for the next one.
     pub fn claim(&mut self, g: &Game, v: &View) {
         for t in v.houses.iter().filter(|h| is_tower(h.btype) && !g.mil.towers.get(&h.id).is_some_and(|t| t.occupied)) {
@@ -286,6 +296,15 @@ impl Land {
 
     /// Where the towers go for this kind of ore: a good piece of mountain nobody has yet, near its own land.
     pub fn goal(&self, kind: usize, base: Pos) -> Option<Pos> {
+        self.goal_but(kind, base, &self.blocked)
+    }
+
+    /// The same for the pioneers, who get everywhere.
+    pub fn any_goal(&self, kind: usize, base: Pos) -> Option<Pos> {
+        self.goal_but(kind, base, &[])
+    }
+
+    fn goal_but(&self, kind: usize, base: Pos, but: &[Pos]) -> Option<Pos> {
         let middle = |i: usize| Pos::new(i as i32 % self.w * SQUARE + SQUARE / 2, i as i32 / self.w * SQUARE + SQUARE / 2);
         let far = |p: Pos| self.own.iter().map(|q| q.dist(p)).min().unwrap_or(999);
         let good = |i: usize| {
@@ -293,8 +312,8 @@ impl Land {
             // (kind 5: rocks for the stonecutters; a heap has twelve stones)
             let of = if kind == 5 { &self.rocks } else { &self.ore[kind] };
             let (much, one, all) = if kind == 5 { (self.around(of, p, 1) * 8, 6, 200) } else { (self.around(of, p, 1), 60, 150) };
-            (of[i] >= one && much >= all && self.free[i] > SQUARE * SQUARE / 2 && p.dist(base) <= 350)
-                .then(|| (far(p) * 12 + p.dist(base) * 3 - much.min(1500) / 5, p))
+            (!but.iter().any(|q| q.dist(p) < 2 * SQUARE) && of[i] >= one && much >= all && self.free[i] > SQUARE * SQUARE / 2 && p.dist(base) <= 350)
+                .then(|| (far(p) * 12 + p.dist(base) * 3 - much.min(1500) / 2, p))
         };
         (0..self.free.len()).filter_map(good).min_by_key(|(s, p)| (*s, p.y, p.x)).map(|x| x.1)
     }
@@ -366,6 +385,8 @@ pub enum Gather {
 /// What the player still looks for with a new tower: kinds of ore, rocks and trees.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Wish {
+    /// A tower for the wood or the rocks has to bring some, or the border nearer to them.
+    pub strict: bool,
     pub ore: [bool; 5],
     pub rocks: bool,
     /// Nobody brings any stones yet.
@@ -380,6 +401,8 @@ pub struct Wish {
     pub river: bool,
     /// The way of the towers: straight to this place.
     pub goal: Option<Pos>,
+    /// It has to bring the border nearer to the goal.
+    pub nearer: bool,
 }
 
 /// How much of what is around a place is taken already, in percent: a house in a corner between others,
@@ -426,13 +449,28 @@ pub fn find(g: &Game, v: &View, land: &Land, shore: &Shore, groups: &Groups, pla
     let forestry = matches!(btype, b::WOODCUTTER | b::FORESTER);
     let step = if ore.is_some() || forestry {
         1
-    } else if is_tower(btype) {
-        2
     } else {
         2
     };
     let second = v.count(b::WOODCUTTER) >= 8;
     let wished = if is_tower(btype) { land.wished(wish) } else { Vec::new() };
+    let cells: Vec<(i32, i32)> = info.footprint.cells(info.hotspot).collect();
+    // (the bars and bows were on their way to the barracks for a minute and longer, a hundred fields and more)
+    let ways: Vec<Vec<Pos>> = if v.count(b::TOOLSMITH) > 0 {
+        let of = |t: u16| {
+            let there: Vec<Pos> = v.houses.iter().filter(|h| h.btype == t).map(|h| h.pos).collect();
+            if there.is_empty() && t == b::BARRACKS { groups.yard_at.into_iter().collect() } else { there }
+        };
+        let kinds: &[u16] = match btype {
+            b::SMELTGOLD => &[b::COALMINE, b::GOLDMINE, b::BARRACKS],
+            b::WEAPONSMITH => &[b::COALMINE, b::SMELTIRON, b::BARRACKS],
+            b::SMELTIRON => &[b::COALMINE, b::IRONMINE, b::WEAPONSMITH],
+            _ => &[],
+        };
+        kinds.iter().map(|t| of(*t)).filter(|x| !x.is_empty()).collect()
+    } else {
+        Vec::new()
+    };
     let rough = |p: Pos| -> Option<i32> {
         let far = p.dist(middle);
         // (goods are carried to the town, so every place far from it costs something)
@@ -492,7 +530,7 @@ pub fn find(g: &Game, v: &View, land: &Land, shore: &Shore, groups: &Groups, pla
                 let kind = ore? as u8 + 1;
                 let cells = Spiral::get().entries[..64].iter().map(|e| p.offset(e.dx.into(), e.dy.into())).filter(|c| g.world.inside(*c));
                 let left: i32 = cells.map(|c| g.world.resource[g.world.idx(c)]).filter(|r| r >> 4 == kind).map(|r| i32::from(r & 15)).sum();
-                if left < if btype == b::GOLDMINE { 130 } else { 200 } {
+                if left < if btype == b::GOLDMINE { 50 } else { 200 } {
                     return None;
                 }
                 left * 2 - home
@@ -501,12 +539,21 @@ pub fn find(g: &Game, v: &View, land: &Land, shore: &Shore, groups: &Groups, pla
             b::STORE => 400 - v.middle(&[b::GOLDMINE]).unwrap_or(v.base).dist(p) * 5 - home,
             // (RobS4, 31 December: all barracks in one quarter, with their stores)
             b::BARRACKS if !same.is_empty() => 400 - near * 10,
+            _ if !ways.is_empty() => {
+                // (as far as each of the goods is carried: to it from the nearest three who bring one, and from it to who takes it)
+                let each = ways.iter().map(|of| {
+                    let mut d: Vec<i32> = of.iter().map(|q| q.dist(p)).collect();
+                    d.sort_unstable();
+                    d.truncate(3);
+                    d.iter().sum::<i32>() / d.len() as i32
+                });
+                400 - each.sum::<i32>() * 4
+            }
             _ => 400 - far * 3 - home * 2,
         })
     };
     let mountain = if ore.is_none() && !forestry && !is_tower(btype) && !HEAVY.contains(&btype) && !matches!(btype, b::STONECUTTER | b::WATERWORKS | b::FISHER) { land.mountain() } else { Vec::new() };
     let world = &g.world;
-    let cells: Vec<(i32, i32)> = info.footprint.cells(info.hotspot).collect();
     let fields = ground::fields(g, v);
     let center = if btype == b::FARM { ground::GRAIN_MIDDLE } else { g.first_work_center(v.player, btype)? };
     let mut all: Vec<(i32, Pos)> = Vec::new();
@@ -519,6 +566,9 @@ pub fn find(g: &Game, v: &View, land: &Land, shore: &Shore, groups: &Groups, pla
             continue;
         }
         if !matches!(btype, b::WATERWORKS | b::FISHER | b::STONECUTTER) && !is_tower(btype) && ore.is_none() && plan.is(p, plan::BANK) {
+            continue;
+        }
+        if btype != b::WATERWORKS && btype != b::FISHER && plan.takes(&cells, p, plan::WELL) {
             continue;
         }
         if matches!(btype, b::WOODCUTTER | b::FORESTER) && shore.across(p) {
@@ -568,9 +618,14 @@ pub fn find(g: &Game, v: &View, land: &Land, shore: &Shore, groups: &Groups, pla
         }
     }
     all.sort_unstable_by_key(|(s, p)| (-s, p.y, p.x));
-    let apart = if ore.is_some() || forestry { 3 } else { 4 };
-    let finalists = if forestry || btype == b::STONECUTTER { 24 } else { FINALISTS };
+    let exactly = btype == b::GOLDMINE;
+    let apart = if exactly { 1 } else if ore.is_some() || forestry { 3 } else { 4 };
+    let finalists = if exactly { 80 } else if forestry || btype == b::STONECUTTER { 24 } else { FINALISTS };
     let rim = if is_tower(btype) && v.count(b::WOODCUTTER) > 0 { rim(g, v.player) } else { Vec::new() };
+    if is_tower(btype) && !rim.is_empty() {
+        return at_border(g, v, land, btype, wish, &all, &rim);
+    }
+    let mut gold_field = ground::GoldField::new(g, v);
     let mut chosen: Vec<Pos> = Vec::new();
     let mut best: Option<(i32, Pos)> = None;
     for &(s, p) in all.iter().filter(|x| x.0 > if wish.goal.is_some() { -9000 } else { -2000 }).take(TRIES * 4) {
@@ -580,11 +635,6 @@ pub fn find(g: &Game, v: &View, land: &Land, shore: &Shore, groups: &Groups, pla
         if chosen.iter().any(|q| q.dist(p) < apart) {
             continue;
         }
-        // (RobS4, 31 December: always right at the border, everything else is wasted)
-        let inland = rim.get(world.idx(p)).map_or(0, |d| i32::from(*d));
-        if inland > 10 {
-            continue;
-        }
         let Some(check) = g.check_build(v.player, btype, p) else { continue };
         chosen.push(p);
         let Some(fine) = fine(g, v, groups, btype, p, center, info.working_area_radius, wish.good_wood) else { continue };
@@ -592,7 +642,7 @@ pub fn find(g: &Game, v: &View, land: &Land, shore: &Shore, groups: &Groups, pla
         let fine = if btype == b::STONECUTTER {
             let soon = v.has(good::STONE) < 25;
             let first = v.count(btype) < 3;
-            let (minutes, least) = if first { (14, 12) } else if soon { (14, 12) } else { (60, 40) };
+            let (minutes, least) = if first || soon { (14, 12) } else { (60, 40) };
             let gain = quarry.gain(p, minutes);
             if gain < least {
                 continue;
@@ -603,12 +653,75 @@ pub fn find(g: &Game, v: &View, land: &Land, shore: &Shore, groups: &Groups, pla
         };
         // (a forester's young trees stay on the side of the wood)
         let over = if btype == b::FORESTER { shore.over(p.offset(center.0, center.1), info.working_area_radius) * 10 } else { 0 };
+        // (RobS4, 1 January: all mines of a field together are to reach as much gold as they can)
+        let fine = if btype == b::GOLDMINE { fine - gold_field.loss(p) * 8 } else { fine };
         let s = s - over + snug(g, v, p) * 3 + fine - (i32::from(check.level) - 1) * 40;
         if best.is_none_or(|x| s > x.0) {
             best = Some((s, p));
         }
     }
     best.map(|x| x.1)
+}
+
+/// RobS4, 1 January: a tower stands at the border, where it takes in new land. There are two exceptions: no place at the
+/// border leads that way, and then it is the one nearest to the border; or only this tower takes in the ore.
+fn at_border(g: &Game, v: &View, land: &Land, btype: u16, wish: &Wish, all: &[(i32, Pos)], rim: &[u8]) -> Option<Pos> {
+    struct Spot {
+        p: Pos,
+        score: i32,
+        inland: i32,
+        new: i32,
+        /// So many fields it brings the border nearer to the goal.
+        nearer: i32,
+        takes: bool,
+    }
+    let reach = g.numbers().territory_reach(btype);
+    let spots: Vec<Spot> = all.iter().map(|&(score, p)| {
+        let far = wish.goal.map_or(0, |goal| p.dist(goal));
+        let nearer = wish.goal.map_or(99, |goal| land.near_goal(goal) - (far - reach).max(0));
+        Spot { p, score, inland: i32::from(rim[g.world.idx(p)]), new: land.won(p, reach), nearer, takes: wish.goal.is_some() && far <= reach - 4 }
+    }).collect();
+    let (border, least) = (6, 1000);
+    let again = 500;
+    let gather = match wish.gather { Some(Gather::Trees) => Some(&land.new_trees), Some(Gather::Rocks) => Some(&land.new_rocks), None => None }.filter(|_| wish.strict);
+    let sought: Vec<Pos> = gather.map_or(Vec::new(), |of| {
+        let middle = |i: usize| Pos::new(i as i32 % land.w * SQUARE + SQUARE / 2, i as i32 / land.w * SQUARE + SQUARE / 2);
+        (0..of.len()).filter(|i| of[*i] >= 4).map(middle).collect()
+    });
+    // (so near the next of it is to the land it has)
+    let now = sought.iter().map(|q| land.near_goal(*q)).min().unwrap_or(0);
+    let serves = |p: Pos| gather.is_none_or(|of| land.gathered(of, p) >= 15 || sought.iter().any(|q| q.dist(p) - reach <= now - 8));
+    let spots: Vec<Spot> = spots.into_iter().filter(|s| serves(s.p)).collect();
+    // (RobS4, 2 January: never almost the same place twice for a few more signs at the mountain)
+    let beside = 14;
+    let twice = |s: &Spot| s.new < 1700 && land.stood.iter().any(|q| q.dist(s.p) <= beside);
+    let spots: Vec<Spot> = spots.into_iter().filter(|s| !twice(s)).collect();
+    // (the best of those that can be built, where less ground has to be levelled)
+    let best = |fits: &dyn Fn(&Spot) -> bool, worth: &dyn Fn(&Spot) -> i32| {
+        let mut some: Vec<(i32, Pos)> = spots.iter().filter(|s| fits(s)).map(|s| (worth(s), s.p)).collect();
+        some.sort_unstable_by_key(|(s, p)| (-s, p.y, p.x));
+        let mut seen: Vec<(i32, Pos)> = Vec::new();
+        for (s, p) in some.into_iter().take(TRIES * 4) {
+            if seen.len() >= FINALISTS {
+                break;
+            }
+            if seen.iter().any(|q| q.1.dist(p) < 4) {
+                continue;
+            }
+            if let Some(check) = g.check_build(v.player, btype, p) {
+                seen.push((s - (i32::from(check.level) - 1) * 40, p));
+            }
+        }
+        seen.into_iter().max_by_key(|(s, p)| (*s, -p.y, -p.x)).map(|x| x.1)
+    };
+    let ore = wish.goal.is_some() && wish.nearer;
+    let worth = |s: &Spot| if ore { s.nearer.min(land.near_goal(wish.goal.unwrap_or(s.p))) * 20 + s.new * 20 / 100 } else { s.score + s.new * 20 / 100 };
+    best(&|s| s.inland <= border && s.new >= least && (!ore || s.nearer >= 3), &worth)
+        // (only from here the ore can be had)
+        // (RobS4, 2 January: and enough of it. For a few more signs beside an older tower the pioneers go.)
+        .or_else(|| if ore { best(&|s| s.takes && s.nearer >= 1 && s.new >= again && (wish.rocks || land.won_ore(s.p, reach) >= 1500), &|s| worth(s) - s.inland * 40) } else { None })
+        // (no other way leads there: as near to the border as it goes)
+        .or_else(|| best(&|s| s.new >= least * 2 / 5 && (!ore || s.nearer >= 3), &|s| worth(s) / 10 - s.inland * 100))
 }
 
 /// How well it would work there. None: not at all.
@@ -627,7 +740,7 @@ fn fine(g: &Game, v: &View, groups: &Groups, btype: u16, p: Pos, center: (i32, i
             let e = g.expected_at(v.player, btype, p, center)?;
             let least = match btype {
                 b::STONECUTTER => if v.count(b::STONECUTTER) == 0 { 6 } else { 20 },
-                _ => return (e.percent() >= if btype == b::GOLDMINE { 20 } else { 35 }).then_some(e.percent() as i32 * 8),
+                _ => return (e.percent() >= if btype == b::GOLDMINE { 8 } else { 35 }).then_some(e.percent() as i32 * 8),
             };
             // (stonecutters right at the rocks, or not yet)
             let near = if btype == b::STONECUTTER { 35 } else { 15 };

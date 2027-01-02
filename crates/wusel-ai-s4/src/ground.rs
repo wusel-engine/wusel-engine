@@ -13,8 +13,9 @@ use wusel_game::nature::Search;
 
 /// The field of a farm reaches so far around its middle. Nobody else builds there.
 pub const FIELD: i32 = 5;
-/// The middle of a farm's field, seen from the house. (Measured: with this one the grain stays within 4 fields, with the
-/// game's own it spreads over 8, for the same yield.)
+
+/// The middle of a farm's field, seen from the house. (Measured by the project: with this one the grain
+/// stays within 4 fields, with the game's own it spreads over 8, for the same yield.)
 pub const GRAIN_MIDDLE: (i32, i32) = (2, 7);
 
 /// So many fields a farmer can sow around this middle, up to the 14 he keeps busy. No two of them lie side by side,
@@ -37,11 +38,10 @@ const BELONGS: i32 = 16;
 
 /// The middles of the fields of all its farms, also of those that are still being built.
 pub fn fields(g: &Game, v: &View) -> Vec<Pos> {
-    let usual = GRAIN_MIDDLE;
     let farms = v.houses.iter().filter(|h| h.btype == b::FARM);
     farms
         .map(|h| {
-            let c = g.entities.building(h.id).map(|x| x.work_center).filter(|_| h.built).unwrap_or(usual);
+            let c = g.entities.building(h.id).map(|x| x.work_center).filter(|_| h.built).unwrap_or(GRAIN_MIDDLE);
             h.pos.offset(c.0, c.1)
         })
         .collect()
@@ -104,6 +104,24 @@ pub fn fill(g: &Game, v: &View, orders: &mut Vec<Command>) {
     }
 }
 
+/// RobS4, 1 January: the best places for waterworks on its own land, those with the shortest rounds, at most `most` of
+/// them and none too near to another: above a flat river one brings twice as much as below.
+pub fn wells(g: &Game, v: &View, most: usize) -> Vec<Pos> {
+    let Some(info) = g.building_info(v.tribe, b::WATERWORKS) else { return Vec::new() };
+    let wet = |p: Pos| Spiral::get().up_to(6).iter().map(|e| p.offset(e.dx.into(), e.dy.into())).any(|c| g.world.inside(c) && g.world.ground[g.world.idx(c)] >> 4 == 6);
+    let own = (0..g.world.owner.len()).filter(|i| g.world.owner[*i] == v.player && g.world.ground[*i] >> 4 == 1).map(|i| g.world.pos(i)).filter(|p| (p.x + p.y) % 2 == 0);
+    let fits = own.filter(|p| !g.world.blocked(*p) && wet(*p) && g.eco_of(p.offset(info.flag.0, info.flag.1)) == v.eco && g.check_build(v.player, b::WATERWORKS, *p).is_some());
+    let mut all: Vec<(u32, i32, Pos)> = fits.filter_map(|p| water(g, v, p).map(|w| (w.0, p.dist(v.base), p))).filter(|x| x.0 <= 180).collect();
+    all.sort_unstable_by_key(|x| (x.0 / 8, x.1, x.2.y, x.2.x));
+    let mut found: Vec<Pos> = Vec::new();
+    for (_, _, p) in all {
+        if found.len() < most && found.iter().all(|q| q.dist(p) >= 8) {
+            found.push(p);
+        }
+    }
+    found
+}
+
 /// The field of the river that a waterworks at `p` fetches its water from, seen from the house, and the
 /// ticks of one round.
 pub fn water(g: &Game, v: &View, p: Pos) -> Option<(u32, (i32, i32))> {
@@ -113,4 +131,61 @@ pub fn water(g: &Game, v: &View, p: Pos) -> Option<(u32, (i32, i32))> {
     });
     // (they come sorted by their distance: the shortest round goes to one of the nearest)
     river.take(24).filter_map(|d| g.expected_at(v.player, b::WATERWORKS, p, d).filter(|e| e.ticks > 0 && e.left > 0).map(|e| (e.ticks, d))).min()
+}
+
+/// A field of gold with room for several mines: what one of them takes from the others.
+pub struct GoldField<'a> {
+    g: &'a Game,
+    v: &'a View,
+    mines: Vec<Pos>,
+    /// What a mine would yield there in percent, 0 where none can stand.
+    known: std::collections::HashMap<Pos, i32>,
+}
+
+/// Nearer than this no second mine fits.
+const MINES_APART: i32 = 7;
+
+impl<'a> GoldField<'a> {
+    pub fn new(g: &'a Game, v: &'a View) -> Self {
+        let mines = v.houses.iter().filter(|h| h.btype == b::GOLDMINE).map(|h| h.pos).collect();
+        GoldField { g, v, mines, known: Default::default() }
+    }
+
+    fn worth(&mut self, p: Pos) -> i32 {
+        let (g, v) = (self.g, self.v);
+        *self.known.entry(p).or_insert_with(|| {
+            if !g.world.inside(p) || g.world.near_edge(p, 16) {
+                return 0;
+            }
+            let yields = g.expected_at(v.player, b::GOLDMINE, p, (0, 0)).map_or(0, |e| e.percent() as i32);
+            // (on its own land or nobody's: that can be won)
+            if yields < 8 || crate::pioneers::Pioneers::plot(g, v, p).is_none() { 0 } else { yields }
+        })
+    }
+
+    /// So much less all the mines around would yield together, if the next one stood at `at` and not where it is best for
+    /// the whole field. Below 0: even more than with the best one first.
+    pub fn loss(&mut self, at: Pos) -> i32 {
+        let around = Spiral::get().up_to(16).iter().map(|e| at.offset(e.dx.into(), e.dy.into()));
+        let mut spots: Vec<(i32, Pos)> = Vec::new();
+        for p in around {
+            let worth = self.worth(p);
+            if worth > 0 && self.mines.iter().all(|m| m.dist(p) >= MINES_APART) {
+                spots.push((worth, p));
+            }
+        }
+        spots.sort_by_key(|(s, p)| (-s, p.y, p.x));
+        // (one after the other, the best first)
+        let filled = |first: Option<Pos>| {
+            let (mut sum, mut stand) = (0, Vec::from_iter(first));
+            for (s, p) in &spots {
+                if stand.iter().all(|q: &Pos| q.dist(*p) >= MINES_APART) {
+                    sum += s;
+                    stand.push(*p);
+                }
+            }
+            sum
+        };
+        filled(None) - self.worth(at) - filled(Some(at))
+    }
 }
