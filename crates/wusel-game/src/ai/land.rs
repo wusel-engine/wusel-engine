@@ -4,12 +4,13 @@
 
 use super::desk::Desk;
 use super::eco::{EcoAi, b, sq_amount};
+use super::hands::FEW_HANDS;
 use super::needs::{COAL, GOLD, IRON, LITTLE, MOUNTAIN_STONES, ROCKS};
 use super::{PlayerAi, SQ, sq_center, sq_of};
 use crate::entity::{Entity, Id, Kind};
 use crate::game::{Command, Game};
 use crate::grid::{DIRS, Pos, SPIRAL_MAX_RING, Spiral};
-use crate::ids::{good, settler::CARRIER};
+use crate::ids::{good, settler::{CARRIER, DIGGER}};
 use crate::specialists::{GEOLOGIST, PIONEER, SABOTEUR, is_sign};
 
 /// Every which cell around a tower is looked at.
@@ -38,7 +39,7 @@ const SPARE_IRON: u32 = 8;
 const CALLED: u32 = 2;
 /// Geologists are out for a while and at home three times as long.
 const OUT: u32 = 3 * 840;
-/// Pioneers of one that is stuck and else has none, and how long it is given at the beginning.
+/// Pioneers of an easy or a normal one that is stuck, and how long nobody of it looks for land at the beginning.
 const IN_NEED: u32 = 5;
 const NOT_YET: u32 = 5 * 840;
 
@@ -101,13 +102,13 @@ impl EcoAi {
     /// by every one stays.
     pub(super) fn tear_down(&self, g: &mut Desk, player: u8, pa: &PlayerAi) {
         let reach = g.numbers().territory_reach(b::SMALLTOWER);
-        let manned = g.mil.towers.iter().filter(|(_, t)| t.occupied);
         // (a claim is round, not six-sided: so far it goes in every direction)
-        let holds = |(&id, t): (&Id, &crate::military::Tower)| {
-            let e = g.entities.get(id).filter(|e| e.alive && e.uid == t.uid && e.owner == player)?;
+        let holds = |&id: &Id| {
+            let t = g.mil.towers.get(&id).filter(|t| t.occupied)?;
+            let e = g.entities.get(id).filter(|e| e.uid == t.uid)?;
             Some((id, e.pos, g.numbers().territory_reach(g.entities.building(id)?.btype) * 8 / 10))
         };
-        let mut towers: Vec<(Id, Pos, i32)> = manned.filter_map(holds).collect();
+        let mut towers: Vec<(Id, Pos, i32)> = g.ai_towers(player).iter().filter_map(holds).collect();
         let around = |at: Pos, r: i32| {
             let cells = Spiral::get().up_to(r as usize).iter().step_by(STEP).map(move |e| at.offset(e.dx.into(), e.dy.into()));
             cells.filter(|c| g.world.inside(*c))
@@ -205,8 +206,8 @@ impl EcoAi {
         let mut taken: Vec<Pos> = g.specialists.units.iter().filter(|(id, _)| digs(**id)).map(|(_, s)| s.order).collect();
         let apart = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs().max((a.1 - b.1).abs());
         let places = if g.tweaks.no_pioneers { Vec::new() } else { self.free_land(g, player) };
-        let mut orders = Vec::new();
-        for (id, at) in idle {
+        // where one who stands at `at` goes, beside those who are out already
+        let place_for = |at: Pos, taken: &[Pos]| {
             let sector = g.tiling().sector(&g.world, at);
             let mates = |q: (i32, i32)| taken.iter().filter(|t| apart(sq_of(**t), q) <= 1).count();
             let near = |q: (i32, i32)| taken.iter().any(|t| apart(sq_of(*t), q) <= APART);
@@ -233,7 +234,11 @@ impl EcoAi {
                 })
                 .collect();
             best.sort_unstable_by(|a, b| b.cmp(a));
-            match best.iter().take(TRIES).find_map(|p| cell(p.1)) {
+            best.iter().take(TRIES).find_map(|p| cell(p.1))
+        };
+        let mut orders = Vec::new();
+        for (id, at) in idle {
+            match place_for(at, &taken) {
                 Some(to) => {
                     taken.push(to);
                     orders.push(Command::MoveSpecialists { player, ids: vec![id], to });
@@ -242,20 +247,30 @@ impl EcoAi {
             }
         }
         if there < most && !places.is_empty() {
-            Self::call(g, player, pa, PIONEER, good::SHOVEL, 1, &mut orders);
+            let mut calls = Vec::new();
+            Self::call(g, player, pa, PIONEER, good::SHOVEL, 1, &mut calls);
+            // (an easy or a normal one looks first whether he could go anywhere. If all that is left lies across the water or
+            // between rocks he would carry things again at once, and the next one would be called, for ever)
+            if !pa.is_original() || !calls.is_empty() && place_for(pa.base, &taken).is_some() {
+                orders.append(&mut calls);
+            }
         }
         orders.into_iter().for_each(|o| g.ai_cmd(player, o));
     }
 
-    /// Whoever plays as the original's has pioneers only when it is stuck: nothing is being built, because no tower finds a place on
-    /// its land any more. As soon as something is built again they carry goods like before.
-    pub(super) fn pioneers_in_need(&self, g: &mut Desk, player: u8, pa: &PlayerAi) {
-        if g.tick > NOT_YET && pa.census.buildings.iter().all(|b| b.built) {
-            return self.pioneers(g, player, pa, IN_NEED);
+    /// The most pioneers it wants now. The first shovels are the diggers'; whoever plays as the original's has few of them, and more
+    /// when it is stuck: nothing is being built, or something it wants finds no place on its land.
+    pub(super) fn pioneers_wanted(&self, g: &Game, pa: &PlayerAi) -> u32 {
+        let skill = pa.skill();
+        let diggers = pa.census.settlers(DIGGER) as i32;
+        if !pa.is_original() {
+            return if diggers >= 2 * FEW_HANDS.min(skill.diggers) - 2 { skill.pioneers as u32 } else { 0 };
         }
-        let ids = Self::idle_specialists(g, player, PIONEER).into_iter().map(|x| x.0).collect::<Vec<_>>();
-        if !ids.is_empty() {
-            g.ai_cmd(player, Command::DismissSpecialists { player, ids });
+        let stuck = pa.census.buildings.iter().all(|b| b.built) || !self.no_place.is_empty();
+        match g.tick > NOT_YET {
+            true if stuck => IN_NEED.max(skill.pioneers as u32),
+            true if diggers >= FEW_HANDS => skill.pioneers as u32,
+            _ => 0,
         }
     }
 
@@ -283,7 +298,7 @@ impl EcoAi {
         let known = |c: Pos| mountain(c) && !w.blocked(c) && w.owner_at(c) == player && !signed(c);
         // (the middle of a square, and those of its quarters: a mountain may only touch it)
         let points = |q: (i32, i32)| [(0, 0), (-4, -4), (4, -4), (-4, 4), (4, 4)].map(|d| sq_center(q.0, q.1).offset(d.0, d.1));
-        let squares = || self.own_squares(g, player).into_iter().filter_map(|q| points(q).into_iter().find(|c| known(*c)));
+        let squares = || self.own_squares(g, player).iter().filter_map(|&q| points(q).into_iter().find(|c| known(*c)));
         let mut orders = Vec::new();
         let mut taken: Vec<Pos> = Vec::new();
         let there = pa.census.settlers(GEOLOGIST);

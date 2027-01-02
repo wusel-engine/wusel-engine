@@ -569,7 +569,11 @@ impl Menu {
                 Entry::new(self.id(&format!("cheat:{}", x.name())), &name, &help, Value::Switch(c.cheats.contains(x)))
             };
             let goods = s.has_start_goods(n).filter(|_| !is_hard(c)).map(|on| Entry::new(self.id("start-goods"), &self.t("start-goods"), &self.t("start-goods-help"), Value::Switch(on)));
-            let entries: Vec<Entry> = goods.into_iter().chain(about.choices.iter().filter(choice).map(switch)).collect();
+            let most = s.most_soldiers(n).map(|most| {
+                let value = Value::Slider { v: most.into(), from: 0.0, to: wusel_match::setup::Place::MOST_SOLDIERS.into(), step: 10.0, unit: "".into() };
+                Entry::new(self.id("most-soldiers"), &self.t("most-soldiers"), &self.t("most-soldiers-help"), value)
+            });
+            let entries: Vec<Entry> = goods.into_iter().chain(most).chain(about.choices.iter().filter(choice).map(switch)).collect();
             if !entries.is_empty() {
                 page = page.with("cheats", Body::Options(entries.into()));
             }
@@ -644,6 +648,9 @@ impl Menu {
         if c.ai == ai::S4_OWN && !self.can_be_hard(s, n) {
             text.push(self.t("hard-romans"));
         }
+        if let Some(most) = s.most_soldiers(n).filter(|most| *most > 0) {
+            text.push(format!("{}: {most}", self.t("most-soldiers")));
+        }
         text.push(self.cheat_text(&c.cheats, c.head(), if c.ai == ai::S4_OWN { "strength-so" } else { "bonus-so" }));
         text.push(self.handicap_text(s.handicap(n)));
         text.retain(|t| !t.is_empty());
@@ -697,6 +704,11 @@ impl Menu {
                 let on = *on;
                 self.at.free.by_hand.insert(n);
                 self.change(|s| _ = s.set_start_goods(n, on));
+                return false;
+            }
+            (What::Slide(v), "most-soldiers") => {
+                let most = v.round().clamp(0.0, f32::from(wusel_match::setup::Place::MOST_SOLDIERS)) as u16;
+                self.change(|s| _ = s.set_most_soldiers(n, most));
                 return false;
             }
             (What::Switch(on), _) => {

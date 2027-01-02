@@ -971,7 +971,7 @@ impl EcoAi {
             _ => 1,
         };
         let mut list: Vec<((i32, i32), u32)> = Vec::new();
-        for &(sx, sy) in &self.own_squares(g, player) {
+        for &(sx, sy) in self.own_squares(g, player) {
             let a = sq_amount(g, sx, sy, code);
             if a == 0 {
                 continue;
@@ -1061,9 +1061,9 @@ impl EcoAi {
         match t {
             b::BAKERY | b::WATERWORKS if soon > 1 && begun(b::MILL) => true,
             b::WATERWORKS => w(b::MILL) || w(b::RANCH),
-            b::SLAUGHTER => pg(b::RANCH, 10) && w(b::WEAPONSMITH),
+            b::SLAUGHTER => pg(b::RANCH, 10) && (w(b::WEAPONSMITH) || Self::mines_go_hungry(g, pa)),
             b::MILL | b::RANCH => w(b::GRAINFARM),
-            b::BAKERY => pg(b::MILL, 5) && w(b::WEAPONSMITH),
+            b::BAKERY => pg(b::MILL, 5) && (w(b::WEAPONSMITH) || Self::mines_go_hungry(g, pa)),
             // (its first soldiers shall be good ones)
             b::GOLDMINE => w(b::BARRACKS) || w(b::SMELTIRON) && Self::gold_first(g, pa),
             b::SMELTGOLD => pg(b::GOLDMINE, 15),
@@ -1121,13 +1121,9 @@ impl EcoAi {
             if !g.tweaks.keeps_towers && skill.tears_down > 0 {
                 self.tear_down(g, player, pa);
             }
-            if pa.is_original() {
-                self.pioneers_in_need(g, player, pa);
-            }
             if skill.pioneers > 0 {
-                // (the first shovels are the diggers')
-                let digs = pa.census.settlers(crate::ids::settler::DIGGER) as i32 >= 2 * super::hands::FEW_HANDS.min(skill.diggers) - 2;
-                self.pioneers(g, player, pa, if digs { skill.pioneers as u32 } else { 0 });
+                let most = self.pioneers_wanted(g, pa);
+                self.pioneers(g, player, pa, most);
             }
             if skill.geologists > 0 {
                 self.geologists(g, player, pa, skill.geologists as u32);
@@ -1238,7 +1234,8 @@ impl EcoAi {
             let nobody = if sturdy { self.hands_left(g, player, pa, s.btype) <= 0 } else { pa.census.stock(t) == 0 && !Self::has_trained(g, player, pa, s.btype) };
             if nobody {
                 let toolsmith = pa.census.built(b::TOOLSMITH) > 0;
-                if toolsmith && !self.is_poor(g, player, pa) && g.players[player as usize - 1].tool_orders[t as usize] == 0 {
+                let first = self.is_poor(g, player, pa) || t != gd::PICKAXE && self.lacks_a_pickaxe(g, player, pa);
+                if toolsmith && !first && g.players[player as usize - 1].tool_orders[t as usize] == 0 {
                     g.ai_cmd(player, Command::SetToolOrder { player, good: t, count: 1 });
                 }
                 if !begun && (sturdy || !toolsmith) {
@@ -1246,7 +1243,7 @@ impl EcoAi {
                 }
             }
         }
-        begun || Self::is_wanted(pa, s.btype) || Self::prerequisite(g, pa, s.btype) || Self::is_for_the_poor(s.btype) && self.is_poor(g, player, pa) || s.btype == crate::ids::building::STORAGEAREA
+        begun || Self::is_wanted(pa, s.btype) || Self::prerequisite(g, pa, s.btype) || self.is_for_the_poor(g, player, pa, s.btype) || s.btype == crate::ids::building::STORAGEAREA
     }
 
     /// People manager.
@@ -1349,16 +1346,7 @@ impl EcoAi {
     }
 
     /// Own squares of the eco-sector (owner count > 0).
-    pub(super) fn own_squares(&self, g: &Game, player: u8) -> Vec<(i32, i32)> {
-        let n = g.ai.res.w;
-        let mut v = Vec::new();
-        for sy in 0..g.ai.res.h {
-            for sx in 0..n {
-                if g.ai.res.sq[(sy * n + sx) as usize].owned_by(player) > 0 {
-                    v.push((sx, sy));
-                }
-            }
-        }
-        v
+    pub(super) fn own_squares<'a>(&self, g: &'a Game, player: u8) -> &'a [(i32, i32)] {
+        g.ai.res.owned(player)
     }
 }

@@ -796,6 +796,30 @@ fn the_town_of_the_beaten_rests() {
     assert_eq!(saved.state_hash(), g.state_hash());
 }
 
+/// A town in full swing falls in one step, and then the land is what it is for somebody who loads the
+/// match: what hangs together on the map is worked out once for all houses, so nothing of that may be
+/// left undone. Nobody is on his way to a house that is no more.
+#[test]
+fn a_whole_town_falls_at_once() {
+    let Some(town) = towns(0) else { return };
+    for last in [Command::Fall { player: 1 }, Command::Vanish { player: 1 }] {
+        let mut g = town.clone();
+        g.step(&[(1, last.clone())]);
+        let after = own(&g, 1);
+        assert_eq!((after.0, after.2), (0, 0), "{last:?}: no house and no land");
+        let new = wusel_game::tiling::Tiling::new(&g.world);
+        assert!(g.tiling.as_ref().is_some_and(|t| t.tile_of == new.tile_of), "{last:?}: the land is cut anew");
+        for (id, s) in people(&g, 1) {
+            assert!(!matches!(&s.activity, Activity::Job(run) if run.return_to.is_some()), "{last:?}: {id} still carries");
+        }
+        let mut saved: Game = bincode::deserialize(&bincode::serialize(&g).unwrap()).unwrap();
+        saved.rebuild_derived(rules());
+        run(&mut g, 600);
+        run(&mut saved, 600);
+        assert_eq!(saved.state_hash(), g.state_hash(), "{last:?}");
+    }
+}
+
 /// It is the same for whoever loses the last tower.
 #[test]
 fn without_a_tower_the_town_rests() {

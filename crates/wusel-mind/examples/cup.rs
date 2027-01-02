@@ -26,8 +26,12 @@
 //!
 //! `own:3~wood=150,homes=4` plays with other values than those of its level; their names are in
 //! `crates/wusel-game/src/ai/skill.rs`. `goods=40` and `folk=10` are so many more to begin with,
-//! `notower=1` is without the large tower of the start. So `own:3~wood=150/0 own:3/same`
+//! `notower=1` is without the large tower of the start, `plain=1` without all that a computer player begins with above a person. So `own:3~wood=150/0 own:3/same`
 //! says what one value does. Goods 4 and 5 are the two smallest starts.
+//!
+//! `fair=3` is without the advantages the original gives its computer players from the normal one on (1: mines that never run dry and
+//! miners who do not eat, 2: stronger soldiers): `own:2~fair=3,plain=1/0,1,2,4 own:2/same 6 0 90` says what all of them are worth, and
+//! `own:2~fair=3,plain=1/0,1,2,4 own:1~plain=1/same 6 0 90` whether the normal one stays ahead of the easy one without them.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -175,8 +179,9 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
     let mut setup = GameSetup::from_map(&map);
     setup.start_resources = t.goods;
     let of = seats(number);
+    let plain = sides.map(|s| s.0.split_once('~').is_some_and(|(_, text)| text.split(',').any(|x| x == "plain=1")));
     for (n, s) in setup.slots.iter_mut().enumerate() {
-        *s = of.get(n).map_or(Slot { team: 0, kind: 0 }, |side| Slot { team: *side as u8 + 1, kind: 3 });
+        *s = of.get(n).map_or(Slot { team: 0, kind: 0 }, |side| Slot { team: *side as u8 + 1, kind: if plain[*side] { Slot::PLAIN } else { 3 } });
     }
     let tribes: Vec<u8> = (0..of.len()).map(|n| tribe_in_team(sides[of[n]].1, of[..n].iter().filter(|s| **s == of[n]).count())).collect();
     let everybody = || (1u8..).zip(of.iter().copied());
@@ -214,8 +219,8 @@ fn play(rules: &Arc<Rules>, t: &Terms, sides: [&Side; 2], number: u32) -> End {
     // (`own:3~hands=1,spare=80`: with other numbers)
     for (n, side) in of.iter().enumerate() {
         if let Some((_, text)) = sides[*side].0.split_once('~') {
-            // (`goods=40`, `folk=10`: so many more to begin with; `notower=1`: without the large tower of the start)
-            let (more, text): (Vec<&str>, Vec<&str>) = text.split(',').partition(|x| ["goods=", "folk=", "notower="].iter().any(|k| x.starts_with(k)));
+            // (`goods=40`, `folk=10`: so many more to begin with; `notower=1`: without the large tower of the start; `plain=1`: see above)
+            let (more, text): (Vec<&str>, Vec<&str>) = text.split(',').partition(|x| ["goods=", "folk=", "notower=", "plain="].iter().any(|k| x.starts_with(k)));
             let g = m.s4_mut().expect("Settlers IV");
             // (whoever is no part of the game says its level only when it begins, and the other numbers are that level's)
             if who[*side].is_none() {

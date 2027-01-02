@@ -253,17 +253,24 @@ impl Game {
         if heir != 0 {
             self.hand_over(heir, &all(self));
         }
+        // (what every single house would have looked up or worked out again is done once for all: the
+        // match stood still for a moment when a large town fell)
+        if let Some(t) = self.tiling.as_mut() {
+            t.hold();
+        }
         // houses first: they let people out, who go next
-        for house in [true, false] {
-            for id in all(self) {
-                let Some(e) = self.entities.get(id).filter(|e| e.alive && e.owner == player) else { continue };
-                match &e.kind {
-                    Kind::Building(_) if house => self.burn_building(id),
-                    Kind::Settler(_) | Kind::Vehicle(_) if !house && people => self.kill_entity(id, 0),
-                    _ => {}
+        self.many_houses(|g| {
+            for house in [true, false] {
+                for id in all(g) {
+                    let Some(e) = g.entities.get(id).filter(|e| e.alive && e.owner == player) else { continue };
+                    match &e.kind {
+                        Kind::Building(_) if house => g.burn_building(id),
+                        Kind::Settler(_) | Kind::Vehicle(_) if !house && people => g.kill_entity(id, 0),
+                        _ => {}
+                    }
                 }
             }
-        }
+        });
         let mut changed = Vec::new();
         for i in 0..self.world.cells() {
             if self.world.owner[i] == player {
@@ -281,6 +288,9 @@ impl Game {
             }
         }
         self.apply_owner_changes(&changed, &[]);
+        if let Some(t) = self.tiling.as_mut() {
+            t.catch_up(&self.world);
+        }
     }
 
     /// Those of these that are soldiers, vehicles or towers belong to `heir` from now on.
