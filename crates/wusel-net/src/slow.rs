@@ -252,11 +252,12 @@ mod tests {
 
     #[test]
     fn long_pictures_are_told_from_a_fast_match() {
+        let late = |picture: f32, speed: f32| is_late((picture * speed).min(1000.0), speed, 50.0);
         // 60 pictures a second at any speed are in time, …
-        assert!(![1.0, 5.0, 10.0, 60.0].iter().any(|speed| is_late((16.7 * speed).min(1000.0), *speed, 50.0)));
+        assert!(![1.0, 5.0, 10.0, 60.0].iter().any(|speed| late(16.7, *speed)));
         // … and eight are not, however fast the match is
-        assert!([5.0, 10.0, 15.0].iter().all(|speed| is_late((125.0 * speed).min(1000.0), *speed, 50.0)));
-        assert!(!is_late(125.0, 1.0, 50.0) && is_late(250.0, 1.0, 50.0));
+        assert!([5.0, 10.0, 15.0].iter().all(|speed| late(125.0, *speed)));
+        assert!(!late(125.0, 1.0) && late(250.0, 1.0));
     }
 
     #[test]
