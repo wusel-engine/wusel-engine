@@ -2,6 +2,23 @@
 
 use super::*;
 
+/// For how many minutes a site that has been put down was not reached, as seen from turn to turn. `wait` keeps the minute in which that
+/// began: turns are no measure of time, a large town has only a few of them in a minute. (Up to ten in `wait` are turns from before the site
+/// was there; minutes are counted in rounds of four hours.)
+fn minutes_alone(wait: &mut u8, tick: u32, reached: bool) -> i32 {
+    const FIRST: u8 = 11;
+    const ROUND: u32 = 240;
+    let now = (tick / 840 % ROUND) as u8;
+    if reached {
+        *wait = 0;
+        return 0;
+    }
+    if *wait < FIRST {
+        *wait = FIRST + now;
+    }
+    (i32::from(now) - i32::from(*wait - FIRST)).rem_euclid(ROUND as i32)
+}
+
 impl EcoAi {
     /// Building event; returns (yielded, dead).
     pub(super) fn site_event(
@@ -103,11 +120,11 @@ impl EcoAi {
     }
 
     /// No way leads from the town to this site for long: nobody will ever bring anything there, and as long as it lies there an easy or a
-    /// normal one waits for it, with towers most of all. (`wait` counts its turns. The border or a new house may close a way.)
+    /// normal one waits for it, with towers most of all. (The border or a new house may close a way for a while.)
     fn is_cut_off(&self, g: &Game, s: &mut SiteEv) -> bool {
-        const LONG: u8 = 250;
-        s.wait = if g.entity_eco(s.id) == self.eco { 0 } else { s.wait.saturating_add(1) };
-        s.wait >= LONG
+        const LONG: i32 = 10;
+        let reached = g.entity_eco(s.id) == self.eco;
+        minutes_alone(&mut s.wait, g.tick, reached) >= LONG
     }
 
     // ------------------------------------------------------------- controllers
@@ -390,6 +407,32 @@ impl EcoAi {
         } else if on && c.paused {
             c.paused = false;
             g.ai_cmd(player, Command::SetWorking { id: c.id, on: true });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::minutes_alone;
+
+    #[test]
+    fn minutes_without_a_way() {
+        const MINUTE: u32 = 840;
+        // (what is left of the turns it waited until the site was there does not count)
+        let mut wait = 7;
+        assert_eq!(minutes_alone(&mut wait, 5 * MINUTE, false), 0);
+        assert_eq!(minutes_alone(&mut wait, 5 * MINUTE + 100, false), 0);
+        // however many turns there are in between
+        assert_eq!(minutes_alone(&mut wait, 14 * MINUTE, false), 9);
+        assert_eq!(minutes_alone(&mut wait, 15 * MINUTE, false), 10);
+        // with a way it begins anew
+        assert_eq!(minutes_alone(&mut wait, 16 * MINUTE, true), 0);
+        assert_eq!(minutes_alone(&mut wait, 238 * MINUTE, false), 0);
+        // over the end of a round
+        assert_eq!(minutes_alone(&mut wait, 243 * MINUTE, false), 5);
+        // whatever a damaged savegame says
+        for mut wait in 0..=u8::MAX {
+            assert!((0..240).contains(&minutes_alone(&mut wait, 0, false)));
         }
     }
 }

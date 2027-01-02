@@ -7,7 +7,7 @@ use super::eco::{EcoAi, b, sq_amount};
 use super::hands::FEW_HANDS;
 use super::needs::{COAL, GOLD, IRON, LITTLE, MOUNTAIN_STONES, ROCKS};
 use super::{PlayerAi, SQ, sq_center, sq_of};
-use crate::entity::{Entity, Id, Kind};
+use crate::entity::{Activity, Entity, Id, Kind};
 use crate::game::{Command, Game};
 use crate::grid::{DIRS, Pos, SPIRAL_MAX_RING, Spiral};
 use crate::ids::{good, settler::{CARRIER, DIGGER}};
@@ -156,6 +156,18 @@ impl EcoAi {
         g.entities.of(player).filter(idle).map(|e| (e.id, e.pos)).collect()
     }
 
+    /// How many of these specialists it has. With an easy or a normal one those count, too, who are still on the way to their tool: that
+    /// takes longer than until its next turn, and it would call somebody else for the same place again and again. (The hard one does so,
+    /// and its strength has been measured with it.)
+    fn there_or_soon(g: &Game, player: u8, pa: &PlayerAi, stype: u16) -> u32 {
+        if !pa.is_original() {
+            return pa.census.settlers(stype);
+        }
+        let soon = |a: &Activity| matches!(a, Activity::Convert { profession, .. } if *profession == stype);
+        let is = |e: &&Entity| e.alive && e.owner == player && matches!(&e.kind, Kind::Settler(s) if s.stype == stype || soon(&s.activity));
+        g.entities.of(player).filter(is).count() as u32
+    }
+
     /// Of what lies in the ground this counts so much: most of all the stones if it has few of
     /// them, then coal, iron and gold that it lacks.
     fn lacks_in_ground(&self, g: &Game, player: u8) -> [(i32, i32); 5] {
@@ -199,6 +211,7 @@ impl EcoAi {
         let idle = Self::idle_specialists(g, player, PIONEER);
         let there = pa.census.settlers(PIONEER);
         let most = most.min((pa.census.settlers(CARRIER) + there) / FOR_EACH);
+        let there = Self::there_or_soon(g, player, pa, PIONEER);
         if idle.is_empty() && there >= most {
             return;
         }
@@ -301,7 +314,9 @@ impl EcoAi {
         let squares = || self.own_squares(g, player).iter().filter_map(|&q| points(q).into_iter().find(|c| known(*c)));
         let mut orders = Vec::new();
         let mut taken: Vec<Pos> = Vec::new();
-        let there = pa.census.settlers(GEOLOGIST);
+        let there = Self::there_or_soon(g, player, pa, GEOLOGIST);
+        // (without a mountain to look at an easy or a normal one lets go only those it has too many of, the hard one all of them)
+        let mut too_many = if pa.is_original() { there.saturating_sub(most) } else if there > most { u32::MAX } else { 0 };
         for (id, at) in Self::idle_specialists(g, player, GEOLOGIST) {
             let sector = g.tiling().sector(w, at);
             let fits = |c: &Pos| g.tiling().sector(w, *c) == sector && taken.iter().all(|t| t.dist(*c) > SQ);
@@ -311,7 +326,10 @@ impl EcoAi {
                     taken.push(to);
                     orders.push(Command::MoveSpecialists { player, ids: vec![id], to });
                 }
-                None if there > most => orders.push(Command::DismissSpecialists { player, ids: vec![id] }),
+                None if too_many > 0 => {
+                    too_many -= 1;
+                    orders.push(Command::DismissSpecialists { player, ids: vec![id] });
+                }
                 None => {}
             }
         }

@@ -16,13 +16,20 @@ pub(crate) type UnitThere = (Pos, u8, i32, u16);
 const PIECE: i32 = 32;
 
 /// All units on the land, by pieces of the map: row by row, and who stands in the same piece in the order they came.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub(crate) struct UnitsThere {
     units: Vec<UnitThere>,
     /// Where the units of each piece begin, and the end.
     begins: Vec<usize>,
     /// Pieces across and down.
     size: (i32, i32),
+}
+
+/// Nobody, on a map of one piece: without any piece there would be no place to look at.
+impl Default for UnitsThere {
+    fn default() -> Self {
+        Self::new(Vec::new(), (0, 0))
+    }
 }
 
 impl UnitsThere {
