@@ -65,13 +65,15 @@ fn put_aside(path: &Path) -> Result<()> {
 /// At every moment there is a whole file under its name, and the new one counts only if it is the same match.
 fn renew(path: &Path, rules: &Arc<Rules>) -> Result<()> {
     let written = fs::metadata(path)?.modified()?;
-    let old = load_s4(&fs::read(path)?, path, rules.clone())?;
+    let data = fs::read(path)?;
+    let old = load_s4(&data, path, rules.clone())?;
     let new = save_s4(&old.game, &old.crew.to_bytes(), old.texture_set, &old.desk)?;
     let again = load_s4(&new, path, rules.clone())?;
     ensure!(again.game.state_hash() == old.game.state_hash(), "written anew it is not the same match");
     let kept = place_for(path)?;
     let replaced = || -> Result<()> {
-        fs::copy(path, &kept)?;
+        // (whole and on the disk before the other one goes)
+        wusel_files::replace(&kept, &data)?;
         dated(&kept, written);
         // (somebody may have begun to play in the meantime)
         ensure!(fs::metadata(path)?.modified()? == written, "there is a new one under this name");
