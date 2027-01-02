@@ -17,6 +17,7 @@
 //! [`people`] figures that move: people, carts and ships.
 //! [`emblems`] are signs of the peoples for campaigns, drawn from a few lines.
 //! [`pointers`] the pointers of the mouse, for all games.
+//! The figures and the [`large`] houses may be in a [`pack`] instead of the program.
 //! [`folk`] the trades of Widelands, their work outside and its pack animals for The Settlers II, [`wares`] its wares.
 //!
 //! Nothing here comes from a game. The programs that paint the pictures are in `art/buildings`
@@ -36,6 +37,7 @@ mod folk_table;
 pub mod land;
 mod land_table;
 mod large_table;
+pub mod pack;
 pub mod people;
 mod people_table;
 pub mod pointers;
@@ -342,7 +344,7 @@ pub struct Pixels {
 
 /// One picture of a building.
 pub struct Picture {
-    file: &'static [u8],
+    file: pack::File,
     /// The pixel (from the top left corner) that lies on the point of the building.
     pub origin: [i32; 2],
     /// Only its alpha counts.
@@ -352,19 +354,21 @@ pub struct Picture {
 
 impl Picture {
     const fn new(file: &'static [u8], origin: [i32; 2], shadow: bool) -> Self {
+        Self::packed(pack::File::Here(file), origin, shadow)
+    }
+
+    const fn packed(file: pack::File, origin: [i32; 2], shadow: bool) -> Self {
         Self { file, origin, shadow, pixels: OnceLock::new() }
     }
 
     /// Decoded once, when it is first needed.
     pub fn get(&self) -> &Pixels {
-        self.pixels.get_or_init(|| {
-            decode(self.file).unwrap_or_else(|_| Pixels { width: 0, height: 0, rgba: Vec::new() })
-        })
+        self.file.once(&self.pixels)
     }
 
     /// Decoded for the caller alone.
     pub fn read(&self) -> Option<Pixels> {
-        decode(self.file).ok()
+        self.file.read()
     }
 }
 
@@ -549,12 +553,12 @@ pub fn picture(kind: Kind, manner: Manner, number: usize) -> Option<&'static Pic
 }
 
 /// The house of The Settlers IV (`number` [`HOUSE`]) or its frame ([`FRAME`]) with twice the detail and
-/// with the shadow, for those who play with high resolution graphics.
+/// with the shadow, for those who play with high resolution graphics. `None` also while the [`pack`] is missing.
 pub fn large(kind: Kind, manner: Manner, number: usize) -> Option<&'static Picture> {
     let which = [HOUSE, FRAME].iter().position(|&n| n == number)?;
     let manner = painted(kind, manner);
     let (_, _, pictures) = large_table::ALL.iter().find(|l| (l.0, l.1) == (kind, manner))?;
-    pictures.get(which)
+    pictures.get(which).filter(|_| pack::there())
 }
 
 #[cfg(test)]

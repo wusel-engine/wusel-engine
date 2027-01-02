@@ -17,6 +17,7 @@ pub(crate) mod chains;
 pub(crate) mod cheating;
 mod choosing;
 pub mod controls;
+pub(crate) mod drawings;
 mod drawn;
 mod first_day;
 pub mod folders;

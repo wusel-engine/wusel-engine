@@ -55,7 +55,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-ui-s2`, `wusel-ui-s3` | The original interfaces of Settlers II and III |
 | `wusel-play-s2`, `-s3`, `-wl` | Rules, view, interface and input of one game put together, for one to twelve people at one screen |
 | `wusel-looks` | The graphics of one game for the rules of another |
-| `wusel-drawings` | Our own pictures of what a game does not have, and the mouse pointers of all games (`pointers`), made by the programs in `art/` |
+| `wusel-drawings` | Our own pictures of what a game does not have, and the mouse pointers of all games (`pointers`), made by the programs in `art/`. Those only seen when games are mixed (`packed!`) can lie in a pack that is loaded when needed (`pack.rs`, feature `pack`, `art/on-demand.py`); without it the match shows other pictures, so nothing but pictures may be in it |
 | `wusel-sound` | Sound and music of all games; `instruments/general.sf3` plays the notes of I and II (made by `make.py` there: commit it again only if it has to change, it is 5 MB) |
 | **Menus and settings** | |
 | `wusel-menu` | All pages outside a match, without a window, a file or a network: the client puts what there is into a `World` and carries out the `Out`s it gets back |

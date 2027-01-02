@@ -1135,6 +1135,8 @@ pub struct Running {
     pub(crate) of_asides: Vec<home::Act>,
     /// Something for the match that is loaded while it goes on.
     pub(crate) fetch: Option<home::into_3d::Fetch>,
+    /// Our own pictures for it, if it mixes games.
+    pub(crate) drawings: home::drawings::Drawings,
     /// The choice of graphics over it.
     pub(crate) choice: look_choice::Choice,
     /// The match has ended for the people here.
@@ -1455,6 +1457,7 @@ impl App {
             asides: Default::default(),
             of_asides: Vec::new(),
             fetch: None,
+            drawings: Default::default(),
             choice: Default::default(),
             after: Default::default(),
             part: home::over::WHOLE,
