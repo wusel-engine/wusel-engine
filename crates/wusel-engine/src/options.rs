@@ -95,14 +95,9 @@ pub fn offered(o: &Opt) -> bool {
         "sound_output" => crate::outputs::offered(),
         "graphics" => choices(o) > 1,
         "look_tribes" => wusel_match::files::folder(GameId::S3).is_some(),
-        // what the own menu of a game is like
-        "menus_drawn" => crate::home::look::form() == 0,
-        "menus_tidy" => value("menu") == 0 && !crate::home::look::is_settled(),
-        "front_page" | "menu_hour" if crate::home::look::is_settled() => false,
-        // the other looks have only one
-        "front_page" => value("menu") == crate::home::look::VILLAGE,
-        // these looks have no evening
-        "menu_hour" => !(0..=3).contains(&value("menu")),
+        // there is one main menu, that of the game one is in, and what somebody has kept of the others counts no more
+        // (our pages ask for "menus_drawn", see `gather::options`, and show no line for it)
+        "menu" | "menus_tidy" | "front_page" | "menu_hour" => false,
         // (a Mac has nothing to keep a pointer in a window)
         "keep_pointer" => !cfg!(any(target_os = "android", target_os = "macos")),
         "pause_away" | "replay_film" => !cfg!(target_os = "android"),
@@ -821,7 +816,7 @@ pub fn may_switch_four() -> bool {
     may_switch_pictures() || wants_solid()
 }
 
-/// The land of Settlers I, II and IV is seen in 3D, or flat for a while with the key for other pictures: the
+/// The land of Settlers I to IV is seen in 3D, or flat for a while with the key for other pictures: the
 /// player wants that, and there is everything for it here.
 pub fn wants_solid() -> bool {
     players_own("view_3d") && crate::simple::instead("view_3d").is_none() && crate::solid::offered()

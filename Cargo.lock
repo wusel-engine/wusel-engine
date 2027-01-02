@@ -5307,6 +5307,7 @@ dependencies = [
  "wusel-formats-s1",
  "wusel-formats-s2",
  "wusel-formats-s2ng",
+ "wusel-formats-s3",
  "wusel-gpu",
  "wusel-gpu3d",
  "wusel-land",
@@ -5404,12 +5405,15 @@ dependencies = [
  "wusel-drawings",
  "wusel-formats-s3",
  "wusel-gpu",
+ "wusel-gpu3d",
  "wusel-input",
+ "wusel-land",
  "wusel-looks",
  "wusel-players",
  "wusel-s3",
  "wusel-sound",
  "wusel-ui-s3",
+ "wusel-view-3d",
  "wusel-view-s3",
 ]
 
@@ -5575,7 +5579,6 @@ dependencies = [
  "wusel-input",
  "wusel-match",
  "wusel-menu",
- "wusel-skin-village",
  "wusel-ui",
  "zune-jpeg",
 ]

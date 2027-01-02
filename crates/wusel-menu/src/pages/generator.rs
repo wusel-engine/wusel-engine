@@ -319,7 +319,8 @@ impl Menu {
             return self.our_random_of_four();
         }
         // (it is one of the tabs of the maps)
-        if self.comes_from("generator", "maps")
+        let ours = self.is_ours();
+        if (self.comes_from("generator", "maps") || ours && !g.for_editor)
             && let Some(tabs) = self.map_folders(true)
         {
             p = p.with("folders", tabs);
@@ -330,11 +331,13 @@ impl Menu {
         if !groups.is_empty() {
             let mut names = vec![self.t("generator-basics")];
             // (their names come when somebody wants more than the basics)
-            match basic {
+            match basic && !ours {
                 true => names.push(self.t("generator-more")),
                 false => names.extend(groups.iter().map(|k| self.theirs(k))),
             }
-            p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("group", "", names, at) }));
+            let groups = self.pick("group", "", names, at);
+            // (ours has tabs for the pages only)
+            p = if ours { p.with("kind", Body::Pick(groups)) } else { p.with("tabs", Body::Pick(Pick { tabs: true, ..groups })) };
         }
         // (behind "more" the map needs the room)
         let games = self.games_with_maps();
@@ -369,7 +372,12 @@ impl Menu {
         lines.extend(w.notes.iter().cloned());
         let pic = (w.picture > 0).then(|| self.pic(Picture::Generated(w.picture))).flatten();
         p = p.with("story", Body::Story { title: g.recipe.seed.as_str().into(), text: plain(&lines.join("\n")).into(), pic });
-        let take = if g.for_editor { "generator-edit" } else { "generator-take" };
+        let take = match (g.for_editor, ours) {
+            (true, true) => "create",
+            (true, false) => "generator-edit",
+            (false, true) => "maps-take",
+            (false, false) => "generator-take",
+        };
         let mut act = vec![self.main("take", take, Some(Sign::Check))];
         act.extend(self.other_maps(!g.seen.is_first()));
         if !basic {
@@ -517,7 +525,7 @@ impl Menu {
         let mut lines = vec![self.t(&format!("game-{}", tag(r.game))), self.tw("paste-seed", &[("seed", &r.seed)])];
         lines.extend(notes);
         let q = Question { text: lines.join("\n"), ..self.question("paste-map", "", &["cancel", "paste-take"]) };
-        if self.page() != "generator" {
+        if self.page() != "generator" && !self.is_random_editor() {
             self.open(ui, "generator");
         }
         self.over(ui, None, Place::Center, Over::Ask(q, Then::TakeRecipe(r)));

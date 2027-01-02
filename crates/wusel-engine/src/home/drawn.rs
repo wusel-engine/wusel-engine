@@ -102,6 +102,19 @@ pub fn all(which: Which, unit: f32) -> Ready {
     (0..parts(which)).flat_map(one).collect()
 }
 
+/// They are drawn and kept, if they are not yet, for the menu of a game that is not open. Not on the thread that draws.
+pub(super) fn ahead(which: Which) {
+    for n in 0..parts(which) {
+        let file = file(which, 1.0, n);
+        if !file.is_file() {
+            let (some, kept) = part(which, 1.0, n, 1);
+            if !kept {
+                keep(&file, &some);
+            }
+        }
+    }
+}
+
 /// How many parts the pictures of a look have.
 fn parts(which: Which) -> usize {
     if which == Which::Ours(2) { 3 } else { 1 }
