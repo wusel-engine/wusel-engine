@@ -116,6 +116,7 @@ fn shared_or_personal() {
         "archers_alike",
         "quarter_strength",
         "converted_beside",
+        "lasting_ground",
         "first_fog",
         "more_tribes",
         "handicap",

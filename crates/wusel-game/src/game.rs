@@ -583,6 +583,10 @@ pub struct Tweaks {
     /// What a spell turns into another good while it is in stock lies beside the store afterwards. In
     /// the original a whole pile becomes the other good in its place.
     pub converted_beside: bool,
+    /// Ways and bare earth of the map stay for ever, and so does the earth under buildings; a road
+    /// that carriers have trodden always goes again when nobody uses it. In the original all of
+    /// them become grass as soon as somebody has walked there often enough.
+    pub lasting_ground: bool,
     /// What the players have agreed on (`agreed.rs`).
     pub agreed: crate::agreed::Agreed,
 }
@@ -1093,7 +1097,7 @@ impl Game {
             self.world.pile[i] = other;
             if other == 0 {
                 self.world.flags[i] &= !flag::REPELLING;
-                self.world.set_move_class(pos, cost::NORMAL);
+                self.world.set_move_class(pos, self.world.class_when_free(pos));
             }
         }
         if let Some(e) = self.entities.get_mut(id) {
@@ -1380,6 +1384,9 @@ impl Game {
         self.happened.clear();
         self.stirs.clear();
         self.falls.clear();
+        if self.tweaks.lasting_ground && self.world.kept.is_empty() {
+            self.world.keep_ground();
+        }
         for (p, c) in commands {
             self.apply(*p, c);
         }

@@ -1250,7 +1250,7 @@ impl Game {
             let i = self.world.idx(c);
             self.world.flags[i] &= !(flag::BUILDING | flag::BLOCKED | flag::REPELLING);
             if self.world.pile[i] == 0 {
-                self.world.set_move_class(c, cost::NORMAL);
+                self.world.set_move_class(c, self.world.class_when_free(c));
             }
             changed.push(c);
         }

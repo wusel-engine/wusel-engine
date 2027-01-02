@@ -418,6 +418,7 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         archers_alike: v("archers_alike") != 0,
         quarter_strength: v("quarter_strength") != 0,
         converted_beside: v("converted_beside") != 0,
+        lasting_ground: v("lasting_ground") != 0,
         agreed: Agreed {
             peace: peace_of(values),
             axis: v("peace_axis") != 0,
@@ -496,6 +497,7 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("archers_alike", t.archers_alike.into()),
         ("quarter_strength", t.quarter_strength.into()),
         ("converted_beside", t.converted_beside.into()),
+        ("lasting_ground", t.lasting_ground.into()),
         ("peaceful", (t.agreed.peace == u16::MAX).into()),
         ("peace_time", choice_of(&PEACE, t.agreed.peace)),
         ("peace_axis", t.agreed.axis.into()),

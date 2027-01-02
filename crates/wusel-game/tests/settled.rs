@@ -3,10 +3,12 @@
 use std::sync::{Arc, OnceLock};
 use wusel_formats::install;
 use wusel_game::game::{Game, Tweaks};
+use wusel_game::grid::{Pos, Spiral};
 use wusel_game::military::fight_part;
 use wusel_game::randmap::{Params, map_for_path, name_of};
 use wusel_game::rules::Rules;
 use wusel_game::script::{GameSetup, Slot};
+use wusel_game::world::{EARTH_STAYS, cost, ground};
 
 const ARCHERS: [u16; 3] = [32, 33, 34];
 
@@ -82,5 +84,39 @@ fn everybody_begins_with_a_quarter_of_the_strength() {
             g.recompute_strength();
         }
         assert_eq!((new.offence(1), new.defence(1)), (old.offence(1), old.defence(1)), "{percent} %");
+    }
+}
+
+/// A place for a building of player 1.
+fn place_for(g: &Game, btype: u16) -> Pos {
+    let start = g.players[0].start;
+    let near = Spiral::get().up_to(50).iter().map(|e| start.offset(e.dx as i32, e.dy as i32));
+    near.into_iter().find(|&p| g.check_build(1, btype, p).is_some()).expect("a place for it")
+}
+
+/// The rest of the rule is tested where the ground is (`world.rs`).
+#[test]
+fn earth_under_buildings_stays() {
+    for stays in [true, false] {
+        let Some(mut g) = match_of(&[0, 0], Tweaks { lasting_ground: stays, ..Tweaks::default() }) else { return };
+        g.step(&[]);
+        assert_eq!(g.world.kept.len(), if stays { g.world.cells() } else { 0 });
+        let at = place_for(&g, 1);
+        let hut = g.place_site(1, 1, at).expect("a site");
+        let earth: Vec<Pos> = g.ground_of(hut).into_iter().filter(|&c| g.world.ground[g.world.idx(c)] == ground::DUSTY_PATH).collect();
+        assert!(!earth.is_empty());
+        g.demolish(hut, true);
+        for _ in 0..4000 {
+            g.step(&[]);
+        }
+        for c in earth {
+            let i = g.world.idx(c);
+            if stays {
+                assert_eq!(g.world.kept[i], EARTH_STAYS, "{c:?}");
+                assert!(matches!(g.world.ground[i], ground::DUSTY_PATH | ground::PAVED_PATH), "{c:?}");
+                // (a tree or a pile may be there by now)
+                assert!(matches!(g.world.move_class(c), cost::DUSTY | cost::PAVED | cost::REPELLED), "{c:?}");
+            }
+        }
     }
 }

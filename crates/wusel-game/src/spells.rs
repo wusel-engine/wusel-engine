@@ -616,6 +616,7 @@ impl Game {
             return;
         }
         self.world.ground[i] = new;
+        self.world.forget_kept(i);
         self.world.note_ground(i);
         if now {
             self.world.flags[i] |= flag::BLOCKED;
