@@ -233,8 +233,10 @@ const ORIGINAL: [(&str, [&str; 5]); 2] = [
 /// is another file.
 pub fn won_in_original(text: &str) -> Option<Vec<(String, String)>> {
     const SECTION: &str = "MISCDATA2";
+    // (any file may be dropped here, and the reader of the game's own files cannot take "]" before "[")
+    let lines: Vec<&str> = text.split(['\r', '\n']).filter(|l| !matches!((l.find('['), l.find(']')), (Some(a), Some(b)) if b < a)).collect();
     let mut file = Config::default();
-    file.load_str(text, &Default::default(), Some(SECTION));
+    file.load_str(&lines.join("\n"), &Default::default(), Some(SECTION));
     file.sections.get(SECTION)?;
     let mut won = Vec::new();
     for (key, campaigns) in ORIGINAL {
@@ -272,6 +274,12 @@ mod tests {
         assert!(of(0, 0).is_empty());
         for other in ["", "{}", "[GAMESETTINGS]\n{\n    Data05 = 5\n}\n"] {
             assert_eq!(won_in_original(other), None, "{other}");
+        }
+        // a broken one does no harm
+        for line in ["]a[ = 1", "]ä[ = 1, 2", "Data05[ = 1", "Data05[-9999999999999] = 1", "Data05 = \"", "= = [ ]", "Data06 = 99999999999999999999"] {
+            let broken = format!("[MISCDATA2]\n{{\n{line}\nData05 = 1\n}}\n");
+            assert!(won_in_original(&broken).is_some(), "{line}");
+            assert!(won_in_original(&broken.replace('\n', "\r")).is_some(), "{line}");
         }
         for (_, campaigns) in ORIGINAL {
             assert!(campaigns.iter().all(|id| ROWS.iter().any(|r| r.id == *id)));
