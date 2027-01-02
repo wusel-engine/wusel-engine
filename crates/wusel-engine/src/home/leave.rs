@@ -149,7 +149,7 @@ static LAND: Mutex<Option<JoinHandle<Option<(u32, u32, Vec<u8>)>>>> = Mutex::new
 
 /// The program begins with its pages.
 pub(crate) fn read_ahead() {
-    if options::on("menu_match") && !is_our_menu() && !crate::setup::wanted() {
+    if options::on("menu_match") && !is_our_menu() && !super::look::drawn() && !crate::setup::wanted() {
         *LAND.lock().unwrap_or_else(PoisonError::into_inner) = Some(std::thread::spawn(wusel_menu::choice::land));
     }
 }

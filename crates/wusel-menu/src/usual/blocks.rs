@@ -1,0 +1,584 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the pages of our own menus for the games are made of: every piece once, with one size, so that a tab, a list and the
+//! button a page is about stand at the same place on all of them. There are four kinds of pages: a list with what there
+//! is to say about the chosen thing, fields with a map beside them, lines of settings, and tiles; the page of a match has its
+//! fields above the table of its players. A page gets one of these shapes by a line in [`shape`].
+//!
+//! Only for looks whose choices are fields that open a list ([`Theme::drops`](wusel_ui::theme::Theme::drops)), and where there
+//! is room for two columns: a screen held upright has what stands one below the other.
+
+use super::*;
+use wusel_ui::node::id;
+
+/// How a page is arranged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shape {
+    /// A list, and beside it the picture, the name, the words and the buttons of what is chosen.
+    List,
+    /// What is set, and beside it what comes of it.
+    Fields,
+    /// One line for each setting.
+    Lines,
+    /// A few large fields with a sign, in columns with a heading.
+    Tiles,
+    /// What is agreed for a match, its players, and the map beside them.
+    Match,
+}
+
+fn shape(page: &Page) -> Option<Shape> {
+    Some(match &*page.kind {
+        "maps" | "editor" => Shape::List,
+        "generator" | "map-key" | "new-map" => Shape::Fields,
+        "extras" => Shape::Tiles,
+        "free" => Shape::Match,
+        _ if page.id == id("match-rules") => Shape::Lines,
+        _ => return None,
+    })
+}
+
+/// Whether a page is made of these.
+pub(crate) fn has(page: &Page) -> bool {
+    shape(page).is_some()
+}
+
+/// So wide is a tab at least, whatever it says: all of a page are equally wide, and none of them ever moves.
+const TAB: f32 = 187.0;
+/// Between two tabs, and between two things of a line.
+const TABS: f32 = 2.5;
+const BESIDE_IT: f32 = 12.0;
+/// A field of a line of settings.
+const SET: f32 = 488.0;
+/// The place of a map is so much as high as it is wide, on every page.
+const LAND: f32 = 203.0 / 352.0;
+
+/// The pieces, for a page with so much room inside its frame.
+pub(crate) struct Blocks<'a> {
+    page: &'a Page,
+    room: &'a Room,
+    theme: &'a Theme,
+    /// Of every button, tab, field and line.
+    pub high: f32,
+    pub gap: f32,
+    /// How wide the column at the right is, and what is left beside it.
+    pub side: f32,
+    pub left: f32,
+}
+
+impl<'a> Blocks<'a> {
+    /// `room`: inside the frame of the page.
+    pub fn new(page: &'a Page, room: &'a Room, theme: &'a Theme) -> Blocks<'a> {
+        let high = room.finger.max(if room.h < 700.0 { 50.0 } else { 60.0 });
+        let side = (room.w * 0.3155).clamp(430.0, 570.0);
+        Blocks { page, room, theme, high, gap: if room.h < 700.0 { 10.0 } else { 16.0 }, side, left: room.w - side - 25.0 }
+    }
+
+    /// How wide all tabs of a choice are.
+    fn tabs_w(&self, k: &Pick) -> f32 {
+        let pad = 2.0 * self.theme.look(Plate::Tab).pad_x + 8.0;
+        let one = k.names.iter().map(|n| front::wide(n, Role::Label, self.theme) + pad).fold(TAB, f32::max);
+        k.names.len() as f32 * (one + TABS) - TABS
+    }
+
+    /// Tabs: all of them as wide as the longest needs, at least [`TAB`]. Where they have no room in `w` they are as wide as
+    /// each needs, and after that one field.
+    pub fn tabs(&self, k: &Pick, w: f32) -> Node {
+        let all = self.tabs_w(k);
+        if all > w {
+            return skin::pick(k).height(Len::Units(self.high));
+        }
+        let one = (all + TABS) / k.names.len().max(1) as f32 - TABS;
+        let tab = |(n, name): (usize, &Rc<str>)| {
+            let t = press(k.id.at(n), row(vec![label(name).lines(1).centered().wide()])).picks(k.id, n, true).plate(Plate::Tab);
+            t.chosen(n == k.at).help(&k.help).width(Len::Units(one)).height(Len::Units(self.high))
+        };
+        row(k.names.iter().enumerate().map(tab).collect()).gap(TABS).id(k.id)
+    }
+
+    /// A field that opens its list, without its name: that is said to whoever is at it.
+    pub fn drop(&self, k: &Pick) -> Node {
+        let n = Node::new(Kind::Choice { names: k.names.clone(), at: k.at, open: false, tabs: false });
+        let mut n = n.id(k.id).help(if k.help.is_empty() { &k.name } else { &k.help }).height(Len::Units(self.high));
+        n.key = k.key;
+        n
+    }
+
+    /// Where something is typed to look for it.
+    pub fn search(&self, text: &str, hint: &str, of: Id) -> Node {
+        field(text, hint, 40).id(of).key(Action::Search).height(Len::Units(self.high))
+    }
+
+    /// A button as high as a field. What stands below its name elsewhere is told.
+    pub fn button(&self, i: &Item) -> Node {
+        let help = if i.help.is_empty() { &i.note } else { &i.help };
+        let plain = Item { help: help.clone(), note: "".into(), pic: None, ..i.clone() };
+        button(&plain, true).least(0.0, self.high)
+    }
+
+    /// The button of what deletes something: the only red one.
+    #[allow(dead_code)]
+    pub fn warning(&self, i: &Item) -> Node {
+        self.button(i).look("warn")
+    }
+
+    /// The buttons of a page, as they stand in its lower right corner: the one it is about at the bottom, "More …" beside it,
+    /// and all others above them in two columns.
+    pub fn acts(&self, l: &Items) -> Node {
+        let (more, rest): (Vec<&Item>, Vec<&Item>) = l.items.iter().partition(|i| i.name.ends_with('…') && i.rank == Rank::Small);
+        let (main, small): (Vec<&Item>, Vec<&Item>) = rest.into_iter().partition(|i| i.rank == Rank::Main);
+        let mut kids = Vec::new();
+        if !small.is_empty() {
+            kids.push(self.pairs(small.into_iter().map(|i| self.button(i).wide()).collect()));
+        }
+        let mut last: Vec<Node> = main.into_iter().map(|i| self.button(i).width(Len::Fill(1.0))).collect();
+        // (several of a kind stand below each other)
+        while last.len() > 1 {
+            kids.push(last.remove(0));
+        }
+        last.extend(more.into_iter().map(|i| self.button(i).least(135.0, self.high)));
+        if !last.is_empty() {
+            kids.push(row(last).gap(BESIDE_IT).wide());
+        }
+        column(kids).gap(10.0).wide()
+    }
+
+    /// How high [`Self::acts`] are.
+    fn acts_high(&self, l: &Items) -> f32 {
+        let main = l.items.iter().filter(|i| i.rank == Rank::Main).count();
+        let more = l.items.iter().filter(|i| i.name.ends_with('…') && i.rank == Rank::Small).count();
+        let small = (l.items.len() - main - more).div_ceil(2);
+        (small + main.max(more.min(1))) as f32 * (self.high + 10.0)
+    }
+
+    /// What is left of the height below these lines of a page.
+    fn below(&self, lines: &[Node]) -> f32 {
+        self.room.h - lines.len() as f32 * (self.high + self.gap)
+    }
+
+    /// In two columns, the last of an odd number as wide as both.
+    fn pairs(&self, mut all: Vec<Node>) -> Node {
+        let last = if all.len() % 2 == 1 { all.pop() } else { None };
+        let mut kids = Vec::new();
+        if !all.is_empty() {
+            kids.push(grid(180.0, 2, all).gap(10.0));
+        }
+        kids.extend(last.map(|n| n.wide()));
+        column(kids).gap(10.0).wide()
+    }
+
+    /// One setting: its name, and below it what is set. All of them are equally high, whatever they are.
+    pub fn field(&self, e: &Entry) -> Node {
+        let high = Len::Units(self.high);
+        let sign = e.mark.as_ref().map(|(s, _)| sign(*s, 22.0).tone(Tone::Accent));
+        let star = (e.changed && e.undo.is_none()).then(|| wusel_ui::node::sign(Sign::Star, 18.0).tone(Tone::Accent));
+        let name = |s: &str| row([note(s).lines(1).brief().wide()].into_iter().chain(sign.clone()).chain(star.clone()).collect()).gap(6.0).wide();
+        let (over, what) = match &e.value {
+            // (a switch has its name in its box, or that would be empty)
+            Value::Switch(_) => {
+                let line = Node { holds: true, ..row(vec![label(&e.name).lines(1).brief().wide(), skin::control_of(e)]) };
+                (name("\u{a0}"), line.gap(10.0).plate(Plate::Field))
+            }
+            Value::Press(says) => {
+                let mut kids = vec![label(&e.name).lines(1).wide()];
+                if !says.is_empty() {
+                    kids.push(note(says).lines(1));
+                }
+                (name("\u{a0}"), press(e.id, row(kids)).plate(Plate::Button))
+            }
+            _ => (name(&e.name), skin::control_of(e)),
+        };
+        let what = what.height(high).wide().off(e.off).help(&e.help);
+        let what = match skin::undo_of(e) {
+            Some(back) => row(vec![what, back]).gap(8.0).wide(),
+            None => what,
+        };
+        let mut kids = vec![over, what];
+        if !e.note.is_empty() {
+            kids.push(note(&e.note).lines(2).begun());
+        }
+        column(kids).gap(3.0).wide()
+    }
+
+    /// Settings in so many columns, `w` units wide in all: a heading begins anew.
+    pub fn fields(&self, all: &[Entry], columns: usize, w: f32) -> Node {
+        let least = ((w - 20.0 * columns as f32) / columns as f32).clamp(180.0, 260.0);
+        let mut kids: Vec<Node> = Vec::new();
+        let mut now: Vec<Node> = Vec::new();
+        let full = |now: &mut Vec<Node>| (!now.is_empty()).then(|| grid(least, columns, std::mem::take(now)).gap(self.gap).wide());
+        for e in all {
+            match &e.value {
+                Value::Head => {
+                    kids.extend(full(&mut now));
+                    kids.push(skin::entry_alone(e));
+                }
+                _ => now.push(self.field(e)),
+            }
+        }
+        kids.extend(full(&mut now));
+        column(kids).gap(self.gap).wide()
+    }
+
+    /// The same as a line: the name at the left, and what is set at the right, always at the same place.
+    pub fn line(&self, e: &Entry) -> Node {
+        if let Value::Head = e.value {
+            return skin::entry_alone(e);
+        }
+        let mut kids = vec![label(&e.name).lines(2).wide()];
+        kids.extend(e.mark.as_ref().map(|(s, word)| skin::mark(*s, word)));
+        if e.changed && e.undo.is_none() {
+            kids.push(sign(Sign::Star, 22.0).tone(Tone::Accent));
+        }
+        let set = Len::Units(SET.min(self.room.w * 0.42));
+        let n = match &e.value {
+            Value::Press(says) => {
+                kids.push(row(vec![label(says).lines(1).right().wide(), sign(Sign::Right, 20.0)]).gap(10.0).width(set));
+                press(e.id, row(kids))
+            }
+            // (the switch stands at the right edge of the field it would be)
+            Value::Switch(_) => {
+                kids.push(row(vec![space().height(Len::Fit).wide(), skin::control_of(e)]).width(set));
+                Node { holds: true, ..row(kids) }
+            }
+            _ => {
+                kids.push(skin::control_of(e).width(set).height(Len::Units(self.high.min(56.0).max(self.room.finger))));
+                Node { holds: true, ..row(kids) }
+            }
+        };
+        let n = match skin::undo_of(e) {
+            Some(back) => Node { kids: n.kids.into_iter().chain([back]).collect(), ..n },
+            None => n,
+        };
+        skin::noted(n.gap(20.0).look("line"), e).least(0.0, self.high + 5.0).off(e.off).help(&e.help).wide()
+    }
+
+    /// How large a map is in the column at the right.
+    fn land_size(&self) -> (f32, f32) {
+        let h = (self.side * LAND).min(self.room.h * 0.37);
+        (self.side, h)
+    }
+
+    /// The picture of a map: nothing of it is cut off. A press shows it as large as the screen, if the page has that.
+    /// Without one its place is there, with a question mark if the map is to be a surprise.
+    pub fn land(&self, pic: Option<Pic>, covered: bool) -> Node {
+        let (w, h) = self.land_size();
+        let pic = match pic {
+            Some(p) => picture(p, w, h).fitted(Fit::Land),
+            None if covered => column(vec![title("?").times(2.0).centered()]).align(Align::Center, Align::Center).plate(Plate::Card).width(Len::Units(w)).height(Len::Units(h)),
+            None => return space().width(Len::Units(w)).height(Len::Units(h)),
+        };
+        let Some(large) = self.page.aside.iter().find(|i| i.id == behind("land")).filter(|_| !covered) else { return pic };
+        stack(vec![pic, press(large.id, space()).plate(Plate::Quiet).help(&large.name)]).width(Len::Units(w)).height(Len::Units(h))
+    }
+
+    /// What there is to say about a thing: it moves in a window of its own, and begins at its top.
+    pub fn words(&self, title: &str, text: &str) -> Vec<Node> {
+        let mut kids = Vec::new();
+        if !title.is_empty() {
+            kids.push(head(title).lines(2).steady());
+        }
+        let own = self.page.id.at(5).at(id(title).0 as usize);
+        kids.push(if text.is_empty() { space() } else { scroll(own, rich(text)).steady() });
+        kids
+    }
+
+    /// In the place of a list with nothing in it.
+    pub fn empty(&self, title: &str, text: &str) -> Node {
+        let says = column(vec![head(title).lines(2).centered(), rich(text).centered()]).gap(10.0).most(640.0, 0.0);
+        column(vec![says]).align(Align::Center, Align::Center).plate(Plate::Row).fill()
+    }
+
+    /// A field with a sign, a name and a line about it.
+    pub fn tile(&self, i: &Item) -> Node {
+        let mark = i.sign.map(|s| row(vec![sign(s, 46.0)]).align(Align::Center, Align::Center).look("mark-quiet").width(Len::Units(76.0)).height(Len::Units(76.0)));
+        let mut words = vec![label(&i.name).lines(2)];
+        if !i.note.is_empty() {
+            words.push(note(&i.note).lines(2));
+        }
+        let kids = mark.into_iter().chain([column(words).gap(2.0).wide()]).collect();
+        held(i, press(i.id, row(kids).gap(16.0)).plate(Plate::Button)).help(&i.help).least(0.0, 112.0).wide()
+    }
+
+    // ---- pages ----
+
+    /// The tabs, and beside them what chooses among the things of the page; in two lines where one is too short.
+    fn top(&self, parts: &mut Parts, l: &mut Vec<Node>) {
+        let tabs = parts.take_if(|p| matches!(&p.body, Body::Pick(k) if k.tabs));
+        let tabs: Vec<&Pick> = tabs.iter().filter_map(|p| if let Body::Pick(k) = &p.body { Some(k) } else { None }).collect();
+        let wide: f32 = tabs.iter().map(|k| self.tabs_w(k) + 25.0).sum();
+        let mut first: Vec<Node> = tabs.iter().map(|k| self.tabs(k, self.room.w)).collect();
+        let (mut others, mut took) = (Vec::new(), 0.0);
+        for p in parts.take_if(|p| ["game", "kind", "filter", "search"].contains(&p.slot)) {
+            took += 250.0 + BESIDE_IT;
+            others.push(match &p.body {
+                Body::Pick(k) => self.drop(k).width(Len::Units(250.0)),
+                Body::Search { id, text, hint } => self.search(text, hint, *id).least(240.0, 0.0).wide(),
+                b => opens(p.slot, b).least(250.0, self.high),
+            });
+        }
+        // (one or two buttons have room there, too: what brings more of these things)
+        for p in parts.take_if(|p| p.slot == "more" && count(&p.body) < 3 && !others.is_empty()) {
+            if let Body::Items(l) = &p.body {
+                took += l.items.iter().map(|i| front::wide(&i.name, Role::Label, self.theme) + 70.0 + BESIDE_IT).sum::<f32>();
+                others.extend(l.items.iter().map(|i| self.button(i)));
+            }
+        }
+        match wide + took <= self.room.w {
+            true if !first.is_empty() && !others.is_empty() => {
+                first.push(space().width(Len::Units(13.0)).height(Len::Fit));
+                first.extend(others);
+                l.push(row(first).gap(BESIDE_IT).wide());
+            }
+            _ => {
+                if !first.is_empty() {
+                    l.push(turning(first).gap(25.0).wide());
+                }
+                if !others.is_empty() {
+                    l.push(turning(others).gap(BESIDE_IT).wide());
+                }
+            }
+        }
+    }
+
+    /// What has no place of its own: small buttons below the rest, or one for all of it.
+    fn rest(&self, parts: &mut Parts) -> Option<Node> {
+        let all: Vec<&Part> = parts.0.drain(..).filter(|p| !matches!(p.body, Body::Explain(_))).collect();
+        if all.is_empty() {
+            return None;
+        }
+        let few = all.iter().map(|p| if let Body::Items(l) = &p.body { l.items.len() } else { 9 }).sum::<usize>() <= 4;
+        if !few {
+            return Some(opens_all(&all).least(70.0, self.high));
+        }
+        let items = all.iter().filter_map(|p| if let Body::Items(l) = &p.body { Some(l.items.iter()) } else { None }).flatten();
+        Some(turning(items.map(|i| self.button(i)).collect()).gap(10.0))
+    }
+
+    /// The column at the right, `h` units high: the map, its name, what there is to say, and the buttons at its lower end.
+    fn beside(&self, parts: &mut Parts, pictured: bool, covered: bool, h: f32) -> Node {
+        let act = parts.take("act");
+        let acts = if let Some(Body::Items(l)) = act.map(|p| &p.body) { self.acts_high(l) } else { 0.0 };
+        let mut kids = Vec::new();
+        let mut words = vec![space()];
+        if let Some(Body::Story { title, text, pic }) = parts.take("story").map(|p| &p.body) {
+            if pictured {
+                kids.push(self.land(*pic, covered && pic.is_none()));
+            }
+            // (with little room all of it moves, but for the buttons: two lines of a name, and a few of what is said)
+            let least = if pictured { self.land_size().1 } else { 0.0 } + 100.0 + 2.0 * self.room.finger.max(64.0) + acts;
+            if least > h {
+                kids.extend((!title.is_empty()).then(|| head(title).lines(2)));
+                kids.extend((!text.is_empty()).then(|| rich(text)));
+                let own = self.page.id.at(6).at(id(title).0 as usize);
+                words = vec![scroll(own, column(std::mem::take(&mut kids)).gap(12.0))];
+            } else {
+                words = self.words(title, text);
+            }
+        }
+        kids.extend(words);
+        kids.extend(act.map(|p| if let Body::Items(l) = &p.body { self.acts(l) } else { skin::part(&p.body, self.room) }));
+        column(kids).gap(12.0).width(Len::Units(self.side)).tall()
+    }
+
+    fn two(&self, left: Node, right: Node) -> Node {
+        row(vec![left.fill(), right]).gap(25.0).align(Align::Start, Align::Start).fill()
+    }
+
+    fn list(&self, parts: &mut Parts) -> Vec<Node> {
+        let mut out: Vec<Node> = heading(self.page, Vec::new()).into_iter().collect();
+        self.top(parts, &mut out);
+        let list = parts.take("list");
+        let left = match list.map(|p| &p.body) {
+            Some(Body::Items(l)) => lines(l, self.left - BAR),
+            Some(b) => skin::part(b, self.room),
+            // (the words stand in its place, and there is nothing beside them)
+            None => match parts.take("story").map(|p| &p.body) {
+                Some(Body::Story { title, text, .. }) => self.empty(title, text),
+                _ => space(),
+            },
+        };
+        let right = self.beside(parts, list.is_some(), false, self.below(&out));
+        let rest = self.rest(parts);
+        out.push(self.two(column([left].into_iter().chain(rest).collect()).gap(12.0), right));
+        out
+    }
+
+    fn settings(&self, parts: &mut Parts) -> Vec<Node> {
+        let mut out: Vec<Node> = heading(self.page, Vec::new()).into_iter().collect();
+        self.top(parts, &mut out);
+        let Some(main) = parts.take("main") else {
+            // (nothing can be set here, and the words say why)
+            if let Some(Body::Story { title, text, .. }) = parts.take("story").map(|p| &p.body) {
+                out.push(self.empty(title, text));
+            }
+            return out;
+        };
+        let left = match &main.body {
+            Body::Options(all) => self.fields(all, if self.left > 1100.0 { 3 } else { 2 }, self.left - BAR),
+            b => skin::part(b, self.room),
+        };
+        // (whoever wants to be surprised by the map sees none; one that is being made needs a moment)
+        let preview = |e: &Entry| e.id == id("key-preview") && matches!(e.value, Value::Switch(false));
+        let covered = matches!(&main.body, Body::Options(all) if all.iter().any(preview));
+        // (an empty map looks like any other)
+        let right = self.beside(parts, self.page.id != id("new-map") && &*self.page.kind != "new-map", covered, self.below(&out));
+        let left = column([scroll(self.page.id.at(2), left)].into_iter().chain(self.rest(parts)).collect());
+        out.push(self.two(left.gap(12.0), right));
+        out
+    }
+
+    fn all_lines(&self, parts: &mut Parts) -> Vec<Node> {
+        let search = parts.take("search").and_then(|p| if let Body::Search { id, text, hint } = &p.body { Some(self.search(text, hint, *id).least(420.0, 0.0)) } else { None });
+        let mut out: Vec<Node> = heading(self.page, search.into_iter().collect()).into_iter().collect();
+        if let Some(p) = parts.take("main") {
+            let all = match &p.body {
+                Body::Options(all) => column(all.iter().map(|e| self.line(e)).collect()).gap(6.0).wide(),
+                b => skin::part(b, self.room),
+            };
+            out.push(scroll("options", all));
+        } else if let Some(Body::Story { title, text, .. }) = parts.take("story").map(|p| &p.body) {
+            out.push(self.empty(title, text));
+        }
+        let act = parts.take("act").and_then(|p| if let Body::Items(l) = &p.body { Some(self.acts(l).width(Len::Units(self.side))) } else { None });
+        let rest = self.rest(parts);
+        if act.is_some() || rest.is_some() {
+            out.push(row([rest.unwrap_or_else(|| space().height(Len::Fit)).wide()].into_iter().chain(act).collect()).gap(25.0).wide());
+        }
+        out
+    }
+
+    fn tiles(&self, parts: &mut Parts) -> Vec<Node> {
+        let mut out: Vec<Node> = heading(self.page, Vec::new()).into_iter().collect();
+        let mut kids = Vec::new();
+        if let Some(Body::Items(l)) = parts.take("main").map(|p| &p.body) {
+            let groups = l.parted();
+            let of = |(name, all): &(Rc<str>, Items)| {
+                let mut kids: Vec<Node> = (!name.is_empty()).then(|| head(name).lines(1)).into_iter().collect();
+                kids.extend(all.items.iter().map(|i| self.tile(i)));
+                column(kids).gap(15.0).width(Len::Fill(1.0))
+            };
+            kids.push(match groups.len() {
+                0 | 1 => grid(360.0, 3, l.items.iter().map(|i| self.tile(i)).collect()).gap(20.0),
+                _ => row(groups.iter().map(of).collect()).gap(25.0).align(Align::Start, Align::Start),
+            });
+        }
+        // what is new, below all of them, and the way to the rest of it
+        if let Some(Body::Story { title, text, .. }) = parts.take("story").map(|p| &p.body) {
+            let mut line = vec![column(vec![head(title).lines(1), rich(text)]).gap(6.0).wide()];
+            if let Some(Body::Items(l)) = parts.take("act").map(|p| &p.body) {
+                line.extend(l.items.iter().map(|i| self.button(i).own(Align::End)));
+            }
+            kids.push(row(line).gap(25.0).plate(Plate::Card).wide());
+        }
+        kids.extend(self.rest(parts));
+        out.push(scroll(self.page.id.at(2), column(kids).gap(25.0)));
+        out
+    }
+
+    /// The table of the players, with each thing somebody can choose there as a field.
+    fn players(&self, t: &People) -> Node {
+        fn field(mut n: Node) -> Node {
+            if n.press && n.plate == Some(Plate::Quiet) {
+                n.kids.push(sign(Sign::Down, 16.0).tone(Tone::Note));
+                return n.plate(Plate::Field);
+            }
+            n
+        }
+        let mut all = skin::people(t).height(Len::Fit);
+        for row in &mut all.kids {
+            row.kids = std::mem::take(&mut row.kids).into_iter().map(field).collect();
+        }
+        all
+    }
+
+    fn around_players(&self, parts: &mut Parts) -> Vec<Node> {
+        // the code to tell others stands beside the name
+        let door: Vec<Node> = match parts.take("door").map(|p| &p.body) {
+            Some(Body::Items(l)) => l.items.iter().map(|i| self.button(i)).collect(),
+            _ => Vec::new(),
+        };
+        let mut out: Vec<Node> = heading(self.page, door).into_iter().collect();
+        // at the left what is agreed, and the players
+        let (mut all, mut presses): (Vec<Entry>, Vec<Entry>) = (Vec::new(), Vec::new());
+        for slot in ["rules", "level", "open"] {
+            match parts.take(slot).map(|p| &p.body) {
+                Some(Body::Options(o)) => o.iter().for_each(|e| if let Value::Press(_) = e.value { presses.push(e.clone()) } else { all.push(e.clone()) }),
+                Some(Body::Pick(k)) => all.push(Entry::new(k.id, &k.name, &k.help, Value::Choice { names: k.names.clone(), at: k.at })),
+                _ => {}
+            }
+        }
+        let mut left = Vec::new();
+        if !all.is_empty() {
+            left.push(self.fields(&all, 3, self.left - BAR));
+        }
+        match parts.take("people").map(|p| &p.body) {
+            Some(Body::People(t)) => left.push(self.players(t)),
+            Some(b) => left.push(skin::part(b, self.room)),
+            None => {}
+        }
+        if let Some(Body::Story { title, text, .. }) = parts.take("story").map(|p| &p.body) {
+            left.push(column(vec![head(title).lines(2), rich(text)]));
+        }
+        let left = scroll(self.page.id.at(3), column(left).gap(self.gap));
+        // at the right the map, and what is said
+        let mut right = Vec::new();
+        let mut ways: Vec<Node> = Vec::new();
+        if let Some(Body::Items(l)) = parts.take("map").map(|p| &p.body)
+            && let Some(i) = l.items.first()
+        {
+            right.push(self.land(i.pic, false).id(l.id));
+            let mut words = vec![head(&i.name).lines(1).brief()];
+            if !i.note.is_empty() {
+                words.push(skin::note_of(i, 1));
+            }
+            right.push(column(words).gap(2.0).wide());
+            ways.extend(self.page.aside.iter().filter(|a| a.id == i.id).map(|a| self.button(&Item { help: i.help.clone(), ..a.clone() }).wide()));
+        }
+        ways.extend(presses.iter().map(|e| {
+            let says = if let Value::Press(s) = &e.value { format!("{} {s}", e.help) } else { String::new() };
+            self.button(&Item { help: says.trim().into(), rank: Rank::Small, ..Item::new(e.id, &e.name) }).wide()
+        }));
+        if let Some(Body::Items(l)) = parts.take("more").map(|p| &p.body) {
+            ways.extend(l.items.iter().map(|i| self.button(i).wide()));
+        }
+        let lines = ways.len().div_ceil(2);
+        right.push(self.pairs(ways));
+        let (chat, say, act) = (parts.take("chat"), parts.take("say"), parts.take("act"));
+        let rest = self.rest(parts);
+        // (with little room all of it moves, but for the button of the page)
+        let lines = lines + usize::from(rest.is_some()) + usize::from(say.is_some());
+        let acts = if let Some(Body::Items(l)) = act.map(|p| &p.body) { self.acts_high(l) } else { 0.0 };
+        let least = self.land_size().1 + 90.0 + lines as f32 * (self.high + 10.0) + if chat.is_some() { 2.0 * self.room.finger.max(64.0) + 20.0 } else { 0.0 } + acts;
+        let low = self.room.h < 760.0 || least > self.below(&out);
+        right.extend(rest);
+        if let Some(Body::Story { text, .. }) = chat.map(|p| &p.body) {
+            let said = scroll(self.page.id.at(4), rich(text)).at_end();
+            right.push(column(vec![said]).plate(Plate::Row).wide().height(if low { Len::Units(150.0) } else { Len::Fill(1.0) }));
+        } else if !low {
+            right.push(space());
+        }
+        if let Some(Body::Search { id, text, hint }) = say.map(|p| &p.body) {
+            right.push(field(text, hint, 120).id(*id).height(Len::Units(self.high)).wide());
+        }
+        let mut right = if low { vec![scroll(self.page.id.at(6), column(right).gap(10.0))] } else { right };
+        right.extend(act.map(|p| if let Body::Items(l) = &p.body { self.acts(l) } else { skin::part(&p.body, self.room) }));
+        out.push(self.two(left, column(right).gap(10.0).width(Len::Units(self.side)).tall()));
+        out
+    }
+}
+
+/// What stands on a page of these, from its name down. `room`: inside its frame.
+pub(super) fn body(page: &Page, parts: &mut Parts, room: &Room, theme: &Theme) -> Vec<Node> {
+    let b = Blocks::new(page, room, theme);
+    // (what something does is told to whoever is at it)
+    parts.take_if(|p| matches!(p.body, Body::Explain(_)));
+    let mut out = match shape(page) {
+        Some(Shape::List) => b.list(parts),
+        Some(Shape::Fields) => b.settings(parts),
+        Some(Shape::Tiles) => b.tiles(parts),
+        Some(Shape::Match) => b.around_players(parts),
+        Some(Shape::Lines) | None => b.all_lines(parts),
+    };
+    // (nothing of a page is lost)
+    out.extend(b.rest(parts));
+    out
+}

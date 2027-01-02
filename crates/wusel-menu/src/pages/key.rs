@@ -323,7 +323,7 @@ impl Menu {
         }
         let (game, games) = (game_of(&key), self.key_games());
         // (it is one of the tabs of the maps)
-        if self.comes_from("map-key", "maps")
+        if (self.comes_from("map-key", "maps") || self.is_ours())
             && let Some(tabs) = self.map_folders(true)
         {
             p = p.with("folders", tabs);
@@ -501,6 +501,9 @@ impl Menu {
     /// It is said on the button itself on the page of Settlers IV, else in a few words.
     pub(crate) fn is_copied(&mut self, ui: &mut Ui, what: Clip) {
         if self.is_page_of_four() {
+            if self.is_drawn() {
+                ui.notify(&self.t(if matches!(what, Clip::Key(_)) { "key-copied" } else { "copied" }), 2.5);
+            }
             (self.at.keyed.clip, self.at.keyed.done) = (Some(what), Some(("copy", ui.now() + DONE)));
         } else {
             ui.notify(&self.t("copied"), 2.5);

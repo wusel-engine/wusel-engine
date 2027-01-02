@@ -70,24 +70,26 @@ pub(super) fn fine() -> bool {
     options::value("hd_graphics") > 0
 }
 
+/// There are finer pictures for the menu of this game.
+fn is_fine(g: GameId) -> bool {
+    g == GameId::S4 && crate::hd::folder().is_some()
+}
+
 /// The people somebody played last.
 fn played() -> String {
     settings::get().last_tribe.unwrap_or_default()
 }
 
-/// Our own menus for the games in place of those they had.
+/// Our own menus for the games in place of those they had: everybody has them now, whatever the option `menus_drawn` has
+/// kept from before.
 pub(super) fn drawn() -> bool {
-    options::on("menus_drawn")
+    true
 }
 
-/// The menu is that of Settlers IV: ours for it or the one made of its pictures, and none for all games.
-pub fn is_settled() -> bool {
-    original(None) == Some(GameId::S4)
-}
-
-/// Whose menu it is: the option `menu`, but Settlers IV has its own, whatever somebody has chosen before there was that.
+/// Whose menu it is: that of the game one is in. What the option `menu` has kept (one of the looks for all games) leads
+/// there, too.
 pub fn form() -> i32 {
-    if is_settled() { 0 } else { options::value("menu") }
+    0
 }
 
 /// The copy of a game from whose files its name comes: another one if the one in use lacks it.
@@ -121,11 +123,10 @@ impl Asked {
     pub fn now(under: Under) -> Asked {
         // (the setup is made for this one, whatever the program looks like later)
         let setup = crate::setup::wanted() || under.before;
-        let option = if setup { VILLAGE } else { options::value("menu") };
+        let option = if setup { VILLAGE } else { form() };
         Asked {
             option,
             setup,
-            // (also with another menu: that of Settlers IV takes its place)
             game: settings::get().original,
             language: language_of(&crate::tr::language()),
             folk: if option == 6 { folk_of(&played()) } else { "" },
@@ -139,17 +140,16 @@ impl Asked {
     /// Looks at the disk.
     pub fn which(&self) -> Which {
         let of = |g: GameId| {
-            let fine = self.fine && g == GameId::S4 && crate::hd::folder().is_some();
+            let fine = self.fine && is_fine(g);
             if self.drawn { Which::Drawn(g, self.language, fine) } else { Which::Original(g, self.language, fine) }
         };
-        let option = if !self.setup && is_settled() { 0 } else { self.option };
-        if option != 0
+        if self.option != 0
             && self.under.part
             && let Some(g) = self.under.game.filter(|g| lends(*g))
         {
             return of(g);
         }
-        match option {
+        match self.option {
             0 => original(self.under.game).map_or(Which::Ours(0), of),
             6 => Which::Stone(self.folk),
             n => Which::Ours(n),
@@ -166,8 +166,8 @@ fn made_of(g: GameId, copy: Option<PathBuf>) -> (Option<PathBuf>, u64) {
 impl Which {
     /// The menu of this game, ours for it or the one it had, whatever the player has chosen.
     pub(super) fn of_game(g: GameId, ours: bool) -> Which {
-        let language = language_of(&crate::tr::language());
-        if ours { Which::Drawn(g, language, fine()) } else { Which::Original(g, language, fine()) }
+        let (language, fine) = (language_of(&crate::tr::language()), fine() && is_fine(g));
+        if ours { Which::Drawn(g, language, fine) } else { Which::Original(g, language, fine) }
     }
 
     pub fn now(under: Under) -> Which {
@@ -198,7 +198,7 @@ impl Which {
             Which::Drawn(g, language, fine) => {
                 let mut h = DefaultHasher::new();
                 made_of(g, with_name(g, language)).hash(&mut h);
-                format!("drawn-{}{language}{}{:x}", tag(g), if fine { "-fine-" } else { "" }, h.finish() as u32)
+                format!("glass-{}{language}{}{:x}", tag(g), if fine { "-fine-" } else { "" }, h.finish() as u32)
             }
         }
     }

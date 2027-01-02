@@ -497,8 +497,10 @@ impl Lay<'_> {
                 let s = self.style(Role::Label);
                 let rim = self.choice_rim(i);
                 let widest = names.iter().map(|n| self.fonts.widths(n, false, &s).0).fold(0.0, f32::max);
-                let closed = widest + 2.0 * m.finger + m.px(24.0) + rim;
-                let least = (widest * s.min / s.size).ceil() + 2.0 * m.finger + rim;
+                // (beside the name two arrows, or the sign at the end of the field)
+                let beside = if crate::parts::drops(&self.t.items[i], self.th) { m.px(56.0) } else { 2.0 * m.finger };
+                let closed = widest + beside + m.px(24.0) + rim;
+                let least = (widest * s.min / s.size).ceil() + beside + rim;
                 let all = if open { self.options(i).iter().sum::<f32>() + rim } else { closed };
                 (least.min(all), all)
             }

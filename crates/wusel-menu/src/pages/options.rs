@@ -730,8 +730,8 @@ impl Menu {
 
     /// What is chosen in the line of another option.
     fn is_elsewhere(&self, o: &Opt) -> bool {
-        // (and this one has a button of its own on the page)
-        o.key == "experimental" || o.key == "menus_drawn" && self.world.options.iter().any(|m| self.is_menu(m))
+        // (and the first one has a button of its own on the page)
+        ["experimental", "menus_drawn"].contains(&&*o.key)
     }
 
     /// The line of an option, as it is now.

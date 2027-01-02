@@ -280,7 +280,7 @@ pub fn options() -> Vec<Opt> {
             },
         },
         presets: decides(o).then(|| o.presets.map(|v| shown(o, v))),
-        value: shown(o, options::set_to(o.key)),
+        value: if o.key == "menus_drawn" { super::look::drawn().into() } else { shown(o, options::set_to(o.key)) },
         rule: o.scope == Scope::Rule,
         lobby: o.scope == Scope::Rule,
         restart: o.key == "graphics",
