@@ -278,7 +278,7 @@ mod tests {
         let items = |ids: &[&str]| Body::Items(Items::new("all", ids.iter().map(|n| Item::new(*n, "Name")).collect()));
         let v = Village::new();
         for (w, h, finger) in [(1920.0, 1080.0, 0.0), (1920.0, 1080.0, 96.0), (1560.0, 860.0, 0.0), (1310.0, 590.0, 96.0)] {
-            let room = Room { w, h, touch: finger > 0.0, finger, fine: 1.0, screen: Rect::new(0.0, 0.0, w, h), named: None };
+            let room = Room { w, h, touch: finger > 0.0, finger, fine: 1.0, least: 0.0, screen: Rect::new(0.0, 0.0, w, h), named: None };
             v.touched.set(finger > 44.0);
             let page = Page::new("start", "start", "Wusel Engine").with("main", items(&["campaigns", "free"])).with("more", items(&["online", "saves", "options", "people", "extras", "quit"]));
             assert!(start::arrange(v.start(), &page, &room).is_some(), "{w} x {h}");

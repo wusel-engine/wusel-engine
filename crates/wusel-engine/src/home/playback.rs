@@ -1312,7 +1312,7 @@ fn part_of(row: &lab::Row) -> (&'static str, Body) {
             let draw = move |_: &Room| {
                 let one = |(number, color, name): &(usize, [u8; 4], String)| {
                     let disc = node::disc(*color, *number).width(Len::Units(30.0)).height(Len::Units(30.0));
-                    node::row(vec![disc, node::note(name).lines(2)]).gap(8.0).align(Align::Start, Align::Center)
+                    node::row(vec![disc, node::note(name).lines(2)]).gap(8.0).align(Align::Center, Align::Start)
                 };
                 let chart = node::chart(chart.clone()).height(Len::Units(230.0)).wide();
                 node::column(std::iter::once(chart).chain(who.iter().map(one)).collect()).gap(6.0).wide()

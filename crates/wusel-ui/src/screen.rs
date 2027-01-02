@@ -123,7 +123,7 @@ impl Screen {
     pub fn room(&self, theme: &Theme) -> Room {
         let (a, k) = (self.area(), self.unit());
         let finger = if self.touch { (theme.target * k).round().max((FINGER * self.mm).ceil()) / k } else { 0.0 };
-        Room { w: a.w / k, h: a.h / k, touch: self.touch, finger, fine: self.usual_unit() / k, screen: Rect::new(-a.x / k, -a.y / k, self.w / k, self.h / k), named: None }
+        Room { w: a.w / k, h: a.h / k, touch: self.touch, finger, fine: self.usual_unit() / k, least: self.least().ceil() / k, screen: Rect::new(-a.x / k, -a.y / k, self.w / k, self.h / k), named: None }
     }
 }
 
@@ -138,6 +138,8 @@ pub struct Room {
     pub finger: f32,
     /// So many times as much as usual fits beside each other: more than 1 for somebody near it.
     pub fine: f32,
+    /// No letters are smaller than this, whatever size is asked for ([`Screen::least`]).
+    pub least: f32,
     /// The whole screen in units; the safe area begins at 0, 0.
     pub screen: Rect,
     /// Where the name of the program is painted behind this page ([`Theme::painted_name`]), as far as

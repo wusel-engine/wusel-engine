@@ -21,11 +21,11 @@ text.title.fonts = choice-names, bold, chinese!
 text.head.fonts = choice-names, bold, chinese!
 text.label.fonts = choice-text, bold, chinese!
 text.body.fonts = choice-text, regular, chinese
-text.body.strong = bold, chinese!
+text.body.strong = choice-strong, bold, chinese!
 text.note.fonts = choice-text, regular, chinese
-text.note.strong = bold, chinese!
+text.note.strong = choice-strong, bold, chinese!
 text.table.fonts = choice-text, regular, chinese
-text.table.strong = bold, chinese!
+text.table.strong = choice-strong, bold, chinese!
 
 page.fill = 00000000
 quiet.fill = 00000000

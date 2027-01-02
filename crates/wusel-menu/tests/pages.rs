@@ -5,6 +5,7 @@
 
 use crate::desk;
 use desk::{Desk, LANGUAGES, SKINS, screens};
+use std::collections::BTreeMap;
 use wusel_input::{device::PadButton as B, key::Key};
 use wusel_menu::{KINDS, Solid, sample, world::{GameFiles, World}};
 use wusel_ui::{
@@ -108,7 +109,16 @@ fn on_pages(worlds: &[&str], skins: &[&'static str], those: &(dyn Fn(&str, &str)
         let all: Vec<_> = sizes().into_iter().map(one).collect();
         all.into_iter().flat_map(|t| t.join().unwrap()).collect()
     });
-    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(80).cloned().collect::<Vec<_>>().join("\n"));
+    // (the same mistake of a page on many screens is said three times, or the others would not be seen)
+    let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
+    let said: Vec<&String> = wrong.iter().filter(|w| {
+        let (at, what) = w.split_once(": ").unwrap_or(("", w));
+        let what: String = what.split(" at Rect").next().unwrap_or_default().chars().filter(|c| !c.is_ascii_digit()).collect();
+        let n = kinds.entry(format!("{} {what}", at.split(' ').next().unwrap_or_default())).or_default();
+        *n += 1;
+        *n < 4
+    }).collect();
+    assert!(wrong.is_empty(), "{} mistakes of {} kinds:\n{}", wrong.len(), kinds.len(), said.iter().map(|w| w.as_str()).collect::<Vec<_>>().join("\n"));
 }
 
 fn small(d: &Desk, screen: Screen) -> Vec<String> {

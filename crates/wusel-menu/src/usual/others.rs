@@ -163,7 +163,7 @@ fn profile(b: &Blocks, parts: &mut Parts, out: &mut Vec<Node>) {
         right.extend(l.items.iter().map(|i| line(i, false)));
     }
     let right = scroll(b.page.id.at(5), column(right).gap(10.0));
-    let more = parts.take("more").and_then(|p| if let Body::Items(l) = &p.body { Some(b.pairs(l.items.iter().map(|i| b.button(i).wide()).collect())) } else { None });
+    let more = parts.take("more").and_then(|p| if let Body::Items(l) = &p.body { Some(b.pairs(&l.items.iter().collect::<Vec<_>>(), |i| b.button(i))) } else { None });
     let right = column([right].into_iter().chain(more).collect()).gap(12.0).width(Len::Units(b.side)).tall();
     out.push(b.two(column(left).gap(10.0), right));
 }

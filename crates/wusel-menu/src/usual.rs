@@ -295,7 +295,7 @@ pub(crate) fn held(i: &Item, mut n: Node) -> Node {
 
 /// A long list as lines, about so `wide`, made when they come into view.
 pub fn lines(l: &Items, wide: f32) -> Node {
-    let (items, chosen, columns) = (l.items.clone(), l.chosen, l.columns(wide).to_vec());
+    let (items, chosen, columns) = (l.items.clone(), l.chosen, l.columns(wide));
     let mut n = rows(l.id, items.len(), 64.0, move |i| turning_line(&items[i], chosen == Some(i), 1, &columns)).gap(6.0);
     if let Kind::Rows(r) = &mut n.kind {
         r.ids = l.items.iter().map(|i| i.id).collect();
@@ -351,6 +351,9 @@ pub fn shelf(l: &Items, room: &Room) -> Node {
     n
 }
 
+/// A name of more letters may take two lines of a button.
+const TURNS: usize = 16;
+
 /// A button; `low`: without more height than it needs.
 pub(crate) fn button(i: &Item, low: bool) -> Node {
     let main = i.rank == Rank::Main && !low;
@@ -360,7 +363,7 @@ pub(crate) fn button(i: &Item, low: bool) -> Node {
     }
     kids.extend(mark(i).map(|s| sign(s, if main { 44.0 } else { 30.0 })));
     // a short name gets smaller rather than turn at a space
-    let turns = if i.name.chars().count() > 16 { 2 } else { 1 };
+    let turns = if i.name.chars().count() > TURNS { 2 } else { 1 };
     let mut names = vec![label(&i.name).role(if main { Role::Head } else { Role::Label }).lines(turns)];
     let hidden = low && i.rank == Rank::Main;
     if !i.note.is_empty() && !hidden {
@@ -716,7 +719,7 @@ fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
             Body::Items(l) if l.items.iter().any(|i| i.rank != Rank::Small) => {
                 kids.extend(l.items.iter().map(|i| button(i, low && i.note.is_empty())));
             }
-            Body::Items(l) => kids.push(grid(210.0, 3, l.items.iter().map(|i| button(i, true)).collect()).gap(10.0)),
+            Body::Items(l) => kids.push(grid(210.0, 3, l.items.iter().map(|i| with_room(button(i, true))).collect()).gap(10.0)),
             Body::Explain(n) => foot.push(explain(*n)),
             Body::Party(p) => kids.push(party::arrange(p, width - side, if low { 84.0 } else { 148.0 }, &Default::default())),
             b => kids.push(skin::part(b, room)),
@@ -1088,7 +1091,7 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
     // (between a story and several rows of buttons there is no room for it on a small screen: it
     // floats beside what somebody is at)
     let buttons = act.map_or(0, |p| if let Body::Items(l) = &p.body { l.items.len() } else { 0 });
-    let tight = both && (buttons > 1 && !side.is_empty() && (room.h < 940.0 || is_held(room)) || buttons > 2 && is_held(room));
+    let tight = both && (buttons > 1 && !side.is_empty() && (room.h < 940.0 || is_held(room)) || buttons > 2 && is_held(room) || buttons > 5 && room.h < 1200.0);
     let explains = explains.filter(|_| !tight);
     // (and of those buttons only the one of the page stays where they take the most)
     let mut stays = None;
