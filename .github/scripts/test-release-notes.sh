@@ -83,7 +83,8 @@ collect() {
     {part: "wusel", kind: "new", text: "All games", words: {de: "Alle Spiele"}},
     {part: "s4", kind: "fixed", text: "Towers stand", words: {de: "Türme stehen"}}]}]' > crates/wusel-engine/changes.json
 }
-echo '{"Settlers I: corn grows": "Die Siedler I: Korn wächst", "Ships swim": "Schiffe schwimmen"}' > .github/release-notes/words/de.json
+echo '{"Settlers I: corn grows": "Die Siedler I: Korn wächst", "Ships swim": "Schiffe schwimmen",
+  "Small fixes and improvements inside the engine, nothing new to see this time.": "Nur Kleinigkeiten"}' > .github/release-notes/words/de.json
 history() { notes > "$w/notes.md"; .github/scripts/history.sh "$1" "$w/notes.md" > "$w/history.json"; jq -r "$2" "$w/history.json"; }
 which='[.[] | .version] | join(" ")'
 collect
@@ -119,6 +120,7 @@ is 'they stay' "$both" "$(jq -r '.[1].text' "$w/history.json")"
 is 'a day for each' 'true' "$(jq 'all(.date | test("^[0-9-]{10}$"))' "$w/history.json")"
 git tag v0.8.12
 is 'a release without lines tells so' '0.8.13:null 0.8.12:1 0.8:4' "$(history 0.8.13 '[.[] | "\(.version):\(.lines | if . then length else "null" end)"] | join(" ")')"
+is 'and that in each language' '"Nur Kleinigkeiten\n"' "$(jq -c '.[0].words.de' "$w/history.json")"
 # (what is said about a release on Warpzone is put behind it)
 is 'translations end as the notes do' 'true' "$(jq 'all(.[]; (.text | endswith("\n")) and all(.words[]; endswith("\n")))' "$w/history.json")"
 git tag v0.8.12-1

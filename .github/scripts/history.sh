@@ -131,4 +131,6 @@ jq -n --slurpfile entries "$entries" --slurpfile collected "$collected" --slurpf
         | map(select(.value != "")) | from_entries) as $said
       | {version, date, text, words: $said, lines: ((if $e.collection then $all else [] end) + $more)}
       # (a release without a line of its own says so in one sentence)
-      | if .lines == [] then del(.lines) else . end)'
+      | if .lines == [] then del(.lines)
+          | .words = ($words | map_values(. as $w | $e.text | split("\n") | map($w[.] // .) | join("\n")) | with_entries(select(.value != $e.text)))
+        else . end)'
