@@ -888,7 +888,11 @@ impl Place {
             _ if !down => {}
             Do::Draw => self.draws = true,
             Do::Walk => self.stand(a.shared),
-            Do::ZoomReset if a.shared.options.free_zoom => self.zoom(a.shared, 1.0 / self.me.eye.zoom),
+            Do::ZoomReset if a.shared.options.free_zoom => match a.shared.solid(self.me.viewer) {
+                Some(_) => self.zoom(a.shared, 1.0 / self.me.eye.zoom),
+                // (exactly so large, however small the map is)
+                None => self.me.eye.zoom_to(1.0, self.kept(&a.shared.options)),
+            },
             Do::Halt => self.todo.push(Action::Do(Task::HoldPosition)),
             Do::SelectSoldiers => self.choose_soldiers(a),
             Do::NextOfKind => self.choose_next(a, false),
