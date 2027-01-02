@@ -312,7 +312,6 @@ fn shared_or_personal() {
         // (who is in the fog stays there)
         "live_map",
         "menu_names",
-        "fifty_at_once",
         "ask_crush",
         "more_keys",
         "order_ring",

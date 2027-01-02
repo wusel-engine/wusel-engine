@@ -636,7 +636,6 @@ pub const OPTIONS: &[Opt] = &[
     local("large_map", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("live_map", C::Interface, &[S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("menu_names", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
-    local("fifty_at_once", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
     // the original asks about every building, Modern only about the last tower
     local("ask_crush", C::Interface, &[S4], ASK_CRUSH, [0, 0, 2]),
     local("more_keys", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
