@@ -71,6 +71,7 @@ pub fn page(ask: &Ask) -> Option<Page> {
 }
 
 pub use land::first_tab;
+pub(crate) use market::trades_here;
 pub use menus::toolbar;
 pub use rich::rich;
 
