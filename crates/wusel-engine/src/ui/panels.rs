@@ -286,7 +286,7 @@ pub(super) struct Compared {
 
 /// Everybody has a line of their own. Only of a team of which nobody's numbers may be seen (`seen`) there is one for
 /// all of them together, and only as long as two of them still play: the numbers of one alone would be theirs.
-/// `team`: `None` where there is nothing of that.
+/// `is_out`: who does not count for that. `team`: `None` where there is nothing of that.
 fn compared(all: &[usize], team: impl Fn(usize) -> Option<u8>, seen: impl Fn(usize) -> bool, is_out: impl Fn(usize) -> bool) -> Vec<Compared> {
     let mut teams: Vec<(u8, Vec<usize>)> = Vec::new();
     for at in all {
@@ -2346,7 +2346,8 @@ impl Ui {
 
     /// The lines of the statistics. In our own interface the opponents can always be seen as a team.
     fn compared(&self, g: &Game) -> Vec<Compared> {
-        let is_out = |at: usize| g.defeated(at as u8 + 1);
+        // (a guest from another game has next to nothing in these numbers, so the sum would be the others')
+        let is_out = |at: usize| g.defeated(at as u8 + 1) || g.is_guest(at as u8 + 1);
         let team = |at: usize| crate::flat::is_ours().then(|| g.alliance(at as u8 + 1));
         compared(&self.seated, team, |at| self.may_see(g, at), is_out)
     }
