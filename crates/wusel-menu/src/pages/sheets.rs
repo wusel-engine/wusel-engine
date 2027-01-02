@@ -821,6 +821,9 @@ impl Menu {
                 _ => self.show_source(ui, source),
             };
         }
+        if let Then::Finer | Then::FinerAgain = then {
+            return self.finer_answered(ui, answer > 0);
+        }
         if then == Then::Away {
             return self.out(Out::Away([Away::Stay, Away::Leave, Away::Save][answer.min(2)]));
         }
@@ -847,7 +850,7 @@ impl Menu {
         }
         let typed = text.trim().to_string();
         match then {
-            Then::Client | Then::Nothing | Then::Away | Then::Cheats | Then::Solid | Then::Buy(..) | Then::Read | Then::StartOver | Then::Desktop | Then::Odd | Then::Shorter(_) => {}
+            Then::Client | Then::Nothing | Then::Away | Then::Cheats | Then::Solid | Then::Buy(..) | Then::Finer | Then::FinerAgain | Then::Read | Then::StartOver | Then::Desktop | Then::Odd | Then::Shorter(_) => {}
             Then::Shop(pages) => {
                 if let Some(page) = answer.checked_sub(1).and_then(|n| pages.get(n)) {
                     self.out(Out::Web(page.to_string()));

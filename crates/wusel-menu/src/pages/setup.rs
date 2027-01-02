@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The program puts itself on a computer: where to and with which entries; then how far it is, and that it is done. The
-//! first questions follow on their own page, `welcome`, and the games are copied when their menus open for the first time.
-//! The same page takes it off the computer again.
+//! games follow on their own page ([`bought`](super::bought)), in the installed program. The same page takes it off the
+//! computer again. ([`before`](crate::before) has its layout.)
 //!
-//! There is little to read and one large button. Whatever has a good answer already is behind "More".
+//! Everything that can be decided is a line with a good answer already, and there is one large button.
 
 use crate::{
     menu::{Menu, Over, Question, Then},
@@ -18,25 +18,21 @@ use wusel_ui::{
     ui::{Event, Place, Ui, What},
 };
 
-/// What people can do, by the name of the button.
-const NEW: [&str; 1] = ["setup-install"];
-const THERE: [&str; 2] = ["setup-update", "setup-remove"];
-/// Whoever has it already may only want to play.
-const OPEN: &str = "setup-open";
-
-/// Which way is chosen, and what is shown of it.
-#[derive(Default)]
-pub struct At {
-    way: Option<&'static str>,
-    shown: Shown,
+/// What the large button does.
+#[derive(Clone, Copy, PartialEq)]
+enum Way {
+    Install,
+    Update,
+    Remove,
 }
 
-#[derive(Clone, Copy, Default, PartialEq)]
-enum Shown {
-    #[default]
-    Ways,
-    /// Everything behind "More".
-    More,
+/// What somebody has chosen here.
+#[derive(Default)]
+pub struct At {
+    /// They want to remove it, and read what goes.
+    removes: bool,
+    /// They wanted to start what is there, and it did not work.
+    opened: bool,
 }
 
 /// The end of a long path, which says more than its beginning.
@@ -50,228 +46,286 @@ pub(super) fn short(folder: &str) -> String {
     format!("…{end}")
 }
 
+/// How far the work has to be (0 to 1) for each of the lines but the last: with a version that is loaded, and without one.
+const LOADS: [f32; 3] = [0.8, 0.9, 1.0];
+const COPIES: [f32; 3] = [0.0, 0.8, 1.0];
+
 impl Menu {
-    /// The ways and which of them is chosen.
-    fn setup_ways(&self, s: &Installing) -> (&'static [&'static str], usize) {
-        let ways: &[_] = if s.installed.is_some() { &THERE } else { &NEW };
-        let wanted = self.at.setup.way.or(s.removing.then_some("setup-remove"));
-        (ways, wanted.and_then(|w| ways.iter().position(|x| *x == w)).unwrap_or(0))
+    fn setup_way(&self, s: &Installing) -> Way {
+        match s.installed {
+            Some(_) if self.at.setup.removes || s.removing => Way::Remove,
+            Some(_) => Way::Update,
+            None => Way::Install,
+        }
     }
 
-    /// The games, for looks that have a place for them (the pages `files` and `welcome` follow anyway):
-    /// what was found is ticked, for the others one can say where they are.
-    fn setup_games(&self) -> Vec<Item> {
-        let item = |t: &str| {
-            let g = self.game_files(t);
-            let name = self.t(&format!("game-{t}"));
-            let item = Item { badge: badge(t).into(), rank: Rank::Small, ..Item::new(self.id(&format!("setup-game:{t}")), &name) };
-            match (&g.folder, &g.problem) {
-                (_, Some(why)) => Item { note: self.t("files-problem").into(), help: why.as_str().into(), sign: Some(Sign::Cross), ..item },
-                (Some(folder), None) => {
-                    let edition = if g.edition.is_empty() { self.t("files-found") } else { g.edition.clone() };
-                    Item { note: edition.into(), help: folder.display().to_string().into(), sign: Some(Sign::Check), ..item }
-                }
-                // (the free one is loaded by the installed program: what this one loads is lost with it)
-                _ if t == "wl" => Item { note: self.t("files-free").into(), help: self.t("setup-free").into(), sign: Some(Sign::Down), ..item },
-                _ => Item { note: self.t("setup-browse").into(), help: self.t("setup-browse-desc").into(), sign: Some(Sign::Search), ..item },
-            }
-        };
-        self.tags().map(item).collect()
+    /// A line that says how it is with something.
+    pub(crate) fn line_of(&self, id: &str, name: &str, state: &str, sign: Option<Sign>) -> Item {
+        Item { note: state.into(), sign, ..Item::new(self.id(id), name) }
+    }
+
+    /// "Step 2 of 3"
+    pub(crate) fn step(&self, n: u8) -> String {
+        self.tw("step", &[("n", &n.to_string())])
+    }
+
+    fn setup_story(&self, parts: Vec<String>) -> Body {
+        let text = parts.iter().filter(|p| !p.is_empty()).map(|p| plain(p)).collect::<Vec<_>>().join("\n\n");
+        Body::Story { title: "".into(), text: text.into(), pic: None }
     }
 
     /// The settings and savegames from before: go on with them, or begin afresh.
     fn setup_keep(&self, s: &Installing) -> Option<Entry> {
         let old = s.before.as_ref()?;
-        let name = self.t("setup-keep");
-        let name = if old.bytes > 0 { self.tw("own-game", &[("name", &name), ("size", &self.megabytes(old.bytes))]) } else { name };
         let help = self.tw("setup-keep-desc", &[("folder", &old.folder)]);
-        Some(Entry::new(self.id("setup-keep"), &name, &help, Value::Switch(!s.afresh)))
+        let help = if old.bytes > 0 { format!("{} {help}", self.megabytes(old.bytes)) } else { help };
+        Some(Entry::new(self.id("setup-keep"), &self.t("setup-keep"), &help, Value::Switch(!s.afresh)))
     }
 
-    /// It has begun, or is done.
-    fn setup_under_way(&self, s: &Installing) -> Page {
-        let page = Page::new("setup", "setup", &self.t("setup"));
-        let story = |title: &str, text: &str| Body::Story { title: self.t(title).into(), text: plain(&self.t(text)).into(), pic: None };
-        let act = |items| Body::Items(Items::new("setup-act", items));
-        let close = |rank| Item { rank, ..self.small("setup-close", "setup-close", None) };
-        if let Some(done) = s.done {
-            return match done {
-                Settled::There => {
-                    // (short: this page has more to say sometimes)
-                    let mut text = plain(&match () {
-                        _ if self.world.have().is_empty() => self.t("setup-done-none"),
-                        _ => self.t("setup-done-text"),
-                    });
-                    if let (Some(got), Some(new)) = (&s.got, s.takes()) {
-                        text += &format!("\n{}", plain(&self.tw("setup-done-older", &[("old", got), ("new", new)])));
-                    }
-                    text += &s.failed.as_ref().map(|why| format!("\n*{}*", plain(&self.tw("setup-failed", &[("why", why)])))).unwrap_or_default();
-                    let mut all = vec![close(Rank::Small)];
-                    if let Some(folder) = &s.aside {
-                        // (the button shows where that is; its name is short, three have to fit beside each other)
-                        let name = folder.file_name().unwrap_or(folder.as_os_str()).to_string_lossy();
-                        text += &format!("\n{}", plain(&self.tw("setup-done-aside", &[("folder", &name)])));
-                        all.insert(0, self.small("setup-aside", "setup-aside", None));
-                    }
-                    let play = self.main("setup-play", "setup-play", Some(Sign::Play));
-                    let page = Page { aside: self.setup_games(), ..page };
-                    page.with("story", Body::Story { title: self.t("setup-done").into(), text: text.into(), pic: None })
-                        .with("act", act([play].into_iter().chain(all).collect()))
-                        .first("setup-play")
-                }
-                Settled::Gone => page.with("story", story("setup-gone", "setup-gone-text")).with("act", act(vec![close(Rank::Main)])).first("setup-close"),
-            };
+    /// It has begun: what is done already, and what comes.
+    fn setup_under_way(&self, s: &Installing, part: f32) -> Page {
+        let bar = |says: &str| Item { progress: Some(part), locked: true, rank: Rank::Main, ..Item::new(self.id("setup-ok"), says) };
+        let act = |i: Item| Body::Items(Items::new("setup-act", vec![i]));
+        if self.setup_way(s) == Way::Remove {
+            let line = self.line_of("setup-row:program", &self.t("setup-row-program"), &self.t("setup-runs"), None);
+            return self
+                .setup_titled("setup-removing")
+                .with("rows", Body::Items(Items::new("setup-rows", vec![line])))
+                .with("story", self.setup_story(vec![self.t("setup-now")]))
+                .with("act", act(bar(&self.t("setup-removing"))));
         }
-        let bar = |part: f32, title: &str, sign| Item { progress: Some(part), sign, locked: true, note: format!("{:.0} %", part * 100.0).into(), ..Item::new(self.id("setup-ok"), &self.t(title)) };
-        let part = s.part.unwrap_or(0.0);
-        let (ways, at) = self.setup_ways(s);
-        let (title, now) = match () {
-            _ if ways[at] == "setup-remove" => ("setup-removing", "setup-now-away"),
-            _ if s.takes().is_some() && part < 0.8 => ("setup-installing", "setup-now-load"),
-            _ if part < 0.12 => ("setup-installing", "setup-now-room"),
-            _ if part < 0.8 => ("setup-installing", "setup-now-copy"),
-            _ => ("setup-installing", "setup-now-last"),
+        let ends = if s.takes().is_some() { LOADS } else { COPIES };
+        let now = ends.iter().filter(|e| part >= **e).count();
+        let state = |n: usize| match () {
+            _ if n < now => (String::new(), Some(Sign::Check)),
+            _ if n == now => (self.t("setup-runs"), None),
+            _ => (self.t("setup-soon"), None),
         };
-        // (the sign says that it goes)
-        let sign = (ways[at] == "setup-remove").then_some(Sign::Cross);
-        page.with("story", story(title, now)).with("act", act(vec![bar(part, title, sign)])).first("setup-ok")
+        let row = |(n, key): (usize, &str)| {
+            let (state, sign) = state(n);
+            self.line_of(&format!("setup-row:{key}"), &self.t(&format!("setup-row-{key}")), &state, sign)
+        };
+        let rows = ["newest", "folder", "entries", "games"].into_iter().enumerate().map(row).collect();
+        self.setup_titled("setup")
+            .with("rows", Body::Items(Items::new("setup-rows", rows)))
+            .with("story", self.setup_story(vec![self.t("setup-now")]))
+            .with("act", act(bar(&self.tw("setup-installing", &[("part", &format!("{:.0}", part * 100.0))]))))
+            .note(&self.step(1))
+    }
+
+    /// It is there, and the games come next.
+    fn setup_done(&self, s: &Installing) -> Page {
+        let done = |key: &str, state: &str| self.line_of(&format!("setup-row:{key}"), &self.t(&format!("setup-row-{key}")), state, Some(Sign::Check));
+        let have = self.world.have();
+        let (all, found) = (4, have.iter().filter(|g| **g != GameId::Wl).count());
+        let games = match found {
+            0 => self.line_of("setup-row:games", &self.t("setup-row-games"), &self.t("setup-none"), None),
+            n => done("games", &self.tw("setup-found", &[("n", &n.to_string()), ("all", &all.to_string())])),
+        };
+        let version = s.got.as_deref().or(s.takes()).unwrap_or(&self.world.version);
+        let rows = vec![done("newest", &self.tw("version", &[("version", version)])), done("folder", ""), done("entries", ""), games];
+        let mut text = vec![self.t("setup-done-text")];
+        if let (Some(got), Some(new)) = (&s.got, s.takes()) {
+            text.push(self.tw("setup-done-older", &[("old", got), ("new", new)]));
+        }
+        text.extend(s.failed.as_ref().map(|why| self.tw("setup-failed", &[("why", why)])));
+        let mut act = vec![self.small("setup-close", "setup-close", None)];
+        if let Some(folder) = &s.aside {
+            // (the button shows where that is)
+            let name = folder.file_name().unwrap_or(folder.as_os_str()).to_string_lossy();
+            text.push(self.tw("setup-done-aside", &[("folder", &name)]));
+            act.insert(0, self.small("setup-aside", "setup-aside", None));
+        }
+        act.push(self.main("setup-play", "setup-play", None));
+        self.setup_titled("setup-done")
+            .with("rows", Body::Items(Items::new("setup-rows", rows)))
+            .with("story", self.setup_story(text))
+            .with("act", Body::Items(Items::new("setup-act", act)))
+            .note(&self.step(1))
+            .first("setup-play")
+    }
+
+    /// It is gone, and what of it is still there.
+    fn setup_gone(&self, s: &Installing) -> Page {
+        let row = |key: &str, state: &str| self.line_of(&format!("setup-row:{key}"), &self.t(&format!("setup-row-{key}")), &self.t(state), Some(Sign::Check));
+        let settings = if s.drops_settings { "setup-away" } else { "setup-kept" };
+        let mut rows = vec![row("program", "setup-away"), row("settings", settings)];
+        if s.copies > 0 {
+            rows.push(row("copies", if s.drops_copies { "setup-away" } else { "setup-kept" }));
+        }
+        rows.push(row("originals", "setup-same"));
+        self.setup_titled("setup-gone")
+            .with("rows", Body::Items(Items::new("setup-rows", rows)))
+            .with("story", self.setup_story(vec![self.t("setup-gone-text")]))
+            .with("act", Body::Items(Items::new("setup-act", vec![self.main("setup-close", "setup-close", None)])))
+            .first("setup-close")
+    }
+
+    /// What did not work, and what can be done about it.
+    fn setup_failed(&self, s: &Installing, why: &str) -> Page {
+        let mut page = self.setup_titled("setup-wrong");
+        if let Some(free) = s.full {
+            let line = self.line_of("setup-row:free", &self.t("setup-row-free"), &self.megabytes(free), Some(Sign::Cross));
+            page = page.with("rows", Body::Items(Items::new("setup-rows", vec![line])));
+        }
+        if self.setup_way(s) == Way::Install {
+            page = page.with("set", Body::Options(vec![self.setup_folder_line(s)].into()));
+        }
+        let act = vec![self.small("setup-less", "cancel", None), self.main("setup-ok", "setup-once-more", None)];
+        let why = if s.full.is_some() { self.t("setup-no-room") } else { why.into() };
+        page.with("story", self.setup_story(vec![why])).with("act", Body::Items(Items::new("setup-act", act))).first("setup-ok")
+    }
+
+    fn setup_titled(&self, title: &str) -> Page {
+        Page::new("setup", "setup", &self.t(title))
+    }
+
+    fn setup_folder_line(&self, s: &Installing) -> Entry {
+        let help = self.tw("setup-folder-desc", &[("folder", &s.folder)]);
+        Entry { note: short(&s.folder).into(), ..Entry::new(self.id("setup-folder"), &self.t("setup-folder"), &help, Value::Press(self.t("setup-deep-other").into())) }
+    }
+
+    /// What can be set: the language, the folder, the entries.
+    fn setup_set(&self, s: &Installing, way: Way) -> Vec<Entry> {
+        let switch = |name: &str, on: bool| Entry::new(self.id(name), &self.t(name), &self.t(&format!("{name}-desc")), Value::Switch(on));
+        let language = self.world.options.iter().find(|o| o.key == "language");
+        let mut all: Vec<Entry> = language.map(|o| self.option_entry(o, self.option_value(o))).into_iter().collect();
+        if way == Way::Install {
+            all.push(self.setup_folder_line(s));
+            all.extend(s.in_menu.map(|on| switch("setup-in-menu", on)));
+            all.extend(s.on_desktop.map(|on| switch("setup-on-desktop", on)));
+        }
+        if let Some((new, size)) = &s.newest {
+            let help = self.tw("setup-newest-desc", &[("new", new), ("size", &self.megabytes(*size)), ("own", &self.world.version)]);
+            all.push(Entry::new(self.id("setup-newest"), &self.t("setup-newest"), &help, Value::Switch(!s.keeps_own)));
+        }
+        all.extend(self.setup_keep(s));
+        all
     }
 
     pub(crate) fn setup(&self) -> Page {
         let none = Installing::default();
         let s = self.world.installing.as_ref().unwrap_or(&none);
-        if s.part.is_some() || s.done.is_some() {
-            return self.setup_under_way(s);
+        match (s.part, s.done, &s.failed) {
+            (Some(part), ..) => return self.setup_under_way(s, part),
+            (_, Some(Settled::There), _) => return self.setup_done(s),
+            (_, Some(Settled::Gone), _) => return self.setup_gone(s),
+            (.., Some(why)) => return self.setup_failed(s, why),
+            _ => {}
         }
-        let (ways, at) = self.setup_ways(s);
-        let old = s.installed.as_deref().unwrap_or_default();
-        let folder = &s.folder;
-        let new = s.takes().unwrap_or(&self.world.version);
-        let with = [("old", old), ("new", new), ("folder", folder.as_str())];
+        match self.setup_way(s) {
+            Way::Install => self.setup_new(s),
+            Way::Update => self.setup_there(s),
+            Way::Remove => self.setup_goes(s),
+        }
+    }
 
+    fn setup_new(&self, s: &Installing) -> Page {
+        let newer = s.takes().map(|new| self.tw("setup-newer", &[("own", &self.world.version), ("new", new)]));
+        let passing = s.passing.then(|| self.t("setup-passing"));
+        let text = [Some(self.t("setup-text")), passing, Some(self.t("setup-all-set")), newer];
+        self.setup_titled("setup")
+            .with("set", Body::Options(self.setup_set(s, Way::Install).into()))
+            .with("story", self.setup_story(text.into_iter().flatten().collect()))
+            .with("act", Body::Items(Items::new("setup-act", vec![self.main("setup-ok", "setup-install-ok", Some(Sign::Down))])))
+            .note(&self.step(1))
+            .first("setup-ok")
+    }
+
+    /// It is there already: bring it up to date, or start it as it is.
+    fn setup_there(&self, s: &Installing) -> Page {
+        let (old, new) = (s.installed.as_deref().unwrap_or_default(), s.takes().unwrap_or(&self.world.version));
         // (the very same version once more: that puts right what is missing)
-        let again = |way: &str| way == "setup-update" && old == new;
+        let again = old == new;
         // (an old setup that somebody has kept, and no net)
         let back = !old.is_empty() && super::newest::after(old, new);
-        let name = |way: &str| match way {
-            "setup-update" if again(way) => self.t("setup-again"),
-            "setup-update" if back => self.tw("setup-older", &with),
-            _ => self.t(way),
-        };
-
-        let of = |way: &str, part: &str| self.tw(&if back && (way, part) == ("setup-update", "desc") { "setup-older-desc".into() } else { format!("{way}-{part}") }, &with);
-
-        let failed = s.failed.as_ref().map(|why| format!("*{}*\n", plain(&self.tw("setup-failed", &[("why", why)])))).unwrap_or_default();
-        // (what goes with it is said on a page of its own, and that is where its button is)
-        let removes = ways[at] == "setup-remove";
-        let ok = if removes && self.at.setup.shown == Shown::More { "setup-remove-now".to_owned() } else { format!("{}-ok", ways[at]) };
-        let ok = Item { name: self.tw(&ok, &with).into(), sign: Some(if removes { Sign::Cross } else { Sign::Check }), ..self.main("setup-ok", "setup-install-ok", None) };
-        let act = Body::Items(Items::new("setup-act", vec![ok]));
-        let more = |key: &str, sign| self.small("setup-more", key, Some(sign));
-        let small = |items| Body::Items(Items::new("setup-more", items));
-        let page = Page::new("setup", "setup", &self.t("setup")).first("setup-ok");
-        if self.at.setup.shown == Shown::More {
-            let (title, text) = if removes { (self.t("setup-remove-ask"), self.setup_goes(s)) } else { (name(ways[at]), of(ways[at], "desc")) };
-            let story = Body::Story { title: title.into(), text: format!("{failed}{}", plain(&text)).into(), pic: None };
-            return page
-                .with("story", story)
-                .with("rules", Body::Options(self.setup_rules(s, ways[at], folder)))
-                .with("act", act)
-                .with("more", small(vec![more("setup-less", Sign::Left)]))
-                .with("help", Body::Explain(2));
+        let with = [("old", old), ("new", new)];
+        let version = |key: &str, v: &str| self.line_of(&format!("setup-row:{key}"), &self.t(&format!("setup-row-{key}")), &self.tw("version", &[("version", v)]), None);
+        let mut rows = vec![version("old", old)];
+        rows.extend((!again).then(|| version(if back { "file" } else { "new" }, new)));
+        if s.before.is_none() {
+            rows.push(self.line_of("setup-row:settings", &self.t("setup-row-settings"), &self.t("setup-stay"), None));
         }
-
-        let item = |(n, way): (usize, &&str)| {
-            let item = Item::new(self.id(way), &name(way));
-            Item { help: of(way, "desc").into(), note: of(if again(way) { "setup-remove" } else { way }, "note").into(), first: n == at, ..item }
-        };
-        let items = Items { chosen: Some(at), ..Items::new("setup-ways", ways.iter().enumerate().map(item).collect()) };
-        let title = if s.installed.is_some() { "setup-there" } else { "setup-how" };
-        let hello = match () {
+        let text = match () {
             _ if back => self.tw("setup-is-newer", &with),
-            _ if s.installed.is_some() => String::new(),
-            _ if s.passing => self.t("setup-passing"),
-            _ => self.t("setup-text"),
+            _ if again => self.t("setup-is-same"),
+            _ => self.t("setup-there-text"),
         };
-        let newer = s.takes().map(|_| self.tw("setup-newer", &[("own", &self.world.version), ("new", new)]));
-        let hello = [Some(hello).filter(|h| !h.is_empty()), newer].into_iter().flatten().collect::<Vec<_>>().join("\n");
-        let page = Page { aside: self.setup_games(), ..page };
-        let open = s.installed.is_some().then(|| Item { help: self.t(&format!("{OPEN}-desc")).into(), ..self.small(OPEN, OPEN, Some(Sign::Play)) });
-        page.with("story", Body::Story { title: self.t(title).into(), text: format!("{failed}{}", plain(&hello)).into(), pic: None })
-            .with("main", Body::Items(items))
-            .with("act", act)
-            .with("more", small([more("setup-more", Sign::Gear)].into_iter().chain(open).collect()))
-            .with("help", Body::Explain(2))
+        let open = Item { help: self.t("setup-open-desc").into(), ..self.small("setup-open", "setup-open", None) };
+        let install = Item {
+            name: if back { self.tw("setup-older", &with) } else { self.t(if again { "setup-again" } else { "setup-update-ok" }) }.into(),
+            help: if back { self.tw("setup-older-desc", &with).into() } else { "".into() },
+            ..self.small("setup-ok", "setup-update-ok", None)
+        };
+        let remove = self.small("setup-remove", "setup-remove", None);
+        // (what is best stands last, and is large)
+        let (first, act) = match again || back {
+            true => ("setup-open", vec![install, remove, Item { rank: Rank::Main, ..open }]),
+            false => ("setup-ok", vec![open, remove, Item { rank: Rank::Main, ..install }]),
+        };
+        self.setup_titled("setup-there")
+            .with("rows", Body::Items(Items::new("setup-rows", rows)))
+            .with("set", Body::Options(self.setup_set(s, Way::Update).into()))
+            .with("story", self.setup_story(vec![text]))
+            .with("act", Body::Items(Items::new("setup-act", act)))
+            .first(first)
     }
 
-    /// What goes in any case, and what stays.
-    fn setup_goes(&self, s: &Installing) -> String {
-        let size = self.megabytes(s.program);
-        self.tw("setup-remove-text", &[("folder", &s.folder), ("size", &size)])
-    }
-
-    /// What goes only if somebody says so.
-    fn setup_stays(&self, s: &Installing) -> Vec<Entry> {
-        let mut all = vec![Entry::new(self.id("setup-stay-settings"), &self.t("setup-keep"), &self.t("setup-stay-settings-desc"), Value::Switch(!s.drops_settings))];
+    /// Before it goes: what goes with it, and what stays.
+    fn setup_goes(&self, s: &Installing) -> Page {
+        let mut set = vec![Entry::new(self.id("setup-stay-settings"), &self.t("setup-keep"), &self.t("setup-stay-settings-desc"), Value::Switch(!s.drops_settings))];
+        let goes = self.tw("setup-goes-too", &[("size", &self.megabytes(s.program))]);
+        let mut rows = vec![Item { help: s.folder.as_str().into(), ..self.line_of("setup-row:program", &self.t("setup-row-program"), &goes, None) }];
         if s.copies > 0 {
-            let name = self.tw("own-game", &[("name", &self.t("setup-stay-copies")), ("size", &self.megabytes(s.copies))]);
-            let entry = Entry::new(self.id("setup-stay-copies"), &name, &self.t("setup-stay-copies-desc"), Value::Switch(!s.drops_copies));
-            let only = Some(s.only.join(", ")).filter(|o| !o.is_empty()).map(|o| self.tw("setup-stay-only", &[("games", &o)]));
-            all.push(Entry { note: only.unwrap_or_default().into(), ..entry });
+            let only = s.only.join(", ");
+            match only.is_empty() {
+                // (they can be made again: nobody has to decide about them)
+                true => rows.push(self.line_of("setup-row:copies", &self.t("setup-row-copies"), &self.tw("setup-goes-too", &[("size", &self.megabytes(s.copies))]), None)),
+                false => {
+                    let note = self.tw("setup-stay-only", &[("games", &only)]);
+                    let help = format!("{note}\n{}", self.t("setup-stay-copies-desc"));
+                    set.push(Entry::new(self.id("setup-stay-copies"), &self.t("setup-stay-copies"), &help, Value::Switch(!s.drops_copies)));
+                }
+            }
         }
-        all
+        rows.push(self.line_of("setup-row:originals", &self.t("setup-row-originals"), &self.t("setup-stay-as"), None));
+        let act = vec![self.small("setup-less", "setup-stays", None), self.main("setup-ok", "setup-remove-now", Some(Sign::Cross))];
+        self.setup_titled("setup-remove-ask")
+            .with("set", Body::Options(set.into()))
+            .with("rows", Body::Items(Items::new("setup-rows", rows)))
+            .with("story", self.setup_story(vec![self.t("setup-remove-text")]))
+            .with("act", Body::Items(Items::new("setup-act", act)))
+            .first("setup-less")
     }
 
     /// It goes. Of what cannot be had again one is asked once more.
     fn setup_remove(&mut self, ui: &mut Ui, s: &Installing) {
-        let (settings, copies) = (s.drops_settings, s.drops_copies && s.copies > 0);
+        // (a cache that can be made again goes with it, as the page says)
+        let copies = s.copies > 0 && (s.drops_copies || s.only.is_empty());
+        self.world.installing.iter_mut().for_each(|s| s.drops_copies = copies);
+        let settings = s.drops_settings;
         let out = Out::Installing(SetupStep::Remove { settings, copies });
-        let what = match (settings, copies) {
-            (false, false) => return self.out(out),
-            (true, false) => self.t("setup-goes-settings"),
-            (false, true) => self.tw("setup-goes-copies", &[("size", &self.megabytes(s.copies))]),
-            (true, true) => format!("{}\n{}", self.t("setup-goes-settings"), self.tw("setup-goes-copies", &[("size", &self.megabytes(s.copies))])),
-        };
-        let q = Question { text: what, ..self.question("setup-goes-ask", "", &["setup-goes-no", "setup-goes-yes"]) };
+        let lost = [settings.then(|| self.t("setup-goes-settings")), (copies && !s.only.is_empty()).then(|| self.tw("setup-goes-copies", &[("size", &self.megabytes(s.copies))]))];
+        let what = lost.into_iter().flatten().collect::<Vec<_>>();
+        if what.is_empty() {
+            return self.out(out);
+        }
+        let q = Question { text: what.join("\n"), ..self.question("setup-goes-ask", "", &["setup-goes-no", "setup-goes-yes"]) };
         self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![out])));
     }
 
-    /// What nobody has to decide: the folder, the entries, the language.
-    fn setup_rules(&self, s: &Installing, way: &str, folder: &str) -> std::rc::Rc<[Entry]> {
-        let with = [("folder", folder)];
-        let entry = |name: &str, value| Entry::new(self.id(name), &self.t(name), &self.tw(&format!("{name}-desc"), &with), value);
-        let mut rules = Vec::new();
-        if way == "setup-remove" {
-            rules.extend(self.setup_stays(s));
-        }
-        if way == "setup-install" {
-            // (the whole of it is in the explanation)
-            rules.push(entry("setup-folder", Value::Press(short(folder).into())));
-        }
-        if let Some((new, size)) = s.newest.as_ref().filter(|_| way != "setup-remove") {
-            let help = self.tw("setup-newest-desc", &[("new", new), ("size", &self.megabytes(*size)), ("own", &self.world.version)]);
-            rules.push(Entry::new(self.id("setup-newest"), &self.t("setup-newest"), &help, Value::Switch(!s.keeps_own)));
-        }
-        if way == "setup-install" {
-            rules.extend(s.in_menu.map(|on| entry("setup-in-menu", Value::Switch(on))));
-            rules.extend(s.on_desktop.map(|on| entry("setup-on-desktop", Value::Switch(on))));
-        }
-        rules.extend(self.setup_keep(s).filter(|_| way != "setup-remove"));
-        let language = self.world.options.iter().find(|o| o.key == "language");
-        rules.extend(language.filter(|_| way != "setup-remove").map(|o| self.option_entry(o, self.option_value(o))));
-        rules.into()
+    /// Back from the question whether it shall go, or from what did not work. False: this page is the first one.
+    pub(crate) fn setup_back(&mut self) -> bool {
+        let Some(s) = self.world.installing.as_mut().filter(|s| s.part.is_none() && s.done.is_none()) else { return false };
+        let failed = s.failed.take().is_some();
+        s.full = None;
+        self.at.setup.opened = false;
+        failed || !s.removing && std::mem::take(&mut self.at.setup.removes)
     }
 
     pub(crate) fn on_setup(&mut self, ui: &mut Ui, e: &Event, name: &str) {
         let press = e.what == What::Press;
         let Some(s) = self.world.installing.clone().filter(|s| s.part.is_none()) else { return };
-        if let (true, Some(tag)) = (press, name.strip_prefix("setup-game:")) {
-            return match () {
-                _ if tag == "wl" && self.game_files(tag).folder.is_none() => {}
-                _ if self.world.can.folders => self.out(Out::ChooseFolder(tag.into())),
-                _ => self.type_folder(ui, tag),
-            };
-        }
         if let Some(done) = s.done {
             return match name {
                 "setup-play" if press && done == Settled::There => self.out(Out::Installing(SetupStep::Play)),
@@ -280,16 +334,15 @@ impl Menu {
                 _ => {}
             };
         }
-        let (ways, at) = self.setup_ways(&s);
-        // (where there is only one way there is nothing to choose: its large card is the button)
-        let name = if ways == [name] { "setup-ok" } else { name };
-        if let (true, Some(way)) = (press, ways.iter().find(|w| **w == name)) {
-            self.at.setup.way = Some(way);
-            return;
-        }
         let step = match (&e.what, name) {
-            (What::Press, "setup-more") => {
-                self.at.setup.shown = if self.at.setup.shown == Shown::Ways { Shown::More } else { Shown::Ways };
+            (What::Press, "setup-remove") => {
+                self.at.setup.removes = true;
+                return;
+            }
+            (What::Press, "setup-less") => {
+                if !self.setup_back() {
+                    self.out(Out::Installing(SetupStep::Close));
+                }
                 return;
             }
             (What::Switch(on), "setup-keep") => {
@@ -300,7 +353,10 @@ impl Menu {
                 return of.into_iter().for_each(|v| *v = !on);
             }
             (What::Press, "setup-folder") => SetupStep::Choose,
-            (What::Press, OPEN) => SetupStep::Open,
+            (What::Press, "setup-open") => {
+                self.at.setup.opened = true;
+                SetupStep::Open
+            }
             (What::Switch(on), "setup-newest") => {
                 return self.world.installing.iter_mut().for_each(|s| s.keeps_own = !on);
             }
@@ -308,19 +364,20 @@ impl Menu {
                 let of = self.world.installing.as_mut().map(|s| if name == "setup-in-menu" { &mut s.in_menu } else { &mut s.on_desktop });
                 return of.into_iter().for_each(|v| *v = Some(*on));
             }
-            (What::Press, "setup-ok") => match ways[at] {
-                "setup-remove" if self.at.setup.shown == Shown::Ways => {
-                    self.at.setup.shown = Shown::More;
-                    return;
-                }
-                "setup-remove" => return self.setup_remove(ui, &s),
-                "setup-install" if s.shorter.is_some() => {
+            (What::Press, "setup-ok") => match self.setup_way(&s) {
+                // (what did not work is tried once more)
+                _ if s.failed.is_some() && self.at.setup.opened => SetupStep::Open,
+                Way::Remove => return self.setup_remove(ui, &s),
+                Way::Install if s.shorter.is_some() => {
                     let near = s.shorter.unwrap_or_default();
-                    let text = format!("{}\n\n{}", self.tw("setup-deep-text", &[("folder", &s.folder)]), self.tw("setup-deep-near", &[("near", &near)]));
+                    let text = format!("{}\n\n{}", self.t("setup-deep-text"), self.tw("setup-deep-near", &[("near", &near)]));
                     let q = Question { text, ..self.question("setup-deep", "", &["setup-deep-other", "setup-deep-take"]) };
                     return self.over(ui, None, Place::Center, Over::Ask(q, Then::Shorter(near)));
                 }
-                _ => SetupStep::Install,
+                _ => {
+                    self.at.setup.opened = false;
+                    SetupStep::Install
+                }
             },
             _ => return self.on_options(ui, e, name),
         };

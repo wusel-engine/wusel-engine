@@ -19,7 +19,7 @@ mod everybody;
 mod files;
 mod first_day;
 mod places;
-mod games;
+pub(crate) mod games;
 pub(crate) mod which_ground;
 pub(crate) mod free;
 mod generator;

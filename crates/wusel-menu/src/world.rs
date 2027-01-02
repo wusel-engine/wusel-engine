@@ -171,6 +171,7 @@ pub struct World {
     pub unsettled: Vec<String>,
     /// Games that are here and that nobody has said they have bought: a copy of them is made only after that.
     pub to_confirm: Vec<GameId>,
+    pub getting: Getting,
     /// What goes on by itself while a game is set up.
     pub settling: Option<Settles>,
     pub grounds: Grounds,
@@ -362,6 +363,8 @@ pub struct Installing {
     pub done: Option<Settled>,
     /// Why it did not work, ready to read.
     pub failed: Option<String>,
+    /// There was no room for it: so many bytes are free where it was to go.
+    pub full: Option<u64>,
     /// For whoever removes it: how large the program is, the copies of games it has made, and which of these could not be made
     /// again, as the original is gone.
     pub program: u64,
@@ -581,11 +584,29 @@ pub struct GameFiles {
 /// What the program does by itself for a game that is set up. `None`: there is nothing to do.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Settles {
-    /// The finer pictures of Settlers IV, and how many bytes they are.
-    pub finer: Option<Fetch>,
-    pub finer_bytes: u64,
     /// A copy of the game in our own folder.
     pub copy: Option<Fetch>,
+}
+
+/// How far the program is with what it makes of the games that are here, for the pages before the menu of a game.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Getting {
+    /// Games that are read from our own copy.
+    pub done: Vec<String>,
+    /// Games whose copy is still to come, the one that is being made ([`OwnCopies::now`]) among them.
+    pub waits: Vec<String>,
+    /// The finer pictures of Settlers IV, and how many bytes they are. `None`: not offered here.
+    pub finer: Option<Fetch>,
+    pub finer_bytes: u64,
+    /// The 10th Anniversary of Settlers II is here, whose things the land in 3D is made of.
+    pub tenth: bool,
+}
+
+impl Getting {
+    /// Something goes on.
+    pub fn is_busy(&self) -> bool {
+        !self.waits.is_empty() || matches!(self.finer, Some(Fetch::Coming(_)))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
