@@ -711,6 +711,7 @@ fn specialists(g: &Game) -> [usize; 2] {
 /// original's (without `sturdy_computers`) call nobody, and stand still where no tower finds a place.
 #[test]
 fn easy_and_normal_send_out_their_specialists() {
+    use wusel_game::entity::Id;
     use wusel_game::ids::{building as b, good};
     use wusel_game::specialists::{GEOLOGIST, PIONEER};
     // the most at once within half an hour, and how many of them were under way at once
@@ -719,15 +720,18 @@ fn easy_and_normal_send_out_their_specialists() {
         (g.tweaks.make_way, g.tweaks.sturdy_computers) = (true, sturdy);
         let start = g.players[0].start;
         // (without those it begins with: it is to call its own)
-        let begun_with = g.entities.iter().filter(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Settler(s) if [PIONEER, GEOLOGIST].contains(&s.stype))).map(|e| e.id).collect();
+        let begun_with = g.entities.iter().filter(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Settler(s) if [PIONEER, GEOLOGIST].contains(&s.stype)));
+        let (begun_with, stood): (Vec<Id>, Vec<Pos>) = begun_with.map(|e| (e.id, e.pos)).unzip();
         g.step(&[(0, Command::DismissSpecialists { player: 1, ids: begun_with })]);
         assert_eq!(specialists(&g), [0; 2]);
         give(&mut g, b::TOOLSMITH);
-        // a mountain of its own that one can walk to, for the geologists
-        let walks = |g: &Game, c: Pos| g.tiling().sector(&g.world, c) == g.tiling().sector(&g.world, start);
+        // a mountain of its own that one can walk to from where they stood (the start is under its castle), for the geologists
+        let sector = |g: &Game, c: Pos| g.tiling().sector(&g.world, c);
+        let walks = |g: &Game, c: Pos| sector(g, c) > 0 && stood.iter().any(|p| sector(g, *p) == sector(g, c));
         let near = Spiral::get().entries.iter().map(|e| start.offset(e.dx.into(), e.dy.into())).filter(|c| g.world.inside(*c) && g.world.ground[g.world.idx(*c)] >> 4 == 2 && !g.world.blocked(*c) && walks(&g, *c));
         let near: Vec<Pos> = near.step_by(20).collect();
-        near.into_iter().find(|&c| g.put_land(1, c, 6) && g.world.owner_at(c) == 1).expect("a mountain");
+        // (so wide that they find a place to look at: they try five in a square of the map)
+        near.into_iter().find(|&c| g.put_land(1, c, 12) && g.world.owner_at(c) == 1).expect("a mountain");
         [good::SHOVEL, good::HAMMER].into_iter().for_each(|k| g.drop_goods(start, k, 16));
         g.step(&[(0, Command::SetAi { player: 1, level })]);
         let (mut most, mut out) = ([0; 2], [0; 2]);
