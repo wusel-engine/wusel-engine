@@ -154,7 +154,8 @@ mod tests {
                 let mut ui = Ui::new(&dir, tribe, rules.names()).unwrap();
                 ui.settle_view();
                 assert_eq!(ui.window.zoom, tables::WINDOW_ZOOMS[first].1, "tribe {tribe}, options {every}");
-                let all: Vec<Control> = ui.container(tables::WINDOW).unwrap().controls.iter().filter(|k| k.kind == 0).cloned().collect();
+                // (one of the Trojans' is a button that repeats)
+                let all: Vec<Control> = ui.container(tables::WINDOW).unwrap().controls.iter().filter(|k| matches!(k.kind, 0 | 17)).cloned().collect();
                 let mut ids: Vec<u16> = all.iter().map(|k| k.id).collect();
                 ids.sort_unstable();
                 assert_eq!(ids, [tables::CROSSHAIR, tables::WINDOW_ZOOMS[0].0, tables::WINDOW_ZOOMS[1].0, tables::WINDOW_ZOOMS[2].0], "tribe {tribe}");
