@@ -591,6 +591,7 @@ impl Panel {
             Topic::Players => Window::Diplomacy,
             Topic::MainMenu => Window::GameMenu,
             Topic::Encyclopedia => Window::Extra(Extra { kind: pages::HELP, ..Extra::default() }),
+            Topic::Economy(_) => Window::Extra(Extra { kind: pages::STOCKS, ..Extra::default() }),
             _ => return,
         };
         if closes { self.toggle(place, h, window) } else { self.open(place, h, window) }
