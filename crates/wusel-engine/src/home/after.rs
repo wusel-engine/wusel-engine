@@ -8,7 +8,7 @@
 use super::{aside, window};
 use crate::scene::Scene;
 use crate::ui::{goods, lesson_window::Way};
-use crate::{Running, options, session::Session, table};
+use crate::{Running, options, savegame, session::Session, table};
 use std::time::{Duration, Instant};
 use wusel_match::{GameId, Match};
 use wusel_menu::world::{Ended, More, Outcome};
@@ -20,6 +20,8 @@ const MOMENT: Duration = Duration::from_secs(3);
 pub struct After {
     /// How it has ended, and when that was seen.
     seen: Option<(bool, Instant)>,
+    /// The second of the match at which that was.
+    at: u64,
     asked: bool,
     /// They have been told that the match in the network goes on without them.
     pub(super) cut: bool,
@@ -89,6 +91,20 @@ pub(super) fn has_ended(r: &Running) -> bool {
     verdict_here(r).is_some()
 }
 
+/// They have won and have played on since then, for so long that it is worth a word.
+pub(super) fn has_played_on(r: &Running) -> bool {
+    r.after.seen.is_some_and(|(won, _)| is_played_on(won, r.after.at, second(r)))
+}
+
+fn is_played_on(won: bool, since: u64, now: u64) -> bool {
+    won && now.saturating_sub(since) > savegame::SHORT
+}
+
+fn second(r: &Running) -> u64 {
+    let session = r.table.as_ref().map(|t| &t.session).or(r.scene.as_ref().map(|s| &s.session));
+    session.map_or(0, |s| s.live().seconds())
+}
+
 /// Before each frame of a match.
 pub(super) fn look(r: &mut Running) {
     let now = verdict_here(r);
@@ -97,7 +113,7 @@ pub(super) fn look(r: &mut Running) {
         (None, _) => r.after = After { cut: r.after.cut, ..After::default() },
         (Some(won), Some((before, _))) if won == before => {}
         (Some(won), _) => {
-            r.after = After { seen: Some((won, Instant::now())), asked: false, cut: r.after.cut };
+            r.after = After { seen: Some((won, Instant::now())), at: second(r), asked: false, cut: r.after.cut };
         }
     }
     window::follow(r);
@@ -368,6 +384,13 @@ mod tests {
         let teams = match_of(true, &[3]);
         assert_eq!([&[1][..], &[2], &[3]].map(|p| verdict(&teams, p)), [Some(true), Some(true), Some(false)]);
         assert_eq!(verdict(&match_of(true, &[1]), &[1]), Some(false));
+    }
+
+    #[test]
+    fn who_plays_on_after_a_victory_has_something_to_lose() {
+        assert!(!is_played_on(true, 1000, 1000 + savegame::SHORT) && is_played_on(true, 1000, 1001 + savegame::SHORT));
+        assert!(!is_played_on(false, 1000, 9000), "who has lost only looks on");
+        assert!(!is_played_on(true, 1000, 10), "another match");
     }
 
     #[test]
