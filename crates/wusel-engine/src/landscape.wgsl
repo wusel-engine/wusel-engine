@@ -343,7 +343,12 @@ fn fs_waves(i: WaveOut) -> @location(0) vec4<f32> {
     let second = crest(ROUND * (time * 71.0) - 2.60 * (p.y * 0.75 - 0.66 * p.x) + 6.0 * bend.y + 1.5 * groups.x);
     let high = first * (0.62 + 0.5 * groups.x) + second * (0.38 - 0.4 * groups.x);
     var swell = (high - 0.30) * far;
-    var foam = smoothstep(0.90, 1.50, high + 0.5 * groups.y + torn) * 0.85 * far;
+    // (its foam: thin flecks along the ridge, and the sea is seen through them)
+    let ridge = vec2<f32>(p.x - 0.38 * p.y, p.y + 0.38 * p.x);
+    let flecks = wide(ridge * vec2<f32>(0.11, 0.30) + time * vec2<f32>(6.0, 7.0));
+    let holes = wide(ridge * vec2<f32>(0.34, 0.62) + time * vec2<f32>(-5.0, 9.0)).x;
+    let top = smoothstep(0.50, 0.95, high + 0.45 * groups.y + 0.35 * small.x);
+    var foam = top * smoothstep(-0.05, 0.75, flecks.x + 0.7 * holes) * 0.8 * far;
 
     // At a beach they run up to the land, on lines of equal depth.
     let near = i.coast * i.sea.w * smoothstep(0.3, 1.0, i.sea.z) * there * clamp(1.5 - 0.27 * depth, 0.0, 1.0);

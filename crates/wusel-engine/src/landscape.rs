@@ -486,7 +486,8 @@ impl LandscapeMesh {
             // far away until then, and not as it once was)
             Needs::Nothing => {
                 let old = self.chunks.iter_mut().zip(&mut self.dirty).filter(|(_, dirty)| dirty.is_there());
-                old.for_each(|(chunk, dirty)| (chunk.mesh, *dirty) = (None, Old::default()));
+                // (which water is a sea is still to be looked at)
+                old.for_each(|(chunk, dirty)| (chunk.mesh, *dirty) = (None, Old { water: dirty.water, ..Old::default() }));
             }
         }
         let there = |(chunk, wanted): (&Chunk, &bool)| !wanted || chunk.mesh.is_some();

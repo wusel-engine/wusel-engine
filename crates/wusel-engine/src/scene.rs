@@ -983,8 +983,8 @@ pub struct Scene {
     stuck: stuck::Sites,
     /// Milliseconds that the wind has blown: what sways in it does not run with the speed of the match.
     wind: f64,
-    /// The same of the water.
-    water: f64,
+    /// The same of the water, for all views of a split screen.
+    pub(crate) water: f64,
     /// Who stands in front of whom in the picture, and the vehicles in it.
     depth: depth::Depth,
     hulls: Vec<hulls::Hull>,
@@ -1898,6 +1898,7 @@ impl Scene {
     /// Such a match goes on, and nothing else happens: no recording, no
     /// savegame, no achievement, no end.
     pub fn go_on_alone(&mut self, ms: f32) {
+        self.water += f64::from(ms);
         let (mil, player) = (&mut self.mil, self.player);
         self.session.advance_with(ms, &mut self.acc_ms, |m, _| {
             if let Some(g) = m.s4() {
