@@ -406,7 +406,7 @@ impl Scene {
                 played.show.watch = Some(milliseconds);
             }
             // (then the size of the land goes by all that is drawn, the interface as well)
-            played.show.whole = true;
+            (played.show.whole, played.show.days) = (true, crate::options::on("view_3d_days"));
             played.prepare(gpu, part, &view);
             let [land, crowd, hand, card] = played.show.spent;
             self.solid.spent = [told, begun.elapsed().as_secs_f32() * 1000.0 - told, land, crowd, hand, card];

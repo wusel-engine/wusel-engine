@@ -746,7 +746,11 @@ impl Second {
                     // (nothing is trodden on the water)
                     let [was, is] = [&self.roads, &told.roads].map(|r| r[from][i].filter(|k| *k != RoadKind::Boat));
                     let ([x, z], [dx, dz]) = (shape.place(node), shape.place(to));
-                    let way = |kind| Path { from: [x, z], to: [x + dx, z + dz], wide: if kind == RoadKind::Upgraded { wide * 1.35 } else { wide } };
+                    // (one for donkeys is paved and a little broader)
+                    let way = |kind| {
+                        let paved = kind == RoadKind::Upgraded;
+                        Path { from: [x, z], to: [x + dx, z + dz], wide: if paved { wide * 1.25 } else { wide }, paved }
+                    };
                     if was != is {
                         ways[0].extend(was.map(way));
                         ways[1].extend(is.map(way));
@@ -815,7 +819,7 @@ impl Second {
                 Told::Nature(NatureInfo::Decoration(picture), _) if self.game == Game::First && self.game.lying(picture).is_some_and(|w| w.file == maps::STUBBLE) => {
                     let soil = self.soils.entry(index).or_insert_with(|| {
                         let [x, z] = shape.place(node);
-                        let soil = Path { from: [x - 0.65, z], to: [x + 0.65, z], wide: 2.2 };
+                        let soil = Path { from: [x - 0.65, z], to: [x + 0.65, z], wide: 2.2, paved: false };
                         ways[1].push(soil);
                         moved.push((node, 1));
                         (stamp, soil)

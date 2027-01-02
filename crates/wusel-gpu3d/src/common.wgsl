@@ -263,10 +263,11 @@ fn known(at: vec2f) -> f32 {
 }
 
 // Land that the player does not know is black from above. For somebody who stands there it would be a black wall
-// all around: it is lost in haze for them. From how flat a place is seen, 0 to 1
+// all around: it is lost in haze for them, and so it is in the distance for somebody who looks ahead from
+// above. From how flat a place is seen, 0 to 1
 fn low(world: vec3f) -> f32 {
     let way = frame.eye.xyz - world;
-    return (1.0 - smoothstep(0.04, 0.16, way.y / max(length(way), 0.001))) * frame.eye.w;
+    return (1.0 - smoothstep(0.1, 0.46, way.y / max(length(way), 0.001))) * frame.eye.w;
 }
 
 // What comes to the viewer of the light of a place, and how much of the haze between

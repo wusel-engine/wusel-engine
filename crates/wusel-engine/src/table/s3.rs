@@ -826,6 +826,7 @@ fn options(m: &Match, treaties: bool) -> s3::Options {
         zoom_to_pointer: on("zoom_to_pointer"),
         smooth: on("smooth_pixels"),
         solid: shows_solid(m),
+        days: on("view_3d_days"),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
         hide_dragging: crate::options::dragging() == crate::options::Dragging::Hidden,
         // (the original does, too, and has a switch for it in its own window)

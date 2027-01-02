@@ -1504,7 +1504,7 @@ impl Table {
             let alone = round.first().filter(|_| goes_on && round.len() == 1).map(|&i| self.places[i].me.viewer);
             for &i in &round {
                 if let Some(solid) = &mut self.shared.viewers[self.places[i].me.viewer].solid {
-                    solid.played.show.whole = alone.is_some();
+                    (solid.played.show.whole, solid.played.show.days) = (alone.is_some(), self.shared.options.days);
                     // (they share the time)
                     solid.played.show.renderer.pace.aim(solid::GOAL / solids.max(1) as f32);
                 }

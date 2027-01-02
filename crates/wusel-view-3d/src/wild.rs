@@ -27,14 +27,14 @@ pub const LIGHT: Light = Light {
     to: [-0.62, 0.62, 0.48],
     // On level ground both together are about 1: a painted picture has the colours it was painted with. (Brighter
     // or redder, grass glares and sand turns orange.)
-    sun: [1.25, 1.22, 1.13],
+    sun: [1.2, 1.19, 1.15],
     sky: [0.27, 0.28, 0.3],
     ground: [0.12, 0.13, 0.07],
     haze: [0.42, 0.72, 0.92],
     fades: [260.0, 1400.0],
     reach: 170.0,
     clouds: 0.12,
-    vivid: 0.4,
+    vivid: 0.25,
 };
 
 /// Where haze begins for this camera, and where nothing else is left. Whoever looks down from far above is shown the
@@ -123,7 +123,12 @@ fn paints(country: Country) -> Vec<(usize, Sort)> {
     match country {
         Country::Green => Vec::new(),
         // (see `Ground::Savannah`)
-        Country::Plains => vec![(DESERT, KINDS[STEPPE].of(42, [1.3, 1.48, 0.82]))],
+        // (and roads are trodden pale, and a beach is not orange)
+        Country::Plains => vec![
+            (DESERT, KINDS[STEPPE].of(42, [1.3, 1.48, 0.82])),
+            (BEACH, KINDS[BEACH].of(29, [1.5, 1.4, 1.95])),
+            (PATH, KINDS[PATH].of(42, [1.75, 1.75, 2.2])),
+        ],
         // Dry earth and roads are khaki, not ochre, and sand is pale
         Country::Khaki => {
             let pale = kind(("Ground080", 5.0, 0.5, 0.7), true, (29, 1.0), 1.35);
