@@ -130,9 +130,11 @@ const fn film_folders(game: GameId) -> &'static [&'static str] {
     }
 }
 
-/// Films that this copy lacks. (All languages: it may be played in another one one day.)
+/// Films that this copy lacks, and the spoken briefings of Settlers III, which lie as they do. (All languages: it may be
+/// played in another one one day.)
 fn films_of(game: GameId, used: &Path, others: &[PathBuf], out: &mut Vec<Files>) {
-    for name in film_folders(game) {
+    let voices = tongues::voices_of_3().filter(|_| game == GameId::S3);
+    for name in film_folders(game).iter().copied().chain(voices) {
         // (in its one folder Settlers II has a file for each language)
         let own = at(used, name);
         if own.is_some() && game != GameId::S2 {
