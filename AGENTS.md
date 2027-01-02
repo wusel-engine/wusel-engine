@@ -137,6 +137,7 @@ missing. Widelands is free, but it has to be installed all the same.
 - Old mistakes in the rules are repaired in "Original", too. For Settlers IV the reference is the History Edition.
 - In Settlers IV the two differ only in transport and balance.
 - The interface is a choice of its own. It begins with the modern one, whichever rules are chosen.
+- The main menu is no choice: each game has one, ours, and nothing anybody has saved leads to another.
 
 This holds for Settlers I to IV.
 
@@ -209,8 +210,10 @@ What the History Edition of Settlers IV repaired or changed, and what we do abou
    that stand there at once: a new one belongs among them only if somebody looks for it
    in the first ten minutes of playing. What most people want alike is one line
    (`TOGETHER`). Everything else is found by the search and behind "Expert options".
-   No option is ever taken away; a test counts that all can be reached.
-7. What belongs to the screen or to the person before it (which menu, the size of the
+   No option is ever taken away; a test counts that all can be reached. Only if what it chose
+   is gone from the program itself, like the former main menus, its key moves into `GONE`
+   (`wusel-options/src/text.rs`): files and codes that name it are read, and nobody is told.
+7. What belongs to the screen or to the person before it (what is behind the menu, the size of the
    pointer, HD graphics, how many threads) is made with `personal`: the player's own choice
    is kept in the settings beside every preset, and choosing it makes no preset their own.
 
