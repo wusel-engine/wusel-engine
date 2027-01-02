@@ -17,7 +17,7 @@ use std::ops::Range;
 use std::sync::Arc;
 use wusel_drawings::folk;
 use wusel_drawings::wares::Ware;
-use wusel_formats_s2::content::{Good, Job, Nation};
+use wusel_formats_s2::content::{Building, Good, Job, Nation};
 use wusel_formats_s2::terrain::Landscape;
 use wusel_formats_wl::model::{BuildingId, Data, ImmovableId, Item, ShipId, WareId, Worker};
 use wusel_formats_wl::program::{ImmovableAction, Program, WorkerAction};
