@@ -14,7 +14,7 @@ use crate::notices::Notice;
 use crate::world::{flag, ground};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
 use std::sync::Arc;
 
 /// Vehicle types (`VehicleInfo.xml` ids).
@@ -1821,8 +1821,10 @@ impl Game {
             }
             Command::UnloadAt { player, ids, to } => {
                 let mut taken = Vec::new();
+                // (each of them once, however often an order names it)
+                let mut seen = BTreeSet::new();
                 for &id in ids {
-                    if !self.tweaks.unload_there || !self.own_ready_vehicle(*player, id) || self.ferry_load(id) == 0 {
+                    if !self.tweaks.unload_there || !seen.insert(id) || !self.own_ready_vehicle(*player, id) || self.ferry_load(id) == 0 {
                         continue;
                     }
                     let Some(at) = self.landing_for(id, *to, &taken) else { continue };
