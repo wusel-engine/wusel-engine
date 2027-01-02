@@ -28,9 +28,15 @@ pub use place::{ADDED, added, all, bring_in, clear, is_free, let_be, only_added,
 pub const UNFINISHED: &str = "unfinished";
 /// In a copy: a few words for people who find it, and where it is from.
 const NOTE: &str = "wusel-copy.txt";
+/// Behind the name of a file while it is being copied.
+const PART: &str = ".part";
 /// In a copy: its files, each with its sum.
 const LIST: &str = "wusel-copy.list";
 const LIST_BEGINS: &str = "wusel-copy 2";
+/// How copies are made now ([`Origin::form`]). One more, and every copy that was made before is made anew once.
+pub const FORM: u32 = 2;
+/// What the system reads as a path, where it is strict about that: in UTF-16, with the 0 at its end.
+const LONGEST: usize = 260;
 /// Between two looks at whether somebody has stopped it.
 const BLOCK: usize = 1 << 20;
 /// Folders in folders; more of them are a link to itself.
@@ -135,7 +141,7 @@ impl Plan {
 
     /// The note for a copy of it: its name, and what it says.
     pub fn note(&self) -> (&'static str, String) {
-        (NOTE, words(&self.from, self.bytes(), true))
+        (NOTE, words(&self.from, self.bytes(), true, FORM))
     }
 
     /// Bytes of it that were copied before somebody stopped it.
@@ -163,6 +169,9 @@ impl Plan {
         if !place::is_free(place, over) {
             return Err(ErrorKind::AlreadyExists.into());
         }
+        if cfg!(windows) && self.longest(copies, name, place) > LONGEST {
+            return Err(ErrorKind::InvalidFilename.into());
+        }
         let to = copies.join(UNFINISHED).join(name);
         std::fs::create_dir_all(&to)?;
         self.empty.iter().try_for_each(|e| std::fs::create_dir_all(to.join(e)))?;
@@ -179,6 +188,14 @@ impl Plan {
         place::put(copies, name, place, over)?;
         _ = std::fs::remove_dir(copies.join(UNFINISHED));
         Ok(())
+    }
+
+    /// The longest path while this is copied, and afterwards.
+    fn longest(&self, copies: &Path, name: &str, place: &Path) -> usize {
+        let long = |p: &Path| p.to_string_lossy().encode_utf16().count() + 1;
+        let on_the_way = copies.join(UNFINISHED).join(name);
+        let folder = long(&on_the_way).max(long(place));
+        self.parts.iter().map(|p| folder + long(&p.path) + PART.len()).max().unwrap_or(folder)
     }
 
     /// Brings into a folder that is in use what it does not have yet. Of two files with the same
@@ -229,15 +246,15 @@ impl Plan {
 }
 
 /// What the note of a copy says. `made`: by us.
-fn words(from: &Path, bytes: u64, made: bool) -> String {
+fn words(from: &Path, bytes: u64, made: bool, form: u32) -> String {
     let text = if made { "Wusel Engine has made this copy for you alone. It can be deleted: the program does it, or you." } else { "Wusel Engine plays with this folder. It was there before: the program does not delete it." };
     let taken = if made { "" } else { "made = no\r\n" };
-    format!("{text}\r\nWhat is in it belongs to its makers: please do not pass it on.\r\n\r\nfrom = {}\r\nbytes = {bytes}\r\n{taken}", from.display())
+    format!("{text}\r\nWhat is in it belongs to its makers: please do not pass it on.\r\n\r\nfrom = {}\r\nbytes = {bytes}\r\nform = {form}\r\n{taken}", from.display())
 }
 
 fn bring_one(from: &Path, when: Option<SystemTime>, to: &Path, watch: &Watch) -> Result<String> {
     let mut name = to.file_name().ok_or(ErrorKind::InvalidInput)?.to_owned();
-    name.push(".part");
+    name.push(PART);
     let new = to.with_file_name(name);
     let work = || {
         to.parent().map_or(Ok(()), std::fs::create_dir_all)?;
@@ -540,39 +557,10 @@ pub fn look(copy: &Path, watch: &Watch) -> Result<Vec<PathBuf>> {
     Ok(wrong)
 }
 
-/// Puts files into a copy in place of those that are not right: the path in it, and where another one lies, which is only
-/// taken if `good` says so of the two and its sum. The answer: which of them came.
-pub fn mend(copy: &Path, all: &[(PathBuf, PathBuf)], good: impl Fn(&Path, &Path, &str) -> bool, watch: &Watch) -> Result<Vec<PathBuf>> {
-    let mut list = List::read(copy).ok_or(ErrorKind::NotFound)?;
-    let mut came: Vec<PathBuf> = Vec::new();
-    let mut work = || {
-        for (path, from) in all {
-            watch.go_on()?;
-            if came.contains(path) || !from.is_file() || !good(path, from, &sum_of(from, watch)?) {
-                continue;
-            }
-            let to = copy.join(path);
-            unlock(&to);
-            let when = std::fs::metadata(from).and_then(|m| m.modified()).ok();
-            let sum = bring_one(from, when, &to, watch)?;
-            list.note(copy, path, sum);
-            lock(&to);
-            came.push(path.clone());
-        }
-        Ok(())
-    };
-    let done = work();
-    if !came.is_empty() {
-        list.write(copy)?;
-        note_size(copy, list.bytes())?;
-    }
-    done.map(|()| came)
-}
-
 /// Its note says so many bytes.
 fn note_size(copy: &Path, bytes: u64) -> Result<()> {
-    let Origin { from, made, .. } = origin(copy).ok_or(ErrorKind::NotFound)?;
-    crate::replace(&copy.join(NOTE), words(&from, bytes, made).as_bytes())
+    let Origin { from, made, form, .. } = origin(copy).ok_or(ErrorKind::NotFound)?;
+    crate::replace(&copy.join(NOTE), words(&from, bytes, made, form).as_bytes())
 }
 
 /// Where a copy is from, and how large it is.
@@ -582,13 +570,15 @@ pub struct Origin {
     pub bytes: u64,
     /// By us. Else somebody had put it there, and has said that we are to play with it ([`take_over`]).
     pub made: bool,
+    /// Which version of the program made it: [`FORM`] in those of today, 1 before there was a word about it.
+    pub form: u32,
 }
 
 /// `None`: this folder is no copy of ours.
 pub fn origin(copy: &Path) -> Option<Origin> {
     let text = String::from_utf8_lossy(&std::fs::read(copy.join(NOTE)).ok()?).into_owned();
     let value = |key: &str| text.lines().find_map(|l| l.strip_prefix(key)?.trim_start().strip_prefix('=').map(|v| v.trim().to_owned()));
-    Some(Origin { from: value("from")?.into(), bytes: value("bytes").and_then(|b| b.parse().ok()).unwrap_or(0), made: value("made").is_none_or(|m| m != "no") })
+    Some(Origin { from: value("from")?.into(), bytes: value("bytes").and_then(|b| b.parse().ok()).unwrap_or(0), made: value("made").is_none_or(|m| m != "no"), form: value("form").and_then(|f| f.parse().ok()).unwrap_or(1) })
 }
 
 /// Brings what a copy of ours lacks ([`Plan::bring`]). Its note says how large it is afterwards: also when somebody
@@ -680,12 +670,12 @@ mod tests {
         assert_eq!(fill(&place, &all, &stopped).unwrap_err().kind(), ErrorKind::Interrupted);
         assert_eq!(origin(&place).unwrap().bytes, 210);
         fill(&place, &all, &Watch::default()).unwrap();
-        assert_eq!(origin(&place).unwrap(), Origin { from: game, bytes: 3210, made: true });
+        assert_eq!(origin(&place).unwrap(), Origin { from: game, bytes: 3210, made: true, form: FORM });
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// Whatever somebody does to a locked copy is found, and the right files come back from the game; what they have put
-    /// beside them stays.
+    /// Whatever somebody does to a locked copy is found, and it is made anew from the game; what they have put beside its files
+    /// stays.
     #[test]
     fn a_locked_copy() {
         let dir = std::env::temp_dir().join(format!("wusel-locked-{}", std::process::id()));
@@ -717,15 +707,11 @@ mod tests {
 
         // the game itself has another `d` by now
         std::fs::write(game.join("d"), "else").unwrap();
-        let known = sums(&place);
-        let from: Vec<_> = wrong.iter().map(|w| (w.clone(), game.join(w))).collect();
-        assert_eq!(mend(&place, &from, |path, _, sum| known[path] == sum, &watch).unwrap(), ["films/b", "films/c"].map(PathBuf::from));
-        assert_eq!(look(&place, &watch).unwrap(), [PathBuf::from("d")]);
-        assert!(is_locked(&place.join("films/b")) && !is_locked(&place.join("films/mine")));
-        write(&game, &[("d", 4)]);
-        assert_eq!(mend(&place, &from, |path, _, sum| known[path] == sum, &watch).unwrap().len(), 3);
+        write(&game, &[("d", 5)]);
+        Plan::new(&game, &["Größe".into(), "films".into(), "d".into()]).anew(&copies, "Game", &place, &watch).unwrap();
         assert!(look(&place, &watch).unwrap().is_empty());
-        assert_eq!(origin(&place).unwrap().bytes, 3214);
+        assert!(is_locked(&place.join("films/b")) && !is_locked(&place.join("films/mine")));
+        assert_eq!(origin(&place).unwrap().bytes, 3215);
 
         // one of an earlier version has no list
         std::fs::remove_file(place.join(LIST)).unwrap();
@@ -816,9 +802,7 @@ mod tests {
         assert_eq!(sums(&place).len(), 5);
         unlock(&place.join(&latin));
         std::fs::write(place.join(&latin), "other").unwrap();
-        assert_eq!(look(&place, &watch).unwrap(), [latin.clone()]);
-        assert_eq!(mend(&place, &[(latin.clone(), game.join(&latin))], |_, _, _| true, &watch).unwrap(), [latin]);
-        assert!(look(&place, &watch).unwrap().is_empty());
+        assert_eq!(look(&place, &watch).unwrap(), [latin]);
         remove(&copies, &place).unwrap();
         assert!(!copies.exists());
         std::fs::remove_dir_all(&dir).unwrap();
@@ -874,7 +858,7 @@ mod tests {
         plan.carry(&copies, "II", &copies.join("II"), &Watch::default()).unwrap();
         let size = |name: &str| std::fs::metadata(copies.join("II").join(name)).map(|m| m.len()).ok();
         assert_eq!(["CD.gog", "DATA/a", "Worlds/mine.swd", "Worlds/theirs.swd"].map(size), [Some(30), Some(1), Some(2), Some(4)]);
-        assert_eq!(all(&copies), [(copies.join("II"), Origin { from: one, bytes: 37, made: true })]);
+        assert_eq!(all(&copies), [(copies.join("II"), Origin { from: one, bytes: 37, made: true, form: FORM })]);
         std::fs::remove_dir_all(&top).unwrap();
     }
 
@@ -900,7 +884,7 @@ mod tests {
         plan.carry(&copies, "IV", &place, &watch).unwrap();
         assert_eq!(watch.done.into_inner(), 3030);
         assert!(place.join("Map/User/a.map").is_file() && place.join("Map/Empty").is_dir() && !place.join("setup.exe").exists() && !copies.join(UNFINISHED).exists());
-        assert_eq!(all(&copies), [(place.clone(), Origin { from: from.clone(), bytes: 3030, made: true })]);
+        assert_eq!(all(&copies), [(place.clone(), Origin { from: from.clone(), bytes: 3030, made: true, form: FORM })]);
         assert_eq!(std::fs::metadata(place.join("Gfx/2.gfx")).unwrap().modified().unwrap(), std::fs::metadata(from.join("Gfx/2.gfx")).unwrap().modified().unwrap());
         // what is there is not written over
         assert_eq!(plan.carry(&copies, "IV", &place, &Watch::default()).unwrap_err().kind(), ErrorKind::AlreadyExists);

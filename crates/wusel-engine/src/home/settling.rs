@@ -20,6 +20,8 @@ use wusel_menu::world::{Fetch, Settles, tag};
 const SETTLED: &str = "settled";
 const FINER: &str = "finer-wanted";
 const COPIES: &str = "copies-wanted";
+/// Somebody had changed the game: at the next start it may be whole again.
+const LATER: &str = "copies-later";
 /// Its name while it is there.
 const FILE: &str = "hd-patch.zip";
 /// So much of the bar is for loading them; the rest is for unpacking.
@@ -57,7 +59,7 @@ fn is_file_of(name: &str) -> bool {
 
 /// Somebody still wants to go on with this, which lies there under this name.
 pub(super) fn wants(name: &str) -> bool {
-    is_file_of(name) && !wanted(FINER).is_empty() || wanted(COPIES).iter().any(|t| own::title(t) == name || t == tag(GameId::S4) && name == own::title(HD))
+    is_file_of(name) && !wanted(FINER).is_empty() || own::is_outdated(name) || wanted(COPIES).iter().any(|t| own::title(t) == name || t == tag(GameId::S4) && name == own::title(HD))
 }
 
 /// Right now, by this program.
@@ -166,6 +168,8 @@ impl Home {
         for g in games {
             self.fetch_copy(*g, true);
         }
+        // (a folder that was there already, or a copy of an earlier version)
+        self.complete_copies();
     }
 
     pub(super) fn settled(&mut self, game: GameId) {
@@ -221,8 +225,19 @@ impl Home {
         }
     }
 
+    /// The game that is copied now is not as in any edition we know.
+    pub(super) fn copy_later(&mut self) {
+        if let Some((t, _)) = self.menu.world.own_copies.as_ref().and_then(|c| c.now.as_ref()) {
+            want(LATER, t, true);
+        }
+    }
+
     /// The program begins, or a match is over.
     pub(super) fn resume_settling(&mut self) {
+        for t in wanted(LATER) {
+            want(LATER, &t, false);
+            want(COPIES, &t, true);
+        }
         if !wanted(FINER).is_empty() && loading().is_none() && !hd::there().is_some() && !folders::phone() {
             begin();
         }

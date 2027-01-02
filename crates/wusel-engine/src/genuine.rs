@@ -14,8 +14,8 @@
 //! are read from, with sums, and the names of the other maps. Not `DATA.DAT` of III: it is in the language of the shop. Of I and II nobody has given us the sums of another edition, so
 //! nothing is said about one.
 //!
-//! Our own copies of the games go by both lists, too: a file that somebody had changed before it was copied is exchanged as
-//! soon as the game has the right one (`home/own.rs`).
+//! A game with other files than these is not copied, and a folder that somebody has put beside our copies counts only if it
+//! has them (`home/own.rs`).
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -99,26 +99,10 @@ fn known(game: GameId) -> impl Iterator<Item = (&'static str, &'static str, &'st
     })
 }
 
-/// The sums that this file has in the editions we know; `None`: nothing is known of it, or of this edition. `path`: in the
-/// folder of the game.
-pub fn sums(game: GameId, edition: Edition, path: &str) -> Option<Vec<&'static str>> {
-    if !knows(game, edition) {
-        return None;
-    }
-    sums_of(game, path)
-}
-
+/// The sums that this file has in the editions we know; `None`: nothing is known of it. `path`: in the folder of the game.
 fn sums_of(game: GameId, path: &str) -> Option<Vec<&'static str>> {
     let all: Vec<_> = known(game).filter(|k| k.0.starts_with("rule") && k.2.eq_ignore_ascii_case(path)).map(|k| k.1).collect();
     (!all.is_empty()).then_some(all)
-}
-
-/// The files that this edition has, as far as we know them.
-pub fn files(game: GameId, edition: Edition) -> Vec<PathBuf> {
-    let history = edition == Edition::History;
-    let mut all: Vec<PathBuf> = known(game).filter(|k| knows(game, edition) && (history || !k.0.ends_with("-he"))).map(|k| k.2.into()).collect();
-    all.dedup();
-    all
 }
 
 fn knows(game: GameId, edition: Edition) -> bool {
@@ -234,10 +218,9 @@ mod tests {
             // (what is not copied could not be looked at in a copy)
             assert!(known(game).all(|k| copies::is_needed(game, k.2)));
         }
-        assert!(sums(GameId::S3, Edition::Gog, "DATA.DAT").is_none(), "in the language of the shop");
-        assert!(sums(GameId::S2, Edition::History, "data/maps/MISS203.WLD").is_some() && sums(GameId::S2, Edition::Gog, "DATA/MAPS/MISS203.WLD").is_none());
-        assert!(sums(GameId::S4, Edition::Gold, "Gfx/2.gfx").is_none() && files(GameId::S2, Edition::Gog).is_empty());
-        assert_eq!(files(GameId::S3, Edition::History).len(), files(GameId::S3, Edition::Gog).len());
+        assert!(sums_of(GameId::S3, "DATA.DAT").is_none(), "in the language of the shop");
+        assert!(sums_of(GameId::S2, "data/maps/MISS203.WLD").is_some() && !knows(GameId::S2, Edition::Gog));
+        assert!(sums_of(GameId::S4, "Gfx/2.gfx").is_none());
     }
 
     /// The other games as they are here, whichever edition.

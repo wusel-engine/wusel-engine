@@ -134,7 +134,18 @@ fn move_in(from: &Path, to: &Path) -> Result<()> {
         }
         return std::fs::remove_dir(from);
     }
+    if is_same(from, to) {
+        unlock(from);
+        return std::fs::remove_file(from);
+    }
     crate::rename(from, &numbered(to).find(|n| !n.exists()).ok_or(ErrorKind::AlreadyExists)?)
+}
+
+/// Two files with the same in them.
+fn is_same(a: &Path, b: &Path) -> bool {
+    let file = |p: &Path| std::fs::symlink_metadata(p).ok().filter(|m| m.is_file()).map(|m| m.len());
+    let sum = |p: &Path| sum_of(p, &Watch::default()).ok();
+    file(a).is_some() && file(a) == file(b) && sum(a).is_some() && sum(a) == sum(b)
 }
 
 /// A folder of ours, with everything in it. What a link in it leads to stays.
@@ -265,7 +276,7 @@ pub fn take_over(folder: &Path, files: &[(PathBuf, String)], from: &Path, made: 
         list.note(folder, path, sum.clone());
     }
     list.write(folder)?;
-    crate::replace(&folder.join(NOTE), words(from, list.bytes(), made).as_bytes())?;
+    crate::replace(&folder.join(NOTE), words(from, list.bytes(), made, super::FORM).as_bytes())?;
     list.lock(folder);
     Ok(())
 }
@@ -274,7 +285,7 @@ pub fn take_over(folder: &Path, files: &[(PathBuf, String)], from: &Path, made: 
 /// ([`seal`]).
 pub fn sign(folder: &Path, from: &Path) -> Result<()> {
     let bytes = Plan::new(folder, &["".into()]).bytes();
-    crate::replace(&folder.join(NOTE), words(from, bytes, true).as_bytes())
+    crate::replace(&folder.join(NOTE), words(from, bytes, true, super::FORM).as_bytes())
 }
 
 /// Moves a folder with our note here from somewhere else on the same disk. If that is another one, nothing happens.
@@ -431,6 +442,17 @@ mod tests {
         assert_eq!(p.plan("new").carry(&p.copies(), "IV", &place, &Watch::default()).unwrap_err().kind(), ErrorKind::AlreadyExists);
         p.plan("new").anew(&p.copies(), "IV", &place, &Watch::default()).unwrap();
         is_new(&p, "at once");
+    }
+
+    /// Counted with everything that comes between and behind: the system says no in the middle of it otherwise.
+    #[test]
+    fn how_long_a_path_gets() {
+        let p = Place::new("long");
+        let (copies, plan) = (p.copies(), p.plan("new"));
+        let long = |p: &Path| p.to_string_lossy().encode_utf16().count() + 1;
+        let most = plan.files().map(|f| long(f.1)).max().unwrap();
+        assert_eq!(plan.longest(&copies, "IV", &copies.join("IV")), long(&copies.join("unfinished").join("IV")) + most + ".part".len());
+        assert_eq!(plan.longest(&copies, "IV", &copies.join("x".repeat(300))), long(&copies) + 301 + most + ".part".len());
     }
 
     /// The program ends after each step: the next start goes on, and nothing is lost.

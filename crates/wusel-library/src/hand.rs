@@ -444,9 +444,6 @@ impl Hand<'_> {
 pub(crate) const ARCHIVES: [&str; 2] = ["zip", "7z"];
 /// The folders of the HD graphics that are read: their pictures, films, pointers and settings.
 pub const HD_PARTS: [&str; 5] = ["paks", "paks-lite", "movies", "cursor", "settings"];
-/// Folders of The Settlers II 10th Anniversary that nobody reads: more than half of it. (`scripts` stays: smoke and
-/// dust are described there.)
-const TENTH_REST: [&str; 4] = ["sound", "video", "language", "editor"];
 
 /// Is it a file that a collection of maps needs?
 fn belongs(source: Option<&Known>, path: &str, archives: bool) -> bool {
@@ -490,7 +487,7 @@ fn wanted(seen: &Seen, first: &str, path: &str) -> Option<String> {
                 What::Game(g) => wusel_match::copies::is_needed(g, r),
                 // (the patch has letters and a program for the original, too)
                 What::Graphics(Graphics::Hd) => below(r, &HD_PARTS),
-                What::Graphics(Graphics::Tenth) => !below(r, &TENTH_REST),
+                // (all of the 10th Anniversary, also what nobody reads yet)
                 _ => true,
             };
             Some(rest.to_string()).filter(|r| !r.is_empty() && ours(r))

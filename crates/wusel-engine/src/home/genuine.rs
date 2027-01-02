@@ -11,7 +11,8 @@ use std::sync::mpsc::{Receiver, channel};
 use wusel_match::{GameId, copies};
 use wusel_menu::world::{OddFiles, tag};
 
-/// Whoever wants to may play with changed files as long as this is tried out: in the versions 0.5.
+/// Whoever wants to may play with an installation with changed files as long as this is tried out: in the versions 0.5. With a
+/// copy of ours that is damaged nobody can.
 const GO_ON: &str = "0.5.";
 
 /// What [`remembered`] calls the state of the files that somebody has heard of; for Settlers IV just this.
@@ -96,7 +97,7 @@ impl Home {
 
     fn tell_of(&mut self, game: GameId, folder: PathBuf, odd: genuine::Odd, copy: bool) {
         let changed = odd.changed.iter().map(|c| c.0.clone()).collect();
-        let may_go_on = updater::VERSION.starts_with(GO_ON);
+        let may_go_on = !copy && updater::VERSION.starts_with(GO_ON);
         let edition = super::sources::edition(copies::look(game, folder.clone()).edition);
         let files = OddFiles { tag: tag(game).into(), folder: folder.display().to_string(), changed, missing: odd.missing.clone(), lacks: odd.lacks(game), maps: odd.maps.clone(), may_go_on, copy, hd: copy && folder.ends_with(HD_PLACE.iter().collect::<PathBuf>()), edition };
         if remembered::get(&told(game, &files)) == odd.sum().as_str() {
