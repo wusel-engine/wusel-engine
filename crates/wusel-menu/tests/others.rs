@@ -6,7 +6,7 @@ use crate::desk::Desk;
 use wusel_match::GameId;
 use wusel_menu::{Out, sample, world::*};
 use wusel_ui::{
-    page::{Body, Entry, Value},
+    page::{Body, Cell, Entry, Value},
     screen::Screen,
     ui::What,
 };
@@ -586,6 +586,26 @@ fn rules_that_others_have_too() {
         let all = names(&d);
         assert!(all.contains(&"shared".to_owned()), "{game:?}: {all:?}");
         assert_eq!(all.contains(&"economy".to_owned()), game == GameId::S2, "{game:?}: {all:?}");
+    }
+}
+
+/// Four players can be seen at once where the page has room for them: their list does not move inside of itself.
+#[test]
+fn all_players_of_a_new_match() {
+    let mut w = sample::original(GameId::S4);
+    let map = w.maps.iter().find(|m| m.game == GameId::S4 && m.players == 4 && m.needs.is_none()).cloned().expect("a map for four");
+    w.setup = Some(sample::setup(&map));
+    let mut d = Desk::new("night", "en", Screen::new(1280.0, 800.0), w);
+    d.wait(0.5);
+    d.show("free");
+    d.wait(0.5);
+    let page = d.menu.shown();
+    let Some(Body::People(all)) = page.part("people") else { panic!("no players: {:?}", d.texts()) };
+    let names: Vec<String> = all.rows.iter().filter_map(|r| r.cells.iter().find_map(|c| if let Cell::Press { name, .. } = c { Some(name.to_string()) } else { None })).collect();
+    assert_eq!(names.len(), 4, "{names:?}");
+    for name in &names {
+        let (there, seen) = (names.iter().filter(|n| *n == name).count(), d.texts().iter().filter(|t| *t == name).count());
+        assert!(seen >= there, "{name}: {seen} of {there}, {:?}", d.texts());
     }
 }
 
