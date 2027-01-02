@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The choice of graphics over a match, and that of the size of the interface, in all games. One key opens the one of the
-//! graphics and marks the next ones, a click marks others. Only a button or Enter switches to them, softly
-//! ([`crate::fade`]); Escape, the cross, a press beside it or time leave everything as it was.
+//! The choice of graphics over a match, and that of the size of the interface, in all games. One key opens and closes the
+//! one of the graphics. A click marks others, and below them stand the parts of which they are made: a click on one goes on to the
+//! next it can be, so that they can be mixed. Only a button or Enter switches to all that, softly
+//! ([`crate::fade`]); Escape, the key, the cross, a press beside it or time leave everything as it was.
 //! Another key opens and closes the one of the sizes, and two more go on to the next size and to the one before without
-//! it. On a controller the arrows or the left stick mark another one, one button takes it and another closes: whose
+//! it. On a controller the arrows or the left stick mark another one (up and down go to the parts and back, left and right
+//! change them), one button takes it and another closes: whose
 //! device that is hands it over ([`takes_pads`], [`pad`]). A click takes one of those, and the match goes on below; a cross in the corner closes it. Only what is possible here stands in it
 //! ([`crate::pictures`], [`crate::panel_size`]). It looks like all else over a match ([`crate::flat`]).
 
@@ -12,7 +14,7 @@ use crate::camera::Camera;
 use crate::fade::{Asked, Who};
 use crate::flat::{self, Boxes};
 use crate::gpu::Gpu;
-use crate::pictures::{self, Look};
+use crate::pictures::{self, Look, Part};
 use crate::sprite::{Atlas, Batch, SpritePipeline, SpriteRef};
 use crate::text::TextRenderer;
 use crate::{Running, home, options, panel_size, signals};
@@ -67,6 +69,8 @@ enum Pick {
     Look(Look),
     /// In percent.
     Size(u32),
+    /// One of the parts, to the next it can be.
+    Part(usize),
 }
 
 /// What stands in it.
@@ -79,18 +83,20 @@ pub(crate) struct List {
     alone: Option<String>,
     /// On the button that takes what is marked; `None`: a click on a name takes it at once.
     take: Option<String>,
+    /// What can be mixed.
+    parts: Vec<Part>,
 }
 
 impl List {
     pub fn of_looks(looks: pictures::Looks) -> List {
-        List { title: tr!("look-choice"), all: looks.all.into_iter().map(|(l, name)| (Pick::Look(l), name)).collect(), now: looks.now, alone: looks.alone, take: Some(tr!("look-take")) }
+        List { title: tr!("look-choice"), all: looks.all.into_iter().map(|(l, name)| (Pick::Look(l), name)).collect(), now: looks.now, alone: looks.alone, take: Some(tr!("look-take")), parts: looks.parts }
     }
 
     /// `at`: see [`panel_size::sizes`].
     pub fn of_sizes(at: impl Fn(u32) -> u32) -> List {
         let (all, now) = panel_size::sizes(at);
         let alone = (all.len() < 2).then(|| tr!("size-alone"));
-        List { title: tr!("size-choice"), all: all.into_iter().map(|p| (Pick::Size(p), format!("{p} %"))).collect(), now, alone, take: None }
+        List { title: tr!("size-choice"), all: all.into_iter().map(|p| (Pick::Size(p), format!("{p} %"))).collect(), now, alone, take: None, parts: Vec::new() }
     }
 }
 
@@ -114,6 +120,10 @@ pub(crate) struct Choice {
     list: List,
     /// Which of them is marked: it comes only when that is confirmed.
     marked: usize,
+    /// What each of the parts is to be, by its place. They follow what is marked until one of them is changed.
+    at: Vec<usize>,
+    /// Where somebody with a controller is: 0: at the whole ones, then the parts.
+    row: usize,
     /// How large the window was.
     size: (u32, u32),
     /// The options when that was asked ([`options::version`]).
@@ -141,14 +151,18 @@ struct Laid {
 }
 
 /// Names that are so wide, in as many rows as they need, below a title: in the middle of a window that is so wide, from
-/// `top` on. `take`: how wide the letters on the button below them are; 0: there is none. `k`: how large everything is.
-fn laid(wide: &[f32], title: f32, take: f32, window: f32, top: f32, k: f32) -> Laid {
+/// `top` on. From the one at `parts` on they begin a row of their own, a little below. `take`: how wide the letters on the button below them are; 0: there is none. `k`: how large everything is.
+fn laid(wide: &[f32], parts: usize, title: f32, take: f32, window: f32, top: f32, k: f32) -> Laid {
     let room = (window / k - 2.0 * PAD - 8.0).max(1.0);
     let high = LINE + 2.0 * INNER[1];
     let mut rows: Vec<Vec<f32>> = vec![Vec::new()];
     let width = |row: &[f32]| row.iter().sum::<f32>() + GAP * row.len().saturating_sub(1) as f32;
-    for w in wide.iter().map(|w| (w + 2.0 * INNER[0]).min(room)) {
-        if rows.last().is_some_and(|r| !r.is_empty() && width(r) + GAP + w > room) {
+    let mut whole = usize::MAX;
+    for (n, w) in wide.iter().map(|w| (w + 2.0 * INNER[0]).min(room)).enumerate() {
+        if n == parts && n > 0 {
+            whole = rows.len();
+            rows.push(Vec::new());
+        } else if rows.last().is_some_and(|r| !r.is_empty() && width(r) + GAP + w > room) {
             rows.push(Vec::new());
         }
         rows.last_mut().unwrap().push(w);
@@ -157,14 +171,15 @@ fn laid(wide: &[f32], title: f32, take: f32, window: f32, top: f32, k: f32) -> L
     let headed = title + 2.0 * (CORNER + CROSS + GAP - PAD);
     let button = if take > 0.0 { (take + 4.0 * INNER[0]).min(room) } else { 0.0 };
     let inner = rows.iter().map(|r| width(r)).fold(headed.min(room), f32::max).max(button);
-    let below = PAD + TITLE + rows.len() as f32 * (high + GAP);
+    let down = |n: usize| PAD + TITLE + n as f32 * (high + GAP) + if n >= whole { GAP } else { 0.0 };
+    let below = down(rows.len());
     let high_all = if take > 0.0 { below + high + PAD } else { below - GAP + PAD };
     let all = [((window - (inner + 2.0 * PAD) * k) / 2.0).round(), top, (inner + 2.0 * PAD) * k, high_all * k];
     let mut names = Vec::new();
     for (n, row) in rows.iter().enumerate() {
         let mut x = PAD + (inner - width(row)) / 2.0;
         for w in row {
-            names.push([all[0] + x * k, top + (PAD + TITLE + n as f32 * (high + GAP)) * k, w * k, high * k]);
+            names.push([all[0] + x * k, top + down(n) * k, w * k, high * k]);
             x += w + GAP;
         }
     }
@@ -189,8 +204,38 @@ impl Choice {
     /// What there is to choose among has changed: the same one stays marked.
     fn renew(&mut self, list: List) {
         let marked = self.list.all.get(self.marked).filter(|_| self.marked != self.list.now).map(|l| l.0);
+        let mixed = self.mixes() && list.parts.len() == self.at.len();
         self.marked = marked.and_then(|m| list.all.iter().position(|l| l.0 == m)).unwrap_or(list.now);
         self.list = list;
+        if !mixed {
+            self.follow();
+        }
+        let parts = &self.list.parts;
+        self.at.iter_mut().zip(parts).for_each(|(at, part)| *at = (*at).min(part.values.len().saturating_sub(1)));
+        self.row = self.row.min(parts.len());
+    }
+
+    /// What the parts are in what is marked.
+    fn within(&self) -> Vec<usize> {
+        let Some((Pick::Look(look), _)) = self.list.all.get(self.marked) else { return Vec::new() };
+        self.list.parts.iter().map(|p| p.within(*look)).collect()
+    }
+
+    fn follow(&mut self) {
+        self.at = self.within();
+    }
+
+    /// A part is something else than in what is marked.
+    fn mixes(&self) -> bool {
+        self.at != self.within()
+    }
+
+    /// A part goes on to the next it can be, or to the one before.
+    fn change(&mut self, part: usize, back: bool) {
+        let n = self.list.parts.get(part).map_or(1, |p| p.values.len().max(1));
+        if let Some(at) = self.at.get_mut(part) {
+            *at = (*at + if back { n - 1 } else { 1 }) % n;
+        }
     }
 
     /// One of the names was pressed: it is marked, or taken at once if nobody has to confirm it.
@@ -198,7 +243,13 @@ impl Choice {
         if self.list.take.is_none() {
             return Some(pick);
         }
+        self.row = 0;
+        if let Pick::Part(part) = pick {
+            self.change(part, false);
+            return None;
+        }
         self.marked = self.list.all.iter().position(|l| l.0 == pick).unwrap_or(self.marked);
+        self.follow();
         None
     }
 
@@ -206,6 +257,24 @@ impl Choice {
     fn step(&mut self, back: bool) {
         let n = self.list.all.len().max(1);
         self.marked = (self.marked + if back { n - 1 } else { 1 }) % n;
+        self.follow();
+    }
+
+    /// With a controller: to the one beside it, or what this part can be next.
+    fn aside(&mut self, back: bool) {
+        match self.row {
+            0 => self.step(back),
+            part => self.change(part - 1, back),
+        }
+    }
+
+    /// With a controller: to the parts and back. Without any the whole ones go on.
+    fn along(&mut self, back: bool) {
+        let n = self.list.parts.len() + 1;
+        if n == 1 {
+            return self.step(back);
+        }
+        self.row = (self.row + if back { n - 1 } else { 1 }) % n;
     }
 
     /// What somebody does with a controller: what is to be taken then, if anything.
@@ -215,8 +284,10 @@ impl Choice {
         }
         self.stay();
         match act.action {
-            Action::Left | Action::Up => self.step(true),
-            Action::Right | Action::Down => self.step(false),
+            Action::Left => self.aside(true),
+            Action::Right => self.aside(false),
+            Action::Up => self.along(true),
+            Action::Down => self.along(false),
             // (that of the sizes stays open, as after a click)
             Action::Confirm if self.list.take.is_none() => return self.list.all.get(self.marked).map(|l| l.0),
             Action::Confirm => return self.confirm(),
@@ -228,7 +299,10 @@ impl Choice {
 
     /// The marked one is taken, and the choice closes. `None`: it is what there is already.
     fn confirm(&mut self) -> Option<Pick> {
-        let pick = self.list.all.get(self.marked).filter(|_| self.marked != self.list.now).map(|l| l.0);
+        let pick = match self.mixes() {
+            true => Some(Pick::Look(pictures::mix(&self.list.parts, &self.at))),
+            false => self.list.all.get(self.marked).filter(|_| self.marked != self.list.now).map(|l| l.0),
+        };
         self.close();
         pick
     }
@@ -250,7 +324,8 @@ impl Choice {
             return None;
         }
         let n = self.laid.names.iter().position(|r| on(*r, at));
-        Some(n.and_then(|n| self.list.all.get(n)).map(|l| l.0))
+        let whole = self.list.all.len();
+        Some(n.and_then(|n| if n < whole { self.list.all.get(n).map(|l| l.0) } else { Some(Pick::Part(n - whole)) }))
     }
 
     /// Whether a press there is for the cross: the whole corner counts, for fingers.
@@ -260,20 +335,7 @@ impl Choice {
     }
 }
 
-/// The key for the graphics: the choice opens and marks the next ones, and the key again those after them. Nothing changes
-/// before that is confirmed. Where there is only one thing that is said instead.
-pub(crate) fn next(r: &mut Running, who: Who) {
-    if r.choice.open.is_none_or(|o| o.1 != Kind::Looks) {
-        turn(r, who, Kind::Looks);
-    }
-    if r.choice.is_open() {
-        r.choice.until = Some(Instant::now() + STAYS);
-        let next = pictures::of(r, who).and_then(|l| l.after(r.choice.marked));
-        r.choice.marked = next.unwrap_or(r.choice.marked);
-    }
-}
-
-/// The key for the sizes: the choice opens, or closes again. The key of the other choice changes over to that one. Where
+/// The key for the graphics or for the sizes: the choice opens, or closes again, and nothing has changed. The key of the other choice changes over to that one. Where
 /// there is only one thing that is said instead.
 pub(crate) fn turn(r: &mut Running, who: Who, kind: Kind) {
     if r.choice.open.is_some_and(|o| o.1 == kind) {
@@ -284,7 +346,9 @@ pub(crate) fn turn(r: &mut Running, who: Who, kind: Kind) {
         Some(why) if list.all.len() < 2 => crate::fade::say(r, who, &why.clone()),
         _ => {
             r.choice.close();
-            (r.choice.marked, r.choice.list) = (list.now, list);
+            (r.choice.marked, r.choice.list, r.choice.row) = (list.now, list, 0);
+            r.choice.follow();
+            r.choice.until = (kind == Kind::Looks).then(|| Instant::now() + STAYS);
             (r.choice.open, r.choice.of) = (Some((who, kind)), options::version());
             r.choice.size = (r.config.width, r.config.height);
         }
@@ -430,6 +494,8 @@ fn take(r: &mut Running, who: Who, pick: Pick) {
         Pick::Size(percent) => panel_size::choose(percent),
         Pick::Look(Look::Solid) if !home::into_3d::is_ready(&home::into_3d::games(r)) => home::into_3d::ask(r),
         Pick::Look(look) => r.fade.ask(Asked { who, look }),
+        // (they are only marked)
+        Pick::Part(_) => {}
     }
 }
 
@@ -457,6 +523,7 @@ pub(crate) fn draw(r: &mut Running, view: &wgpu::TextureView, top: f32) {
 /// For a picture without a window.
 pub(crate) fn picture(gpu: &Gpu, format: wgpu::TextureFormat, view: &wgpu::TextureView, size: (u32, u32), list: List) {
     let mut c = Choice { open: Some((Who::Scene, Kind::Looks)), marked: list.now, list, ..Choice::default() };
+    c.follow();
     paint(&mut c, gpu, format, view, size, (0.0, TOP));
 }
 
@@ -470,17 +537,43 @@ fn paint(c: &mut Choice, gpu: &Gpu, format: wgpu::TextureFormat, view: &wgpu::Te
             }
         }
     }
-    let share = c.share(Instant::now());
+    let (share, usual) = (c.share(Instant::now()), c.within());
     let Some(pane) = &mut c.pane else { return };
     let k = signals::scale(size.1 as f32).max(1.0);
     let title = pane.text.wide(&c.list.title, (HEAD * k).round(), true) / k;
-    let wide: Vec<f32> = c.list.all.iter().map(|l| pane.text.wide(&l.1, (LETTERS * k).round(), true) / k).collect();
+    let mut wide: Vec<f32> = c.list.all.iter().map(|l| pane.text.wide(&l.1, (LETTERS * k).round(), true) / k).collect();
+    let whole = wide.len();
+    // (as wide as the widest it can be: nothing moves while somebody goes through them)
+    wide.extend(c.list.parts.iter().map(|p| (0..p.values.len()).map(|at| pane.text.wide(&called(p, at), (LETTERS * k).round(), true) / k).fold(0.0, f32::max)));
     let drawn = c.signs.map(|s| [s.take, s.back].map(|chord| chord.map(|chord| pane.button(gpu, chord, s.kind, (SIGN * k).round() as u32))));
     let [sign, back] = drawn.unwrap_or_default();
     let take = c.list.take.as_ref().map_or(0.0, |words| pane.text.wide(words, (LETTERS * k).round(), true) / k);
     let take = take + sign.filter(|_| take > 0.0).map_or(0.0, |s| s.size[0] / k + INNER[1]);
-    c.laid = laid(&wide, title, take, size.0 as f32, top.max(least * k), k);
-    pane.draw(gpu, view, size, k, &c.laid, (&c.list, c.marked), c.pointer, [sign, back], share);
+    c.laid = laid(&wide, whole, title, take, size.0 as f32, top.max(least * k), k);
+    // (whoever mixes has none of the whole ones)
+    let marked = if c.at == usual { c.marked } else { usize::MAX };
+    let mut names: Vec<Name> = c.list.all.iter().enumerate().map(|(n, l)| Name { words: l.1.clone(), marked: n == marked, now: n == c.list.now, on: false }).collect();
+    names.extend(c.list.parts.iter().enumerate().map(|(n, p)| {
+        let at = c.at.get(n).copied().unwrap_or(0);
+        Name { words: called(p, at), marked: usual.get(n) != Some(&at), now: false, on: c.signs.is_some() && c.row == n + 1 }
+    }));
+    pane.draw(gpu, view, size, k, &c.laid, (&c.list, &names), c.pointer, [sign, back], share);
+}
+
+/// A part and what it is.
+fn called(part: &Part, at: usize) -> String {
+    tr!("look-part", part = part.title.as_str(), what = part.values.get(at).map_or("", |v| v.1.as_str()))
+}
+
+/// What stands on one of the places.
+struct Name {
+    words: String,
+    /// It is to be like this.
+    marked: bool,
+    /// The match is shown with this.
+    now: bool,
+    /// Somebody with a controller is there.
+    on: bool,
 }
 
 /// What it is drawn with.
@@ -511,7 +604,7 @@ impl Pane {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, (w, h): (u32, u32), k: f32, laid: &Laid, (list, marked): (&List, usize), pointer: (f32, f32), [sign, back]: [Option<SpriteRef>; 2], share: f32) {
+    fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, (w, h): (u32, u32), k: f32, laid: &Laid, (list, names): (&List, &[Name]), pointer: (f32, f32), [sign, back]: [Option<SpriteRef>; 2], share: f32) {
         let (dev, q) = (&gpu.device, &gpu.queue);
         let [x, y, wide, _] = laid.all;
         self.batch.clear();
@@ -523,16 +616,18 @@ impl Pane {
             self.text.write(dev, q, atlas, batch, words, px, true, colour, at);
         };
         say(&list.title, HEAD, flat::INK, [x, y + PAD * 0.75 * k, wide, LINE * k], &mut self.batch, &mut self.atlas);
-        for (n, (r, (_, name))) in laid.names.iter().zip(&list.all).enumerate() {
+        for (r, name) in laid.names.iter().zip(names) {
+            let over = name.on || on(*r, pointer);
             let (look, ink) = match () {
-                _ if n == marked => (flat::CHOSEN, flat::NAME),
+                _ if name.marked && name.on => (flat::CHOSEN, flat::INK),
+                _ if name.marked => (flat::CHOSEN, flat::NAME),
                 // (what the match is shown with now keeps the colour of its name)
-                _ if n == list.now => (if on(*r, pointer) { flat::OVER } else { flat::BUTTON }, flat::NAME),
-                _ if on(*r, pointer) => (flat::OVER, flat::INK),
+                _ if name.now => (if over { flat::OVER } else { flat::BUTTON }, flat::NAME),
+                _ if over => (flat::OVER, flat::INK),
                 _ => (flat::BUTTON, flat::INK),
             };
             self.boxes.draw((dev, q), &mut self.atlas, &mut self.batch, flat::larger(look, k), r.map(f32::round), flat::ALL);
-            say(name, LETTERS, ink, *r, &mut self.batch, &mut self.atlas);
+            say(&name.words, LETTERS, ink, *r, &mut self.batch, &mut self.atlas);
         }
         if let Some(words) = &list.take {
             let look = if on(laid.take, pointer) { flat::OVER } else { flat::BUTTON };
@@ -589,7 +684,8 @@ mod tests {
     #[test]
     fn it_fits_into_every_window() {
         for (window, k) in [(1920.0, 1.35), (1280.0, 1.0), (360.0, 1.0), (800.0, 3.0), (3840.0, 2.7)] {
-            let l = laid(&[70.0, 20.0, 74.0, 76.0], 60.0, 90.0, window, 40.0, k);
+            let l = laid(&[70.0, 20.0, 74.0, 76.0], 2, 60.0, 90.0, window, 40.0, k);
+            assert!(l.names[2][1] > l.names[1][1] + l.names[1][3], "the parts stand below: {window} {k}: {l:?}");
             assert!(inside(l.take, l.all) && l.names.iter().all(|r| r[1] + r[3] <= l.take[1]), "{window} {k}: {l:?}");
             assert_eq!(l.names.len(), 4);
             assert!(l.all[0] >= 0.0 && l.all[0] + l.all[2] <= window, "{window} {k}: {l:?}");
@@ -602,7 +698,7 @@ mod tests {
             }
         }
         // in one row where there is room, and in several on a phone held upright
-        let rows = |window: f32| laid(&[70.0, 20.0, 74.0, 76.0], 60.0, 0.0, window, 40.0, 1.0).names.iter().map(|r| r[1] as i32).collect::<std::collections::BTreeSet<_>>().len();
+        let rows = |window: f32| laid(&[70.0, 20.0, 74.0, 76.0], 4, 60.0, 0.0, window, 40.0, 1.0).names.iter().map(|r| r[1] as i32).collect::<std::collections::BTreeSet<_>>().len();
         assert_eq!((rows(1280.0), rows(300.0)), (1, 2));
     }
 
@@ -656,6 +752,7 @@ mod tests {
         let open = |kind, take| Choice { open: Some((Who::Table, kind)), list: list(take), ..Choice::default() };
         let act = |action, phase| Act { context: Context::Menu, action, phase, amount: 1.0 };
         let mut c = open(Kind::Looks, Some("Switch"));
+        // (there is nothing to mix: up and down go through them, too)
         let mut marked = |action, phase| (c.steer(&act(action, phase)), c.marked);
         assert_eq!(marked(Action::Right, Phase::Down), (None, 1));
         assert_eq!(marked(Action::Right, Phase::Up), (None, 1));
@@ -672,11 +769,45 @@ mod tests {
         assert_eq!((c.steer(&act(Action::Confirm, Phase::Down)), c.is_open()), (Some(looks[1]), true));
     }
 
+    /// Parts change one by one, and come only when that is confirmed; a whole game takes them along again.
+    #[test]
+    fn graphics_can_be_mixed() {
+        let part = |key| Part::sample(key, &[0, 2, 1]);
+        let all = [Look::Land(Shown::Originals), Look::Solid, Look::Land(Shown::Game(1))].map(|l| (Pick::Look(l), String::new()));
+        let list = List { all: all.into(), take: Some("Switch".into()), parts: vec![part("look_goods"), part("look_ground")], ..List::default() };
+        let open = || {
+            let mut c = Choice { open: Some((Who::Table, Kind::Looks)), list: list.clone(), ..Choice::default() };
+            c.follow();
+            c
+        };
+        let mixed = |goods, ground| Some(Pick::Look(Look::Mixed([("look_goods", goods), ("look_ground", ground), ("", 0), ("", 0), ("", 0)])));
+        let mut c = open();
+        assert_eq!((c.chosen(Pick::Part(1)), c.at.clone(), c.mixes()), (None, vec![0, 1], true));
+        assert_eq!((c.confirm(), c.is_open()), (mixed(0, 2), false));
+        // from another game's on
+        let mut c = open();
+        c.chosen(Pick::Look(Look::Land(Shown::Game(1))));
+        assert_eq!((c.at.clone(), c.mixes()), (vec![2, 2], false));
+        c.chosen(Pick::Part(0));
+        assert_eq!(c.confirm(), mixed(0, 1));
+        // once round it is what it was
+        let mut c = open();
+        (0..3).for_each(|_| assert_eq!(c.chosen(Pick::Part(0)), None));
+        assert_eq!((c.mixes(), c.confirm()), (false, None));
+        // a controller goes down to them, and up again
+        let act = |action| Act { context: Context::Menu, action, phase: Phase::Down, amount: 1.0 };
+        let mut c = open();
+        [Action::Down, Action::Down, Action::Left, Action::Up, Action::Up, Action::Right].map(|a| c.steer(&act(a)));
+        assert_eq!((c.row, c.marked, c.at.clone()), (0, 1, vec![0, 0]), "a whole one takes its parts along");
+        [Action::Down, Action::Right].map(|a| c.steer(&act(a)));
+        assert_eq!(c.steer(&act(Action::Confirm)), mixed(2, 0));
+    }
+
     #[test]
     fn a_click_takes_what_is_there() {
         let own = Pick::Look(Look::Land(Shown::Originals));
         let all = vec![(own, "II".to_string()), (Pick::Size(75), "75 %".into())];
-        let mut c = Choice { list: List { all, ..List::default() }, laid: laid(&[70.0, 20.0], 60.0, 0.0, 1280.0, 40.0, 1.0), ..Choice::default() };
+        let mut c = Choice { list: List { all, ..List::default() }, laid: laid(&[70.0, 20.0], 2, 60.0, 0.0, 1280.0, 40.0, 1.0), ..Choice::default() };
         let middle = |r: Rect| (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
         let names = c.laid.names.clone();
         assert_eq!(c.press(middle(names[0])), Some(Some(own)));

@@ -640,7 +640,7 @@ fn is_land(key: &str) -> bool {
 }
 
 /// Those of one game.
-fn lands(game: Game) -> [&'static str; 5] {
+pub fn lands(game: Game) -> [&'static str; 5] {
     LANDS.map(|name| of_game(name, game))
 }
 
@@ -688,6 +688,16 @@ impl Pictures {
     fn values(self, preset: &Preset) -> impl Iterator<Item = i32> {
         self.keys().filter_map(find).map(|o| preset.value(o))
     }
+}
+
+/// What the player has chosen for one of these; if there are only originals in it, what shows none of them (the lands
+/// stay the originals then).
+pub fn others(kind: Pictures, key: &str) -> i32 {
+    with_active(|a| match find(key) {
+        Some(o) if kind == Pictures::Lands || kind.values(&a.look).any(|v| v != 0) => a.look.value(o),
+        Some(_) => kind.all(key),
+        None => 0,
+    })
 }
 
 /// Pictures that are shown for now, whatever the preset says.
@@ -843,13 +853,17 @@ pub fn best(key: &str) -> i32 {
 /// Change options with a button in the match. Pictures that a key shows for
 /// now give way to the choice.
 pub fn choose<const N: usize>(values: [(&str, i32); N]) {
+    choose_all(&values);
+}
+
+pub fn choose_all(values: &[(&str, i32)]) {
     if let Some(a) = ACTIVE.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
         for kind in PICTURES.into_iter().filter(|kind| kind.keys().any(|key| values.iter().any(|(k, _)| *k == key))) {
             a.shown[kind as usize] = None;
         }
     }
     changed();
-    for (key, v) in values {
+    for &(key, v) in values {
         if let Err(e) = set(key, v) {
             log::warn!("option {key} not kept: {e}");
         }

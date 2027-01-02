@@ -3031,7 +3031,7 @@ fn table_wish(r: &mut Running, wish: table::Out) {
             return;
         }
         table::Out::Saves { load } => return home::saving::open(r, load),
-        table::Out::SwitchLook => return look_choice::next(r, fade::Who::Table),
+        table::Out::SwitchLook => return look_choice::turn(r, fade::Who::Table, look_choice::Kind::Looks),
         table::Out::Display(action) => return look_choice::act(r, fade::Who::Table, action),
         table::Out::Choose(act) => return look_choice::pad(r, &act),
         table::Out::RelationColours => match table::turn_colors() {
@@ -3127,7 +3127,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
             return;
         }
         table::Out::Saves { load } => return home::saving::open(r, load),
-        table::Out::SwitchLook => return look_choice::next(r, fade::Who::Beside),
+        table::Out::SwitchLook => return look_choice::turn(r, fade::Who::Beside, look_choice::Kind::Looks),
         table::Out::Display(action) => return look_choice::act(r, fade::Who::Beside, action),
         table::Out::Choose(act) => return look_choice::pad(r, &act),
         table::Out::RelationColours => match table::turn_colors() {
@@ -4419,7 +4419,7 @@ fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
                 sc.find_settlers(t, m);
             }
         }
-        ui::UiEvent::SwitchLook => look_choice::next(r, fade::Who::Scene),
+        ui::UiEvent::SwitchLook => look_choice::turn(r, fade::Who::Scene, look_choice::Kind::Looks),
         ui::UiEvent::Display(action) => look_choice::act(r, fade::Who::Scene, action),
         ui::UiEvent::GiveUp => {
             let player = r.scene.as_ref().map_or(0, |sc| sc.player);
