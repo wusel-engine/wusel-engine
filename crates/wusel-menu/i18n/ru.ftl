@@ -2141,6 +2141,12 @@ page-leave-match = Выйти
 page-save-and-leave = Сохранить и выйти
 page-play-on = Играть дальше
 page-to-campaign = К кампании
+page-after-player = Игрок
+page-after-team = Команда
+page-after-watch = Смотреть повтор
+page-after-watch-help = Посмотреть всю партию ещё раз.
+page-after-all = Все числа и графики
+page-after-all-help = Всё, что подсчитано за партию, и как оно менялось.
 
 # Thanks
 

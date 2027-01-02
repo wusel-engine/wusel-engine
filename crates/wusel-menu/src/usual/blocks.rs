@@ -30,7 +30,7 @@ enum Shape {
 
 fn shape(page: &Page) -> Option<Shape> {
     Some(match &*page.kind {
-        "maps" | "editor" => Shape::List,
+        "maps" | "editor" | super::AFTER | super::AFTER_IT => Shape::List,
         "generator" | "map-key" | "new-map" => Shape::Fields,
         "extras" => Shape::Tiles,
         "free" => Shape::Match,
@@ -259,13 +259,9 @@ impl<'a> Blocks<'a> {
                 Node { holds: true, ..row(kids) }
             }
             // (it is turned off beside it: each of the two is gone to by itself)
-            Value::Slider { v, from, .. } if e.mute.is_some() => {
+            Value::Slider { .. } if e.mute.is_some() => {
                 let high = Len::Units(self.high.min(56.0).max(self.room.finger));
-                let says = if v <= from { Sign::Mute } else { Sign::Loud };
-                let off = e.mute.as_ref().map(|(id, help)| {
-                    let inside = row(vec![sign(says, 26.0)]).align(Align::Center, Align::Center);
-                    press(*id, inside).plate(Plate::Quiet).width(Len::Units(52.0)).height(high).help(help)
-                });
+                let off = skin::mute_of(e).map(|n| n.height(high));
                 let all = off.into_iter().chain([skin::control_of(e).height(high).wide()]).collect();
                 kids.push(row(all).gap(8.0).width(set));
                 row(kids)
@@ -455,7 +451,7 @@ impl<'a> Blocks<'a> {
         };
         // (of these nothing has a picture, or not everything)
         let shown = |p: &&Part| matches!(&p.body, Body::Story { pic: Some(_), .. });
-        let pictured = list.is_some() && !["ranked", "minds", "my-reports"].contains(&&*self.page.kind) && (&*self.page.kind != "map-sources" || self.page.parts.iter().any(|p| shown(&p)));
+        let pictured = list.is_some() && !["ranked", "minds", "my-reports"].contains(&&*self.page.kind) && (!["map-sources", super::AFTER, super::AFTER_IT].contains(&&*self.page.kind) || self.page.parts.iter().any(|p| shown(&p)));
         let right = self.beside(parts, pictured, false, self.below(&out));
         let rest = self.rest(parts);
         out.push(self.two(column([left].into_iter().chain(rest).collect()).gap(12.0), right));

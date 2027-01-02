@@ -372,6 +372,8 @@ impl Home {
                 }
             }
             Out::Next => self.next_mission(),
+            // (over the match it has to be left first)
+            Out::Again if self.menu.world.ended.is_some() => self.acts.push(Act::Again),
             Out::Again => self.again(),
             Out::GiveUp(player) => self.acts.push(Act::GiveUp(player)),
             Out::Ended { leave } => self.acts.push(Act::Ended { leave }),
@@ -633,7 +635,7 @@ impl Home {
     }
 
     /// The same match once more.
-    fn again(&mut self) {
+    pub(super) fn again(&mut self) {
         if let Some(m) = self.mission.clone() {
             return self.mission(m, true);
         }

@@ -134,6 +134,8 @@ pub enum Act {
     Intro(GameId),
     /// This player has had enough of the match below.
     GiveUp(u8),
+    /// The match below has ended, and they play it once more.
+    Again,
     /// The match below has ended: away from it, or stay.
     Ended { leave: bool },
     /// The window with the statistics is small from now on (`world::Window::small`), or has to open at once.
@@ -460,6 +462,18 @@ const MENU: &str = "menu";
 fn last_setup() -> &'static Mutex<Option<Setup>> {
     static LAST: OnceLock<Mutex<Option<Setup>>> = OnceLock::new();
     LAST.get_or_init(Default::default)
+}
+
+/// Something else is played now that did not begin on the pages (a savegame, a replay, a map to try): "once more" would
+/// begin the match before it.
+pub(crate) fn forget_last() {
+    *last_setup().lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// The map of that match, if there is one.
+fn last_ground() -> Option<PathBuf> {
+    let known = last_setup().lock().unwrap_or_else(|e| e.into_inner()).is_some();
+    settings::get().last_map.filter(|_| known)
 }
 
 /// What the pages show, read from the disk, and the pictures of the skin: what takes
@@ -1825,16 +1839,14 @@ impl Home {
         let seats = people.map(|p| table::Seat { player: p.place, name: p.name.clone(), device: device(p.local) }).collect();
         let mission = self.mission.take();
         (self.choosing, self.preparing) = (None, None);
-        if machine == 0 {
-            // (next time everybody chooses anew)
-            let kept = setup.filter(|s| !s.campaign && !testing).map(|mut s| {
-                if s.starts.choose {
-                    s.places.iter_mut().for_each(|p| p.at = None);
-                }
-                s
-            });
-            *last_setup().lock().unwrap_or_else(|e| e.into_inner()) = kept;
-        }
+        // (next time everybody chooses anew; the match of somebody else is theirs to begin again)
+        let kept = setup.filter(|s| machine == 0 && !s.campaign && !testing).map(|mut s| {
+            if s.starts.choose {
+                s.places.iter_mut().for_each(|p| p.at = None);
+            }
+            s
+        });
+        *last_setup().lock().unwrap_or_else(|e| e.into_inner()) = kept;
         self.acts.push(Act::Begin(Box::new(Begin { session, texture_set, title, map, seats, mission, trial: false })));
     }
 

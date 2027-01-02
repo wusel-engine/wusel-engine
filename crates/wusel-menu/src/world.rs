@@ -1863,6 +1863,8 @@ pub struct Outcome {
     pub again: bool,
     /// Id of its replay.
     pub replay: Option<String>,
+    /// Its map, where anybody knows it.
+    pub picture: Option<Picture>,
     /// Somebody cheated: it counts for nothing.
     pub cheated: bool,
 }

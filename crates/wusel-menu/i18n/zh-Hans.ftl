@@ -2113,6 +2113,12 @@ page-leave-match = 离开
 page-save-and-leave = 保存并离开
 page-play-on = 继续玩
 page-to-campaign = 回到战役
+page-after-player = 玩家
+page-after-team = 队伍
+page-after-watch = 观看录像
+page-after-watch-help = 再看一遍整场对局。
+page-after-all = 所有数值和曲线
+page-after-all-help = 对局中统计的一切，以及变化过程。
 
 # Thanks
 

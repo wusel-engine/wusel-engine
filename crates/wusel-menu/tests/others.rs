@@ -505,3 +505,88 @@ fn rules_that_others_have_too() {
         assert_eq!(all.contains(&"economy".to_owned()), game == GameId::S2, "{game:?}: {all:?}");
     }
 }
+
+/// Where a screen is held upright or small, the button that turns a sound off stands beside its control, too.
+#[test]
+fn a_sound_is_turned_off_on_a_phone() {
+    for screen in [Screen::new(1024.0, 768.0), Screen::new(1080.0, 2400.0).touched(15.7)] {
+        let mut d = Desk::new("paper", "en", screen, settings());
+        d.wait(0.5);
+        d.show("options");
+        d.say("category", What::Choose(1));
+        d.wait(0.5);
+        let now = |d: &Desk| d.menu.world.options.iter().find(|o| o.key == "fx_volume").unwrap().value;
+        let (off, set) = (d.ui.rect("mute:fx_volume".into()).expect("the button"), d.ui.rect("opt:fx_volume".into()).expect("its control"));
+        assert!(off.x + off.w <= set.x + 1.0 && set.w > off.w, "{off:?} {set:?}");
+        d.click("mute:fx_volume");
+        assert_eq!(now(&d), 0, "{screen:?}");
+        d.click("mute:fx_volume");
+        assert_eq!(now(&d), 65, "{screen:?}");
+    }
+}
+
+/// After a match our menus tell on one short page how everybody did and what comes next; all numbers are behind "More …", and the
+/// way back from them leads to that page.
+#[test]
+fn after_a_match_in_our_menus() {
+    for game in [GameId::S1, GameId::S2, GameId::S3, GameId::S4] {
+        let mut d = ours(game);
+        d.show("result");
+        d.wait(0.5);
+        let r = d.menu.world.result.clone().unwrap();
+        let groups: Vec<String> = r.groups.iter().map(|g| g.name.clone()).collect();
+        assert_eq!((tabs(&d), buttons(&d)), (groups.clone(), ["next", "watch", "behind:after-rest"].map(String::from).to_vec()), "{game:?}");
+        assert!(r.players.iter().all(|p| d.reads(&p.name)) && d.reads("Victory"), "{game:?}: {:?}", d.texts());
+        // another tab has other numbers
+        let of = |g: usize| r.groups[g].all.iter().find(|f| !f.part).unwrap().name.clone();
+        assert!(d.reads(&of(0)) && groups.len() > 1, "{game:?}");
+        d.say("group", What::Choose(1));
+        assert!(d.reads(&of(1)), "{game:?}: {:?}", d.texts());
+        // all numbers, and back
+        d.say("behind:after-rest", What::Press);
+        d.wait(0.3);
+        assert!(d.ui.is_open("behind") && d.at("again").is_some() && d.at("start").is_some());
+        d.click("after-all");
+        d.wait(0.5);
+        assert!(!d.ui.is_open("behind") && tabs(&d) != groups, "{game:?}");
+        assert!(!buttons(&d).contains(&"behind:after-rest".to_string()), "{game:?}: {:?}", buttons(&d));
+        d.say("", What::Back);
+        assert_eq!((d.menu.page(), tabs(&d)), ("result", groups), "{game:?}");
+        d.click("next");
+        assert_eq!(d.asked(|o| matches!(o, Out::Next)), 1, "{game:?}");
+    }
+    // in the menu for all games it is as it was
+    let mut d = desk(sample::full());
+    d.show("result");
+    assert!(!buttons(&d).contains(&"behind:after-rest".to_string()));
+}
+
+/// The same lies over the match as a window: play once more, look at it again, leave. To close it is to stay.
+#[test]
+fn after_a_match_over_the_land() {
+    let after = |mission: bool, won: bool, again: bool| {
+        let mut d = ours(GameId::S4);
+        d.menu.world.over = Some(GameId::S4);
+        d.menu.world.ended = Some(Ended { mission });
+        if let Some(r) = &mut d.menu.world.result {
+            (r.won, r.again, r.rewatch) = (Some(won), again, true);
+        }
+        d.show("result");
+        d.wait(0.5);
+        d
+    };
+    let mut d = after(false, false, true);
+    assert_eq!(buttons(&d), ["again", "watch", "away", "behind:after-rest"]);
+    assert!(d.menu.statistics_window(&d.ui).is_some(), "it can be moved");
+    d.click("watch");
+    assert_eq!(d.asked(|o| matches!(o, Out::Rewatch(0))), 1);
+    d.click("again");
+    assert_eq!(d.asked(|o| matches!(o, Out::Again)), 1);
+    d.click("back");
+    d.click("away");
+    assert_eq!([false, true].map(|leave| d.asked(|o| *o == Out::Ended { leave })), [1, 1]);
+    // nobody offers what cannot be: then the first is to stay
+    assert_eq!(buttons(&after(false, true, false)), ["stay", "watch", "away", "behind:after-rest"]);
+    // a mission that is won: on to the next one
+    assert_eq!(buttons(&after(true, true, true)), ["away", "watch", "behind:after-rest"]);
+}

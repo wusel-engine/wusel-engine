@@ -2129,6 +2129,12 @@ page-leave-match = Leave
 page-save-and-leave = Save and leave
 page-play-on = Play on
 page-to-campaign = To the campaign
+page-after-player = Player
+page-after-team = Team
+page-after-watch = Watch the replay
+page-after-watch-help = See the whole match once more.
+page-after-all = All numbers and curves
+page-after-all-help = Everything that was counted in the match, and how it went.
 
 # Thanks
 
