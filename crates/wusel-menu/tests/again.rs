@@ -254,11 +254,12 @@ fn a_start_of_their_own() {
         let e = all.iter().find(|e| e.id == name.into()).unwrap_or_else(|| panic!("no {name}"));
         if let Value::Switch(on) = e.value { on } else { panic!("{name} is no switch") }
     };
+    let there = |d: &Desk| matches!(d.menu.shown().part("main"), Some(Body::Options(all)) if all.iter().any(|e| e.id == "my-starts".into()));
     // over the match it is among the first things
     d.show("options");
-    assert!(d.reads("My start"), "{:?}", d.texts());
+    assert!(there(&d), "{:?}", d.texts());
     d.say("my-starts", What::Press);
-    assert!(d.menu.page() == "my-starts" && d.reads("No start of your own yet"), "{:?}", d.texts());
+    assert!(d.menu.page() == "my-starts" && d.reads("No presets yet"), "{:?}", d.texts());
     d.say("keep", What::Press);
     answer(&mut d, None);
     assert_eq!(d.menu.world.starts.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Vikings"]);
@@ -305,8 +306,8 @@ fn a_start_of_their_own() {
     // without the game it is nowhere
     let mut d = desk(World { games: Vec::new(), over: None, ..sample::full() });
     d.show("options");
-    d.say("search", What::Text("my start".into()));
-    assert!(!d.reads("My start"), "{:?}", d.texts());
+    d.say("search", What::Text("you always set for the economy".into()));
+    assert!(!there(&d), "{:?}", d.texts());
 }
 
 #[test]

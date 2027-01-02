@@ -136,7 +136,12 @@ fn worn(game: GameId, folder: &Path, language: &str) -> (Rc<dyn Skin>, Rc<dyn Sk
 
 /// Something for every size, on a few threads: each window needs memory.
 pub fn every_size(check: impl Fn(&'static str, Screen) -> Vec<String> + Sync) -> Vec<String> {
-    let (all, next, out) = (screens(), std::sync::atomic::AtomicUsize::new(0), Mutex::new(Vec::new()));
+    every_one(screens(), check)
+}
+
+/// The same for these sizes.
+pub fn every_one(all: Vec<(&'static str, Screen)>, check: impl Fn(&'static str, Screen) -> Vec<String> + Sync) -> Vec<String> {
+    let (next, out) = (std::sync::atomic::AtomicUsize::new(0), Mutex::new(Vec::new()));
     std::thread::scope(|s| {
         let work = || {
             while let Some((name, screen)) = all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {

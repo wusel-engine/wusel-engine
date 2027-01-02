@@ -55,6 +55,11 @@ pub fn arrows(it: &Item, m: &Measures) -> (Rect, Rect) {
     (Rect { w, ..b }, Rect::new(b.right() - w, b.y, w, b.h))
 }
 
+/// It is a field that opens its list, without arrows ([`Theme::drops`]).
+pub fn drops(it: &Item, th: &Theme) -> bool {
+    th.drops && it.node.opens && matches!(it.node.kind, Kind::Choice { tabs: false, .. })
+}
+
 /// The options side by side, if they are.
 pub fn option(it: &Item, th: &Theme, m: &Measures, n: usize) -> Rect {
     let b = choice_box(it, m);
@@ -289,6 +294,7 @@ pub fn under(it: &Item, th: &Theme, m: &Measures, x: f32, y: f32) -> Part {
             };
             (0..it.parts.len() - 1).find(at).map_or(Part::Whole, Part::Option)
         }
+        Kind::Choice { .. } if drops(it, th) => Part::Whole,
         Kind::Choice { .. } | Kind::Carousel { .. } => {
             let (l, r) = arrows(it, m);
             if x < l.right() && x >= l.x {

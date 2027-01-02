@@ -215,6 +215,17 @@ fn new_doc(game: Game, (width, height): (u16, u16), players: u8, ground: &str) -
     let mut e = Editor::new(Document::new(game, landscape, width, height)?);
     e.edit_info("players", |i| i.players = vec![Player::default(); players.max(1).into()]);
     let grid = *e.grid();
+    if ground == "water" {
+        // (III and IV begin as open sea)
+        if !game.has_rings() {
+            let sea = wusel_map_ui::look::grounds(e.doc()).into_iter().find(|t| t.name.to_lowercase().starts_with("water") || t.name.to_lowercase().ends_with("water"));
+            let all: Vec<usize> = (0..grid.len()).collect();
+            if let Some(t) = sea {
+                e.fill(&Tool::Ground { mix: vec![(t.id, 1)], grow: Grow::Auto }, &all, 100, 1)?;
+            }
+        }
+        return Ok(e.into_doc());
+    }
     if game.has_rings() {
         let key = match ground {
             "desert" => "desert",
@@ -609,7 +620,7 @@ mod tests {
     #[test]
     fn new_maps_of_all_kinds() {
         for (_, game) in GAMES {
-            for ground in ["green", "desert", "winter", "swamp", "wasteland", "dark"] {
+            for ground in ["green", "desert", "winter", "swamp", "wasteland", "dark", "water"] {
                 let doc = new_doc(game, (128, 192), 3, ground).unwrap();
                 assert_eq!((doc.size(), doc.info().players.len()), ((128, 192), 3), "{game:?} {ground}");
                 // (nobody has a start yet)

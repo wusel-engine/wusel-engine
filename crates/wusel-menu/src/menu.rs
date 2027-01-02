@@ -330,6 +330,35 @@ impl Menu {
         self.pictures.borrow().get(&pic).cloned()
     }
 
+    /// The pictures of the pages that one comes to from this one, as far as they are seen without moving a list: no frame
+    /// is empty when such a page opens. The most urgent one is the last. For [`Ui::ahead`].
+    pub fn pictures_ahead(&self) -> Vec<Pic> {
+        /// Lines of a list that are seen at once.
+        const SEEN: usize = 12;
+        let next: &[&str] = match self.page() {
+            _ if self.world.only.is_none() || !self.is_drawn() => &[],
+            // (what is behind "Single player" is this page, too)
+            "start" => &["saves", "campaigns", "maps"],
+            _ => &[],
+        };
+        let mut all = Vec::new();
+        for kind in next {
+            let page = self.build(kind);
+            for part in &page.parts {
+                match &part.body {
+                    Body::Items(l) => all.extend(l.items.iter().take(SEEN).rev().filter_map(|i| i.pic)),
+                    Body::Story { pic, .. } => all.extend(*pic),
+                    _ => {}
+                }
+            }
+            all.extend(page.about.as_ref().and_then(|a| a.pic));
+            if *kind == "maps" {
+                all.extend(self.picture_at_first());
+            }
+        }
+        all
+    }
+
     /// Nothing can be made of what this one shows: the page does without it.
     pub fn no_picture(&mut self, ui: &mut Ui, pic: Pic) {
         if self.lacking.insert(pic) {
@@ -448,6 +477,7 @@ impl Menu {
             "files" => self.first_game(),
             "generator" | "symmetry" => self.start_generator(),
             "map-key" => self.start_key(),
+            "editor" => self.come_to_editor(),
             "chains" => self.ask_economy(),
             "book" => self.ask_houses(),
             "own-copies" => self.out(Out::Own(OwnStep::Look)),
@@ -505,6 +535,7 @@ impl Menu {
         match self.page() {
             "generator" | "symmetry" => self.start_generator(),
             "map-key" => self.start_key(),
+            "editor" => self.come_to_editor(),
             "start" => self.leave_test_match(),
             _ => {}
         }
@@ -723,6 +754,7 @@ impl Menu {
         let first = if p.first.is_none() { beginning(&p) } else { p.first };
         // (what has the same parts as the page of the first start looks like it, in every skin)
         let looks = match kind {
+            "editor" => self.editor_looks(),
             "setup" | "own-copies" | "anew" | "edition" | "update" => "welcome",
             "places" | "cleanup" | "account" | "bought" => "first-day",
             // (a few lines to turn on and off)
@@ -735,7 +767,12 @@ impl Menu {
             _ => kind,
         };
         let p = self.with_lists(p);
-        let p = Page { id: id(kind), kind: looks.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
+        let mut p = Page { id: id(kind), kind: looks.into(), first, folk: self.folk().into(), folks: self.folks(), ..p };
+        if self.is_drawn() && crate::usual::blocks::has(&p) {
+            // (our own menus for the games say what something does beside it, and keep no room for that)
+            p.told = None;
+            p.parts.retain(|x| !matches!(x.body, Body::Explain(_)));
+        }
         if self.stack.len() > 1 && !PASSING.contains(&kind) { p.back(&self.t("back")) } else { p }
     }
 
@@ -743,7 +780,9 @@ impl Menu {
     /// opens something of its own already, or is not ours, stays as it is.)
     fn with_lists(&self, mut p: Page) -> Page {
         let known = |of: Id| !self.name_of(of).is_empty();
-        let long = |of: Id, n: usize| n > FEW && known(of);
+        // (our own menus for the games have such a field for every choice, and arrows nowhere)
+        let drawn = self.is_drawn();
+        let long = |of: Id, n: usize| n > if drawn { 1 } else { FEW } && known(of);
         let mut found = Vec::new();
         // (where there is little room the lines beside the players are buttons without arrows)
         let short = |e: &&Entry| matches!(&e.value, Value::Choice { names, .. } | Value::Few { names, .. } if names.len() <= FEW) && !e.off && known(e.id);
@@ -757,10 +796,15 @@ impl Menu {
                 }
             }
         }
+        let listed = |e: &&Entry| match &e.value {
+            Value::Choice { names, .. } => long(e.id, names.len()),
+            Value::Few { names, .. } => drawn && long(e.id, names.len()),
+            _ => false,
+        };
         for x in &p.parts {
             match &x.body {
                 Body::Pick(k) if !k.tabs && long(k.id, k.names.len()) => found.push(k.id),
-                Body::Options(all) => found.extend(all.iter().filter(|e| matches!(&e.value, Value::Choice { names, .. } if long(e.id, names.len()))).map(|e| e.id)),
+                Body::Options(all) => found.extend(all.iter().filter(listed).map(|e| e.id)),
                 _ => {}
             }
         }
@@ -836,6 +880,7 @@ impl Menu {
             Over::House(of) => self.house_sheet(of)?,
             Over::Behind(slot) if slot == "filters" => self.filter_sheet(),
             Over::Behind(slot) if slot == "land" => self.land_sheet()?,
+            Over::Behind(slot) if slot == "free-rest" => self.free_rest_sheet()?,
             Over::Behind(slot) if slot == "map-rest" => self.map_rest_sheet()?,
             Over::Behind(slot) if slot == "library-rest" => self.library_rest_sheet()?,
             Over::Behind(slot) if slot == "plan-rest" => self.plan_rest_sheet()?,
