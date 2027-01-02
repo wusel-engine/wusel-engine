@@ -554,6 +554,7 @@ page-rules-word = Règles
 page-rules-word-help = À quel point cette partie est proche de l’original. Seules les règles des parties changent ici : ton menu, son apparence et les commandes restent comme ils sont.
 page-way-to-play = Façon de jouer
 page-way-to-play-help = Original se joue comme avant, seules les erreurs sont corrigées. Wusel ajoute des améliorations.
+page-way-to-play-help-s4 = Les deux ont les mêmes règles. Original transporte les marchandises comme avant, Wusel de façon équilibrée, et seul Wusel permet de choisir l’équilibrage.
 page-rules-balance-help = La force des peuples et de leurs soldats.
 page-rules-own = Règles à moi
 page-rules-own-before = Ce que tu avais modifié avant, avec tous les réglages.

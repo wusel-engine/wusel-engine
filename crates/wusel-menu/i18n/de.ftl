@@ -553,6 +553,7 @@ page-rules-word = Regeln
 page-rules-word-help = Wie nah am Original gespielt wird. Hier ändern sich nur Regeln von Partien: Dein Menü, sein Aussehen und die Bedienung bleiben, wie sie sind.
 page-way-to-play = Spielweise
 page-way-to-play-help = Original spielt sich wie früher, nur Fehler sind behoben. Wusel hat dazu Verbesserungen.
+page-way-to-play-help-s4 = Beide haben dieselben Regeln. Original transportiert die Waren wie früher, Wusel ausgewogen, und nur dort lässt sich die Balance wählen.
 page-rules-balance-help = Wie stark Völker und Soldaten sind.
 page-rules-own = Eigene Regeln
 page-rules-own-before = Was du vorher geändert hattest, mit allem, was eingestellt war.

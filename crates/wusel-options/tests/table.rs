@@ -1,7 +1,7 @@
 //! The table: complete, and what it promises holds for every option.
 
 use std::collections::BTreeSet;
-use wusel_options::{APART, BECAME, BUILTIN, CATEGORIES, Category, GENERAL, GROUPS, Game, Kind, MATCH, OPTIONS, Preset, RECOMMENDED, SCREEN, SOUND, STEERING, Scope, TOGETHER, TOPICS, VANILLA, VANILLA_PLUS, find, list, of_game, renew_rules, search, shared, value_in};
+use wusel_options::{APART, BECAME, BUILTIN, CATEGORIES, Category, DECIDED, GENERAL, GROUPS, Game, Kind, MATCH, OPTIONS, Preset, RECOMMENDED, SCREEN, SOUGHT, SOUND, STEERING, Scope, TOGETHER, TOPICS, VANILLA, VANILLA_PLUS, find, is_decided, is_sought, list, of_game, renew_rules, search, shared, value_in};
 
 #[test]
 fn keys_and_values() {
@@ -659,5 +659,40 @@ fn what_waits_is_of_the_interface() {
     for key in wusel_options::WAITING {
         let o = wusel_options::find(key).unwrap_or_else(|| panic!("{key} is gone"));
         assert!(o.scope == wusel_options::Scope::Local && o.fits(&[wusel_options::Game::S4]), "{key}");
+    }
+}
+
+/// What is decided in a game and what only the search finds there are rules of that game, each in one list only, and what
+/// hardly anybody wants is off in every preset.
+#[test]
+fn what_is_decided_in_a_game() {
+    let fits = |key: &str, game: Game| find(key).unwrap_or_else(|| panic!("no option {key}")).fits(&[game]);
+    for (game, all) in DECIDED {
+        for (n, (key, v)) in all.iter().enumerate() {
+            let o = find(key).unwrap_or_else(|| panic!("no option {key}"));
+            assert!(fits(key, *game) && o.scope == Scope::Rule && o.clean(*v) == *v, "{key}");
+            assert!(!all[..n].iter().any(|d| d.0 == *key), "{key} twice");
+            assert!(is_decided(key, *game) && !is_sought(key, *game), "{key}");
+        }
+    }
+    for (game, all) in SOUGHT {
+        for (n, key) in all.iter().enumerate() {
+            let o = find(key).unwrap_or_else(|| panic!("no option {key}"));
+            assert!(fits(key, *game) && o.scope == Scope::Rule && !all[..n].contains(key), "{key}");
+            assert_eq!(o.presets, [0; 3], "{key}");
+        }
+    }
+    assert!(is_decided("trade_first", Game::S4) && !is_decided("transport_order", Game::S4) && !is_decided("dark_tribe", Game::S4));
+    // the other games have what they had
+    assert!(OPTIONS.iter().all(|o| !is_decided(o.key, Game::S3) && !is_sought(o.key, Game::S3)));
+}
+
+/// Nobody is asked any more for what is decided wherever there is such a rule: no page names it.
+#[test]
+fn what_is_decided_is_on_no_page() {
+    let gone = |key: &str| find(key).is_some_and(|o| o.games.iter().all(|g| is_decided(key, *g)));
+    for g in GROUPS {
+        let named: Vec<&str> = g.keys().filter(|key| gone(key)).collect();
+        assert!(named.is_empty(), "{}: {named:?}", g.name);
     }
 }

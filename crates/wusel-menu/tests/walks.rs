@@ -892,9 +892,8 @@ fn the_rules_of_a_match_are_only_its_rules() {
     d.say("opt:zoom", What::Slide(3.0));
     d.show("free");
     assert_eq!((rules_said(&d), of_settings(&d)), ("Rules: Modern".into(), "changed-recommended".into()));
-    // nor does the peace at the beginning, or whom chance gives which tribe
+    // nor does the peace at the beginning
     d.say("opt:peace_time", What::Choose(1));
-    d.say("opt:same_tribes", What::Choose(0));
     assert_eq!(rules_said(&d), "Rules: Modern");
 
     // two changes, and a page that says which
@@ -924,7 +923,7 @@ fn the_rules_of_a_match_are_only_its_rules() {
     d.say("rules-preset", What::Press);
     d.click("rules-back");
     assert_eq!((d.menu.page(), rules_said(&d).as_str()), ("free", "Rules: Modern"));
-    assert_eq!((value(&d, "settlers"), value(&d, "goal"), value(&d, "peace_time"), value(&d, "same_tribes")), (8000, 0, 0, 4));
+    assert_eq!((value(&d, "settlers"), value(&d, "goal"), value(&d, "peace_time"), value(&d, "same_tribes")), (8000, 0, 0, 0));
     assert_eq!(of_settings(&d), "changed-recommended");
 
     // a rule that is changed in the settings is one for matches as well
@@ -1044,10 +1043,14 @@ fn a_match_at_one_glance() {
     d.click("more-rules");
     assert_eq!(d.menu.page(), "match-rules");
     let all = lines(&d, "main");
-    for name in ["open", "opt:same_tribes", "opt:start_kind", "repeat", "opt:settlers", "plans", "generator"] {
+    for name in ["open", "opt:start_kind", "repeat", "opt:settlers", "plans", "generator"] {
         assert_eq!(all.iter().filter(|n| *n == name).count(), 1, "{name} in {all:?}");
     }
     assert!(first.iter().all(|n| !all.contains(&n.to_string())), "{all:?}");
+    // (in Settlers IV everybody chooses their own tribe, and nobody a place on the land)
+    for name in ["opt:same_tribes", "opt:start_choose", "opt:start_time", "opt:start_apart", "opt:start_secret"] {
+        assert!(!all.contains(&name.to_string()), "{name} in {all:?}");
+    }
     // a word finds each of them, also what is beside the players
     d.say("find-rule", What::Text("goal of the match".into()));
     assert!(lines(&d, "main").contains(&"opt:goal".into()), "{:?}", lines(&d, "main"));
@@ -1997,11 +2000,17 @@ fn every_option_can_be_reached() {
         let others = sample::say(language);
         d.menu.speak(&mut d.ui, std::rc::Rc::new(move |key, with| texts.get(key).cloned().or_else(|| others(key, with))));
         d.show("options");
+        // (what is decided in every game it belongs to is no question any more, and nobody finds it)
+        let asked = |x: &(&wusel_options::Opt, &String)| !x.0.games.iter().all(|g| wusel_options::is_decided(x.0.key, *g));
+        for (o, name) in OPTIONS.iter().zip(&names).filter(|x| !asked(x)) {
+            d.say("search", What::Text(name.clone()));
+            assert!(!keys(&d).iter().any(|k| k == o.key), "{language}: {} is still there", o.key);
+        }
         let lost = |(o, name): (&wusel_options::Opt, &String)| {
             d.say("search", What::Text(name.clone()));
             (o.key != "experimental" && !keys(&d).iter().any(|k| k == o.key)).then(|| format!("{} by {name:?}", o.key))
         };
-        let lost: Vec<String> = OPTIONS.iter().zip(&names).filter_map(lost).collect();
+        let lost: Vec<String> = OPTIONS.iter().zip(&names).filter(asked).filter_map(lost).collect();
         assert!(lost.is_empty(), "{language}: the search does not find {lost:?}");
     }
 }
@@ -7123,7 +7132,6 @@ fn at_starts(kind: &str) -> Desk {
     let mut d = desk(sample::full());
     d.show("free");
     d.say("opt:start_kind", What::Choose(if kind == "areas" { 2 } else { 1 }));
-    d.say("opt:start_choose", What::Switch(false));
     d.click("more-rules");
     d.click("starts");
     assert_eq!(d.menu.page(), "starts");

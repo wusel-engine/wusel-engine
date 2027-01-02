@@ -122,8 +122,9 @@ impl Menu {
 
     fn said_by(&self, p: &Preset) -> Said {
         let options = self.world.options.iter().filter(|o| o.rule && o.presets.is_some());
+        let game = self.game_of_match();
         Said {
-            options: options.map(|o| (o.key.clone(), self.usual_rule(p, o))).collect(),
+            options: options.map(|o| (o.key.clone(), self.usual_rule(p, o, game))).collect(),
             numbers: p.numbers.iter().filter(|n| !n.1.is_empty()).map(|(g, c)| (g.clone(), c.clone())).collect(),
         }
     }
@@ -275,7 +276,7 @@ impl Menu {
     /// Whether this value is not as in the preset that the rules of this match are compared with.
     pub(crate) fn is_other_rule(&self, s: &Setup, o: &Opt, value: i32) -> bool {
         let usual = self.compared_with(&s.called).unwrap_or(Preset { base: RECOMMENDED, ..Preset::default() });
-        let (game, usual) = (tag(s.rules()), if self.world.host() { self.usual_rule(&usual, o) } else { usual.value(o) });
+        let (game, usual) = (tag(s.rules()), if self.world.host() { self.usual_rule(&usual, o, Some(s.rules())) } else { usual.value(o) });
         let proposed = o.key == "peace_time" && self.proposes_peace();
         o.in_game(value, game) != o.in_game(usual, game) && !proposed && !(value == 0 && is_trial(o))
     }
@@ -571,7 +572,9 @@ impl Menu {
         let (ways, at) = self.ways_to_play(s);
         let names = ways.iter().map(|r| self.name_of_rules(*r).into()).collect();
         let note = self.rules_told(s).map_or(String::new(), |t| self.told_note(&t));
-        let help = if note.is_empty() { self.t("way-to-play-help") } else { note };
+        // (in Settlers IV only the transport is another, and the balance)
+        let usual = if s.rules() == GameId::S4 { "way-to-play-help-s4" } else { "way-to-play-help" };
+        let help = if note.is_empty() { self.t(usual) } else { note };
         let mut out = vec![Entry::new(self.id("rules-preset"), &self.t("way-to-play"), &help, Value::Choice { names, at })];
         // (there are none for the other games)
         if playable(s).contains(&GameId::S4) {

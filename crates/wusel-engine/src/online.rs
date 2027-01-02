@@ -623,6 +623,7 @@ impl HostMap {
         if setup.options.is_empty() || setup.campaign {
             setup.options = crate::options::rules(&[setup.rules()]);
         }
+        wusel_options::settle(&mut setup.options, setup.rules().into());
         let land = self.land(&setup.repeat)?;
         let network = !wusel_match::options::values_alone(&setup.options, setup.campaign);
         let begun = setup.begin(&*land, Some(&self.path), &rulebook(network)?, seed);

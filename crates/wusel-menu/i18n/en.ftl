@@ -554,6 +554,7 @@ page-rules-word = Rules
 page-rules-word-help = How close to the original this match is. Only rules of matches change here: your menu, its look and the handling stay as they are.
 page-way-to-play = Way to play
 page-way-to-play-help = Original plays as it did, only mistakes are corrected. Wusel adds improvements.
+page-way-to-play-help-s4 = Both have the same rules. Original transports goods as it did, Wusel in a balanced way, and only there the balance can be chosen.
 page-rules-balance-help = How strong the peoples and their soldiers are.
 page-rules-own = Own rules
 page-rules-own-before = What you changed before, with everything that was set.

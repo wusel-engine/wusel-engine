@@ -67,12 +67,80 @@ pub const QUIET: [&str; 9] = [
 ];
 
 /// Settled for everybody. Presets, files and codes still carry a value, but nobody asks for it, and nobody is offered it.
-pub const SETTLED: [&str; 3] = ["river_mouths", "priests_apart", "replays"];
+pub const SETTLED: [&str; 4] = ["river_mouths", "priests_apart", "replays", "unit_pictures"];
 
 /// Agreed for a match like its other rules, but chosen for each of them anew and seen on their own: a match
 /// with an hour of peace still has the rules of its preset.
 pub const BESIDE: [&str; 9] =
     ["start_kind", "start_choose", "start_time", "start_apart", "start_secret", "repeat_map", "peace_time", "same_tribes", "more_tribes"];
+
+/// What is decided for every new match of a game, in "Original" as in "Wusel": nobody is asked for it and nobody finds it
+/// there. Presets, files and codes still carry a value, other games have the option as before, and a match that has begun
+/// keeps what it began with. Only whoever plays exactly as the original has none of it. See [`crate::decided`].
+pub const DECIDED: &[(Game, &[(&str, i32)])] = &[(
+    S4,
+    &[
+        ("make_way", 1),
+        ("small_repairs", 1),
+        ("blow_counts", 1),
+        ("leader_for_all", 1),
+        ("archers_retreat", 1),
+        ("big_selection", 1),
+        ("sturdy_computers", 1),
+        ("computer_towers", 1),
+        ("computer_pioneers", 1),
+        ("computer_provoked", 1),
+        ("settler_limit", 3),
+        ("sites_first", 1),
+        ("trade_both_ways", 1),
+        ("signs_stay", 1),
+        ("site_settings", 1),
+        ("trades_at_once", 1),
+        ("pioneer_ways", 1),
+        ("priests_place", 1),
+        ("healed_leave", 1),
+        ("host_speed", 1),
+        ("shared_tribes", 1),
+        ("coop_campaign", 1),
+        ("beaten_rest", 1),
+        ("united_scripts", 1),
+        ("paths_planted", 0),
+        ("same_tribes", 0),
+        // (whoever plays alone sees all of them, whatever is agreed)
+        ("statistics_of_others", 1),
+        // (nobody chooses a place on the land any more: those of the map count, or what the host sets on its picture)
+        ("start_choose", 0),
+        ("start_time", 0),
+        ("start_apart", 0),
+        ("start_secret", 0),
+    ],
+)];
+
+/// An option that goes with a value of another one in every new match of a game: what is carried for trade comes before the
+/// workshops where transport is balanced.
+pub(crate) const WITH: &[(Game, &str, (&str, i32))] = &[(S4, "trade_first", ("transport_order", 1))];
+
+/// Rules that hardly anybody wants, off in every preset: in a match of this game only whoever searches for them finds them.
+pub const SOUGHT: &[(Game, &[&str])] = &[(
+    S4,
+    &[
+        "goods_early",
+        "stock_targets",
+        "tool_line",
+        "tools_left",
+        "endless_fish",
+        "all_mines",
+        "ground_stays",
+        "houses_heal",
+        "sign_room",
+        "pioneers_allies",
+        "allied_ferries",
+        "peaceful",
+        "peace_axis",
+        "handicap",
+        "giving_up",
+    ],
+)];
 
 /// The first word of choices that name the other values only.
 const ORIGINAL: Word = ("original", "opt-original");
@@ -652,7 +720,7 @@ pub const OPTIONS: &[Opt] = &[
         [0, 1, 1],
     ),
     // (a tribe more to choose: nothing changes for whoever does not)
-    rule("dark_tribe", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
+    rule("dark_tribe", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("archers_retreat", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     // (before there was a third way, 0 and 1 were off and on)
     rule(
@@ -819,7 +887,7 @@ pub const OPTIONS: &[Opt] = &[
     // (nothing changes until somebody sets a number)
     rule("stock_targets", C::Economy, &[S3, S4], Kind::Switch, [0, 0, 0]),
     // (only where somebody lives by the rules of Settlers III)
-    rule("stone_mine", C::Economy, &[S4], Kind::Switch, [0, 0, 1]),
+    rule("stone_mine", C::Economy, &[S4], Kind::Switch, [0, 1, 1]),
     // (only on maps of Settlers II)
     rule("mountain_stone", C::Economy, &[Widelands], Kind::Switch, [0, 1, 1]),
     rule("endless_fish", C::Economy, &[S1, S2, S3, S4], Kind::Switch, [0, 0, 0]),
@@ -1168,7 +1236,7 @@ pub const GROUPS: &[Group] = &[
     of("s1", &[("", &["panel_size", "relation_colours", "view_3d", "view_3d_detail", "view_3d_days"])]),
     of("s2", &[("", &["panel_size", "graphics_packs", "relation_colours", "cd_music", "view_3d", "view_3d_detail", "view_3d_days"])]),
     of("s3", &[("", &["panel_size", "graphics_packs", "relation_colours", "view_3d", "view_3d_detail", "view_3d_days"])]),
-    of("s4", &[("", &["overview", "panel_size", "ground_set", "hd_graphics", "relation_colours", "unit_pictures", "view_3d", "view_3d_detail", "view_3d_days"])]),
+    of("s4", &[("", &["overview", "panel_size", "ground_set", "hd_graphics", "relation_colours", "view_3d", "view_3d_detail", "view_3d_days"])]),
     of("widelands", &[("", &["panel_size", "smooth_pixels", "relation_colours"])]),
     Group {
         name: MATCH,
@@ -1177,12 +1245,9 @@ pub const GROUPS: &[Group] = &[
             ("goal", &["goal", "goal_time"]),
             ("peace", &["peace_time", "match_speed"]),
             ("players", &["guests", "dark_tribe", "more_tribes", "same_tribes", "cheats"]),
-            ("computers", &["computer_towers", "computer_pioneers"]),
         ],
         more: &[
             "random_peace",
-            "computer_provoked",
-            "paths_planted",
             "peace_axis",
             "peaceful",
             "treaties",
@@ -1193,14 +1258,11 @@ pub const GROUPS: &[Group] = &[
             "start_apart",
             "start_secret",
             "repeat_map",
-            "host_speed",
             "net_delay",
             "shared_tribes",
             "handicap",
             "allied_ferries",
             "giving_up",
-            "beaten_rest",
-            "coop_campaign",
             "split_screen",
             "statistics_of_others",
             "cheats_ask",

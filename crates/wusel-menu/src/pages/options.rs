@@ -106,7 +106,13 @@ const LOUD: i32 = 70;
 impl Menu {
     // ---- one option ----
 
+    /// Whether anybody is asked for it in this game (`""`: in any that is offered).
     pub(crate) fn fits_game(&self, o: &Opt, game: &str) -> bool {
+        let asks = |g: &GameId| !wusel_options::is_decided(&o.key, (*g).into());
+        if !GameId::ALL.iter().all(asks) {
+            let all = if o.games.is_empty() { &GameId::ALL[..] } else { &o.games[..] };
+            return all.iter().filter(|g| asks(g)).any(|g| if game.is_empty() { self.world.offers(tag(*g)) } else { tag(*g) == game });
+        }
         if game.is_empty() { self.world.offers_any(&o.games) } else { o.games.is_empty() || o.games.iter().any(|g| tag(*g) == game) }
     }
 
@@ -190,7 +196,8 @@ impl Menu {
             return;
         }
         let Some(p) = self.rules_preset() else { return };
-        let new: Vec<(String, bool)> = self.world.options.iter().filter(|o| which(o)).map(|o| (o.key.clone(), self.usual_rule(p, o) != 0)).collect();
+        let game = self.game_of_match();
+        let new: Vec<(String, bool)> = self.world.options.iter().filter(|o| which(o)).map(|o| (o.key.clone(), self.usual_rule(p, o, game) != 0)).collect();
         new.iter().for_each(|(k, on)| self.option_of_match(k, &What::Switch(*on)));
     }
 

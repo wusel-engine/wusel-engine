@@ -1,9 +1,10 @@
 //! Presets as files and as text: old ones, foreign ones, damaged ones.
 
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use wusel_options::text::{Error, from_text};
-use wusel_options::{BESIDE, BUILTIN, Changes, Difference, EXPERIMENTAL, Game, Kind as Of, OPTIONS, Preset, RECOMMENDED, Scope, Stat, Store, Unit, find, most_like, of_game, shared};
+use wusel_options::{BESIDE, BUILTIN, Changes, Difference, EXPERIMENTAL, Game, Kind as Of, OPTIONS, Preset, RECOMMENDED, Scope, Stat, Store, Unit, find, most_like, of_game, settle, shared, value_in};
 use wusel_share::{Kind, encode};
 
 fn value(p: &Preset, key: &str) -> i32 {
@@ -322,6 +323,66 @@ fn rules_are_like_a_preset() {
         assert_eq!(most_like(&rules, game), (RECOMMENDED, 1), "{game:?}");
     }
     assert!(BESIDE.iter().all(|key| find(key).is_some_and(|o| o.scope == Scope::Rule)));
+}
+
+/// In Settlers IV "Original" and "Wusel" are the same but for the transport and what goes with it. Who plays exactly as the
+/// original has nothing of it, and no other game changes.
+#[test]
+fn the_same_rules_in_settlers_iv() {
+    let of = |base: usize, game: Game| Preset::builtin(base).rules(&[game]);
+    let (original, wusel) = (of(1, Game::S4), of(RECOMMENDED, Game::S4));
+    // (whom people play is chosen beside the rules)
+    let differ = original.iter().zip(&wusel).filter(|(a, b)| a.1 != b.1 && !BESIDE.contains(&&*a.0)).map(|(a, _)| &*a.0);
+    assert_eq!(differ.collect::<BTreeSet<&str>>(), BTreeSet::from(["trade_first", "transport_order"]));
+    assert_eq!([&original, &wusel].map(|r| (value_in(r, "transport_order"), value_in(r, "trade_first"))), [(2, 0), (1, 1)]);
+    for rules in [&original, &wusel] {
+        let all = ["make_way", "coop_campaign", "shared_tribes", "host_speed", "dark_tribe", "settler_limit", "paths_planted", "same_tribes", "start_choose", "handicap", "goods_early"];
+        assert_eq!(all.map(|key| value_in(rules, key)), [1, 1, 1, 1, 1, 3, 0, 0, 0, 0, 0]);
+    }
+    for (key, v) in of(0, Game::S4) {
+        let o = find(&key).unwrap();
+        assert_eq!(v, o.in_games(o.presets[0], &[Game::S4]), "{key}");
+    }
+    for base in 0..BUILTIN.len() {
+        assert!(of(base, Game::S3).iter().all(|(key, v)| find(key).is_some_and(|o| *v == o.in_games(o.presets[base], &[Game::S3]))), "{base}");
+    }
+}
+
+/// An own preset of an older release says something else about what is decided: it is kept in its file and its code, and a new
+/// match has it as everybody.
+#[test]
+fn what_an_own_preset_says_about_it() {
+    let mut p = Preset::own("Mine", RECOMMENDED);
+    for (key, v) in [("make_way", 0), ("paths_planted", 2), ("same_tribes", 4), ("transport_order", 0)] {
+        set(&mut p, key, v);
+    }
+    let (same, _) = from_text(&p.to_text("1")).unwrap();
+    assert_eq!(["make_way", "paths_planted", "same_tribes"].map(|key| value(&same, key)), [0, 2, 4]);
+    let rules = p.rules(&[Game::S4]);
+    assert_eq!(["make_way", "paths_planted", "same_tribes", "transport_order", "trade_first"].map(|key| value_in(&rules, key)), [1, 0, 0, 0, 0]);
+    // (it still has other rules than Modern, by the transport)
+    assert!(!p.has_rules_of(&Preset::builtin(RECOMMENDED), &[Game::S4]));
+    set(&mut p, "transport_order", 1);
+    assert!(p.has_rules_of(&Preset::builtin(RECOMMENDED), &[Game::S4]));
+    // while a match is arranged, the transport may change, and what goes with it follows when it begins
+    let mut rules = p.rules(&[Game::S4]);
+    rules.iter_mut().filter(|r| r.0 == "transport_order").for_each(|r| r.1 = 2);
+    settle(&mut rules, Game::S4);
+    assert_eq!(value_in(&rules, "trade_first"), 0);
+    let mut other = vec![("transport_order".to_string(), 1)];
+    settle(&mut other, Game::S3);
+    assert_eq!(other.len(), 1);
+    settle(&mut other, Game::S4);
+    assert_eq!(value_in(&other, "trade_first"), 1);
+}
+
+/// A match of an older release, as its savegame has it, is still called by the preset it began with.
+#[test]
+fn older_matches_are_like_their_preset() {
+    for base in [1, RECOMMENDED] {
+        let rules: Vec<(String, i32)> = OPTIONS.iter().filter(|o| o.in_presets() && o.scope == Scope::Rule && o.fits(&[Game::S4])).map(|o| (o.key.to_string(), o.in_games(o.presets[base], &[Game::S4]))).collect();
+        assert_eq!(most_like(&rules, Game::S4), (base, 0));
+    }
 }
 
 /// The box of explanations of 0.5.5294 and before could have a frame or a line of its own. It is one box now, and nothing
