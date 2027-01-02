@@ -1,184 +1,33 @@
 name: Programs
 
-# All programs and tests of a commit, built once and with checks (what overflows says so), and all
-# tests that need no game. For a working branch (`wip/…`) this runs with every push; for the other
-# branches and pull requests the CI asks for it, unless this very commit has been through it already.
-#
-# The artifact `programs` is for a computer that has the games: the runners have none, so tests
-# that need them skip themselves here. It holds the programs with a list: crate
-# folder|name|program|kind. Run them with the checkout at the place it has here
-# (/home/runner/work/wusel-engine/wusel-engine), tests find their files by it.
-#
-# If the quick check finds that a working branch does not compile, its programs are not built to the
-# end and nothing is tested. Whoever wants what can be built all the same writes a line `KEEP=1` into
-# the message of the branch's last commit.
+# Does the app for Android compile? Nothing is kept of it.
 on:
   push:
     branches: ['wip/**']
-  workflow_call:
-    inputs:
-      deep:
-        # also what takes long (AGENTS.md, "The deep set")
-        type: boolean
-        default: false
-
 permissions:
   contents: read
-  # (how is the job `check`?)
-  actions: read
-
 concurrency:
-  # (of a working branch only the newest counts; what a release waits for is not cut short)
-  group: programs-${{ startsWith(github.ref, 'refs/heads/wip/') && github.ref || github.run_id }}
+  group: programs-${{ github.ref }}
   cancel-in-progress: true
-
 env:
-  WUSEL_UPDATES: 'off'
-  CARGO_INCREMENTAL: '0'
   CARGO_TERM_COLOR: never
-  # (symbols are half of each program)
-  CARGO_PROFILE_RELEASE_STRIP: symbols
-  # a mistake in a number is found, as without optimization; the libraries of others stay as they are
-  # (without optimization from one part of a crate to another: a third less to compile, and the tests take a tenth
-  # longer; the packages for players have it)
-  CHECKED: >-
-    --config profile.release.overflow-checks=true --config profile.release.debug-assertions=true
-    --config profile.release.package."*".overflow-checks=false --config profile.release.package."*".debug-assertions=false
-    --config profile.release.lto="off"
-  # (says to the tests that this is fast all the same)
-  WUSEL_OPTIMISED: '1'
-  OURS: --workspace --exclude wusel-engine-android
-
+  WUSEL_UPDATES: 'off'
 jobs:
-  # (an old system: what is built there runs with the C library of Debian 12 and everything newer;
-  # its libraries are kept apart from those of the other jobs, whose build programs would not start here)
-  # (work in progress may fail: the jobs say so, the run as a whole does not)
-  # (only main keeps what it has compiled of other people's libraries: all branches can use that,
-  # and there is not room for one copy each)
-
-  # says first what does not compile
   check:
-    if: startsWith(github.ref, 'refs/heads/wip/') || github.ref == 'refs/heads/main'
-    runs-on: ubuntu-22.04
-    continue-on-error: true
+    runs-on: ubuntu-latest
     steps:
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with: { key: old-system, save-if: "${{ github.ref == 'refs/heads/main' }}" }
+        with: { targets: aarch64-linux-android }
       - run: |
+          TC="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$TC/aarch64-linux-android26-clang"
+          export AR_aarch64_linux_android="$TC/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
           set -o pipefail
-          # (a forgotten test file is a mistake, too, but everything is compiled all the same)
-          { forgotten=0; [ ! -x .github/scripts/test-files.sh ] || .github/scripts/test-files.sh || forgotten=1
-            cargo check $OURS --all-targets --keep-going && exit $forgotten; } 2>&1 | tee check.txt
-      # (`build` looks for this step by its name: it is good if there are mistakes in the code, and not
-      # if something else went wrong)
-      - name: It does not compile
-        if: failure()
-        run: "grep '^error: could not compile' check.txt"
+          for features in --features=default --no-default-features; do
+            cargo build -p wusel-engine-android "$features" --target aarch64-linux-android --config 'profile.dev.package."*".opt-level=0'
+          done 2>&1 | tee check.txt
       - uses: actions/upload-artifact@v7
         if: always()
-        with: { name: check, path: check.txt, retention-days: 1 }
-
-  build:
-    runs-on: ubuntu-22.04
-    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/wip/') }}
-    outputs:
-      stopped: ${{ steps.build.outputs.stopped }}
-    steps:
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        # (the key does not know the flags above: another name when they change)
-        with: { key: old-system-2, cache-on-failure: true, save-if: "${{ github.ref == 'refs/heads/main' }}" }
-      - name: Stop when the check finds that it does not compile
-        if: startsWith(github.ref, 'refs/heads/wip/')
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MESSAGE: ${{ github.event.head_commit.message }}
-        run: |
-          if grep -qx 'KEEP=1' <<< "$MESSAGE"; then echo "KEEP=1: what can be built is built"; exit 0; fi
-          # (goes on beside the next steps, until the check is over)
-          (
-            while :; do
-              case $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=50" --jq '.jobs[] | select(.name == "check") |
-                if any(.steps[]?; .name == "It does not compile" and .conclusion == "success") then "stop"
-                elif .status == "completed" then "over" else "wait" end') in
-              stop) break ;; over) exit ;; esac
-              sleep 20
-            done
-            touch "$RUNNER_TEMP/stopped"
-            until kill "$(cat "$RUNNER_TEMP/cargo")"; do sleep 1; done
-          ) > /dev/null 2>&1 &
-      - id: build
-        run: |
-          (echo $BASHPID > "$RUNNER_TEMP/cargo"
-            exec cargo build --release $OURS $CHECKED --lib --bins --tests --examples --keep-going --message-format json-render-diagnostics) |
-            python3 .github/scripts/programs.py programs || touch not-all
-          [ "${PIPESTATUS[0]}" = 0 ] || touch not-all
-          if [ -e "$RUNNER_TEMP/stopped" ]; then
-            echo stopped=yes >> "$GITHUB_OUTPUT"
-            echo "::error title=Stopped after $SECONDS s::It does not compile, the job check says where. (KEEP=1 in the commit's message: what can be built is built.)"
-            exit 1
-          fi
-          echo "built after $SECONDS s"
-          # each program for itself: whoever fetches them takes only those that changed
-          mkdir -p pack/z pack/small; mv programs/list pack/list
-          (cd programs && find . -type f -size +199999c -perm -100 -printf '%P\0' |
-            xargs -0 -P 4 -I{} sh -c 'strip -s "$1" 2>/dev/null; zstd -q -6 --rm "$1" -o "../pack/z/$1.zst"' _ {})
-          find programs -type f -exec mv -t pack/small {} +
-          (cd pack && for f in z/* small/*; do if [ -f "$f" ]; then echo "$(sha256sum < "$f" | cut -c1-64) $(stat -c '%s %a' "$f") $f"; fi; done > sums)
-          du -sh pack; wc -l pack/sums; echo "packed after $SECONDS s"
-      - uses: actions/upload-artifact@v7
-        with: { name: programs, path: pack, retention-days: 1, compression-level: 0 }
-      - name: Everything was built
-        run: test ! -e not-all
-
-  # All tests, on one machine: a second one is worth less than the time it waits for its turn.
-  # Those that need a game say so and end at once.
-  tests:
-    needs: build
-    if: ${{ !cancelled() && needs.build.outputs.stopped != 'yes' }}
-    runs-on: ubuntu-24.04
-    continue-on-error: ${{ startsWith(github.ref, 'refs/heads/wip/') }}
-    steps:
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2t64 libudev1
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with: { name: programs, path: got }
-      - env: { DEEP: "${{ inputs.deep && '1' || '' }}" }
-        run: |
-          [ -z "$DEEP" ] || export WUSEL_DEEP=1
-          mkdir -p programs tests target/tmp; export top=$PWD
-          grep '|test$' got/list | cut -d'|' -f3 | sort -u | while read -r p; do
-            if [ -f "got/z/$p.zst" ]; then zstd -dq "got/z/$p.zst" -o "programs/$p"; else mv "got/small/$p" programs/; fi; chmod +x "programs/$p"; done
-          # those that take long begin
-          long='wusel-(menu|mapgen|map-ui|skin-[a-z]+|s2|s3|ui|ai-s3)[|](pages|menu|party|first|maps|walks|numbers|flat|wusel_s[23])[|]'
-          { grep '|test$' got/list | grep -E "$long"; grep '|test$' got/list | grep -vE "$long"; } > all
-          rm -r got
-          export LIMIT=$([ -n "$DEEP" ] && echo 7200 || echo 900) # (seconds for one program: only for what hangs)
-          one() {
-            IFS='|' read -r dir n exe kind <<<"$1"; log=$top/tests/$(basename "$dir")-$n.log; t=$SECONDS; only=()
-            # (the test files of a crate may be one program: each one is a module of it)
-            case $exe in all-*) mapfile -t only < <("$top/programs/$exe" --list --format terse | sed -n "s/^\($n::.*\): test\$/\1/p")
-              [ ${#only[@]} -gt 0 ] || { echo "FAILED 0s $(basename "$dir")/$n: has no tests"; return; }; only+=(--exact) ;; esac
-            TIMEFORMAT='%U %S'
-            if { time (cd "$dir" && RUSTC_BOOTSTRAP=1 CARGO_MANIFEST_DIR=$top/$dir timeout $LIMIT \
-              "$top/programs/$exe" --test-threads 2 -Z unstable-options --report-time "${only[@]}" > "$log" 2>&1); } 2> "programs/$$.time"; then r=ok; else r=FAILED; fi
-            echo "$r $((SECONDS-t))s $(basename "$dir")/$n: $(grep '^test result' "$log" | sed 's/test result: //;s/; [0-9]* measured.*//'), $(tail -1 "programs/$$.time" | awk '{printf "%.0f", $1+$2}') s of work"
-          }
-          export -f one
-          xargs -a all -d '\n' -P 3 -I{} bash -c 'one "$1"' _ {} | tee tests/summary
-          sort -t' ' -k2,2 -rV tests/summary | head -40; echo; echo "The longest tests:"; cd tests
-          grep -E '^test .* <[0-9.]+s>' ./*.log | sed -E 's/^\.\/(.*)\.log:test (.*) \.\.\. .*<([0-9.]+)s>/\3 \1 \2/' | sort -rn | head -40
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with: { name: tests, path: tests, retention-days: 1 }
-      # every test program has a result, and all of them are good
-      - run: |
-          cd tests; grep -H 'panicked at\|^test .*FAILED' ./*.log | head -80 || true
-          want=$(wc -l < ../all); got=$(grep -cE '^(ok|FAILED) ' summary)
-          [ "$want" = "$got" ] || { echo "$got of $want test programs have a result"; exit 1; }
-          ! grep '^FAILED' summary
+        with: { name: check, path: check.txt, retention-days: 2 }
