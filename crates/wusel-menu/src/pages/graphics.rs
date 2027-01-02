@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The pictures of The Settlers IV, in one line: as the game had them, in HD, or in HD and sharp. Several options are
-//! behind it. The pictures in HD are the work of others: whoever does not have them is offered them here.
+//! behind it. The pictures in HD are the work of others: whoever does not have them is asked here, in the same words as
+//! where the games are set up, and the program loads them.
 
-use crate::{
-    menu::{Menu, Over, Question, Then},
-    out::Out,
-    world::*,
-};
+use super::bought::percent;
+use crate::{menu::Menu, world::*};
 use wusel_ui::{
     page::{Entry, Value},
-    ui::{Place, Ui},
+    ui::Ui,
 };
 
 pub(super) const LINE: &str = "graphic-steps";
@@ -40,21 +38,33 @@ impl Menu {
         self.named_option(HD)
     }
 
-    fn graphics_step(&self, hd: &Opt) -> usize {
-        let sharp = self.named_option("sharpen").map_or(0, |o| self.option_value(o));
+    pub(super) fn graphics_step(&self, hd: &Opt) -> usize {
         match self.option_value(hd) {
+            _ if self.graphics_come() => self.graphics_then(),
             0 => 0,
             _ if hd.lacks.is_some() => 0,
-            _ if SHARPS.contains(&sharp) => 2,
-            _ => 1,
+            _ => self.graphics_then(),
         }
+    }
+
+    /// The step that it is with the pictures in HD.
+    pub(super) fn graphics_then(&self) -> usize {
+        let sharp = self.named_option("sharpen").map_or(0, |o| self.option_value(o));
+        if SHARPS.contains(&sharp) { 2 } else { 1 }
+    }
+
+    /// The program is loading them.
+    fn graphics_come(&self) -> bool {
+        matches!(self.world.getting.finer, Some(Fetch::Coming(_)))
     }
 
     pub(super) fn graphics_entry(&self, hd: &Opt) -> Entry {
         let value = Value::Choice { names: STEPS.iter().map(|k| self.t(k).into()).collect(), at: self.graphics_step(hd) };
         let source = hd.lacks.as_ref().and_then(|id| self.world.sources.iter().find(|s| s.id == *id));
         let note = match source {
+            Some(_) if let Some(Fetch::Coming(part)) = &self.world.getting.finer => self.tw("settle-loads", &[("part", &percent(*part))]),
             Some(s) if s.waits.is_some() || s.busy.is_some() => self.t("graphics-comes"),
+            Some(_) if let Some(Fetch::Failed(_)) = &self.world.getting.finer => self.t("finer-failed"),
             Some(Source { browser: Some(bytes), .. }) => self.tw("graphics-needs", &[("size", &self.gigabytes(*bytes))]),
             _ => String::new(),
         };
@@ -72,8 +82,14 @@ impl Menu {
             return;
         }
         match hd.lacks.clone() {
-            Some(source) if step > 0 => self.ask_for_graphics(ui, &source, step),
-            _ => self.set_graphics(ui, step),
+            Some(source) if step > 0 && !self.graphics_come() => self.ask_for_graphics(ui, &source, step),
+            _ => {
+                self.set_graphics(ui, step);
+                // (this is how one does without them after all)
+                if step == 0 && self.graphics_come() {
+                    self.finer_answered(ui, false);
+                }
+            }
         }
     }
 
@@ -98,18 +114,13 @@ impl Menu {
         }
     }
 
-    /// The pictures in HD are not here: whose they are, how large, and whether to load them now.
+    /// The pictures in HD are not here: the same question as where the games are set up.
     fn ask_for_graphics(&mut self, ui: &mut Ui, source: &str, step: usize) {
-        let Some(s) = self.world.sources.iter().find(|s| s.id == source) else { return };
-        let Some(bytes) = s.browser.filter(|_| s.waits.is_none() && s.busy.is_none()) else { return self.show_source(ui, source) };
-        let text = self.tw("settle-finer-long", &[("size", &self.gigabytes(bytes))]);
-        let q = Question { text, ..self.question("settle-finer-ask", "", &["settle-finer-no", "settle-finer-yes"]) };
-        self.over(ui, None, Place::Center, Over::Ask(q, Then::Graphics(source.into(), step)));
-    }
-
-    /// Yes: the browser loads them, and from then on the game has them.
-    pub(crate) fn load_graphics(&mut self, ui: &mut Ui, source: String, step: usize) {
-        self.set_graphics(ui, step);
-        self.out(Out::Browser(source));
+        // (the player's browser may be loading them already)
+        let elsewhere = self.world.sources.iter().any(|s| s.id == source && (s.waits.is_some() || s.busy.is_some()));
+        match self.world.getting.finer {
+            Some(Fetch::Away | Fetch::Failed(_)) if !elsewhere => self.ask_finer(ui, Some(step)),
+            _ => self.show_source(ui, source),
+        }
     }
 }

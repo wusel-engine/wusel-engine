@@ -9,7 +9,7 @@ use super::{
     shelf::is_strict,
 };
 use crate::{
-    menu::{Menu, Over, Question, Then},
+    menu::Menu,
     out::Out,
     thanks::SHOPS,
     words::plain,
@@ -22,7 +22,7 @@ use wusel_match::GameId;
 use wusel_ui::{
     node::{Id, Sign},
     page::*,
-    ui::{Event, Place, Ui, What},
+    ui::{Event, Ui, What},
 };
 
 /// The entries of a game's main menu: what they open, and the word on them.
@@ -125,10 +125,9 @@ pub(crate) const HD: (&str, &str) = ("HD-Patch by WizzardMaker", "https://settle
 /// have its economy, and its own menu opens where its files are.)
 const BESIDE: [GameId; 4] = [GameId::S1, GameId::S2, GameId::S3, GameId::S4];
 
-/// Where a game is sold: with its makers first.
-fn shops_of(t: &str) -> impl Iterator<Item = &'static (&'static str, &'static str, &'static str)> {
-    let of = |own: bool| SHOPS.iter().filter(move |s| (s.1 == "Ubisoft") == own);
-    of(true).chain(of(false)).filter(move |s| s.0 == t)
+/// Where a game is sold: the number of each shop among [`SHOPS`], and its name.
+pub(super) fn shops_of(t: &str) -> impl Iterator<Item = (usize, &'static str)> {
+    SHOPS.iter().enumerate().filter(move |(_, s)| s.0 == t).map(|(n, s)| (n, s.1))
 }
 
 /// What is behind "Single player".
@@ -189,7 +188,7 @@ impl Menu {
     /// The first start: with one game its own menu, else the question which one.
     pub fn first_step(&mut self, ui: &mut Ui) {
         let Some(g) = self.world.only_one() else { return self.open(ui, self.world.questions()) };
-        if self.page() == "files" && self.waits_for_grounds(ui, g) {
+        if ["files", "bought"].contains(&self.page()) && self.waits_for_grounds(ui, g) {
             return;
         }
         self.move_in(ui, g);
@@ -204,7 +203,7 @@ impl Menu {
 
     /// The first menu opens, but not over a page in another look that is still being changed for it.
     fn dress(&mut self, ui: &mut Ui, by_itself: bool) {
-        if self.world.dresses && ["files", "games"].contains(&self.page()) {
+        if self.world.dresses && ["files", "games", "bought"].contains(&self.page()) {
             self.at.dressing = Some(Dressing { by_itself, told: false });
         } else {
             self.dressed(ui, by_itself);
@@ -262,30 +261,39 @@ impl Menu {
 
     pub(crate) fn games_page(&self) -> Page {
         let (asks, home) = (self.asks(), self.at_home());
+        // (at the first start nothing is played yet)
+        let last = self.world.only.or(self.world.home).filter(|_| !asks);
         let make = |g: &GameId| {
             let t = tag(*g);
-            let there = self.world.installed(t);
+            // (a copy that is damaged keeps its tile, which leads to what can be done about it)
+            let there = self.world.installed(t) || self.game_files(t).broken;
             let item = Item {
                 badge: badge(t).into(),
                 first: home == Some(*g),
                 ..Item::new(self.id(&format!("look:{t}")), &self.t(&format!("game-{t}")))
             };
             if !there {
-                return Menu::lock(Item { note: self.t("games-bought").into(), help: self.t("games-lacking").into(), ..item });
+                // (nothing to press itself: the ways to it are its buttons)
+                return Menu::lock(Item { locked: true, note: self.t("bought-missing").into(), help: self.t("games-lacking").into(), ..item });
             }
             // (its name is made from the player's files; whatever has none there gets a sign of ours)
             let own = self.pic(Picture::Game(t.into()));
             let word = if is_on_trial(*g) { self.t("experimental") } else { String::new() };
             // (that it is being tried out stands on a ribbon across the picture of its name)
-            let note = if own.is_some() { String::new() } else { word.clone() };
+            let note = match () {
+                _ if self.game_files(t).broken => self.t("files-broken"),
+                _ if last == Some(*g) => self.t("games-last"),
+                _ if own.is_some() => String::new(),
+                _ => word.clone(),
+            };
             let help = Menu::line(&[&item.name, &word]);
             Item { pic: own.or_else(|| self.pic(Picture::Sign(t.into(), true))), note: note.into(), help: help.into(), ..item }
         };
         let beside: Vec<GameId> = BESIDE.into_iter().filter(|g| self.world.originals.contains(g)).collect();
         let items: Vec<Item> = beside.iter().map(make).collect();
-        let shops: Vec<Item> = beside.iter().filter(|g| !self.world.installed(tag(**g))).filter_map(|g| self.sold(tag(*g))).collect();
-        // (at the first start nothing is chosen yet)
-        let chosen = self.world.only.filter(|_| !asks).and_then(|g| beside.iter().position(|x| *x == g));
+        let lacks = |g: &&GameId| !self.world.installed(tag(**g)) && !self.game_files(tag(**g)).broken;
+        let shops: Vec<Item> = beside.iter().filter(lacks).flat_map(|g| self.ways_to(tag(*g))).collect();
+        let chosen = last.and_then(|g| beside.iter().position(|x| *x == g));
         let mut p = Page::new("games", "games", &self.t("games")).with("main", Body::Items(Items { chosen, ..Items::new("game-list", items) }));
         if !shops.is_empty() {
             p = p.with("shops", self.small_items("game-shops", shops));
@@ -295,7 +303,7 @@ impl Menu {
             p = crate::choice::with_town(p);
         }
         let quit = self.world.can.quit.then(|| self.small("quit", "quit", Some(Sign::Cross)));
-        let mut more: Vec<Item> = Vec::new();
+        let mut more: Vec<Item> = quit.into_iter().collect();
         if asks {
             p = self.first_questions(p);
             more.extend(self.to_own_doings());
@@ -306,32 +314,8 @@ impl Menu {
                 more.push(Item { help: help.as_str().into(), ..named(self.small("extra", "extra", Some(Sign::Globe)), name) });
             }
         }
-        more.extend(quit);
         p = p.with("more", self.small_items("games-more", more));
         self.versioned(p).with("help", Body::Explain(2)).hint(Action::Confirm, &self.t("hint-choose"))
-    }
-
-    /// Where a game that is not here can be bought, if it is sold.
-    fn sold(&self, t: &str) -> Option<Item> {
-        let names: Vec<&str> = shops_of(t).map(|s| s.1).collect();
-        let at = match names[..] {
-            [] => return None,
-            [one] => self.tw("games-buy-at", &[("shop", one)]),
-            [one, other, ..] => self.tw("games-buy-or", &[("shop", one), ("other", other)]),
-        };
-        let help = self.t("files-buy-help").into();
-        Some(Item { badge: badge(t).into(), note: at.into(), help, ..Item::new(self.id(&format!("buy:{t}")), &self.t("games-buy")) })
-    }
-
-    /// The page of the shop, or first the question which one.
-    fn buy(&mut self, ui: &mut Ui, t: &str) {
-        let shops: Vec<_> = shops_of(t).collect();
-        if let [(_, _, page)] = shops[..] {
-            return self.out(Out::Web((*page).into()));
-        }
-        let mut q = Question { title: self.t(&format!("game-{t}")), ..self.question("", "games-buy-where", &["cancel"]) };
-        q.answers.extend(shops.iter().map(|s| s.1.to_string()));
-        self.over(ui, None, Place::Center, Over::Ask(q, Then::Shop(shops.iter().map(|s| s.2).collect())));
     }
 
     /// The option that lets the other games in, if there is another one here.
@@ -379,14 +363,18 @@ impl Menu {
             "which-version" if e.what == What::Press => return self.open(ui, "news"),
             _ => {}
         }
-        if let Some(t) = name.strip_prefix("buy:").filter(|_| e.what == What::Press) {
-            return self.buy(ui, t);
+        if e.what == What::Press && self.way_taken(ui, name) {
+            return;
         }
         if self.follow(ui, e, name) {
             return;
         }
         let Some(t) = name.strip_prefix("look:").filter(|_| e.what == What::Press) else { return };
         let Some(g) = self.world.originals.iter().copied().find(|g| tag(*g) == t) else { return };
+        if self.game_files(t).broken {
+            // (nobody plays with a copy that is not whole)
+            return self.original_missing(ui, t);
+        }
         if !self.world.installed(t) {
             // the way to its files, with this game chosen
             self.open(ui, "files");

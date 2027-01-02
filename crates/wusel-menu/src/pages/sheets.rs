@@ -821,6 +821,12 @@ impl Menu {
                 _ => self.show_source(ui, source),
             };
         }
+        if let Then::Finer(_) | Then::FinerAgain = then {
+            if let (Then::Finer(Some(step)), true) = (&then, answer > 0) {
+                self.set_graphics(ui, *step);
+            }
+            return self.finer_answered(ui, answer > 0);
+        }
         if then == Then::Away {
             return self.out(Out::Away([Away::Stay, Away::Leave, Away::Save][answer.min(2)]));
         }
@@ -847,17 +853,11 @@ impl Menu {
         }
         let typed = text.trim().to_string();
         match then {
-            Then::Client | Then::Nothing | Then::Away | Then::Cheats | Then::Solid | Then::Buy(..) | Then::Read | Then::StartOver | Then::Desktop | Then::Odd | Then::Shorter(_) => {}
-            Then::Shop(pages) => {
-                if let Some(page) = answer.checked_sub(1).and_then(|n| pages.get(n)) {
-                    self.out(Out::Web(page.to_string()));
-                }
-            }
+            Then::Client | Then::Nothing | Then::Away | Then::Cheats | Then::Solid | Then::Buy(..) | Then::Finer(_) | Then::FinerAgain | Then::Read | Then::StartOver | Then::Desktop | Then::Odd | Then::Shorter(_) => {}
             Then::Do(all) => all.into_iter().for_each(|o| self.out(o)),
             Then::OddMaps => self.out(Out::AskReport),
             Then::Wrong(text) => self.report_wrong(ui, &text),
             Then::Source(id) => self.show_source(ui, &id),
-            Then::Graphics(source, step) => self.load_graphics(ui, source, step),
             Then::Update => self.take_update(ui),
             Then::Offer => self.offer_answered(ui, answer),
             Then::Experiments(wanted) => self.show_experiments(ui, wanted),

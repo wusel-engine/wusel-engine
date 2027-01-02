@@ -71,7 +71,7 @@ impl Home {
     pub(super) fn ask_again(&mut self) {
         let Some(q) = &self.question else { return };
         let w = &self.menu.world;
-        let first = w.first && [w.questions(), "landscape", "start"].contains(&self.menu.page());
+        let first = w.first && [w.questions(), "bought", "landscape", "start"].contains(&self.menu.page());
         if self.menu.asking().is_some() || first || self.menu.page() == "loading" {
             return;
         }

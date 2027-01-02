@@ -968,6 +968,7 @@ pub fn full() -> World {
             rows: vec![own_copy("s2", 60 << 20, 0, true), own_copy("s3", 790 << 20, 0, false), own_copy("s4", 1200 << 20, 340 << 20, false), own_copy("hd", 4700 << 20, 0, false)],
             ..OwnCopies::default()
         }),
+        getting: Getting { done: ["s2", "s3", "s4"].map(String::from).into(), finer: Some(Fetch::Away), finer_bytes: 2_159_913_124, ..Getting::default() },
         places: Some(places()),
         edition: Some(Edition {
             folder: "/media/anna/STICK".into(),

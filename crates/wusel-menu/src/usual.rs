@@ -16,7 +16,7 @@ mod newest;
 mod others;
 
 use crate::{
-    choice,
+    before, choice,
     menu::behind,
     pages::saving::{BESIDE, MAP_LIST},
 };
@@ -49,7 +49,8 @@ impl Skin for Usual {
 
     fn theme_of(&self, kind: &str) -> Option<&Theme> {
         match kind {
-            choice::KIND => Some(choice::theme()),
+            // (no game is open yet: they look the same whatever the menus look like)
+            _ if before::is(kind) => Some(before::theme()),
             STANDING => Some(standing_theme()),
             TIMELINE => Some(timeline_theme()),
             _ => self.0.theme_of(kind),
@@ -60,8 +61,12 @@ impl Skin for Usual {
         // (beside a window of the match every look has only its sheet and its buttons)
         match &*page.kind {
             crate::menu::BESIDE => return Some(space()),
-            // (it belongs to none of them)
-            choice::KIND => return Some(choice::arrange(page, room)),
+            // (they belong to none of them)
+            choice::KIND => return Some(before::games(page, room)),
+            before::KIND => return Some(before::arrange(page, room)),
+            before::ASKING => return Some(before::ask(page, room)),
+            crate::pages::which_ground::KIND => return before::settling(page, room),
+            before::NAMES => return Some(sheet(&Page { kind: "choose".into(), ..page.clone() }, room)),
             "house" => return Some(house(page, room)),
             "saving" => return Some(saving(page, room)),
             STANDING => return Some(standing(page, room)),
@@ -107,7 +112,7 @@ impl Skin for Usual {
         if ["land", TIMELINE, "choosing", "saving", STANDING, AFTER_IT, HELPING, TYPING, VOTING, crate::menu::BESIDE].contains(&&*page.kind) {
             return Backdrop::Clear;
         }
-        if &*page.kind == choice::KIND {
+        if before::is(&page.kind) {
             return Backdrop::Picture(choice::ground().into());
         }
         self.0.backdrop(page)
@@ -162,8 +167,7 @@ impl Skin for Usual {
     }
 
     fn packed(&self) -> Vec<(Pic, Picture)> {
-        let own = self.1.as_ref().map_or_else(|| self.0.packed(), |kept| kept());
-        own.into_iter().chain(choice::boards()).collect()
+        self.1.as_ref().map_or_else(|| self.0.packed(), |kept| kept())
     }
 
     fn files(&self) -> Vec<(String, wusel_ui::files::Bytes)> {
@@ -171,7 +175,7 @@ impl Skin for Usual {
     }
 
     fn first(&self, page: &Page, room: &Room) -> Vec<String> {
-        if &*page.kind == choice::KIND {
+        if before::is(&page.kind) {
             return choice::first(page);
         }
         self.0.first(page, room)
@@ -211,11 +215,11 @@ pub fn forgotten(page: &Page, all: &Node) -> Vec<&'static str> {
         }
         match &p.body {
             // the list itself: it is shown as something of its own, such as a road
-            // (a bar with its words is nothing to press, so it may have no name)
+            // (a bar with its words is nothing to press, so it may have no name; nor is a line that says how it is with something)
             // (what cannot be done now is there only to keep its place beside a list)
             Body::Items(l) => {
                 let held = |i: &Item| i.locked && p.slot == "act" && i.rank != Rank::Main && i.help.is_empty() && page.is_steady();
-                there(l.id) || l.items.iter().all(|i| there(i.id) || held(i) || i.progress.is_some() && seen.texts.contains(&i.name))
+                there(l.id) || l.items.iter().all(|i| there(i.id) || held(i) || (i.progress.is_some() || p.slot == "rows") && seen.texts.contains(&i.name))
             }
             // (the maps stand beside their savegames, or here)
             Body::Pick(k) => there(k.id) || p.slot == "map" && there(MAP_LIST.into()),
@@ -234,7 +238,7 @@ pub fn forgotten(page: &Page, all: &Node) -> Vec<&'static str> {
         }
     };
     let mut lost: Vec<&str> = page.parts.iter().filter(|p| !part(p)).map(|p| p.slot).collect();
-    if page.back.is_some() && !there(BACK) && !["choose", "seat", "message", "behind"].contains(&&*page.kind) {
+    if page.back.is_some() && !there(BACK) && !["choose", "seat", "message", "behind", before::ASKING, before::NAMES].contains(&&*page.kind) {
         lost.push("back");
     }
     lost

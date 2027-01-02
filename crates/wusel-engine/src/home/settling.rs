@@ -4,6 +4,7 @@
 //! for Settlers IV the finer pictures of its community, from the site of their makers, who have allowed it and are named there.
 //! The pictures go on being loaded during a match; after a restart both go on where they stopped, until they are there or
 //! somebody has stopped them. Not on a phone: there the page has a button for the pictures, and the games stay where they are.
+//! Whoever has done without the pictures gets them in the same way from the line "Graphics" in the settings.
 
 use super::{Home, folders, gather, own, sources::HD};
 use crate::{hd, remembered};
@@ -11,10 +12,11 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 use wusel_files::carry;
 use wusel_library::{Error, Result, download, http::Client, known};
 use wusel_match::{GameId, files};
-use wusel_menu::world::{Fetch, Settles, tag};
+use wusel_menu::world::{Fetch, Getting, Settles, tag};
 
 /// In what is remembered: games whose menu was opened once, and what is still to come.
 const SETTLED: &str = "settled";
@@ -26,6 +28,9 @@ const LATER: &str = "copies-later";
 const FILE: &str = "hd-patch.zip";
 /// So much of the bar is for loading them; the rest is for unpacking.
 const LOADED: f32 = 0.8;
+/// The pages that show how far it is, and how often that is looked up for them.
+const SHOWN: [&str; 8] = ["bought", "games", "files", "anew", "missing", "landscape", "options", "topic"];
+const OFTEN: Duration = Duration::from_millis(150);
 
 /// The pictures are being loaded.
 #[derive(Default)]
@@ -162,11 +167,11 @@ impl Home {
     pub(super) fn confirmed(&mut self, games: &[GameId]) {
         own::confirm(games);
         self.menu.world.to_confirm = own::to_confirm();
+        // (first a folder that was there already, or a copy of an earlier version: nothing else would look at them afterwards)
+        self.complete_copies();
         for g in games {
             self.fetch_copy(*g, true);
         }
-        // (a folder that was there already, or a copy of an earlier version)
-        self.complete_copies();
     }
 
     pub(super) fn settled(&mut self, game: GameId) {
@@ -252,7 +257,7 @@ impl Home {
                 Err(Error::Stopped) => {}
                 Err(e) => {
                     log::warn!("the HD graphics: {e}");
-                    self.finer_failed = Some(super::library::why(e));
+                    self.finer_failed = Some(why(e));
                 }
             }
         }
@@ -261,16 +266,42 @@ impl Home {
             _ = std::fs::remove_file(file());
             _ = file().parent().map(std::fs::remove_dir);
         }
-        let now = self.settling.map(|game| Settles {
-            finer: (game == GameId::S4).then(|| self.finer()),
-            finer_bytes: known::find(HD).and_then(|k| k.browser.as_ref()).map_or(0, |b| b.bytes),
-            copy: self.copy_of(game),
-        });
-        let changed = self.menu.world.settling != now;
+        let now = self.settling.map(|game| Settles { copy: self.copy_of(game) });
+        let mut changed = self.menu.world.settling != now;
         if changed {
             self.menu.settling(&mut self.ui, now);
         }
+        // (the file system is asked for it)
+        let due = self.got.is_none_or(|t| t.elapsed() >= OFTEN);
+        if due && SHOWN.contains(&self.menu.page()) {
+            self.got = Some(Instant::now());
+            let now = self.getting();
+            if self.menu.world.getting != now {
+                self.menu.getting(&mut self.ui, now);
+                changed = true;
+            }
+        }
         changed
+    }
+
+    /// How far everything is that the program makes of the games.
+    pub(super) fn getting(&self) -> Getting {
+        let copies = self.menu.world.own_copies.as_ref();
+        // (the HD graphics come with their game)
+        let now = copies.and_then(|c| c.now.as_ref()).and_then(|n| if n.0 == HD { Some(GameId::S4) } else { gather::game_of(&n.0) });
+        let wanted = wanted(COPIES);
+        // (nobody waits for a copy of what cannot be copied; only as long as such a folder may still become one of ours)
+        let comes = |g: GameId| own::awaits_copy(g) && (own::can_copy(g) || self.tends_copies());
+        let waits = |g: &GameId| copies.is_some() && (now == Some(*g) || wanted.iter().any(|t| t == tag(*g)) && comes(*g));
+        let here = || GameId::ALL.into_iter().filter(|g| files::folder(*g).is_some());
+        let names = |all: Vec<GameId>| all.into_iter().map(|g| tag(g).to_owned()).collect();
+        Getting {
+            done: names(here().filter(|g| !waits(g) && (own::has_copy(*g) || own::stands_alone(*g))).collect()),
+            waits: names(here().filter(waits).collect()),
+            finer: files::folder(GameId::S4).map(|_| self.finer()),
+            finer_bytes: known::find(HD).and_then(|k| k.browser.as_ref()).map_or(0, |b| b.bytes),
+            tenth: files::tenth().is_some(),
+        }
     }
 
     /// They cannot be set up. Without room for them the file stays, for another try; a broken one goes.
@@ -279,7 +310,7 @@ impl Home {
         if !matches!(e, Error::NoRoom { .. }) {
             _ = std::fs::remove_file(file());
         }
-        self.finer_failed = Some(super::library::why(e));
+        self.finer_failed = Some(why(e));
     }
 
     fn finer(&self) -> Fetch {
@@ -310,6 +341,11 @@ impl Home {
             _ => c.failed.clone().map_or(Fetch::Away, Fetch::Failed),
         })
     }
+}
+
+/// Why the pictures are not there, as the pages say it.
+fn why(e: &Error) -> String {
+    if let Error::NoConnection { .. } = e { tr!("page-finer-failed-text") } else { super::library::why(e) }
 }
 
 fn begin() {
