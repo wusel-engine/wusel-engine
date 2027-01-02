@@ -245,6 +245,7 @@ fn shared_or_personal() {
         "look_switch",
         "view_3d",
         "view_3d_detail",
+        "view_3d_days",
         "national_catapults",
         "smooth_pixels",
         "soft_pictures",

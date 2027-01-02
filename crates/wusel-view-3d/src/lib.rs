@@ -8,6 +8,7 @@
 
 pub mod air;
 pub mod cast;
+pub mod day;
 pub mod detail;
 pub mod free;
 pub mod gait;

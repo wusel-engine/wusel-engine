@@ -1612,7 +1612,7 @@ impl Table {
             let alone = round.first().filter(|_| goes_on && round.len() == 1).map(|&i| self.places[i].viewer);
             for &i in &round {
                 if let Some(solid) = &mut self.shared.viewers[self.places[i].viewer].solid {
-                    solid.show.whole = alone.is_some();
+                    (solid.show.whole, solid.show.days) = (alone.is_some(), self.shared.options.days);
                     // (they share the time)
                     solid.show.renderer.pace.aim(solid::GOAL / solids.max(1) as f32);
                 }

@@ -843,6 +843,7 @@ fn options(state: &wusel_s2::State, game: GameId) -> s2::Options {
         national_catapults: on("national_catapults"),
         smooth: on("smooth_pixels"),
         solid: shows_solid(&[game]),
+        days: on("view_3d_days"),
         sharpen: crate::options::sharpen(false),
         soft_fog: on("soft_fog"),
         panel_size: crate::panel_size::percent(),

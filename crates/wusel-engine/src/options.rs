@@ -90,7 +90,7 @@ pub fn offered(o: &Opt) -> bool {
         "graphics_packs" => crate::home::sources::has_packs(),
         "ground_set" => crate::landscape::sets_to_choose() || crate::hd::folder().is_some(),
         "view_3d" => crate::solid::offered(),
-        "view_3d_detail" => wants_solid() && value("view_3d") > 0,
+        "view_3d_detail" | "view_3d_days" => wants_solid() && value("view_3d") > 0,
         "sound_output" => crate::outputs::offered(),
         "graphics" => choices(o) > 1,
         "look_tribes" => wusel_match::files::folder(GameId::S3).is_some(),

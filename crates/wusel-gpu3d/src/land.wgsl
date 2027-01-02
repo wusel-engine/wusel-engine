@@ -221,7 +221,8 @@ fn water(p: vec3f, depth: f32, river: f32, across: vec2f, sunny: f32, haze: f32)
     let cloud = hills_of(q * vec2f(0.075, 0.12) + 0.012 * seconds, own - 3.3).x * 0.6
         + hills_of(q * vec2f(0.26, 0.4) - 0.02 * seconds, own - 1.6).x * 0.4;
     let deep = smoothstep(0.6, 5.6, depth + 5.0 * (cloud - 0.5)) * (1.0 - 0.75 * river);
-    let light = 0.35 + 0.65 * sunny;
+    // (by day about 1)
+    let light = (0.35 + 0.65 * sunny) * (frame.sun.rgb * frame.to.y + frame.sky.rgb);
     let ripple = hills_of(q * vec2f(0.6, 1.0) + 40.0, own - 0.4).x;
     let wave = clamp(1.0 + 0.7 * rise.x + 0.5 * rise.y, 0.72, 1.3) * (0.86 + 0.28 * ripple);
     var colour = mix(look.shallow.rgb, look.water.rgb, deep) * wave * light;
