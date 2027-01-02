@@ -751,8 +751,9 @@ fn centre(p: &Part, page: &Page, room: &Room) -> Node {
     match &p.body {
         Body::Items(l) if ["campaigns", "campaign", "pictures"].contains(&&*page.kind) && room.h >= 640.0 => shelf(l, room),
         Body::Items(l) if l.items.iter().all(|i| i.rank != Rank::Normal) => {
-            let all = l.items.iter().map(|i| button(i, room.h < 820.0).wide()).collect();
-            grid(300.0, 3, all)
+            let all = grid(300.0, 3, l.items.iter().map(|i| button(i, room.h < 820.0).wide()).collect());
+            // (with very large letters so many are higher than the screen: the name of the page stays above them)
+            if room.h < 640.0 && l.items.len() > 6 { scroll(page.id.at(2), all) } else { all }
         }
         // (with very large letters every line counts: no heads)
         Body::Items(l) if room.h < 640.0 => lines(l, 0.0),

@@ -173,7 +173,12 @@ impl<'a> Blocks<'a> {
         if let (Halves::Names, Some(n)) = (how, last.last_mut()) {
             n.kids.retain(|k| !matches!(k.kind, Kind::Sign(..)));
         }
-        let more = more.into_iter().map(|i| self.button(i).least(MORE, self.high));
+        // (the room is for its name: that it is locked can be seen without a sign)
+        let more = more.into_iter().map(|i| {
+            let mut n = self.button(i).least(MORE, self.high);
+            n.kids.retain(|k| !i.locked || !matches!(k.kind, Kind::Sign(..)));
+            n
+        });
         if how == Halves::None {
             kids.extend(more.map(Node::wide));
             kids.extend(last);
