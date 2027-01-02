@@ -222,6 +222,8 @@ pub(super) enum Local {
     Saves { load: bool },
     Options,
     HelpLine,
+    /// All production chains, for whoever has no key for them.
+    Chains,
     AskToLeave,
 }
 
@@ -533,6 +535,8 @@ pub struct Ui {
     audio_cur: crate::audio::Settings,
     /// Somebody plays with fingers.
     pub touch: bool,
+    /// Somebody has played with a controller.
+    pub pad: bool,
     /// The keys held down with the button or the wheel that is used now.
     pub mods: crate::scene::hand::Mods,
     /// The buttons they have, and our own pictures on them in the sizes so far.
@@ -857,6 +861,7 @@ impl Ui {
             audio: None,
             audio_cur: crate::audio::Settings::default(),
             touch: false,
+            pad: false,
             fingers: Vec::new(),
             help_at: None,
             finger_pictures: Vec::new(),
@@ -1507,6 +1512,7 @@ impl Ui {
                     return Some(UiEvent::Standing);
                 }
                 Some(Local::Help | Local::HelpLine) => return Some(UiEvent::Help),
+                Some(Local::Chains) => return Some(UiEvent::Chains(None)),
                 None => {}
             }
             return Some(match e.goto {

@@ -214,7 +214,8 @@ impl Ui {
     }
 
     /// The list. With our interface it has only what belongs to the match, between the tabs for its task and its
-    /// players: the settings have the other button beside the small map.
+    /// players: the settings have the other button beside the small map. Only the production chains, which the help
+    /// of the original leads to, are there for fingers and controllers: both have no key for them.
     pub(super) fn fill_menu(&mut self) {
         // (what is pressed there needs the place of the title)
         self.set_text(PAGE, TITLE, if self.touch { String::new() } else { tr!("ui-menu") });
@@ -228,6 +229,7 @@ impl Ui {
             (true, tr!("ui-menu-saves"), Local::Saves { load: false }),
             (!ours, tr!("ui-menu-settings"), Local::Options),
             (crate::options::four_has_help(), help, Local::HelpLine),
+            (ours && (self.touch || self.pad) && crate::options::may_open_chains(), tr!("ui-chains"), Local::Chains),
             (true, tr!("ui-menu-leave"), Local::AskToLeave),
             (self.tries, tr!("ui-simulation"), Local::TryThings),
         ];
@@ -408,7 +410,16 @@ mod tests {
             crate::options::EVERY.set(Some(1));
             ui.fill_menu();
             let listed: Vec<Local> = ui.extras.iter().filter_map(|e| e.local).collect();
-            assert!(matches!(listed[..], [Local::SaveNow, Local::Saves { load: false }, Local::AskToLeave]), "{touch}");
+            match touch {
+                false => assert!(matches!(listed[..], [Local::SaveNow, Local::Saves { load: false }, Local::AskToLeave])),
+                true => assert!(matches!(listed[..], [Local::SaveNow, Local::Saves { load: false }, Local::Chains, Local::AskToLeave])),
+            }
+            // (a controller has no key for the chains either)
+            (ui.touch, ui.pad) = (false, true);
+            ui.extras.clear();
+            ui.fill_menu();
+            assert!(ui.extras.iter().any(|e| e.local == Some(Local::Chains)));
+            (ui.touch, ui.pad) = (touch, false);
             ui.extras.clear();
             ui.help_button();
             assert!(ui.extras.is_empty(), "no question mark");

@@ -742,6 +742,7 @@ fn own_place(ui: &Ui, e: &Extra) -> Option<(&'static str, usize)> {
         Local::Saves { .. } => "savegames",
         Local::Options => "settings in the panel",
         Local::HelpLine => "help in words",
+        Local::Chains => "production chains",
         Local::AskToLeave => "ask to leave",
         Local::SwitchLook => "other graphics",
         Local::Fine => "HD",
