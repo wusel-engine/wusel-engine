@@ -256,7 +256,7 @@ impl Home {
                 Err(Error::Stopped) => {}
                 Err(e) => {
                     log::warn!("the HD graphics: {e}");
-                    self.finer_failed = Some(super::library::why(e));
+                    self.finer_failed = Some(why(e));
                 }
             }
         }
@@ -309,7 +309,7 @@ impl Home {
         if !matches!(e, Error::NoRoom { .. }) {
             _ = std::fs::remove_file(file());
         }
-        self.finer_failed = Some(super::library::why(e));
+        self.finer_failed = Some(why(e));
     }
 
     fn finer(&self) -> Fetch {
@@ -340,6 +340,11 @@ impl Home {
             _ => c.failed.clone().map_or(Fetch::Away, Fetch::Failed),
         })
     }
+}
+
+/// Why the pictures are not there, as the pages say it.
+fn why(e: &Error) -> String {
+    if let Error::NoConnection { .. } = e { tr!("page-finer-failed-text") } else { super::library::why(e) }
 }
 
 fn begin() {

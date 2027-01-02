@@ -6163,7 +6163,7 @@ fn the_finer_pictures_are_asked_about() {
         d.menu.getting(&mut d.ui, with(Fetch::Coming(0.3)));
         d.menu.getting(&mut d.ui, with(Fetch::Failed("no net".into())));
         d.wait(0.4);
-        assert!(d.reads("The HD patch does not load"), "{:?}", d.texts());
+        assert!(d.reads("The HD patch does not load") && d.reads("no net"), "{:?}", d.texts());
         d.click(&format!("answer:{answer}"));
         assert_eq!((fetched(&d, true), fetched(&d, false)), (1 + usize::from(yes), usize::from(!yes)));
     }

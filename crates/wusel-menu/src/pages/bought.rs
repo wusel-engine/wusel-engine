@@ -360,13 +360,13 @@ impl Menu {
         if self.world.getting == now {
             return;
         }
-        let failed = |g: &Getting| matches!(g.finer, Some(Fetch::Failed(_)));
-        let fails = failed(&now) && !failed(&self.world.getting);
+        let failed = |g: &Getting| if let Some(Fetch::Failed(why)) = &g.finer { Some(why.clone()) } else { None };
+        let fails = failed(&now).filter(|_| failed(&self.world.getting).is_none());
         self.world.getting = now;
         let page = self.page();
         self.ask_finer_once(ui);
-        if fails && self.sheets.is_empty() && [KIND, "games", super::which_ground::KIND].contains(&page) {
-            let text = [self.t("finer-failed-text"), self.t("finer-failed-play")].join("\n\n");
+        if let Some(why) = fails.filter(|_| self.sheets.is_empty() && [KIND, "games", super::which_ground::KIND].contains(&page)) {
+            let text = [why, self.t("finer-failed-play")].join("\n\n");
             let q = Question { text, ..self.question("finer-failed", "", &["settle-finer-no", "setup-once-more"]) };
             self.over(ui, None, Place::Center, Over::Ask(q, Then::FinerAgain));
         }
