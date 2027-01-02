@@ -153,6 +153,12 @@ const SEEN_IF_SET: &str = "same_tribes";
 pub(crate) const MORE_RULES: &str = "more-rules";
 pub(crate) const ALL_RULES: &str = "match-rules";
 
+/// What is behind "More …" beside the map of a match.
+const FREE_REST: &str = "behind:free-rest";
+
+/// The only other rules in our menu for Settlers IV.
+const FEW_RULES: [&str; 2] = ["match_speed", "cheats"];
+
 /// From so many rules on there is a search.
 const MANY_RULES: usize = 20;
 
@@ -1483,7 +1489,9 @@ impl Menu {
             let at = usize::from(s.difficulty).min(names.len() - 1);
             out.push(self.of_match("level-of-mission", "difficulty", Value::Choice { names, at }, false));
         } else {
-            out.extend(self.rules_entry(s).map(|e| {
+            let ours = self.is_ours();
+            out.extend(self.rules_entries(s).into_iter().filter(|_| ours));
+            out.extend(self.rules_entry(s).filter(|_| !ours).map(|e| {
                 let help = if e.note.is_empty() { e.help.to_string() } else { format!("{}. {}", e.note, e.help) };
                 Entry { note: "".into(), help: help.into(), ..e }
             }));
@@ -1499,11 +1507,11 @@ impl Menu {
         // (what is said here is not said again)
         let changed = self.other_rules_of(s).iter().flat_map(|g| &g.1).filter(|e| e.changed && out.iter().all(|o| o.id != e.id)).count();
         let says = if changed == 0 { String::new() } else { self.tw("rules-changed", &[("n", &changed.to_string())]) };
-        if self.is_page_of_four() {
+        if self.one_page() {
             // (the words of the game's own page)
             for e in &mut out {
                 for (of, word) in [("rules-preset", "map-presets"), ("opt:goal", "key-goal"), ("goods", "key-goods")] {
-                    if e.id == self.id(of) {
+                    if e.id == self.id(of) && !(self.is_ours() && of == "rules-preset") {
                         e.name = self.t(word).into();
                     }
                 }
@@ -1511,8 +1519,54 @@ impl Menu {
         }
         // (what is still being tried out: below the others, see `tried_last`)
         out.extend(self.tried_rules(s).into_iter().filter(|_| self.tries_beside_players()));
+        if self.is_ours() {
+            let has: Vec<std::rc::Rc<str>> = self.free_rest().into_iter().filter(|i| !i.locked).map(|i| i.name).take(3).collect();
+            out.push(Entry::new(self.id(FREE_REST), &self.t("presets-other"), &has.join(" · "), Value::Press("".into())));
+            return out;
+        }
         out.push(Entry::new(self.id(MORE_RULES), &self.t(if self.is_page_of_four() { "presets-other" } else { "rules-more" }), &self.t("rules-more-help"), Value::Press(says.into())));
         out
+    }
+
+    /// What is behind "More …" on the page of a match, in our menus for the games: where everybody begins, all other rules, what
+    /// one begins with, and what one can do with a match besides playing it.
+    fn free_rest(&self) -> Vec<Item> {
+        let Some(s) = &self.world.setup else { return Vec::new() };
+        let of_four = self.is_page_of_four();
+        let mut all = vec![self.small_if(self.starts_open(), "starts", "starts", None), self.small(MORE_RULES, "rules-more", None)];
+        if of_four && self.world.start_now.is_some() {
+            all.push(self.small("my-starts", "my-starts", None));
+        }
+        let together = self.world.together();
+        if together && self.all_open() && !s.free_places().is_empty() {
+            all.push(self.small("fill", "all-fill", None));
+        }
+        // (the page of all rules has these too where there is one)
+        if of_four && !s.campaign {
+            if s.can_repeat() && (self.world.host() || !s.repeat.is_once()) {
+                all.push(self.small("repeat", "repeat", None));
+            }
+            if self.has_modes(s) {
+                all.push(self.small("modes", "modes", None));
+            }
+            all.extend(self.around_items());
+        } else if together && self.world.can.people > 1 {
+            all.push(self.small("people", "people-here", None));
+        }
+        // (a list of names, without signs)
+        all.into_iter().map(|i| Item { sign: None, ..i }).collect()
+    }
+
+    pub(crate) fn free_rest_sheet(&self) -> Option<Page> {
+        let all = self.free_rest();
+        let first = all.iter().find(|i| !i.locked)?.id;
+        Some(Page::new("behind", "behind", &self.t("presets-other")).with("act", self.small_items("free-rest", all)).first(first))
+    }
+
+    /// The map of the match, as large as the screen allows.
+    pub(crate) fn free_land(&self) -> Option<(std::rc::Rc<str>, wusel_ui::draw::Pic)> {
+        let i = self.map_item();
+        Some((i.name, i.pic?))
     }
 
     /// Whether the rules that are still being tried out stand beside the players. (The board of Settlers IV has no room
@@ -1671,6 +1725,9 @@ impl Menu {
         let page = Page::new(ALL_RULES, ALL_RULES, self.t("rules-more").trim_end_matches(['…', ' ', '\u{a0}']));
         // (the room may be gone)
         let Some(s) = &self.world.setup else { return page.with("story", self.empty("no-hits", "no-hits-text")) };
+        if self.is_ours() && self.is_page_of_four() && !s.campaign {
+            return self.few_rules(s, page);
+        }
         let mut groups = self.other_rules_of(s);
         let count: usize = groups.iter().map(|g| g.1.len()).sum();
         groups.push((self.t("rules-around"), self.around_match()));
@@ -1703,8 +1760,38 @@ impl Menu {
         self.host_chooses().into_iter().fold(page, |p, why| p.note(&why))
     }
 
+    /// The few that are left in our menu for Settlers IV: how it is played and with which balance says all about the others.
+    fn few_rules(&self, s: &Setup, page: Page) -> Page {
+        let lines = self.options_of_match(s, |o| FEW_RULES.contains(&o.key.as_str()));
+        let first = lines.first().map(|e| e.id).unwrap_or_default();
+        let back = Item { help: self.t("rules-usual-help").into(), ..self.small("rules-usual", "option-back", None) };
+        let back = Item { locked: !self.world.host(), ..back };
+        let act = vec![back, self.main("rules-done", "take-over", None)];
+        let page = page.with("main", Body::Options(lines.into())).with("act", Body::Items(Items::new("rules-act", act))).first(first);
+        page.note(&self.host_chooses().unwrap_or_else(|| self.t("rules-for-all")))
+    }
+
+    /// They are as the way to play has them, again.
+    fn usual_few_rules(&mut self) {
+        let Some(s) = self.world.setup.as_ref().filter(|_| self.world.host()) else { return };
+        let game = tag(s.rules());
+        let usual = self.compared_with(&s.called).unwrap_or(Preset { base: wusel_options::RECOMMENDED, ..Preset::default() });
+        let few = self.world.options.iter().filter(|o| FEW_RULES.contains(&o.key.as_str()));
+        let few: Vec<(String, i32)> = few.map(|o| (o.key.clone(), o.in_game(self.usual_rule(&usual, o), game))).collect();
+        self.change(|s| {
+            let mut all = std::mem::take(&mut s.options);
+            all.retain(|v| few.iter().all(|f| f.0 != v.0));
+            all.extend(few.iter().cloned());
+            s.set_options(all);
+        });
+    }
+
     /// What one can do with a match besides playing it. None of it is needed to begin.
     fn around_match(&self) -> Vec<Entry> {
+        self.around_items().into_iter().map(|i: Item| Entry::new(i.id, &i.name, &i.help, Value::Press(i.note))).collect()
+    }
+
+    fn around_items(&self) -> Vec<Item> {
         let w = &self.world;
         let campaign = w.setup.as_ref().is_some_and(|s| s.campaign);
         let mut more = Vec::new();
@@ -1733,7 +1820,7 @@ impl Menu {
                 more.push(self.small("online", "join-others", Some(Sign::Globe)));
             }
         }
-        more.into_iter().map(|i: Item| Entry::new(i.id, &i.name, &i.help, Value::Press(i.note))).collect()
+        more
     }
 
     /// "Most goods in stock"
@@ -1753,6 +1840,10 @@ impl Menu {
 
     /// The goals of a match, each with what it means below its name; `None`: this cell has no such list.
     pub(crate) fn goal_sheet(&self, cell: &str) -> Option<Page> {
+        // (a list like any other in our menus for the games: the field says what the goal means)
+        if self.is_ours() {
+            return None;
+        }
         let s = self.world.setup.as_ref()?;
         let (title, all, at): (String, Vec<(String, String)>, usize) = match cell {
             "wl-goal" => {
@@ -1824,7 +1915,9 @@ impl Menu {
             "showcase"
         } else if self.at.free.testing {
             "test-match"
-        } else if self.is_page_of_four() {
+        } else if self.is_ours() && w.together() {
+            "lobby"
+        } else if self.one_page() {
             "new-match-four"
         } else {
             "free"
@@ -1839,9 +1932,12 @@ impl Menu {
             p = p.with("story", Body::Story { title: title.into(), text: plain(&failed.unwrap_or_default()).into(), pic: None });
         }
         p = p.with("map", Body::Items(Items::new("free-map", vec![self.map_item()])));
-        if self.is_page_of_four() && w.host() {
+        if self.one_page() && w.host() {
             // (for a look that shows the map and has a button for another one below it)
             p.aside.push(self.small("maps", "free-other-map", None));
+        }
+        if self.is_ours() && self.free_land().is_some() {
+            p.aside.push(self.small("behind:land", "maps-large", None));
         }
         // the button is always there and says one word; what is in the way stands with the rest about the match
         // (for a guest that is the host's business)
@@ -1859,15 +1955,22 @@ impl Menu {
         };
         p = p.with("act", Body::Items(Items::new("free-act", vec![begin])));
         if let Some(s) = &w.setup {
-            if !s.campaign && !self.at.free.showing {
+            if !s.campaign && !self.at.free.showing && !self.is_ours() {
                 p = self.with_tries(p);
             }
-            p = p.with("rules", Body::Options(self.tried_last(self.free_rules(s), "tries-match").into())).opening("rules-preset").opening("opt:goal").opening("wl-goal");
+            p = p.with("rules", Body::Options(self.tried_last(self.free_rules(s), "tries-match").into()));
+            if !self.is_ours() {
+                p = p.opening("rules-preset").opening("opt:goal").opening("wl-goal");
+            }
         }
-        if let Some(pick) = self.strength_pick() {
+        // (our menus for the games have one field there: who may join, or how strong the computer players are)
+        if let Some(pick) = self.strength_pick().filter(|_| !(self.is_ours() && self.shows_door() && self.door_pick().is_some())) {
             p = p.with("level", Body::Pick(pick));
         }
-        if let Some(pick) = self.door_pick().filter(|_| self.shows_door()) {
+        if let Some(mut pick) = self.door_pick().filter(|_| self.shows_door()) {
+            if self.is_ours() {
+                pick.name = self.t("door-who").into();
+            }
             p = p.with("open", Body::Pick(pick));
         }
         if w.together() {
@@ -1910,7 +2013,7 @@ impl Menu {
         }
         // (only what people need while they wait for each other)
         let mut more = Vec::new();
-        if w.together() || w.people.len() > 1 {
+        if (w.together() || w.people.len() > 1) && !self.is_ours() {
             if self.all_open() && w.setup.as_ref().is_some_and(|s| !s.free_places().is_empty()) {
                 more.push(self.small("fill", "all-fill", Some(Sign::Plus)));
             }
@@ -2003,6 +2106,9 @@ impl Menu {
                 self.over(ui, Some(seat), Place::At(e.id), Over::Choose(name.into(), seat));
             }
             (What::Choose(n), "rules-preset") => self.step_rules(*n),
+            (What::Choose(n), "rules-balance") => self.step_balance(*n),
+            (What::Press, "rules-usual") => self.usual_few_rules(),
+            (What::Press, "rules-done") => self.back(ui),
             (What::Press, "rules-preset") => self.open_rules(ui),
             (What::Press, MORE_RULES) => self.open(ui, ALL_RULES),
             (What::Text(t), "find-rule") => self.at.free.find = t.clone(),

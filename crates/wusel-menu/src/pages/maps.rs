@@ -427,6 +427,10 @@ impl Menu {
 
     /// The land of what the page shows, as large as the screen allows.
     pub(crate) fn land_sheet(&self) -> Option<Page> {
+        if self.page() == "free" {
+            let (title, pic) = self.free_land()?;
+            return Some(Page::new("behind", "behind", &title).with("land", Body::Story { title: "".into(), text: "".into(), pic: Some(pic) }));
+        }
         let all = self.build(self.page());
         let Some(Body::Story { title, .. }) = all.part("story") else { return None };
         let pic = match self.page() {

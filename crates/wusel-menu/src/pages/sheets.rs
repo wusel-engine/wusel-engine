@@ -216,6 +216,8 @@ impl Menu {
                     };
                     // (nobody shall take for finished what is still being tried out)
                     let trial = p.guise.is_some() || on_trial(s, t);
+                    // (our menus for the games say so beside every one of them)
+                    let note = if trial && note.is_empty() && self.is_ours() { self.t("experimental") } else { note };
                     let help = if trial && !help.is_empty() { format!("{help} ({})", self.t("experimental")) } else { help };
                     let item = Item { note: note.into(), help: help.into(), sign: trial.then_some(Sign::Trial), ..item };
                     let item = Item { badge: badge(tag(t.home().game)).into(), pic: self.pic(Picture::Tribe(*shown)), ..named(item, &self.tribe_name(t)) };

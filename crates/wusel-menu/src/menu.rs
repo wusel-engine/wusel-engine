@@ -849,6 +849,7 @@ impl Menu {
             Over::House(of) => self.house_sheet(of)?,
             Over::Behind(slot) if slot == "filters" => self.filter_sheet(),
             Over::Behind(slot) if slot == "land" => self.land_sheet()?,
+            Over::Behind(slot) if slot == "free-rest" => self.free_rest_sheet()?,
             Over::Behind(slot) if slot == "map-rest" => self.map_rest_sheet()?,
             Over::Behind(slot) if slot == "library-rest" => self.library_rest_sheet()?,
             Over::Behind(slot) if slot == "plan-rest" => self.plan_rest_sheet()?,
