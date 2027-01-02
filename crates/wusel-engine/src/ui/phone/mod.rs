@@ -34,7 +34,7 @@ use super::Ui;
 use super::UiEvent;
 use crate::gpu::Gpu;
 use crate::objects::Sets;
-use deeds::{Deed, Mode, Screen, State, What};
+use deeds::{Deed, Mode, Screen, State};
 use make::Make;
 use std::time::Instant;
 use wusel_game::game::Game;

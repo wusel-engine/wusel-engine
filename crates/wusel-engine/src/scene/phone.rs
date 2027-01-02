@@ -174,7 +174,7 @@ impl Scene {
                     self.hand.tried = None;
                     self.leave_modes();
                 }
-                Wish::Order(Order::Halt) => self.halt(),
+                Wish::Order(Order::Halt) => self.all_halt(),
                 Wish::Order(Order::Alike(far)) => self.select_alike(far),
                 Wish::Order(Order::Idle) => self.next_idle(),
                 Wish::Show(x, y) => {
@@ -205,8 +205,9 @@ impl Scene {
         self.hand.tried = Some((btype, self.aimed(btype, at)));
     }
 
-    /// Everybody who is selected stays where they are.
-    fn halt(&mut self) {
+    /// Everybody who is selected stays where they are. (The ring's own order goes by what the panel shows, so it knows
+    /// soldiers and vehicles only.)
+    fn all_halt(&mut self) {
         let g = self.session.game();
         let player = self.player;
         // (who works goes nowhere instead; soldiers keep watch there)
