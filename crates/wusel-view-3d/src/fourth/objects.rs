@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! What grows, lies and stands on the maps of The Settlers IV, by the numbers of its files.
+//! What grows, lies and stands on the maps of The Settlers IV, by the numbers of its files. From [`third::FROM`] on they are
+//! those of The Settlers III.
 
 use crate::maps::{Game, What, made, rock, small, tree};
 use crate::set::Found;
+use crate::third;
 use std::sync::LazyLock;
 use wusel_formats::defines::MAP_OBJECT_TYPES;
 
@@ -93,6 +95,9 @@ const AGAINST_THE_FLAT: &[(u16, f32)] = &[
 /// `stage`: how far it has grown. Trees: 0 to 2 while they grow, 3 grown, 4 falling, then lying, and from 10 on
 /// there is only the stump. Plants of fields: 3 is ripe, 4 cut, 5 rotten.
 pub fn object(number: u16, stage: u8) -> Shown {
+    if number >= third::FROM {
+        return third::object(number, stage);
+    }
     // (a large map asks for hundreds of thousands)
     static ALL: LazyLock<Vec<[Shown; STAGES]>> = LazyLock::new(|| (0..=290).map(|number| std::array::from_fn(|stage| find(number, stage as u8))).collect());
     ALL.get(usize::from(number)).map_or(Shown::Unknown, |stages| stages[usize::from(stage).min(STAGES - 1)])
@@ -263,8 +268,13 @@ pub fn litter(number: u16) -> impl Iterator<Item = [f32; 2]> {
     })
 }
 
+/// Where a fire burns on something that stands on the land: on a thing that burns, or on one of our own models.
+pub fn fires(number: u16, file: &str) -> &'static [[f32; 3]] {
+    if number >= third::FROM { third::fires(number) } else { burning(file) }
+}
+
 /// Where a fire burns on one of our own models, in its own directions.
-pub fn fires(file: &str) -> &'static [[f32; 3]] {
+pub fn burning(file: &str) -> &'static [[f32; 3]] {
     match file {
         "pharos" => &[[0.0, 13.99, 0.0]],
         "colossus" => &[[-2.8, 18.28, 0.7]],
@@ -282,7 +292,7 @@ pub fn files(number: u16) -> impl Iterator<Item = &'static str> {
         Shown::Stands(what) | Shown::Falls(what) | Shown::Lies(what) => Some(what.file),
         _ => None,
     });
-    shown.chain(TREE.contains(&number).then_some("stump"))
+    shown.chain((TREE.contains(&number) || third::grows(number)).then_some("stump"))
 }
 
 /// Can it come to any map while a match runs, because somebody plants it or drives it into the ground?
