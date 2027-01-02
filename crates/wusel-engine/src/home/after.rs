@@ -15,12 +15,14 @@ use wusel_menu::world::{Ended, More, Outcome};
 
 /// So long the match goes on before the question: something burns, a sign says who has won.
 const MOMENT: Duration = Duration::from_secs(3);
+/// So long somebody may read in that window without having played on.
+const READING: Duration = Duration::from_secs(180);
 
 #[derive(Default)]
 pub struct After {
     /// How it has ended, and when that was seen.
     seen: Option<(bool, Instant)>,
-    /// The second of the match at which that was.
+    /// The second of the match at which that was, or at which the window that tells it was closed.
     at: u64,
     asked: bool,
     /// They have been told that the match in the network goes on without them.
@@ -118,6 +120,10 @@ pub(super) fn look(r: &mut Running) {
     }
     window::follow(r);
     let since = r.after.seen.map_or(Duration::ZERO, |(_, since)| since.elapsed());
+    // (who still waits for the window or reads in it how it went has not played on; but it can be moved aside, too)
+    if since < MOMENT || since < READING && r.asides.has_ended() && !has_played_on(r) {
+        r.after.at = second(r);
+    }
     // (a match that has just begun may look like a lost one until everybody has a house)
     let open = since >= Duration::from_secs(1) && now.is_some_and(|won| may_open(r, won));
     open_land(r, open || sees_by_cheat(r));
