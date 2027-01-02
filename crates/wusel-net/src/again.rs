@@ -60,6 +60,7 @@ pub(crate) fn alone(mut setup: Setup, own: u32) -> Setup {
 }
 
 /// A match that stands still until everybody can begin.
+#[derive(Debug)]
 pub(crate) struct Start {
     /// Nobody waits longer for those who have not got it.
     deadline: Instant,
@@ -173,7 +174,7 @@ impl<T: Transport> Host<T> {
         show.back_to(from, &here.values().copied().collect());
         let mut lobby = HostLobby::new(self.transport, setup);
         (lobby.release, lobby.show, lobby.last) = (self.release, Some(show), Some(Box::new(last)));
-        lobby.early = self.early;
+        (lobby.early, lobby.exchange) = (self.early, self.secrecy.exchange);
         lobby.come_back(here, next_machine, releases);
         Some(lobby)
     }

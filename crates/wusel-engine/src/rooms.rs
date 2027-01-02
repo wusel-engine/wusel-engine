@@ -7,15 +7,16 @@
 use wusel_game::beat::Beat;
 use crate::online::{self, HostMap, HostVis, RankedStatus, Target};
 use crate::replay::{self, Viewer, matches};
-use crate::secret;
 use crate::session::Session;
+use crate::{keyring, owned, savegame, secret};
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, mpsc};
 use wusel_match::ai::Computer;
-use wusel_match::setup::{Machine, Problem, Setup, Tribe, Wish};
+use wusel_match::files;
+use wusel_match::setup::{self, Machine, Problem, Setup, Tribe, Wish};
 use wusel_match::starts::No;
 use wusel_match::{GameId, Match};
 use wusel_net::loading::Loading;
@@ -23,6 +24,7 @@ use wusel_net::lobby::{HOST, HostLobby};
 use wusel_net::lockstep::{GuestSession, Line};
 use wusel_net::msg::Stand;
 use wusel_net::release::Other;
+use wusel_net::secret::{NO_SEAT, Waiting};
 use wusel_net::show::{self, Ask, Clock, Eye, Film, Now, Point, Shelf, Who};
 use wusel_net::transport::{DynLink, LinkEvent, Transport};
 
@@ -60,6 +62,14 @@ impl Room {
 
     pub fn is_host(&self) -> bool {
         matches!(self, Room::Host { .. })
+    }
+
+    /// The closed savegame that waits here for the keys of its teams. There are no places then.
+    pub fn closed(&self) -> Option<&Waiting> {
+        match self {
+            Room::Host { lobby, .. } => lobby.closed.as_ref().map(|c| &c.waiting),
+            Room::Guest(g) => g.closed.as_deref(),
+        }
     }
 
     pub fn chat(&self) -> &[Line] {
@@ -177,12 +187,18 @@ impl Room {
                 lobby.poll(|t, p| t.peer_name(p));
                 // (the map may be another one, or repeated, since the room was opened)
                 let (title, watches) = (lobby.setup.title(), lobby.setup.show.is_some());
-                let places = if watches { online::WATCHERS } else { lobby.setup.places.len() };
+                let closed = lobby.closed.as_ref().map(|c| &c.waiting);
+                let places = match closed {
+                    Some(c) => c.lock.teams.iter().map(|t| t.people.len()).sum(),
+                    None if watches => online::WATCHERS,
+                    None => lobby.setup.places.len(),
+                };
+                let games = closed.map_or_else(|| lobby.setup.games(), |c| c.games.clone());
                 let cheats = !watches && wusel_options::value_in(&lobby.setup.options, "cheats") != 0;
                 lobby.transport.shows_replay(watches);
                 lobby.transport.allows_cheats(cheats);
                 lobby.transport.announce(&title, lobby.setup.rules(), places);
-                lobby.transport.plays(&lobby.setup.games());
+                lobby.transport.plays(&games);
                 for e in lobby.transport.take_events() {
                     match e {
                         LinkEvent::Code(c) => {
@@ -200,6 +216,7 @@ impl Room {
             Room::Guest(g) => {
                 g.poll();
                 if let Some(why) = g.kicked.clone() {
+                    let why = if why == NO_SEAT { tr!("secret-no-seat") } else { why };
                     return Err(Gone { why, other: g.other.take().map(Box::new) });
                 }
                 if let Some(token) = g.lobby.as_ref().and_then(|s| s.show.as_ref()).map(|s| s.token) {
@@ -381,15 +398,57 @@ fn show_room(path: &Path, vis: HostVis, people: Vec<Wish>) -> Result<Room> {
     let (recording, of) = replay::read(path)?;
     let (setup, beat, games) = recording.set_up(&crate::platform::own_name())?;
     let mut lobby = online::provider().host_show(setup, vis)?;
+    lobby.set_ring(keyring::ring());
     lobby.show(recording.film, recording.shelf, beat, games);
     lobby.change(|s| s.show.iter_mut().for_each(|s| s.of = of.unwrap_or(0)));
     people.into_iter().for_each(|p| lobby.wish(p));
     Ok(Room::Host { lobby: Box::new(lobby), map: None, code: None })
 }
 
+/// Open a room where a closed savegame waits for the keys of its teams. Whoever has none of them cannot do that.
+fn waiting_room(save: &Path, about: matches::Glance) -> Result<Room> {
+    let lock = about.lock.context("it has no lock")?;
+    anyhow::ensure!(!keyring::own().of(&lock.id).all().is_empty(), "{}", tr!("secret-not-yours"));
+    let header = about.chapter.header;
+    owned::check_games(header.games.iter().copied())?;
+    let map = setup::Map { game: header.games.first().copied().unwrap_or_default(), name: header.map.clone(), checksum: 0 };
+    let setup = Setup::new(map, Vec::new(), &crate::platform::own_name(), files::installed());
+    let mut lobby = online::provider().host_closed(save, setup, &header.games)?;
+    lobby.set_ring(keyring::ring());
+    lobby.reopen(Waiting { lock, map: header.map, games: header.games, seconds: about.note.head.seconds, ..Waiting::default() });
+    Ok(Room::Host { lobby: Box::new(lobby), map: None, code: None })
+}
+
+/// All teams have put their keys together: the match goes on with everybody who is there.
+fn reopened(save: &Path, mut lobby: HostLobby<DynLink>, code: Option<String>) -> Result<(Session, u32)> {
+    let bunch = lobby.opened().context("a key is missing")?;
+    let loading = lobby.load();
+    let read = savegame::load_network_with(save, online::rulebook(true)?, bunch.key().as_ref());
+    lobby.loaded(loading);
+    let (saved, roster) = read?;
+    saved.begins();
+    let (name, me, texture_set) = (lobby.name(), lobby.transport.identity(), saved.texture_set);
+    let secret = bunch.secret();
+    if let (None, Some(key), Some(closed)) = (&secret, bunch.key(), &lobby.closed) {
+        // (somebody has seen its end, and had the key itself: it is over, and nothing is secret any more)
+        keyring::own().release(&closed.waiting.lock, &key);
+    }
+    let mut host = lobby.go_on(saved.game, &roster, me.as_deref(), secret);
+    host.game.set_crew(saved.crew);
+    if saved.desk.again {
+        host.set_options(crate::options::session_rules_again(&host.game));
+    }
+    host.name = name;
+    host.set_room_code(code);
+    log::info!("{} is open again, for player {}", save.display(), host.player);
+    Ok((Session::Host(Box::new(host)), texture_set))
+}
+
 /// What a connection in the background ends in.
 enum Connected {
     Room(Room),
+    /// A room for this closed savegame.
+    Waits(Room, PathBuf),
     /// It starts right away: a savegame, a ranked match, watching.
     Started(Session, u32),
     /// A match goes on in this file, from this tick.
@@ -442,6 +501,8 @@ pub struct Rooms {
     /// platform starts it).
     again: Option<(HostAgain, bool)>,
     pub auto_wait: bool,
+    /// The closed savegame that this machine has opened the room for.
+    waits: Option<PathBuf>,
 }
 
 impl Rooms {
@@ -480,6 +541,7 @@ impl Rooms {
         let map = map.to_path_buf();
         self.connect(move || {
             let (mut lobby, map) = online::provider().host_lobby(&map, vis)?;
+            lobby.set_ring(keyring::ring());
             lobby.change(begin);
             Ok(Connected::Room(Room::Host { lobby: Box::new(lobby), map: Some(map), code: None }))
         })
@@ -493,7 +555,8 @@ impl Rooms {
 
     pub fn join(&mut self, target: Target) -> Result<()> {
         self.connect(move || {
-            let g = online::provider().join_lobby(&target, online::rulebook(true)?)?;
+            let mut g = online::provider().join_lobby(&target, online::rulebook(true)?)?;
+            g.set_ring(keyring::ring());
             Ok(Connected::Room(Room::Guest(Box::new(g))))
         })
     }
@@ -505,10 +568,13 @@ impl Rooms {
         })
     }
 
-    /// A saved network game.
+    /// A saved network game. That of a secret match waits first until somebody of each team is there.
     pub fn host_save(&mut self, save: &Path) -> Result<()> {
         let save = save.to_path_buf();
         self.connect(move || {
+            if let Some(about) = matches::glance(&save).filter(|a| a.closed) {
+                return Ok(Connected::Waits(waiting_room(&save, about)?, save));
+            }
             let (session, ts) = online::provider().host_resume(&save, online::rulebook(true)?)?;
             Ok(Connected::Resumed(session, ts, matches::take_next()))
         })
@@ -644,6 +710,10 @@ impl Rooms {
                 self.room = Some(room);
                 News::Opened
             }
+            Ok(Connected::Waits(room, save)) => {
+                (self.room, self.waits) = (Some(room), Some(save));
+                News::Opened
+            }
             Ok(Connected::Started(session, ts)) => News::Started(session, ts),
             Ok(Connected::Resumed(session, ts, from)) => {
                 // (each thread has its own, and the match is played on this one)
@@ -677,10 +747,22 @@ impl Rooms {
             Err(Gone { why, other }) => return Some(other.map_or(News::Kicked(why), News::Other)),
         }
         match self.room.as_mut()? {
+            Room::Host { lobby, .. } if lobby.closed.is_some() => {
+                lobby.opened()?;
+                let (Some(Room::Host { lobby, code, .. }), Some(save)) = (self.room.take(), self.waits.take()) else { return None };
+                Some(match reopened(&save, *lobby, code) {
+                    Ok((session, ts)) => News::Started(session, ts),
+                    Err(e) => News::Failed(format!("{e:#}")),
+                })
+            }
             Room::Host { .. } => self.again(false),
             Room::Guest(g) => {
                 g.run_show(0.0, None);
                 online::fit_rules(g);
+                if let Some(Err(e)) = g.closed.as_ref().map(|c| owned::check_games(c.games.iter().copied())) {
+                    self.room = None;
+                    return Some(News::Failed(format!("{e:#}")));
+                }
                 if let Some(show) = &g.show {
                     if show.broken {
                         self.room = None;

@@ -27,6 +27,8 @@ pub struct NetUi {
     pub to: Hearers,
     /// Who has left, and who comes back.
     pub(crate) absent: crate::absent::Absent,
+    /// The keys of a secret match, as far as they are with the player's own ([`Session::keep_keys`]).
+    pub(crate) keys: Option<wusel_net::keys::Secret>,
     /// Why the last line was not sent, until the player has been told.
     pub refused: Option<String>,
     /// When each chat line arrived.

@@ -12,6 +12,7 @@ mod past;
 mod random;
 mod reaction;
 mod releases;
+mod secret;
 mod show;
 mod slow;
 mod starts;

@@ -156,6 +156,8 @@ fn shared_or_personal() {
         "start_time",
         "start_apart",
         "start_secret",
+        // nobody opens the savegame alone
+        "secret_match",
         "pace",
         "first_pace",
         // the same land for all

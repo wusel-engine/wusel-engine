@@ -11,9 +11,11 @@
 //!    with `Setup::begin` and starts it as usual.
 
 use wusel_game::beat::Beat;
+use crate::keys::Secret;
 use crate::lockstep::{GuestSession, Host, Line};
 use crate::msg::{Joiner, Msg, Stand, compress, decompress, frames, pack};
 use crate::release::{Other, Release, Why};
+use crate::secret::{self, Closed, Exchange};
 use crate::show::{self, Film, Shelf, To};
 use crate::transport::{NetEvent, PeerId, Transport};
 use serde::{Deserialize, Serialize};
@@ -118,7 +120,7 @@ pub struct HostLobby<T: Transport> {
     /// What this program is, …
     pub release: Release,
     /// … and what the guests' machines have, by their number.
-    releases: BTreeMap<u32, Release>,
+    pub(crate) releases: BTreeMap<u32, Release>,
     /// A match of a season or a tournament names its rules ([`Rules::word`](crate::release::Rules::word)):
     /// it starts with no others ([`HostLobby::fits`]).
     pub wants: Option<String>,
@@ -126,7 +128,7 @@ pub struct HostLobby<T: Transport> {
     /// afterwards.
     pub setup: Setup,
     /// The setup's machine number of every peer.
-    guests: BTreeMap<PeerId, u32>,
+    pub(crate) guests: BTreeMap<PeerId, u32>,
     next_machine: u32,
     joiner: Joiner,
     pub chat: Vec<Line>,
@@ -151,6 +153,10 @@ pub struct HostLobby<T: Transport> {
     pub(crate) last: Option<Box<Setup>>,
     /// What came in while this machine was loading ([`crate::loading`]).
     pub(crate) early: Vec<NetEvent>,
+    /// Here a closed savegame waits for the keys of its teams ([`HostLobby::reopen`]).
+    pub closed: Option<Box<Closed>>,
+    /// The keys of matches that are over, for those who were not there ([`crate::secret`]).
+    pub(crate) exchange: Exchange,
 }
 
 impl<T: Transport> HostLobby<T> {
@@ -182,6 +188,8 @@ impl<T: Transport> HostLobby<T> {
             show: None,
             last: None,
             early: Vec::new(),
+            closed: None,
+            exchange: Exchange::default(),
         }
     }
 
@@ -353,13 +361,13 @@ impl<T: Transport> HostLobby<T> {
         self.publish();
     }
 
-    fn send(&mut self, peer: PeerId, m: &Msg) {
+    pub(crate) fn send(&mut self, peer: PeerId, m: &Msg) {
         for f in frames(m) {
             self.transport.send(peer, true, &f);
         }
     }
 
-    fn broadcast(&mut self, m: &Msg) {
+    pub(crate) fn broadcast(&mut self, m: &Msg) {
         for peer in self.guests.keys().copied().collect::<Vec<_>>() {
             self.send(peer, m);
         }
@@ -431,7 +439,7 @@ impl<T: Transport> HostLobby<T> {
                         m.since = self.transport.since(Some(peer));
                     }
                     self.setup.apply(machine, Wish::Join { local: 0, name, device: Device::default() });
-                    if !self.watching && self.setup.show.is_none() && self.setup.players_of(machine) == [0] {
+                    if !self.watching && self.setup.show.is_none() && self.closed.is_none() && self.setup.players_of(machine) == [0] {
                         self.setup.remove_machine(machine);
                         self.send(peer, &Msg::Kicked { reason: "the game is full".into(), other: None });
                         continue;
@@ -456,6 +464,7 @@ impl<T: Transport> HostLobby<T> {
                     self.joiner.forget(peer);
                     if let Some(machine) = self.guests.remove(&peer) {
                         self.gone(machine);
+                        self.lost_keys(peer, machine);
                     }
                 }
                 NetEvent::Data { peer, data } => {
@@ -463,8 +472,9 @@ impl<T: Transport> HostLobby<T> {
                     match self.joiner.push(peer, &data) {
                         Some(Msg::Hello { protocol, game_version, oldest, rules }) => {
                             let guest = Release { version: game_version, protocol, oldest, rules };
-                            let games = self.setup.games();
-                            let too_old = self.setup.show.is_some() && guest.protocol < show::PROTOCOL;
+                            let games = self.closed.as_ref().map_or_else(|| self.setup.games(), |c| c.waiting.games.clone());
+                            let old = |of: u32| guest.protocol < of;
+                            let too_old = self.setup.show.is_some() && old(show::PROTOCOL) || self.closed.is_some() && old(secret::PROTOCOL);
                             let why = self.release.apart(&guest, &games, self.setup.scripted()).or(too_old.then_some(Why::Messages));
                             if let Some(why) = why {
                                 log::info!("a guest with release {} cannot play this: {why:?}", guest.version);
@@ -474,6 +484,7 @@ impl<T: Transport> HostLobby<T> {
                                 self.gone(machine);
                             } else {
                                 self.releases.insert(machine, guest);
+                                self.greet(peer);
                             }
                         }
                         Some(Msg::Wish(Wish::Files { games })) => self.files(machine, games),
@@ -485,6 +496,11 @@ impl<T: Transport> HostLobby<T> {
                         Some(Msg::Show(word)) => {
                             if let Some(show) = &mut self.show {
                                 show.hear(machine, word);
+                            }
+                        }
+                        Some(Msg::Secret(word)) => {
+                            if let Some(word) = secret::Word::read(&word) {
+                                self.hear_secret(peer, machine, word);
                             }
                         }
                         Some(Msg::Chat { text, .. }) if self.transport.chat_allowed() => {
@@ -536,9 +552,10 @@ impl<T: Transport> HostLobby<T> {
         let (games, apart): (Vec<GameId>, Vec<GameId>) = games.into_iter().partition(|g| same(&[*g]));
         let unmixed = !guest.rules.same_mix(&self.release.rules);
         let unscripted = !guest.rules.same_scripts(&self.release.rules);
+        let keyless = guest.protocol < secret::PROTOCOL;
         if let Some(m) = self.setup.machines.iter_mut().find(|m| m.number == machine) {
             m.release = if apart.is_empty() && !unmixed && !unscripted { String::new() } else { guest.version };
-            (m.apart, m.unmixed, m.unscripted) = (apart, unmixed, unscripted);
+            (m.apart, m.unmixed, m.unscripted, m.keyless) = (apart, unmixed, unscripted, keyless);
         }
         self.setup.apply(machine, Wish::Files { games });
         self.publish();
@@ -581,6 +598,11 @@ impl<T: Transport> HostLobby<T> {
             }
         }
         host.early = self.early;
+        host.secrecy.exchange = self.exchange;
+        if self.setup.is_secret() {
+            // (everybody gets the keys with the match)
+            host.secrecy.secret = Secret::new(self.setup.sides());
+        }
         for (peer, machine) in self.guests {
             let players = self.setup.players_of(machine);
             if players.iter().any(|&p| p > 0) {

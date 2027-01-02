@@ -509,6 +509,8 @@ pub struct Play {
     said: usize,
     /// Who has left, and who comes back.
     absent: crate::absent::Absent,
+    /// The keys of a secret match, as far as they are with the player's own ([`Session::keep_keys`]).
+    keys: Option<wusel_net::keys::Secret>,
     /// When the match was last saved or loaded, in its own seconds.
     saved_at: u64,
     by_itself: savegame::ByItself,
@@ -640,6 +642,7 @@ impl Play {
             seats, table, backdrop, texture_set, game: match game { GameId::S1 => GameId::S2, game => game }, acc: 0.0, speed: 1.0, pace: Pace::default(), ahead: None, pressed: false, paused: false,
             said: session.chat().len(),
             absent: Default::default(),
+            keys: None,
             saved_at: session.running().seconds(),
             by_itself: Default::default(),
             listened: None,
@@ -1289,6 +1292,7 @@ impl Play {
                 r.tick(orders, m);
             }
         });
+        self.session.keep_keys(&mut self.keys, self.replay.as_mut());
         if let Some(r) = &mut self.replay {
             self.session.serve_spectators(r);
         }

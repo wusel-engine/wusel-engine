@@ -6,6 +6,7 @@ use crate::lobby::{BEAT, Countdown, HOST};
 use crate::msg::{Joiner, Msg, PART, Roster, Stand, TALK, compress, decompress, encode, frames, unpack};
 use crate::reaction::{self, Store, Wait};
 use crate::release::{Other, Release, Why};
+use crate::secret::{self, Common, Secrecy, Waiting, Word};
 use crate::show;
 use crate::slow::{self, Slow};
 use crate::transport::{NetEvent, PeerId, Transport};
@@ -103,7 +104,7 @@ pub(crate) struct Guest {
     /// Player number of each person there (0: watches).
     players: Vec<u8>,
     /// The protocol it speaks; 0: it has not said so yet.
-    protocol: u32,
+    pub(crate) protocol: u32,
     /// Connection number (the roster's `members`).
     member: u32,
     identity: Option<String>,
@@ -335,6 +336,8 @@ pub struct Host<T: Transport> {
     losses: slow::Watch,
     /// … and who is too slow for it, as everybody was told.
     pub slow: Slow,
+    /// What nobody may see before the end, and what the people have agreed about it.
+    pub secrecy: Secrecy,
 }
 
 /// The match as guests get it. To pack a big one takes a good part of a second, and more on a slow
@@ -449,6 +452,7 @@ impl<T: Transport> Host<T> {
             told: None,
             losses: slow::Watch::default(),
             slow: Slow::default(),
+            secrecy: Secrecy::default(),
         }
     }
 
@@ -507,6 +511,7 @@ impl<T: Transport> Host<T> {
         h.chat = g.chat;
         h.identity = mine;
         h.room = room.map(Box::new);
+        h.secrecy = g.secrecy.inherited();
         Some(h)
     }
 
@@ -722,7 +727,7 @@ impl<T: Transport> Host<T> {
         self.send(peer, &Msg::Kicked { reason: reason.into(), other: None });
     }
 
-    fn send(&mut self, peer: PeerId, m: &Msg) {
+    pub(crate) fn send(&mut self, peer: PeerId, m: &Msg) {
         for f in frames(m) {
             self.transport.send(peer, true, &f);
         }
@@ -851,6 +856,7 @@ impl<T: Transport> Host<T> {
             let slow = self.slow.message();
             self.send(peer, &slow);
         }
+        self.tell_secret(peer);
         self.send_snapshot(peer);
         self.broadcast_roster();
         if self.waiting_for_seats {
@@ -875,8 +881,18 @@ impl<T: Transport> Host<T> {
         }
     }
 
+    /// Somebody has come: they get their seats and the match, or are turned away.
+    pub(crate) fn arrives(&mut self, peer: PeerId) {
+        self.replace_old(peer);
+        match self.seats_for(peer) {
+            Some(players) => self.seat_guest(peer, players),
+            None if self.secrecy.is_closed() => self.refuse(peer, secret::NO_SEAT),
+            None => self.refuse(peer, "game is full"),
+        }
+    }
+
     /// Seats for a connecting peer: its old ones if it played before.
-    fn seats_for(&mut self, peer: PeerId) -> Option<Vec<u8>> {
+    pub(crate) fn seats_for(&mut self, peer: PeerId) -> Option<Vec<u8>> {
         let id = self.transport.peer_identity(peer);
         if let Some(mut mine) = id.as_ref().and_then(|i| self.seats.get(i)).cloned() {
             for p in distinct(&mine) {
@@ -892,6 +908,10 @@ impl<T: Transport> Host<T> {
                 log::info!("players {mine:?} reconnected");
                 return Some(mine);
             }
+        }
+        if self.secrecy.is_closed() {
+            // (whoever takes a seat sees everything that its team sees)
+            return None;
         }
         let p = match self.free_slots.pop() {
             // a free seat the computer may have played until now
@@ -1101,6 +1121,7 @@ impl<T: Transport> Host<T> {
             log::info!("player {p} left; the computer plays for them");
             self.pending.push((0, self.game.computer_takes(p)));
         }
+        self.secret_without(peer, g.player());
         self.broadcast_roster();
     }
 
@@ -1111,13 +1132,7 @@ impl<T: Transport> Host<T> {
         events.extend(self.transport.poll());
         for ev in events {
             match ev {
-                NetEvent::PeerJoined(peer) => {
-                    self.replace_old(peer);
-                    match self.seats_for(peer) {
-                        Some(players) => self.seat_guest(peer, players),
-                        None => self.refuse(peer, "game is full"),
-                    }
-                }
+                NetEvent::PeerJoined(peer) => self.arrives(peer),
                 NetEvent::PeerLeft(peer) => self.guest_left(peer),
                 NetEvent::Data { peer, data } => {
                     let Some(m) = self.joiner.push(peer, &data) else { continue };
@@ -1129,7 +1144,8 @@ impl<T: Transport> Host<T> {
                         Msg::Hello { protocol, game_version, oldest, rules } => {
                             let guest = Release { version: game_version, protocol, oldest, rules };
                             let games = self.game.games();
-                            let too_old = self.room.is_some() && guest.protocol < show::PROTOCOL;
+                            let old = |of: u32| guest.protocol < of;
+                            let too_old = self.room.is_some() && old(show::PROTOCOL) || self.secrecy.is_closed() && old(secret::PROTOCOL);
                             if let Some(why) = self.release.apart(&guest, &games, self.game.scripts().is_some()).or(too_old.then_some(Why::Messages)) {
                                 log::info!("a guest with release {} cannot play here: {why:?}", guest.version);
                                 let other = Other { release: self.release.clone(), why, games };
@@ -1156,6 +1172,11 @@ impl<T: Transport> Host<T> {
                             self.hand_on(Line { from, by, text, to: distinct(&to) });
                         }
                         Msg::Pause { on, .. } => self.set_paused(on, player),
+                        Msg::Secret(word) => {
+                            if let Some(word) = Word::read(&word) {
+                                self.hear_secret(peer, &players, word);
+                            }
+                        }
                         Msg::Stand(stand) => {
                             // (an older release only says so in the lobby, and the last word of that may
                             // come now. One that was already loading when it came back greets later)
@@ -1349,6 +1370,9 @@ impl<T: Transport> Host<T> {
         let cmds = self.bundles.get(&t).cloned().unwrap_or_default();
         self.game.step(&cmds);
         self.last_step = cmds;
+        if t % TELLS == 0 {
+            self.look_at_secret();
+        }
         self.thinking = self.pending.len();
         self.game.think();
         self.answer_for_nobody(t);
@@ -1465,6 +1489,10 @@ pub struct GuestSession<T: Transport> {
     pub(crate) begins: Option<Instant>,
     /// The host has gone back to the replay: see [`GuestSession::back_to_replay`].
     pub over: bool,
+    /// What nobody may see before the end, and what the people have agreed about it.
+    pub secrecy: Secrecy,
+    /// The room is for a closed savegame, which waits for the keys of its teams.
+    pub closed: Option<Box<Waiting>>,
 }
 
 impl<T: Transport> GuestSession<T> {
@@ -1548,6 +1576,8 @@ impl<T: Transport> GuestSession<T> {
             show: None,
             begins: None,
             over: false,
+            secrecy: Secrecy::default(),
+            closed: None,
         };
         g.hello();
         g
@@ -1576,6 +1606,9 @@ impl<T: Transport> GuestSession<T> {
             // a member with several players is in the list several times
             let mut members: Vec<u32> = r.members.iter().map(|m| m.0).collect();
             members.dedup();
+            // (whoever was made the host is the first)
+            let host = self.secrecy.common.host;
+            members.sort_by_key(|m| host == 0 || !r.members.iter().any(|(member, p, _)| member == m && *p == host));
             return members.iter().position(|&m| m == self.member).unwrap_or(usize::MAX);
         }
         r.connected
@@ -1632,7 +1665,7 @@ impl<T: Transport> GuestSession<T> {
         }
     }
 
-    fn send(&mut self, m: &Msg) {
+    pub(crate) fn send(&mut self, m: &Msg) {
         for f in frames(m) {
             self.transport.send(self.host, true, &f);
         }
@@ -1800,6 +1833,7 @@ impl<T: Transport> GuestSession<T> {
                     self.bundles.clear();
                     self.store.clear();
                     self.slow = Slow::default();
+                    self.closed = None;
                 }
                 Msg::Bundle { tick, cmds } => {
                     self.bundles.insert(tick, cmds);
@@ -1837,7 +1871,10 @@ impl<T: Transport> GuestSession<T> {
                     }
                 }
                 Msg::Kicked { reason, other } => (self.kicked, self.other) = (Some(reason), other),
-                Msg::Release(r) => self.host_release = Some(r),
+                Msg::Release(r) => {
+                    self.host_release = Some(r);
+                    self.ask_for_keys();
+                }
                 Msg::Lobby { machine, setup } => {
                     let Some(setup) = unpack(&setup) else {
                         log::warn!("the setup from the host cannot be read");
@@ -1858,6 +1895,10 @@ impl<T: Transport> GuestSession<T> {
                         Some(s) => self.show = Some(Box::new(show::Guest::new(s))),
                     }
                     self.over = self.game.is_some() && setup.show.is_some();
+                    if self.game.is_none() {
+                        // (another match is to begin)
+                        (self.secrecy.secret, self.secrecy.common) = (None, Common::default());
+                    }
                     self.lobby = Some(setup);
                 }
                 Msg::Land(data) => match crate::lobby::land(&data, &self.rules) {
@@ -1883,6 +1924,11 @@ impl<T: Transport> GuestSession<T> {
                 Msg::Show(word) => {
                     if let Some(show) = &mut self.show {
                         show.hear(word);
+                    }
+                }
+                Msg::Secret(word) => {
+                    if let Some(word) = Word::read(&word) {
+                        self.hear_secret(word);
                     }
                 }
                 Msg::Chat { from, text } if self.transport.chat_allowed() => {
@@ -1995,6 +2041,7 @@ impl<T: Transport> GuestSession<T> {
             let behind = self.late || reaction::is_far(self.ready_ticks(), self.stay);
             self.transport
                 .send(self.host, false, &encode(&Msg::Progress { tick: t, behind }));
+            self.look_at_secret();
         }
         self.look_ahead();
         true

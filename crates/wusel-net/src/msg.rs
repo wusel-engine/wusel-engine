@@ -196,6 +196,9 @@ pub enum Msg {
         computers: Vec<(u32, String)>,
         lines: Vec<(u32, String)>,
     },
+    /// Both ways, in a secret match and where its savegame is opened: a [`crate::secret::Word`]. (Since 30; an older
+    /// release does not read it.)
+    Secret(Vec<u8>),
     // New kinds go here, and nowhere else: see above.
 }
 
@@ -265,7 +268,7 @@ pub fn unpack(data: &[u8]) -> Option<Setup> {
 }
 
 /// Of a message that is not a game state.
-fn inflate(data: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn inflate(data: &[u8]) -> Option<Vec<u8>> {
     miniz_oxide::inflate::decompress_to_vec_with_limit(data, MAX_MESSAGE).ok()
 }
 
@@ -530,6 +533,7 @@ mod forms {
             ("waits", Msg::Waits { players: vec![1, 3], ms: 90_000 }),
             ("names", Msg::Names(vec![(1, text("a")), (3, text("b"))])),
             ("slow", Msg::Slow { computers: vec![(0, text("a")), (3, text("b"))], lines: vec![(2, text("c"))] }),
+            ("secret", Msg::Secret(vec![7])),
         ];
         let wishes = [
             ("wish-join", Wish::Join { local: 1, name: text("n"), device: Device::Touch }),

@@ -69,6 +69,7 @@ mod hands;
 mod hold;
 mod hurry;
 mod kept;
+mod secrecy;
 mod secret;
 mod signals;
 mod pencil;

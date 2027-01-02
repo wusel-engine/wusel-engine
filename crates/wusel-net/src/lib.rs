@@ -19,6 +19,7 @@ pub mod lockstep;
 pub mod msg;
 pub mod reaction;
 pub mod release;
+pub mod secret;
 pub mod show;
 pub mod slow;
 pub mod transport;

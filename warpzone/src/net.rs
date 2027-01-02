@@ -146,6 +146,17 @@ pub fn host_show(mut setup: Setup, vis: HostVis) -> Result<HostLobby<DynLink>> {
     Ok(HostLobby::new(Box::new(t), setup))
 }
 
+/// Open a room, for whoever gets its code, in which a closed savegame waits for its people.
+pub fn host_closed(mut setup: Setup, games: &[GameId]) -> Result<HostLobby<DynLink>> {
+    let mut t = transport()?;
+    login(&mut t)?;
+    let mut about = about(&setup.title(), setup.map.game);
+    mix(&mut about, games);
+    let me = open_room(&mut t, HostVis::Private, about, games, None, spectators_for(HostVis::Private));
+    setup.machines.iter_mut().for_each(|m| m.name.clone_from(&me));
+    Ok(HostLobby::new(Box::new(t), setup))
+}
+
 /// In a room's metadata: people watch a replay there.
 pub const REPLAY: &str = "replay";
 /// … and the rules of the match allow cheats.
@@ -364,6 +375,7 @@ pub fn join(code: &str, book: Rulebook) -> Result<(Session, u32)> {
         std::thread::sleep(Duration::from_millis(10));
     };
     let mut g = GuestSession::new(Box::new(t) as DynLink, host, VERSION, book);
+    g.set_ring(wusel_engine::keyring::ring());
     let mut deadline = deadline;
     while g.game.is_none() {
         if Instant::now() > deadline {
@@ -422,6 +434,7 @@ pub fn host_resume(path: &std::path::Path, book: Rulebook) -> Result<(Session, u
     if let Some(me) = me {
         host.name = platform::known_as(&me.username);
     }
+    host.set_ring(wusel_engine::keyring::ring());
     log::info!(
         "resuming {} as player {} (paused until everybody is back, or P)",
         path.display(),
@@ -716,6 +729,7 @@ pub fn ranked(
         lobby.setup.set_options(wusel_engine::options::rules(map.game().rules()));
         // (as long as a ladder does not name its rules: our own)
         lobby.wants = crate::release::word(&[map.game()]);
+        lobby.set_ring(wusel_engine::keyring::ring());
         loop {
             anyhow::ensure!(Instant::now() < deadline, "the opponent did not arrive");
             anyhow::ensure!(!cancelled(), "left the ranked match");
@@ -767,6 +781,7 @@ pub fn ranked(
             std::thread::sleep(Duration::from_millis(10));
         };
         let mut g = GuestSession::new(Box::new(t) as DynLink, host, VERSION, book);
+        g.set_ring(wusel_engine::keyring::ring());
         let mut deadline = deadline;
         while g.game.is_none() {
             anyhow::ensure!(Instant::now() < deadline, "timed out waiting for the game");
@@ -841,6 +856,9 @@ impl Online for WarpzoneOnline {
     }
     fn host_show(&self, setup: Setup, vis: HostVis) -> Result<HostLobby<DynLink>> {
         host_show(setup, vis)
+    }
+    fn host_closed(&self, _path: &std::path::Path, setup: Setup, games: &[GameId]) -> Result<HostLobby<DynLink>> {
+        host_closed(setup, games)
     }
     fn join_lobby(&self, target: &Target, book: Rulebook) -> Result<GuestSession<DynLink>> {
         join_lobby(target, book)

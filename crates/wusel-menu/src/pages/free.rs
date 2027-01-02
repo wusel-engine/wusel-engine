@@ -28,7 +28,7 @@ use wusel_match::{
     GameId,
     ai::{self, Computer, Temper},
     same_tribes::EACH,
-    setup::{Device, GOODS, MINIMAL, MINIMAL_PLUS, Place as Start, Problem, Setup, Tribe, WL_GOALS, WL_STARTS, Wish, WlGame, known_goods},
+    setup::{Device, GOODS, MINIMAL, MINIMAL_PLUS, NoSecret, Place as Start, Problem, Setup, Tribe, WL_GOALS, WL_STARTS, Wish, WlGame, known_goods},
 };
 use wusel_ui::{
     node::{Column, Len, Sign},
@@ -1458,6 +1458,16 @@ impl Menu {
                 }
             }
             Problem::Memory { .. } => self.memory_words(s, "repeat-memory", problem)?,
+            Problem::Secret(why) => {
+                let (key, machine) = match why {
+                    NoSecret::OneTeam => return Some(self.t("problem-secret-team")),
+                    NoSecret::Shared { machine } => ("problem-secret-shared", machine),
+                    NoSecret::Watched { machine } => ("problem-secret-watched", machine),
+                    NoSecret::Release { machine } => ("problem-secret-release", machine),
+                };
+                let name = s.machines.iter().find(|m| m.number == *machine).map_or("?", |m| m.name.as_str());
+                self.tw(key, &[("name", name)])
+            }
         })
     }
 

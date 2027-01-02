@@ -29,8 +29,9 @@ pub struct Question {
     soldiers: Option<Soldiers>,
 }
 
-/// How places were chosen before the match: nothing of it matters while it runs.
-const CHOOSING: [&str; 4] = ["start_choose", "start_time", "start_apart", "start_secret"];
+/// How places were chosen before the match: nothing of it matters while it runs. (Whether it is a secret one is
+/// no rule to play by either, and stands elsewhere.)
+const CHOOSING: [&str; 5] = ["start_choose", "start_time", "start_apart", "start_secret", "secret_match"];
 
 impl Question {
     pub fn of(session: &Session, mut asked: Asked, map: &str, words: &str) -> Self {

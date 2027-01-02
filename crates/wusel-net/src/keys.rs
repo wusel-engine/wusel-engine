@@ -137,6 +137,12 @@ fn check(id: &str, of: &str, key: &Key) -> String {
     hex::encode(sum.finalize())
 }
 
+/// Whether this is the key of the match with this number, as its lock tells: for whoever has kept no more of it
+/// than that.
+pub fn is_key_of(id: &str, file: &str, key: &Key) -> bool {
+    file == check(id, "file", key)
+}
+
 impl Lock {
     fn check_of(&self, team: usize, key: &Key) -> String {
         check(&self.id, &format!("team {team}"), key)
@@ -149,7 +155,7 @@ impl Lock {
 
     /// Whether the file can be read with this key.
     pub fn fits(&self, key: &Key) -> bool {
-        self.check == check(&self.id, "file", key)
+        is_key_of(&self.id, &self.check, key)
     }
 
     pub fn team_of(&self, player: u8) -> Option<usize> {
@@ -222,7 +228,9 @@ impl Secret {
 pub fn is_over(m: &Match) -> bool {
     let all = || (1..=m.players()).filter(|p| m.plays(*p));
     let left: Vec<u8> = all().filter(|p| !m.defeated(*p)).collect();
-    all().any(|p| m.won(p)) || left.iter().all(|a| left.iter().all(|b| a == b || m.are_allies(*a, *b)))
+    // (Settlers IV names a team, also when it was decided by time or goods)
+    let named = m.s4().is_some_and(|g| g.winner().is_some());
+    named || all().any(|p| m.won(p)) || left.iter().all(|a| left.iter().all(|b| a == b || m.are_allies(*a, *b)))
 }
 
 /// The keys that have come together so far to open a match again.

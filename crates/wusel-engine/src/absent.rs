@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Who leaves a match in a network, and who comes back: the computer plays for them meanwhile, and
-//! everybody else is told.
+//! everybody else is told. In a secret match also what its people agree on ([`crate::secrecy`]).
 
 use crate::session::Session;
 use std::collections::BTreeMap;
@@ -15,6 +15,7 @@ const PATIENCE: Duration = Duration::from_secs(5);
 #[derive(Default)]
 pub(crate) struct Absent {
     people: BTreeMap<u8, Person>,
+    told: crate::secrecy::Told,
 }
 
 struct Person {
@@ -34,7 +35,9 @@ impl Absent {
         let (m, here) = (session.running(), session.players_here());
         let mut names = session.player_names();
         let others = (1..=m.players()).filter(|p| !here.contains(p));
-        self.look(others.map(|p| (p, names.remove(&p), m.computer(p).is_some())), Instant::now())
+        let mut news = self.look(others.map(|p| (p, names.remove(&p), m.computer(p).is_some())), Instant::now());
+        news.append(&mut self.told.news(session));
+        news
     }
 
     /// `all`: every player of others, the name if somebody is there, and whether a computer plays.

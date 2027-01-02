@@ -71,8 +71,8 @@ pub const SETTLED: [&str; 4] = ["river_mouths", "priests_apart", "replays", "uni
 
 /// Agreed for a match like its other rules, but chosen for each of them anew and seen on their own: a match
 /// with an hour of peace still has the rules of its preset.
-pub const BESIDE: [&str; 9] =
-    ["start_kind", "start_choose", "start_time", "start_apart", "start_secret", "repeat_map", "peace_time", "same_tribes", "more_tribes"];
+pub const BESIDE: [&str; 10] =
+    ["start_kind", "start_choose", "start_time", "start_apart", "start_secret", "secret_match", "repeat_map", "peace_time", "same_tribes", "more_tribes"];
 
 /// What is decided for every new match of a game, in "Original" as in "Wusel": nobody is asked for it and nobody finds it
 /// there. Presets, files and codes still carry a value, other games have the option as before, and a match that has begun
@@ -1146,6 +1146,8 @@ pub const OPTIONS: &[Opt] = &[
     ),
     rule("start_apart", C::Multiplayer, ALL, amount(Unit::Fields, 0, (0, 200), 5), [0, 0, 20]),
     rule("start_secret", C::Multiplayer, ALL, Kind::Switch, [0, 0, 0]),
+    // (its savegame opens only with the keys of all teams: `wusel_net::keys`)
+    rule("secret_match", C::Multiplayer, ALL, Kind::Switch, [0, 0, 0]),
     // (how often exactly is chosen on the page of a match)
     rule(
         "repeat_map",
@@ -1295,6 +1297,7 @@ pub const GROUPS: &[Group] = &[
             "start_time",
             "start_apart",
             "start_secret",
+            "secret_match",
             "repeat_map",
             "net_delay",
             "shared_tribes",

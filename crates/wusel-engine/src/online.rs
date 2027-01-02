@@ -202,6 +202,11 @@ pub trait Online: Send + Sync {
     fn host_show(&self, _setup: Setup, _vis: HostVis) -> Result<HostLobby<DynLink>> {
         bail!("{}", tr!("show-not-here"))
     }
+    /// Open a room for those who go on with a closed savegame, with its map in `setup` and no places: whoever is
+    /// called may come, and it is not listed for strangers. The keys and the match come through the link.
+    fn host_closed(&self, _path: &Path, _setup: Setup, _games: &[GameId]) -> Result<HostLobby<DynLink>> {
+        bail!("{}", tr!("secret-not-here"))
+    }
     /// Join a game's lobby (returns once connected to its host).
     fn join_lobby(&self, target: &Target, book: Rulebook) -> Result<GuestSession<DynLink>>;
     /// Host `map` straight away, without a lobby (`--host`).
@@ -273,6 +278,12 @@ impl Several {
         self.one(|o| o.knows(target)).or_else(|e| if matches!(target, Target::Code(_)) { self.one(|o| o.caps().address) } else { Err(e) })
     }
 
+    /// Where the match of this savegame was played: only there the others are the same people.
+    fn as_before(&self, path: &Path) -> Result<&dyn Online> {
+        let host = crate::savegame::network_host(path)?;
+        self.one(|o| host.as_ref().map_or(o.caps().address, |h| o.knows_player(h)))
+    }
+
     fn for_all_who(&self, vis: HostVis) -> Result<&dyn Online> {
         match vis {
             HostVis::Local => self.one(|o| o.caps().address),
@@ -297,6 +308,9 @@ impl Online for Several {
     fn host_show(&self, setup: Setup, vis: HostVis) -> Result<HostLobby<DynLink>> {
         self.for_all_who(vis)?.host_show(setup, vis)
     }
+    fn host_closed(&self, path: &Path, setup: Setup, games: &[GameId]) -> Result<HostLobby<DynLink>> {
+        self.as_before(path)?.host_closed(path, setup, games)
+    }
     fn join_lobby(&self, target: &Target, book: Rulebook) -> Result<GuestSession<DynLink>> {
         self.of(target)?.join_lobby(target, book)
     }
@@ -307,10 +321,8 @@ impl Online for Several {
     fn join(&self, code: &str, book: Rulebook) -> Result<(Session, u32)> {
         self.of(&Target::Code(code.into()))?.join(code, book)
     }
-    /// Where it was played before: only there the others are the same people.
     fn host_resume(&self, path: &Path, book: Rulebook) -> Result<(Session, u32)> {
-        let host = crate::savegame::network_host(path)?;
-        self.one(|o| host.as_ref().map_or(o.caps().address, |h| o.knows_player(h)))?.host_resume(path, book)
+        self.as_before(path)?.host_resume(path, book)
     }
     fn spectate(&self, target: &Target) -> Result<(Session, u32)> {
         self.of(target)?.spectate(target)

@@ -18,6 +18,7 @@ use crate::repeat::{Repeat, most_players};
 use crate::starts::{Node, Starts};
 use crate::{AllChanges, Changes, GameId, Match, Rulebook, Scenery, files, options};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::Path;
 use wusel_formats::map::MapFile;
 use wusel_formats_s1::map::{Map as S1Map, World};
@@ -217,6 +218,9 @@ pub struct Machine {
     /// And for the scripts of maps and modes.
     #[serde(default)]
     pub unscripted: bool,
+    /// Its release knows nothing of secret matches ([`Setup::is_secret`]): it would write everything down in the open.
+    #[serde(default)]
+    pub keyless: bool,
 }
 
 /// How somebody plays (shown next to the name).
@@ -588,6 +592,21 @@ pub enum Problem {
     Waiting { machine: u32, local: u8 },
     /// The repeated map is more than this machine can bear. Both in MB.
     Memory { machine: u32, need: u32, have: u32 },
+    /// It is to be a secret match ([`Setup::is_secret`]), and cannot be one.
+    Secret(NoSecret),
+}
+
+/// Why a match cannot be a secret one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoSecret {
+    /// Only one team has people in it: from whom would it be a secret?
+    OneTeam,
+    /// People of two teams are at this machine: one of them could open the savegame with the keys of both.
+    Shared { machine: u32 },
+    /// Somebody at this machine only watches, and would see everything at once.
+    Watched { machine: u32 },
+    /// Its release cannot do it.
+    Release { machine: u32 },
 }
 
 /// Whether a match of these games needs what holds several together ([`crate::mixed`]): Settlers I
@@ -1632,6 +1651,9 @@ impl Setup {
         }
         v.extend(self.mode_problems());
         v.extend(self.too_large(&self.repeat));
+        if self.is_secret() {
+            v.extend(self.no_secret().into_iter().map(Problem::Secret));
+        }
         for m in &self.machines {
             let game = |n: u8| self.place(n).and_then(|p| p.tribe).map_or(self.rules(), |t| t.game);
             let mut screens = self.people.iter().filter(|p| p.machine == m.number).filter_map(|p| p.place).map(game);
@@ -1728,6 +1750,9 @@ impl Setup {
     /// chance in it (Settlers IV always begins the same way).
     pub fn begin(&self, map: &MapData, path: Option<&Path>, book: &Rulebook, seed: u64) -> Result<Match, String> {
         let mut s = self.clone();
+        if s.is_secret() {
+            s.tell_only_allies();
+        }
         s.check_tribes();
         let (of_map, converted) = (map, s.converted(map, book)?);
         let map = converted.as_ref().unwrap_or(map);
@@ -2160,6 +2185,62 @@ impl Setup {
         (1..).zip(self.teams()).map(slot).collect()
     }
 
+    /// The host wants that the savegame and the recording of the match open only with the keys of all its teams.
+    pub fn wants_secret(&self) -> bool {
+        wusel_options::value_in(&self.options, "secret_match") != 0
+    }
+
+    /// It is such a match. (With nobody else in the room there is nobody to have a secret from, and what goes on from a
+    /// recording was seen by everybody.)
+    pub fn is_secret(&self) -> bool {
+        self.wants_secret() && self.show.is_none() && self.machines.len() > 1
+    }
+
+    /// Nobody gets to know the numbers of other teams, and nothing that shows them can be switched on.
+    fn tell_only_allies(&mut self) {
+        let numbers = wusel_options::value_in(&self.options, "statistics_of_others").max(1);
+        for (key, value) in [("cheats", 0), ("statistics_of_others", numbers)] {
+            self.options.retain(|o| o.0 != key);
+            self.options.push((key.into(), value));
+        }
+    }
+
+    /// The teams that have people in them: what the team is called (0: it is one place without a team), and its people
+    /// with their places. Those who have a place together are one team in any case.
+    pub fn sides(&self) -> Vec<(u8, Vec<(u8, String)>)> {
+        let teams = self.teams();
+        let mut sides: BTreeMap<u8, Vec<(u8, String)>> = BTreeMap::new();
+        for player in 1..=self.places.len() as u8 {
+            let people = self.at(player).map(|p| (player, p.name.clone()));
+            let people: Vec<_> = people.collect();
+            if !people.is_empty() {
+                sides.entry(teams[usize::from(player) - 1]).or_default().extend(people);
+            }
+        }
+        let called = |people: &[(u8, String)]| people.first().and_then(|p| self.place(p.0)).map_or(0, |p| p.team);
+        sides.into_values().map(|people| (called(&people), people)).collect()
+    }
+
+    /// Everything that is in the way of a secret match.
+    pub fn no_secret(&self) -> Vec<NoSecret> {
+        let sides = self.sides();
+        let mut all = Vec::new();
+        if sides.len() < 2 {
+            all.push(NoSecret::OneTeam);
+        }
+        for machine in self.machines.iter().map(|m| m.number) {
+            let own = self.players_of(machine);
+            let plays = |side: &&(u8, Vec<(u8, String)>)| side.1.iter().any(|p| own.contains(&p.0));
+            if sides.iter().filter(plays).count() > 1 {
+                all.push(NoSecret::Shared { machine });
+            } else if own.contains(&0) && (machine == 0 || own.iter().any(|p| *p > 0)) {
+                all.push(NoSecret::Watched { machine });
+            }
+        }
+        all.extend(self.machines.iter().filter(|m| m.keyless).map(|m| NoSecret::Release { machine: m.number }));
+        all
+    }
+
     /// The teams by place, with a number of its own for everybody without one.
     pub fn teams(&self) -> Vec<u8> {
         let mut unused = (1..=u8::MAX).filter(|t| self.places.iter().all(|p| p.team != *t));
@@ -2344,6 +2425,57 @@ mod tests {
 
     fn join(s: &mut Setup, machine: u32, local: u8) -> bool {
         s.apply(machine, Wish::Join { local, name: format!("P{machine}.{local}"), device: Device::Controller })
+    }
+
+    /// The keys of a secret match go to these teams: one person too many in a team, or two teams at one machine, and
+    /// somebody could open what is not theirs.
+    #[test]
+    fn who_can_play_a_secret_match() {
+        let mut s = setup(5);
+        s.options = vec![("secret_match".into(), 1)];
+        assert!(join(&mut s, 0, 0));
+        assert_eq!((s.sides().len(), s.no_secret()), (1, vec![NoSecret::OneTeam]));
+        assert!(s.wants_secret() && !s.is_secret(), "whoever plays alone is not held up by it");
+        for machine in 1..=2 {
+            s.add_machine(machine, "Other");
+            assert!(join(&mut s, machine, 0));
+        }
+        assert!(s.is_secret());
+        // everybody against everybody, and a computer player, who needs no key
+        assert!(s.set_computer(4, Some(Computer::new(ai::S4_OWN, 2))));
+        let of = |player: u8, machine: u32| (player, format!("P{machine}.0"));
+        assert_eq!(s.sides(), [(0, vec![of(1, 0)]), (0, vec![of(2, 1)]), (0, vec![of(3, 2)])]);
+        assert!(s.no_secret().is_empty());
+        // the second and the third are a team, and so is the computer player with the first
+        for (player, team) in [(1, 4), (2, 2), (3, 2), (4, 4)] {
+            s.place_mut(player).unwrap().team = team;
+        }
+        assert_eq!(s.sides(), [(2, vec![of(2, 1), of(3, 2)]), (4, vec![of(1, 0)])]);
+        assert!(s.no_secret().is_empty() && !s.problems().iter().any(|p| matches!(p, Problem::Secret(_))));
+
+        // two people of one team at a machine are no secret to each other, those of two teams are
+        assert!(join(&mut s, 2, 1));
+        assert_eq!(s.person(2, 1).unwrap().place, Some(5));
+        s.place_mut(5).unwrap().team = 2;
+        assert!(s.no_secret().is_empty());
+        s.place_mut(5).unwrap().team = 0;
+        assert_eq!(s.no_secret(), [NoSecret::Shared { machine: 2 }]);
+        assert!(s.problems().contains(&Problem::Secret(NoSecret::Shared { machine: 2 })));
+        // nobody watches beside somebody who plays
+        assert!(s.apply(2, Wish::Sit { local: 1, place: None }));
+        assert_eq!(s.no_secret(), [NoSecret::Watched { machine: 2 }]);
+        assert!(s.apply(2, Wish::Leave { local: 1 }));
+        s.machines[1].keyless = true;
+        assert_eq!(s.no_secret(), [NoSecret::Release { machine: 1 }]);
+        // what would show the others is off in the match, whatever the room says
+        let value = |s: &Setup, key| wusel_options::value_in(&s.options, key);
+        for (statistics, then) in [(0, 1), (1, 1), (2, 2)] {
+            s.options = vec![("secret_match".into(), 1), ("cheats".into(), 1), ("statistics_of_others".into(), statistics)];
+            s.tell_only_allies();
+            assert_eq!((value(&s, "cheats"), value(&s, "statistics_of_others"), s.wants_secret()), (0, then, true));
+        }
+        s.options.clear();
+        assert!(!s.problems().iter().any(|p| matches!(p, Problem::Secret(_))), "nobody asks in an ordinary match");
     }
 
     #[test]

@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
-use wusel_match::Rulebook;
+use wusel_match::{GameId, Rulebook};
 use wusel_match::setup::Setup;
 use wusel_net::lobby::HostLobby;
 use wusel_net::lockstep::{GuestSession, Host};
@@ -143,6 +143,11 @@ impl Online for Lan {
         Ok(HostLobby::new(Box::new(t) as DynLink, setup))
     }
 
+    fn host_closed(&self, _path: &Path, setup: Setup, _games: &[GameId]) -> Result<HostLobby<DynLink>> {
+        let t = bind(Some(Advert { name: name(), map: setup.title(), players: 1, game: setup.map.game, max_players: u8::MAX }))?;
+        Ok(HostLobby::new(Box::new(t) as DynLink, setup))
+    }
+
     fn join_lobby(&self, target: &Target, book: Rulebook) -> Result<GuestSession<DynLink>> {
         let t = connect(target)?;
         let host = t.host_peer().context("not connected")?;
@@ -157,6 +162,7 @@ impl Online for Lan {
         let mut host = Host::new(Box::new(t) as DynLink, game, 1, (2..=players).collect());
         host.name = name();
         host.identity = Some(identity());
+        host.set_ring(crate::keyring::ring());
         host.texture_set = map.texture_set();
         Ok((Session::Host(Box::new(host)), u32::from(map.texture_set())))
     }
@@ -165,6 +171,7 @@ impl Online for Lan {
         let t = connect(&Target::Code(code.to_string()))?;
         let host = t.host_peer().context("not connected")?;
         let mut g = GuestSession::new(Box::new(t) as DynLink, host, VERSION, book);
+        g.set_ring(crate::keyring::ring());
         let mut deadline = Instant::now() + STATE;
         while g.game.is_none() {
             anyhow::ensure!(Instant::now() < deadline, "timed out waiting for the game state");
@@ -198,6 +205,7 @@ impl Online for Lan {
             host.set_options(crate::options::session_rules_again(&host.game));
         }
         host.name = name();
+        host.set_ring(crate::keyring::ring());
         log::info!("resuming {} as player {} (paused until everybody is back, or P)", path.display(), host.player);
         Ok((Session::Host(Box::new(host)), texture_set))
     }

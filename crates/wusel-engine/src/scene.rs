@@ -1833,6 +1833,7 @@ impl Scene {
                 r.tick(cmds, m);
             }
         });
+        self.session.keep_keys(&mut self.net.keys, self.replay_rec.as_mut());
         if let Some(r) = self.replay_rec.as_mut() {
             self.session.serve_spectators(r);
         }

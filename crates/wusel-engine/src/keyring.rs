@@ -9,7 +9,9 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use wusel_net::keys::{Key, Lock, Secret};
+use std::sync::Arc;
+use wusel_net::keys::{self, Key, Lock, Secret};
+use wusel_net::secret::Ring;
 
 /// What is known of one match. JSON: new fields need a default.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -20,6 +22,9 @@ pub struct Known {
     /// The key itself.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<Key>,
+    /// By which the key is known if somebody sends it ([`Lock::check`]).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub check: String,
 }
 
 impl Known {
@@ -36,6 +41,9 @@ impl Known {
             }
         }
         self.key = self.key.or(other.key);
+        if self.check.is_empty() {
+            self.check = other.check;
+        }
         self
     }
 }
@@ -49,6 +57,11 @@ pub struct Keyring {
 /// This player's.
 pub fn own() -> Keyring {
     Keyring::in_folder(&crate::paths::set_in(crate::paths::user_dir()).join("keys"))
+}
+
+/// The same for a room.
+pub fn ring() -> Arc<dyn Ring> {
+    Arc::new(own())
 }
 
 /// (It becomes a file's name, and comes from files and machines of others.)
@@ -89,19 +102,21 @@ impl Keyring {
     /// The key of this match is for everybody.
     pub fn release(&self, lock: &Lock, key: &Key) {
         if lock.fits(key) {
-            self.add(&lock.id, Known { key: Some(key.clone()), ..Known::default() });
+            self.add(&lock.id, Known { key: Some(key.clone()), check: lock.check.clone(), ..Known::default() });
         }
     }
 
     /// The player takes part in this match, as one of these, or it has come to its end.
     pub fn follow(&self, secret: &Secret, players: &[u8]) {
         let mine = players.iter().filter_map(|p| secret.lock.team_of(*p)).filter_map(|t| secret.share(t).cloned());
-        let known = Known { shares: mine.collect(), key: secret.open.then(|| secret.key()) };
-        self.add(&secret.lock.id, known);
+        let (shares, key): (Vec<Key>, _) = (mine.collect(), secret.open.then(|| secret.key()));
+        if !shares.is_empty() || key.is_some() {
+            self.add(&secret.lock.id, Known { shares, key, check: secret.lock.check.clone() });
+        }
     }
 
-    /// The matches of which more is known than one share, for somebody who has only that: see
-    /// [`wusel_net::keys::Word::Ask`].
+    /// The keys of those of these matches that are over, for somebody who has not seen that: see
+    /// [`wusel_net::secret::Word::Ask`].
     pub fn released(&self, ids: &[String]) -> Vec<(String, Key)> {
         ids.iter().filter_map(|id| Some((id.clone(), self.of(id).key?))).collect()
     }
@@ -111,6 +126,28 @@ impl Keyring {
         let files = std::fs::read_dir(&self.folder).into_iter().flatten().flatten().map(|f| f.path());
         let ids = files.filter_map(|p| Some(p.file_stem()?.to_str()?.to_owned()));
         ids.filter(|id| is_id(id) && self.of(id).key.is_none()).collect()
+    }
+}
+
+impl Ring for Keyring {
+    fn keys(&self, id: &str) -> Vec<Key> {
+        self.of(id).all()
+    }
+
+    fn waiting(&self) -> Vec<String> {
+        Keyring::waiting(self)
+    }
+
+    fn released(&self, ids: &[String]) -> Vec<(String, Key)> {
+        Keyring::released(self, ids)
+    }
+
+    fn found(&self, id: &str, key: &Key) {
+        let known = self.of(id);
+        if known.key.is_none() && keys::is_key_of(id, &known.check, key) {
+            log::info!("the key of a secret match that is over has come");
+            self.add(id, Known { key: Some(key.clone()), ..Known::default() });
+        }
     }
 }
 
@@ -143,12 +180,30 @@ mod tests {
 
         // a key of another match is not taken for that of this one
         ring.release(&s.lock, &other.key());
-        assert!(ring.of(&id).key.is_none());
+        Ring::found(&ring, &id, &other.key());
+        Ring::found(&ring, &other.lock.id, &other.key());
+        assert!(ring.of(&id).key.is_none() && ring.of(&other.lock.id) == Known::default());
         s.open = true;
         ring.follow(&s, &[2]);
         assert_eq!(ring.of(&id).key, Some(s.key()));
         assert!(ring.waiting().is_empty());
         assert_eq!(ring.released(&[id.clone(), other.lock.id]), [(id, s.key())]);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// Whoever was not there at the end could never open the savegame if the key of somebody else did not help.
+    #[test]
+    fn a_key_that_somebody_sends_is_kept() {
+        let folder = std::env::temp_dir().join(format!("wusel-keyring-sent-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&folder);
+        let (ring, s) = (Keyring::in_folder(&folder), secret());
+        let id = s.lock.id.as_str();
+        ring.follow(&s, &[3]);
+        assert_eq!(Ring::waiting(&ring), [id]);
+        Ring::found(&ring, id, s.share(0).unwrap());
+        assert!(ring.of(id).key.is_none(), "a share is not the key");
+        Ring::found(&ring, id, &s.key());
+        assert_eq!((ring.of(id).key, Ring::waiting(&ring).len()), (Some(s.key()), 0));
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

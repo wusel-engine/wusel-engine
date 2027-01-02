@@ -13,6 +13,7 @@ use wusel_match::{GameId, Match, Order};
 use wusel_net::keys::Secret;
 use wusel_net::loading::Loading;
 use wusel_net::lockstep::{GuestSession, Host, Line};
+use wusel_net::secret::{self, Want};
 use wusel_net::show::Present;
 use wusel_net::slow::{self, Why};
 use wusel_net::transport::{DynLink, LinkEvent};
@@ -265,7 +266,7 @@ impl Session {
             Session::Guest(g) => (g.game.as_ref().expect("guest has a game").shared(), None),
             Session::Replay(v) => (v.game().shared(), None),
         };
-        Kept { game, crew, secret: None }
+        Kept { game, crew, secret: self.secret().cloned() }
     }
 
     /// What the computer players have on their minds. Only where nobody else could be given away.
@@ -283,8 +284,9 @@ impl Session {
         match self {
             _ if self.is_back() => None,
             Session::Local { game, .. } => game.plans(player),
-            Session::Host(h) => h.game.plans(player),
-            Session::Guest(_) | Session::Replay(_) => None,
+            // (whoever is the host of a secret match is not to know them)
+            Session::Host(h) if !h.secrecy.is_closed() => h.game.plans(player),
+            Session::Host(_) | Session::Guest(_) | Session::Replay(_) => None,
         }
     }
 
@@ -424,6 +426,10 @@ impl Session {
         let cmd = cmd.into();
         let m = self.running();
         if m.is_too_late(issuer, &cmd) || !self.is_replay() && crate::home::cheating::holds_back(m, issuer, &cmd) {
+            return;
+        }
+        // (they would show what is to stay a secret)
+        if self.is_closed() && matches!(&cmd, Order::Cheat(trick) if *trick != Trick::DebugView) {
             return;
         }
         match self {
@@ -570,6 +576,14 @@ impl Session {
                 h.percent = (crate::options::match_speed() * 100.0) as u32;
                 h.set_least_delay(crate::options::least_delay());
                 h.poll();
+                // (the host of a secret match may sit at another machine)
+                for want in std::mem::take(&mut h.secrecy.wants) {
+                    let Want::Speed(percent) = want else { continue };
+                    let old = h.options.as_ref().filter(|_| crate::options::on("host_speed"));
+                    if let Some(new) = old.and_then(|old| with_speed(old, percent as f32 / 100.0)) {
+                        h.set_options(new);
+                    }
+                }
                 for e in h.transport.take_events() {
                     match e {
                         LinkEvent::Code(code) => {
@@ -1078,17 +1092,32 @@ impl Session {
     /// The host makes a network match faster or slower for everybody (option `host_speed`), as far as
     /// `match_speed` goes. False: this is not the host, or it runs as fast already.
     pub fn set_speed(&mut self, speed: f32) -> bool {
-        let Session::Host(h) = self else { return false };
-        let Some(old) = h.options.as_ref().filter(|_| crate::options::on("host_speed")) else { return false };
-        let Some(new) = with_speed(old, speed) else { return false };
-        h.set_options(new);
+        if !self.may_set_speed() {
+            return false;
+        }
+        let new = |options: &Option<Vec<(String, i32)>>| options.as_ref().and_then(|old| with_speed(old, speed));
+        match self {
+            Session::Local { .. } | Session::Replay(_) => return false,
+            Session::Host(h) => {
+                let Some(new) = new(&h.options) else { return false };
+                h.set_options(new);
+            }
+            // (the machine with the connections does it)
+            Session::Guest(g) => {
+                if new(&g.options).is_none() {
+                    return false;
+                }
+                let by = g.secrecy.common.host;
+                g.want(by, Want::Speed((speed * 100.0).round() as i32));
+            }
+        }
         self.share_options();
         true
     }
 
     /// Whether [`Self::set_speed`] can do anything here.
     pub fn may_set_speed(&self) -> bool {
-        matches!(self, Session::Host(_)) && crate::options::on("host_speed")
+        self.is_hosted_here() && crate::options::on("host_speed")
     }
 
     /// This machine is about to open the match, and has time for nothing else until
@@ -1118,8 +1147,14 @@ impl Session {
 
     /// The host does not wait any longer for those who are still loading. False: there is nobody.
     pub(crate) fn go_on_without(&mut self) -> bool {
+        let hosted = self.is_hosted_here();
         match self {
-            Session::Host(h) => h.go_on_without(),
+            Session::Host(h) if hosted => h.go_on_without(),
+            Session::Guest(g) if hosted && g.waits_for().is_some() => {
+                let by = g.secrecy.common.host;
+                g.want(by, Want::GoOn);
+                true
+            }
             _ => false,
         }
     }
@@ -1155,6 +1190,7 @@ impl Session {
                 let (players, left) = h.loads()?;
                 let (players, seconds) = (names(&mut players.into_iter()), seconds(left));
                 Some(match crate::touch::is_phone() {
+                    _ if !self.is_hosted_here() => tr!("net-loading", players = players.as_str(), seconds = seconds),
                     true => tr!("net-loading-tap", players = players.as_str(), seconds = seconds),
                     false => tr!("net-loading-key", players = players.as_str(), seconds = seconds),
                 })
@@ -1187,7 +1223,7 @@ impl Session {
     }
 
     /// What somebody is called who plays along, here or somewhere else.
-    fn person(&self, player: u8) -> String {
+    pub(crate) fn person(&self, player: u8) -> String {
         let known = self.player_names().remove(&player).filter(|n| !n.trim().is_empty());
         match known {
             Some(name) => name,
@@ -1234,6 +1270,7 @@ impl Session {
             Session::Guest(g) if g.host_lost => {
                 Some(tr!("net-host-lost"))
             }
+            Session::Guest(g) if g.kicked.as_deref() == Some(secret::NO_SEAT) => Some(tr!("secret-no-seat")),
             Session::Guest(g) if g.kicked.is_some() => {
                 Some(tr!("net-disconnected", reason = g.kicked.as_deref().unwrap_or("")))
             }
