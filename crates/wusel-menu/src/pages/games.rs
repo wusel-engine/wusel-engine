@@ -569,6 +569,10 @@ impl Menu {
         let ours = self.is_drawn();
         let mut main: Vec<Item> = if ours {
             let of = |e: &(&str, &str)| match self.start_entry(g, *e) {
+                all if all.is_empty() && e.0 == "tutorial" => {
+                    // (its lessons are still to be made)
+                    vec![Item { locked: true, rank: Rank::Normal, help: self.t("tutorial-later").into(), ..self.small("tutorial", "lessons", None) }]
+                }
                 all if all.is_empty() && e.0 != "continue" => vec![Item::new(Id::NONE, "")],
                 all => all,
             };
@@ -581,7 +585,7 @@ impl Menu {
         }
         let place = |name: &str| main.iter().position(|i| i.id == self.id(name));
         // whoever has played goes on; whoever has not begins with the lessons
-        let (last, lessons) = (place("continue"), place("tutorial"));
+        let (last, lessons) = (place("continue"), place("tutorial").filter(|n| !main[*n].locked));
         if let Some(i) = lessons.filter(|_| last.is_none()).and_then(|n| main.get_mut(n)) {
             i.note = self.t("tutorial-new").into();
         }
@@ -590,7 +594,7 @@ impl Menu {
             // (for looks with room for it)
             i.pic = self.last_picture();
         }
-        let begins = last.or_else(|| main.iter().position(|i| !i.id.is_none()));
+        let begins = last.or_else(|| main.iter().position(|i| !i.id.is_none() && !i.locked));
         if let Some(i) = begins.and_then(|n| main.get_mut(n)) {
             i.first = true;
         }
@@ -600,14 +604,15 @@ impl Menu {
         let options = self.small("options", "options", Some(Sign::Gear));
         if ours {
             // (also beside those who play here together: it is the only way there; the number is that of the friends who are there)
-            let me = Item { badge: self.friends_here(), ..self.small("people", "profile-friends", Some(Sign::Person)) };
+            let name = w.people.first().map_or("", |p| p.name.trim());
+            let me = Item { badge: self.friends_here(), note: name.into(), ..self.small("people", "profile-friends", Some(Sign::Person)) };
             main.extend([me].into_iter().chain(editor).chain([options]));
         } else {
             main.extend([self.small("behind:support", "support", Some(Sign::Ask)), options].into_iter().chain(editor));
         }
-        if g == GameId::S4 {
-            // (for now: see `Menu::open_showcase`)
-            main.extend(if ours { self.tried_out() } else { self.showcase(Rank::Small).map(|i| Item { sign: Some(Sign::Eye), ..i }) });
+        if g == GameId::S4 && !ours {
+            // (for now: see `Menu::open_showcase`; ours has it behind "Single player")
+            main.extend(self.showcase(Rank::Small).map(|i| Item { sign: Some(Sign::Eye), ..i }));
         }
         // (after a crash the news say so, larger; in our menu both are among the help)
         if !ours && !w.report.crashed {

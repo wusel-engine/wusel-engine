@@ -452,6 +452,7 @@ page-changelog = 版本 { $version }
 page-editor-short = 编辑器
 page-editor-short-help = 为所有游戏制作地图。
 page-tutorial-new = 第一次来？从这里开始。
+page-tutorial-later = 以后推出。
 page-original-more = 更多
 page-original-more-help = 其他一切。
 

@@ -8,6 +8,7 @@
 //! and the most important button stay; everything else is behind one button
 //! ([`behind`]`("*")`).
 
+pub mod begin;
 pub(crate) mod blocks;
 pub mod front;
 mod journey;

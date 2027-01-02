@@ -457,6 +457,7 @@ page-changelog = Version { $version }
 page-editor-short = Editor
 page-editor-short-help = Karten für alle Spiele bauen.
 page-tutorial-new = Neu hier? Damit anfangen.
+page-tutorial-later = Kommt noch.
 page-original-more = Mehr
 page-original-more-help = Alles Weitere.
 

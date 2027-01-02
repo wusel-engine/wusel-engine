@@ -463,6 +463,7 @@ page-changelog = Версия { $version }
 page-editor-short = Редактор
 page-editor-short-help = Создавай карты для всех игр.
 page-tutorial-new = Впервые здесь? Начни с этого.
+page-tutorial-later = Появится позже.
 page-original-more = Ещё
 page-original-more-help = Всё остальное.
 

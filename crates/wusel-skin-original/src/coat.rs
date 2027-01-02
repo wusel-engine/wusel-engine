@@ -13,7 +13,7 @@ use crate::{
 use std::{borrow::Cow, fmt::Write, path::Path};
 use wusel_input::draw::Image;
 use wusel_match::GameId;
-use wusel_menu::usual::front;
+use wusel_menu::usual::{begin, front};
 use wusel_ui::{
     node::{Node, id},
     page::Page,
@@ -169,7 +169,8 @@ pub fn pictures(game: GameId, folder: &Path, language: &str, keep: Keep) -> Vec<
 /// Every page but the first stands as in our other looks, and so does the first of Wusel where it is
 /// plain.
 pub fn arrange(page: &Page, room: &Room, theme: &Theme, named: bool) -> Option<Node> {
-    (&*page.kind == "start").then(|| front::arrange(page, room, theme, named.then(|| id("coat.logo")), Some(id("coat.sign"))))
+    let (logo, sign) = (named.then(|| id("coat.logo")), Some(id("coat.sign")));
+    (&*page.kind == "start").then(|| begin::arrange(page, room, theme, logo, sign).unwrap_or_else(|| front::arrange(page, room, theme, logo, sign)))
 }
 
 /// What is seen until the match behind the pages is there, and without one.
