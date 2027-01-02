@@ -817,7 +817,7 @@ pub(crate) fn styles(game: GameId) -> [Style; 6] {
 }
 
 /// The land is seen in 3D in a match with these games, not only now and then.
-fn shows_solid(games: &[GameId]) -> bool {
+pub(super) fn shows_solid(games: &[GameId]) -> bool {
     wants_solid() && on("view_3d") && crate::solid::suits(games)
 }
 
