@@ -575,7 +575,8 @@ impl Game {
     pub(crate) fn dark_garden(&self, player: u8, from: Pos, circle: Option<(Pos, i32)>) -> Option<Pos> {
         let t = self.tiling();
         let sector = t.sector(&self.world, from);
-        if sector == 0 {
+        // (who has lost has no land any more, and gets none)
+        if sector == 0 || self.dark_full(player) && self.defeated(player) {
             return None;
         }
         let good = |c: Pos| {
@@ -610,6 +611,9 @@ impl Game {
 
     /// A gardener's work.
     pub(crate) fn dark_garden_done(&mut self, player: u8, at: Pos, sent: bool) {
+        if self.dark_full(player) && self.defeated(player) {
+            return;
+        }
         if sent {
             self.dark_win_over(player, at, PATCH);
         }
