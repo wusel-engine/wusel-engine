@@ -3783,10 +3783,16 @@ fn without_window(args: Args) -> Result<()> {
             scene.ui_frame();
         }
         if let Ok(list) = std::env::var("WUSEL_DEBUG_TAPS") {
-            // with `--phone`: "x,y;x,y": a finger taps there, in pixels of the picture; an item "tN" runs N ticks
+            // with `--phone`: "x,y;x,y": a finger taps there, in pixels of the picture; an item "tN" runs N ticks, "@file"
+            // is a picture of its own
             for item in list.split(';').filter(|s| !s.is_empty()) {
                 shot::render_to_png(&gpu, format, args.size, path, |view, w, h| scene.render(&gpu, view, w, h))?;
-                if let Some(n) = item.strip_prefix('t').and_then(|n| n.parse().ok()) {
+                if let Some(file) = item.strip_prefix('@') {
+                    shot::render_to_png(&gpu, format, args.size, std::path::Path::new(file), |view, w, h| {
+                        scene.render(&gpu, view, w, h);
+                        scene.draw_phone(&gpu, format, view, (w, h));
+                    })?;
+                } else if let Some(n) = item.strip_prefix('t').and_then(|n| n.parse().ok()) {
                     scene.run_ticks(n);
                 } else if let Some((x, y)) = item.split_once(',') {
                     for left in scene.try_tap(x.trim().parse().unwrap_or(0.0), y.trim().parse().unwrap_or(0.0)) {
