@@ -910,14 +910,16 @@ def ring_points(q, a0=0, a1=360, n=40):
 
 def arena_ring(f, q, floors, inner):
     """Arches round sand, rising in floors; the seats fall to the middle."""
-    H, step, tints = 22, 360 / round(q * .42), W.tints
+    H, step, tints = 22, 360 / round(q * .3), W.tints
     mat = pick(W.stone, "stone", "stone", "cream")
-    shut = lambda w, z: abs((w + step / 2) % step - step / 2) * math.pi / 180 * q < 5.6 and 2 < z % H < 15
+    shut = lambda w, z: abs((w + step / 2) % step - step / 2) * math.pi / 180 * q < (6.4 if z % H < 10 else 4) and z % H < 15
     for k in range(floors):
         drum(mat, q - k * 2, q - k * 2, k * H, 9 if f else (k + 1) * H, 5.6, 8, 5, shut, CREAM if is_("trojan") else tints)
         if f:
             break
         lathe("dark", [(q - 6 - k * 2, k * H), (q - 6 - k * 2, (k + 1) * H)], 48, vary=0)
+        if k:                                 # the lower storey stands out a little
+            lathe(mat, [(q + 1 - k * 2, k * H - .4), (q - 10 - k * 2, k * H - .3)], 48, tint=(.8, .8, .8))
         for z, out in ((H - 1.6, 1.8),):
             tube(pick("slab", "pale", "violet", "brass"), [polar(w * 7.5, q - k * 2 + out, k * H + z) for w in range(49)], 1.6, 6, wobble=0)
     if f:
