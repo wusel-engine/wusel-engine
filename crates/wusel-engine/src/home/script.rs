@@ -863,12 +863,13 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 };
                 let list = list.context("the key for it is off")?;
                 println!("{list:?}");
+                let game = matches!(&p.on, On::Scene(_)).then_some(GameId::S4);
                 shot::render_to_png(&gpu, format, size, Path::new(rest), |view, w, x| {
                     match &mut p.on {
                         On::Table(t) => t.render(&gpu, view, (w, x)),
                         On::Scene(s) => s.render(&gpu, view, w, x),
                     }
-                    look_choice::picture(&gpu, format, view, (w, x), list.clone());
+                    look_choice::picture(&gpu, format, view, (w, x), list.clone(), game);
                 })?;
             }
             "settings" | "chains" | "help" | "commands" | "vote" => {

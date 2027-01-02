@@ -51,8 +51,8 @@ impl Skin for Usual {
         match kind {
             // (no game is open yet: they look the same whatever the menus look like)
             _ if before::is(kind) => Some(before::theme()),
-            STANDING => Some(standing_theme()),
-            TIMELINE => Some(timeline_theme()),
+            STANDING => Some(self.0.theme_of(kind).unwrap_or(standing_theme())),
+            TIMELINE => Some(self.0.theme_of(kind).unwrap_or(timeline_theme())),
             _ => self.0.theme_of(kind),
         }
     }
@@ -74,7 +74,7 @@ impl Skin for Usual {
             TYPING => return Some(typing(page, room)),
             VOTING => return Some(voting(page, room)),
             CIRCLING => return Some(circling(page, room)),
-            TIMELINE => return Some(crate::land::arrange(page, room, timeline_theme())),
+            TIMELINE => return Some(crate::land::arrange(page, room, self.0.theme_of(TIMELINE).unwrap_or(timeline_theme()))),
             // (a look may have a place for it among its other pages)
             "help" if self.0.builds(page) => {}
             "help" | HELPING => return Some(helping(page, room, self.0.theme_of(&page.kind).unwrap_or(self.theme()))),
@@ -1507,7 +1507,8 @@ const SMALL: (f32, f32) = (680.0, 400.0);
 /// The kind of the bar of the time over a match (`watch.rs`).
 pub const TIMELINE: &str = "timeline";
 
-/// How it looks: the same over every game, dark and thin enough to see the match through it.
+/// How it looks where the look of the pages says nothing else ([`worn`]): the same over every game, dark and thin
+/// enough to see the match through it.
 fn standing_theme() -> &'static Theme {
     static THEME: std::sync::LazyLock<Theme> = std::sync::LazyLock::new(|| over_a_match(&[include_str!("statistics.theme")]));
     &THEME
@@ -1517,6 +1518,24 @@ fn standing_theme() -> &'static Theme {
 fn timeline_theme() -> &'static Theme {
     static THEME: std::sync::LazyLock<Theme> = std::sync::LazyLock::new(|| over_a_match(&[include_str!("statistics.theme"), include_str!("timeline.theme")]));
     &THEME
+}
+
+/// Both for a look that wants its own colours there, from its theme: first that of the statistics, then that of the
+/// bar of the time. How large everything is stays as it is in the others.
+pub fn worn(theme: &str) -> [Theme; 2] {
+    let (standing, timeline) = (include_str!("statistics.theme"), include_str!("timeline.theme"));
+    let sizes = |file: &str| file.lines().filter(|l| is_size(l)).fold(String::new(), |all, l| all + l + "\n");
+    let [standing, timeline] = [standing, timeline].map(sizes);
+    [over_a_match(&[theme, &standing]), over_a_match(&[theme, &standing, &timeline])]
+}
+
+/// This line of a theme is about a size, or about how something moves, and not about a colour or an edge. (The lines
+/// of a table with many numbers lie close together: no frame around each.)
+fn is_size(line: &str) -> bool {
+    let key = line.split(['=', '#']).next().unwrap_or("").trim();
+    let whole = ["panels", "go", "travel", "quick", "target", "gap", "lift", "off", "dark_hints", "knob_w", "knob_h", "row.radius", "quiet.radius"];
+    let letters = key.starts_with("text.") && !key.contains(".drop");
+    letters || key.ends_with(".pad_x") || key.ends_with(".pad_y") || whole.contains(&key)
 }
 
 fn over_a_match(files: &[&str]) -> Theme {

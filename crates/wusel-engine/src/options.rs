@@ -914,6 +914,12 @@ pub fn may_ask_for_help() -> bool {
     players_own("help_button")
 }
 
+/// The same in a match of Settlers IV: with our interface it has none, and what somebody needs there stands beside
+/// what it is about.
+pub fn four_has_help() -> bool {
+    may_ask_for_help() && !crate::flat::is_ours()
+}
+
 /// What the map says of itself is in the news when the match begins.
 pub fn may_say_map_words() -> bool {
     players_own("map_words")

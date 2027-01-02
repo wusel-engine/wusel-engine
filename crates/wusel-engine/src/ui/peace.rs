@@ -3,7 +3,7 @@
 //! it stands, as long as it is so, that the player has cheats.
 
 use super::Ui;
-use super::flat::{ALL, CHEATS, INK, Letters, NOTICE, Sides};
+use super::flat::{ALL, CHEATS, Letters, Sides, coat};
 use super::pulse::{HIGH, SIZE, widest};
 use crate::objects::SpriteCache;
 use crate::sprite::Batch;
@@ -31,7 +31,7 @@ impl Ui {
     /// where the box around both is.
     pub(super) fn top_sign(&mut self) -> Option<(Vec<(String, [u8; 3])>, [f32; 4])> {
         let cheats = self.script.cheats.then(|| (tr!("cheats-on"), CHEATS));
-        let peace = self.script.peace.map(|p| (text(p), if p.warns() { NOTICE } else { INK }));
+        let peace = self.script.peace.map(|p| (text(p), if p.warns() { coat().notice } else { coat().ink }));
         let all: Vec<_> = cheats.into_iter().chain(peace).collect();
         // (as wide as with the widest numbers of that length: it stands still)
         let wide = all.iter().map(|(text, _)| self.text.wide(&widest(text), LETTERS.0, LETTERS.1)).fold(0.0, f32::max);

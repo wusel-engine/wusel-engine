@@ -9,9 +9,12 @@ use super::{aside, window};
 use crate::scene::Scene;
 use crate::ui::{goods, lesson_window::Way};
 use crate::{Running, options, session::Session, table};
-use std::time::{Duration, Instant};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::{Duration, Instant},
+};
 use wusel_match::{GameId, Match};
-use wusel_menu::world::{Ended, More, Outcome};
+use wusel_menu::world::{Contender, Ended, More, Outcome};
 
 /// So long the match goes on before the question: something burns, a sign says who has won.
 const MOMENT: Duration = Duration::from_secs(3);
@@ -243,7 +246,8 @@ fn standing(r: &Running) -> Option<Outcome> {
     let ours = |p: &u8| here.iter().any(|own| own == p || m.are_allies(*own, *p));
     let over = || (1..=m.players()).filter(|p| m.plays(*p) && ours(p)).all(|p| window::ended(m, p).is_some());
     let (over, alone) = (over(), !session.is_multiplayer());
-    Some(known_of(all, |p| over || here.iter().any(|own| m.may_compare(*own, p, alone))))
+    let known = |p: u8| over || here.iter().any(|own| m.may_compare(*own, p, alone));
+    Some(if r.scene.is_some() { known_of_s4(all, known) } else { known_of(all, known) })
 }
 
 /// The match is recorded, and nobody who still plays in it could be told what the recording shows.
@@ -262,6 +266,45 @@ fn can_rewatch(r: &Running) -> bool {
 pub(super) fn recording(r: &Running) -> Option<String> {
     let path = r.table.as_ref().map_or_else(|| Some(r.scene.as_ref()?.replay_rec.as_ref()?.path.clone()), table::Play::recording);
     path.filter(|_| can_rewatch(r)).map(|p| p.to_string_lossy().into_owned())
+}
+
+/// The same in Settlers IV, where our own interface always tells how the opponents do as a team.
+pub(crate) fn known_of_s4(o: Outcome, known: impl Fn(u8) -> bool) -> Outcome {
+    let o = if crate::flat::is_ours() { with_teams(o, &known) } else { o };
+    known_of(o, known)
+}
+
+/// What the players of a team have together, for every team of which nobody's numbers are known. That must not tell
+/// of one of them alone: there is nothing where somebody knows a part of it, or where fewer than two of them still
+/// play and have such a number (not every game in a match has all of them). (Whoever plays alone is in no team.)
+fn with_teams(mut o: Outcome, known: &impl Fn(u8) -> bool) -> Outcome {
+    let mut teams: BTreeMap<u8, Vec<&Contender>> = BTreeMap::new();
+    for c in o.players.iter().filter(|c| c.team > 0) {
+        teams.entry(c.team).or_default().push(c);
+    }
+    teams.retain(|_, t| !t.iter().any(|c| known(c.number)) && t.iter().filter(|c| c.out.is_none()).count() > 1);
+    // (with whether each still plays)
+    let teams: Vec<(u8, BTreeMap<u8, bool>)> = teams.into_iter().map(|(t, all)| (t, all.iter().map(|c| (c.number, c.out.is_none())).collect())).collect();
+    for f in o.groups.iter_mut().flat_map(|g| &mut g.all) {
+        let of = |(t, players): &(u8, BTreeMap<u8, bool>)| {
+            let all: Vec<&[(u32, u32)]> = f.lines.iter().filter(|l| players.contains_key(&l.0)).map(|l| &l.1[..]).collect();
+            let playing = f.lines.iter().filter(|l| players.get(&l.0) == Some(&true)).count();
+            (playing > 1).then(|| (*t, together(&all, f.percent)))
+        };
+        f.teams = teams.iter().filter_map(of).collect();
+    }
+    o
+}
+
+/// Several courses as one: their sum, or in percent the average.
+fn together(all: &[&[(u32, u32)]], percent: bool) -> Vec<(u32, u32)> {
+    let times: BTreeSet<u32> = all.iter().flat_map(|l| l.iter().map(|p| p.0)).collect();
+    let then = |second: u32| {
+        let known: Vec<u64> = all.iter().filter_map(|l| Some(l[l.partition_point(|p| p.0 <= second).checked_sub(1)?].1.into())).collect();
+        let n = if percent { known.len().max(1) as u64 } else { 1 };
+        (second, ((known.iter().sum::<u64>() + n / 2) / n).min(u32::MAX.into()) as u32)
+    };
+    times.into_iter().map(then).collect()
 }
 
 /// Only what these players' numbers are; who else is in it is no secret.
@@ -343,7 +386,6 @@ fn leave_table(r: &mut Running, outcome: Option<Outcome>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::{BTreeMap, BTreeSet};
     use wusel_menu::world::{Contender, Course, Line};
     use wusel_s2::settings::{Control, PlayerSetup, Settings};
     use wusel_s2::{State, data::Nation, geometry::{Pt, Size}, ground::{Land, S2Ground, Surface}};
@@ -379,6 +421,36 @@ mod tests {
         assert!(!sees_all(&teams, &[1], false, false), "the friend would know everything");
         assert!(sees_all(&match_of(true, &[1, 2]), &[1], false, false));
         assert!(sees_all(&match_of(true, &[3]), &[1], true, true));
+    }
+
+    /// Opponents who keep their numbers to themselves are seen as a team, and that never tells of one alone.
+    #[test]
+    fn opponents_are_seen_as_a_whole() {
+        use wusel_menu::world::{Figure, Figures};
+        let who = |number: u8, team: u8, out: Option<u32>| Contender { number, team, out, ..Contender::default() };
+        let f = Figure { key: "land", lines: (1..=5).map(|p| (p, vec![(0, 1), (60 * u32::from(p), 10)])).collect(), ..Figure::default() };
+        let all = |out: Option<u32>| Outcome {
+            players: vec![who(1, 1, None), who(2, 1, None), who(3, 2, None), who(4, 2, out), who(5, 0, None)],
+            groups: vec![Figures { all: vec![f.clone()], ..Figures::default() }],
+            ..Outcome::default()
+        };
+        let seen = |out: Option<u32>, known: &[u8]| {
+            let o = known_of(with_teams(all(out), &|p| known.contains(&p)), |p| known.contains(&p));
+            let f = &o.groups[0].all[0];
+            (f.lines.iter().map(|l| l.0).collect::<Vec<_>>(), f.teams.clone())
+        };
+        let both = vec![(2, vec![(0, 2), (180, 11), (240, 20)])];
+        assert_eq!(seen(None, &[1, 2]), (vec![1, 2], both.clone()));
+        // (with the own friend one could take his from the sum; whoever plays alone is no team)
+        assert_eq!(seen(None, &[1]), (vec![1], both));
+        assert_eq!(seen(None, &[1, 3]), (vec![1, 3], vec![]));
+        assert_eq!(seen(Some(200), &[1, 2]), (vec![1, 2], vec![]), "the number of the one who is left");
+        assert_eq!(seen(None, &[1, 2, 3, 4, 5]), (vec![1, 2, 3, 4, 5], vec![]));
+        assert_eq!(together(&[&[(0, 20)], &[(60, 41)]], true), [(0, 20), (60, 31)]);
+        // (the other one plays another game, which has no such number)
+        let mut mixed = all(None);
+        mixed.groups[0].all[0].lines.retain(|l| l.0 != 4);
+        assert!(with_teams(mixed, &|p| p < 3).groups[0].all[0].teams.is_empty(), "the number of the only one who has it");
     }
 
     #[test]

@@ -28,6 +28,7 @@ use wusel_input::input::MenuSigns;
 use wusel_input::key::Labels;
 use wusel_input::kind::PadKind;
 use wusel_input::mapper::{Act, Phase};
+use wusel_match::GameId;
 use winit::event::{ElementState, MouseButton, TouchPhase, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
 
@@ -516,18 +517,22 @@ pub(crate) fn draw(r: &mut Running, view: &wgpu::TextureView, top: f32) {
         }
     }
     r.choice.signs = signs(r, who);
-    let wl = r.table.as_ref().is_some_and(|t| t.session.running().games().first() == Some(&wusel_match::GameId::Wl));
-    paint(&mut r.choice, &r.gpu, r.format, view, size, (top, if wl { TOP_OF_WL } else { TOP }));
+    let game = match who {
+        Who::Scene => Some(GameId::S4),
+        Who::Table | Who::Beside => r.table.as_ref().and_then(|t| t.session.running().games().first().copied()),
+    };
+    let wl = game == Some(GameId::Wl);
+    paint(&mut r.choice, &r.gpu, r.format, view, size, (top, if wl { TOP_OF_WL } else { TOP }), game);
 }
 
 /// For a picture without a window.
-pub(crate) fn picture(gpu: &Gpu, format: wgpu::TextureFormat, view: &wgpu::TextureView, size: (u32, u32), list: List) {
+pub(crate) fn picture(gpu: &Gpu, format: wgpu::TextureFormat, view: &wgpu::TextureView, size: (u32, u32), list: List, game: Option<GameId>) {
     let mut c = Choice { open: Some((Who::Scene, Kind::Looks)), marked: list.now, list, ..Choice::default() };
     c.follow();
-    paint(&mut c, gpu, format, view, size, (0.0, TOP));
+    paint(&mut c, gpu, format, view, size, (0.0, TOP), game);
 }
 
-fn paint(c: &mut Choice, gpu: &Gpu, format: wgpu::TextureFormat, view: &wgpu::TextureView, size: (u32, u32), (top, least): (f32, f32)) {
+fn paint(c: &mut Choice, gpu: &Gpu, format: wgpu::TextureFormat, view: &wgpu::TextureView, size: (u32, u32), (top, least): (f32, f32), game: Option<GameId>) {
     if c.pane.is_none() {
         match Pane::new(gpu, format) {
             Ok(pane) => c.pane = Some(pane),
@@ -557,7 +562,7 @@ fn paint(c: &mut Choice, gpu: &Gpu, format: wgpu::TextureFormat, view: &wgpu::Te
         let at = c.at.get(n).copied().unwrap_or(0);
         Name { words: called(p, at), marked: usual.get(n) != Some(&at), now: false, on: c.signs.is_some() && c.row == n + 1 }
     }));
-    pane.draw(gpu, view, size, k, &c.laid, (&c.list, &names), c.pointer, [sign, back], share);
+    pane.draw(gpu, view, size, k, &c.laid, (&c.list, &names), c.pointer, [sign, back], share, flat::of(game));
 }
 
 /// A part and what it is.
@@ -604,44 +609,44 @@ impl Pane {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, (w, h): (u32, u32), k: f32, laid: &Laid, (list, names): (&List, &[Name]), pointer: (f32, f32), [sign, back]: [Option<SpriteRef>; 2], share: f32) {
+    fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, (w, h): (u32, u32), k: f32, laid: &Laid, (list, names): (&List, &[Name]), pointer: (f32, f32), [sign, back]: [Option<SpriteRef>; 2], share: f32, coat: &flat::Coat) {
         let (dev, q) = (&gpu.device, &gpu.queue);
         let [x, y, wide, _] = laid.all;
         self.batch.clear();
-        self.boxes.draw((dev, q), &mut self.atlas, &mut self.batch, flat::larger(flat::SIGN, k), laid.all, flat::ALL);
+        self.boxes.draw((dev, q), &mut self.atlas, &mut self.batch, flat::larger(coat.sign, k), laid.all, flat::ALL);
         let told = list.take.as_ref().map_or(0.0, |words| self.text.wide(words, (LETTERS * k).round(), true));
         let mut say = |words: &str, px: f32, colour: [u8; 3], [x, y, w, h]: Rect, batch: &mut Batch, atlas: &mut Atlas| {
             let px = (px * k).round();
             let at = [x + (w - self.text.wide(words, px, true)) / 2.0, y + ((h - px) / 2.0).round()];
             self.text.write(dev, q, atlas, batch, words, px, true, colour, at);
         };
-        say(&list.title, HEAD, flat::INK, [x, y + PAD * 0.75 * k, wide, LINE * k], &mut self.batch, &mut self.atlas);
+        say(&list.title, HEAD, coat.ink, [x, y + PAD * 0.75 * k, wide, LINE * k], &mut self.batch, &mut self.atlas);
         for (r, name) in laid.names.iter().zip(names) {
             let over = name.on || on(*r, pointer);
             let (look, ink) = match () {
-                _ if name.marked && name.on => (flat::CHOSEN, flat::INK),
-                _ if name.marked => (flat::CHOSEN, flat::NAME),
+                _ if name.marked && name.on => (coat.chosen, coat.ink),
+                _ if name.marked => (coat.chosen, coat.name),
                 // (what the match is shown with now keeps the colour of its name)
-                _ if name.now => (if over { flat::OVER } else { flat::BUTTON }, flat::NAME),
-                _ if over => (flat::OVER, flat::INK),
-                _ => (flat::BUTTON, flat::INK),
+                _ if name.now => (if over { coat.over } else { coat.button }, coat.mark),
+                _ if over => (coat.over, coat.ink),
+                _ => (coat.button, coat.ink),
             };
             self.boxes.draw((dev, q), &mut self.atlas, &mut self.batch, flat::larger(look, k), r.map(f32::round), flat::ALL);
             say(&name.words, LETTERS, ink, *r, &mut self.batch, &mut self.atlas);
         }
         if let Some(words) = &list.take {
-            let look = if on(laid.take, pointer) { flat::OVER } else { flat::BUTTON };
+            let look = if on(laid.take, pointer) { coat.over } else { coat.button };
             self.boxes.draw((dev, q), &mut self.atlas, &mut self.batch, flat::larger(look, k), laid.take.map(f32::round), flat::ALL);
             // (the sign of the button stands before the words)
             let [x, y, w, h] = laid.take;
             let before = sign.map_or(0.0, |s| s.size[0] + INNER[1] * k);
-            say(words, LETTERS, flat::INK, [x + before, y, w - before, h], &mut self.batch, &mut self.atlas);
+            say(words, LETTERS, coat.ink, [x + before, y, w - before, h], &mut self.batch, &mut self.atlas);
             if let Some(s) = sign {
                 self.batch.push(&s, [x + (w - told - before) / 2.0, y + (h - s.size[1]) / 2.0].map(f32::round), [255; 4]);
             }
         }
         if on(laid.cross, pointer) {
-            self.boxes.draw((dev, q), &mut self.atlas, &mut self.batch, flat::larger(flat::OVER, k), laid.cross.map(f32::round), flat::ALL);
+            self.boxes.draw((dev, q), &mut self.atlas, &mut self.batch, flat::larger(coat.over, k), laid.cross.map(f32::round), flat::ALL);
         }
         match back {
             Some(s) => {
@@ -649,7 +654,7 @@ impl Pane {
                 // (a row of several buttons ends where the cross would)
                 self.batch.push(&s, [x + w - (w - s.size[1]) / 2.0 - s.size[0], y + (h - s.size[1]) / 2.0].map(f32::round), [255; 4]);
             }
-            None => say("×", CROSS, flat::INK, laid.cross, &mut self.batch, &mut self.atlas),
+            None => say("×", CROSS, coat.ink, laid.cross, &mut self.batch, &mut self.atlas),
         }
         self.batch.fade(share);
         let view = Camera { center: [w as f32 / 2.0, h as f32 / 2.0], zoom: 1.0 }.matrix(w, h);
