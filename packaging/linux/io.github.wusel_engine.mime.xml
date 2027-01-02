@@ -33,4 +33,15 @@
     <icon name="io.github.wusel_engine.map"/>
     <glob pattern="*.wuselmap"/>
   </mime-type>
+  <mime-type type="application/x-wusel-match">
+    <comment>Wusel Engine match</comment>
+    <comment xml:lang="de">Wusel-Engine-Partie</comment>
+    <comment xml:lang="es">partida de Wusel Engine</comment>
+    <comment xml:lang="fr">partie de Wusel Engine</comment>
+    <comment xml:lang="pl">partia Wusel Engine</comment>
+    <comment xml:lang="ru">партия Wusel Engine</comment>
+    <comment xml:lang="zh_CN">Wusel Engine 对局</comment>
+    <icon name="io.github.wusel_engine.match"/>
+    <glob pattern="*.wuselmatch"/>
+  </mime-type>
 </mime-info>

@@ -67,6 +67,8 @@ pub struct Options {
     /// The land in 3D instead of the flat picture, if the client has the models for it
     /// ([`crate::Table::set_solid`]).
     pub solid: bool,
+    /// There it becomes evening and night, and morning again.
+    pub days: bool,
     /// The view moves while the pointer is at the edge of the view. Players can
     /// switch it in the game's own settings, too.
     pub edge_scroll: bool,
@@ -127,6 +129,7 @@ impl Options {
             drag: Drag::View,
             hide_dragging: false,
             solid: false,
+            days: false,
             edge_scroll: true,
             scroll_speed: 50,
             more_keys: false,

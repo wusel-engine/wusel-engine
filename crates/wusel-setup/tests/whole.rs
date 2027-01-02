@@ -61,7 +61,7 @@ fn there_and_gone_again() {
     assert_eq!(all(&folder), beside);
     assert!(std::os::unix::fs::PermissionsExt::mode(&program.metadata().unwrap().permissions()) & 0o100 != 0);
     let share = |rest: String| format!(".local/share/{rest}");
-    let symbols = ["16", "24", "32", "48", "64", "128", "256"].iter().flat_map(|n| ["save", "replay", "map"].map(|kind| format!("icons/hicolor/{n}x{n}/mimetypes/io.github.wusel_engine.{kind}.png")));
+    let symbols = ["16", "24", "32", "48", "64", "128", "256"].iter().flat_map(|n| ["save", "replay", "map", "match"].map(|kind| format!("icons/hicolor/{n}x{n}/mimetypes/io.github.wusel_engine.{kind}.png")));
     let others = ["applications/io.github.wusel_engine.desktop", "icons/hicolor/256x256/apps/io.github.wusel_engine.png", "mime/packages/io.github.wusel_engine.xml"];
     let mut entries: Vec<String> = others.map(String::from).into_iter().chain(symbols).map(share).collect();
     entries.sort();
@@ -114,7 +114,7 @@ fn there_and_gone_again() {
     for f in ["wusel-tool", "extra/new.txt", "wusel-engine.old", "wusel-engine.1.old", "games/s4/map.map"] {
         put(folder.join(f));
     }
-    for f in ["settings.cfg", "saves/a.s4ms", "cache/looks/x", "cache/map-copies/b.map", "map-copies/a.map", "running/1", "releases/0.4.1/program/x", "releases/0.4.1/release.json", "releases/0.4.2/program/x", "releases/0.4.2/home/saves/b", "releases/0.4.3/home/maps/c", "releases/0.4.3/home/settings.cfg"] {
+    for f in ["settings.cfg", "saves/a.s4ms", "saves/matches/1-sp0-Tal.wuselmatch", "cache/looks/x", "cache/map-copies/b.map", "map-copies/a.map", "running/1", "releases/0.4.1/program/x", "releases/0.4.1/release.json", "releases/0.4.2/program/x", "releases/0.4.2/home/saves/matches/b", "releases/0.4.3/home/maps/c", "releases/0.4.3/home/settings.cfg"] {
         put(data.join(f));
     }
     let there = installed().unwrap();
@@ -132,7 +132,7 @@ fn there_and_gone_again() {
     assert!(!remove(&there, &data, Goes::default()).unwrap());
     assert_eq!(all(&folder), ["games/s4/map.map"], "the player's own stays");
     // (maps of the editor that nobody has saved yet, also where they lay for a while)
-    assert_eq!(all(&data), ["map-copies/a.map", "map-copies/b.map", "releases/0.4.2/home/saves/b", "releases/0.4.3/home/maps/c", "releases/0.4.3/home/settings.cfg", "saves/a.s4ms", "settings.cfg"]);
+    assert_eq!(all(&data), ["map-copies/a.map", "map-copies/b.map", "releases/0.4.2/home/saves/matches/b", "releases/0.4.3/home/maps/c", "releases/0.4.3/home/settings.cfg", "saves/a.s4ms", "saves/matches/1-sp0-Tal.wuselmatch", "settings.cfg"]);
     assert_eq!(installed(), None);
 
     // with everything; but never a folder that has another name

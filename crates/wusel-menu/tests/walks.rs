@@ -5248,6 +5248,102 @@ fn saves_of_a_map() {
     assert_eq!(first(&d).len(), d.menu.world.saves.len());
 }
 
+/// A match writes itself down, and what it has written is savegame and replay in one: it is listed once, and
+/// everything that can be done with it is beside it.
+#[test]
+fn a_match_is_listed_once() {
+    let mut w = sample::full();
+    w.saves.truncate(4);
+    w.replays.truncate(3);
+    for (n, s) in w.saves.iter_mut().enumerate() {
+        (s.name, s.map) = (format!("Evening {n}"), "Green Valley".into());
+        (s.auto, s.unsaved, s.network, s.elsewhere, s.whole) = (false, false, false, false, n < 3);
+        (s.broken, s.build) = (None, None);
+        // (two of three have something to watch, and the third file is of a build that says nothing of it)
+        if let Some(r) = w.replays.get_mut(n).filter(|_| n < 2) {
+            (r.id, r.network, r.still, r.kept, r.needs, r.parent) = (s.id.clone(), false, Still::Over, false, None, None);
+        }
+    }
+    w.replays[1].needs = Some(Needs { version: "0.2.900".into(), way: Way::Here });
+    let mut d = desk(w);
+    d.show("saves");
+    d.wait(0.3);
+    let on = |d: &Desk, name: &str| d.menu.shown().item(name.into()).map(|i| !i.locked);
+    let all = ["load", "earlier", "watch", "together", "keep", "rename", "delete"];
+    assert_eq!(all.map(|b| on(&d, b)), [Some(true); 7]);
+    let named = |d: &Desk, name: &str| d.menu.shown().item(name.into()).map_or(String::new(), |i| i.name.to_string());
+    assert_eq!(["load", "keep"].map(|b| named(&d, b)), ["Play on", "Favourite"]);
+    let people = d.menu.world.replays[0].players.join(", ");
+    assert!(d.reads(&people), "{:?}", d.texts());
+    d.say("earlier", What::Press);
+    assert_eq!(d.asked(|o| *o == Out::StartEarlier("save-0".into())), 1);
+    d.show("saves");
+    d.say("watch", What::Press);
+    assert_eq!(d.asked(|o| *o == Out::WatchReplay("save-0".into())), 1);
+    d.show("saves");
+    d.say("keep", What::Press);
+    assert_eq!(d.asked(|o| *o == Out::KeepReplay { id: "save-0".into(), keep: true }), 1);
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    let signs = |d: &Desk| match d.menu.shown().part("list") {
+        Some(Body::Items(l)) => l.items.iter().map(|i| i.sign).collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    assert_eq!(signs(&d), [Some(Sign::Star), None, None, None]);
+    assert_eq!(named(&d, "keep"), "No longer a favourite");
+    // rules that are others now: it goes on, and the release that made it shows it
+    d.say("save:save-1", What::Press);
+    assert_eq!(["load", "earlier", "watch", "together"].map(|b| on(&d, b)), [Some(true), Some(false), Some(true), Some(false)]);
+    d.say("watch", What::Press);
+    assert_eq!(d.asked(|o| *o == Out::OtherRelease { version: "0.2.900".into(), errand: Errand::Replay("save-1".into()) }), 1);
+    // nothing to watch: everything stays where it is, and nothing says why
+    for other in ["save:save-2", "save:save-3"] {
+        d.show("saves");
+        d.say(other, What::Press);
+        assert_eq!(all.map(|b| on(&d, b)), [Some(true), Some(false), Some(false), Some(false), Some(false), Some(true), Some(true)], "{other}");
+    }
+    // the page of the replays has what is left, and whoever comes from the profile finds the match
+    d.show("replays");
+    d.wait(0.3);
+    let names = |d: &Desk| match d.menu.shown().part("list") {
+        Some(Body::Items(l)) => l.items.iter().map(|i| i.name.to_string()).collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    assert_eq!(names(&d), ["Match 3"]);
+    d.show("profile");
+    d.say("last:save-1", What::Press);
+    d.wait(0.3);
+    assert_eq!((d.menu.page(), names(&d).len()), ("saves", 4));
+    d.say("watch", What::Press);
+    assert_eq!(d.asked(|o| matches!(o, Out::OtherRelease { .. })), 2);
+    d.show("profile");
+    d.say("last:replay-2", What::Press);
+    assert_eq!(d.menu.page(), "replays");
+}
+
+/// The match that runs writes itself down: the page for saving says so, and does not offer it its own file.
+#[test]
+fn the_match_below_is_written_down() {
+    let mut w = sample::full();
+    w.saves.truncate(3);
+    for (n, s) in w.saves.iter_mut().enumerate() {
+        (s.name, s.map) = (format!("Evening {n}"), "Green Valley".into());
+        (s.auto, s.unsaved, s.network, s.elsewhere, s.whole) = (false, false, false, false, n < 2);
+        (s.broken, s.build) = (None, None);
+    }
+    w.saving = Some(Saving { lost: String::new(), seconds: 3725, file: "save-0".into(), ..sample::saving() });
+    let mut d = desk(w);
+    d.menu.open_saving(&mut d.ui, false);
+    d.wait(0.3);
+    assert_eq!(&*d.menu.shown().note, "Green Valley · 1:02:05 · saved");
+    let there = |d: &Desk, name: &str| d.menu.shown().item(name.into()).is_some();
+    assert!(!d.reads("Evening 0") && d.reads("Evening 1") && d.reads("Evening 2"), "{:?}", d.texts());
+    // another match is not written over (it is the first here), a savegame is
+    assert!(there(&d, "load") && !there(&d, "overwrite"));
+    d.say("save:save-2", What::Press);
+    assert!(there(&d, "overwrite"));
+}
+
 /// The savegames of a match that runs below.
 #[test]
 fn saving_a_match() {

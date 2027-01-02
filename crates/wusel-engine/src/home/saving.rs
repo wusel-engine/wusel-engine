@@ -35,6 +35,8 @@ pub(crate) struct Saved {
     pub by_hand: u64,
     /// It has saved itself then (0: never).
     pub by_itself: u64,
+    /// All of it is written down in its file, and can be gone on with from there: nothing is lost.
+    pub written: bool,
 }
 
 impl Saved {
@@ -77,6 +79,32 @@ fn look_at_now(r: &mut Running) {
     }
 }
 
+/// The file of the match gets all of it as it is now, packed on a thread of its own.
+pub(crate) fn write_down(r: &mut Running) {
+    if let Some(t) = r.table.as_mut() {
+        t.write_down();
+    } else if let Some(sc) = r.scene.as_mut() {
+        let desk = crate::split::desk(sc, &r.views, r.beside.as_mut());
+        sc.write_down(desk);
+    }
+}
+
+/// Waits until that is written: the system may end the program at any time now.
+pub(crate) fn settle(r: &mut Running) {
+    let recorder = match (r.table.as_mut(), r.scene.as_mut()) {
+        (Some(t), _) => t.recorder(),
+        (None, scene) => scene.and_then(|sc| sc.replay_rec.as_mut()),
+    };
+    recorder.into_iter().for_each(replay::Recorder::settle);
+}
+
+/// Whoever leaves the match finds it as it is now. Nobody waits for that.
+pub(crate) fn let_go(r: &mut Running) {
+    write_down(r);
+    let recorder = r.table.as_mut().and_then(table::Play::take_recorder).or_else(|| r.scene.as_mut()?.replay_rec.take());
+    recorder.into_iter().for_each(replay::Recorder::let_go);
+}
+
 /// So many seconds of the match nobody has saved, if they are worth a word.
 fn lost(m: &Match, saved: u64) -> Option<u64> {
     Some(m.seconds().saturating_sub(saved)).filter(|s| *s > savegame::SHORT)
@@ -108,12 +136,17 @@ pub(super) fn with_loss(words: String, never: bool) -> String {
 
 /// What the page has to know of the match.
 pub(super) fn of_match(r: &Running) -> Option<Saving> {
-    told(r).map(|(session, map, saved)| of(session, map, saved))
+    let file = match (&r.table, &r.scene) {
+        (Some(t), _) => t.file(),
+        (None, scene) => scene.as_ref().and_then(|sc| sc.replay_rec.as_ref()?.file()),
+    };
+    let file = file.map_or(String::new(), |f| f.display().to_string());
+    told(r).map(|(session, map, saved)| Saving { file, ..of(session, map, saved) })
 }
 
 pub(super) fn of(session: &Session, map: String, saved: Saved) -> Saving {
     let m = session.running();
-    let lost = lost(session.live(), saved.by_hand).filter(|_| is_kept(session));
+    let lost = lost(session.live(), saved.by_hand).filter(|_| is_kept(session) && !saved.written);
     let words = with_loss(in_words(lost, saved), saved.never());
     let ways = ways(session);
     Saving {
@@ -123,6 +156,8 @@ pub(super) fn of(session: &Session, map: String, saved: Saved) -> Saving {
         name: if ways.save { savegame::suggest(&map) } else { String::new() },
         map,
         lost: words,
+        seconds: m.seconds(),
+        file: String::new(),
     }
 }
 
@@ -166,6 +201,9 @@ pub(crate) fn question(session: &Session, saved: Saved) -> Question {
     if !is_kept(session) {
         return Question::default();
     }
+    if saved.written {
+        return Question { note: tr!("save-written"), save: false };
+    }
     let lost = lost(session.live(), saved.by_hand);
     // (one in a network goes on without them: whoever wants to keep it saves it before)
     Question { note: in_words(lost, saved), save: lost.is_some() && !session.is_multiplayer() }
@@ -190,6 +228,11 @@ pub(crate) fn ask_closing(r: &mut Running) -> bool {
         return false;
     }
     if r.over.as_ref().is_some_and(over::Over::is_closing) {
+        keep(r);
+        return false;
+    }
+    if told(r).is_some_and(|t| t.2.written) {
+        // (it is found where it was left)
         keep(r);
         return false;
     }
@@ -223,6 +266,7 @@ pub(crate) fn away_from(r: &mut Running) {
         t.session.leave_ranked();
     }
     let outcome = window::outcome(r);
+    let_go(r);
     let table = r.table.take();
     leave::begin(r, leave::Old { table, ..Default::default() }, None, outcome);
 }
@@ -264,7 +308,7 @@ mod tests {
 
     #[test]
     fn what_is_worth_a_word() {
-        let saved = |by_hand, by_itself| Saved { by_hand, by_itself };
+        let saved = |by_hand, by_itself| Saved { by_hand, by_itself, written: false };
         assert_eq!(in_words(None, saved(0, 0)), "");
         assert_eq!(in_words(Some(61), saved(0, 0)), tr!("save-never"));
         assert_eq!(in_words(Some(7 * 60 + 59), saved(1, 0)), tr!("save-last", minutes = 7));

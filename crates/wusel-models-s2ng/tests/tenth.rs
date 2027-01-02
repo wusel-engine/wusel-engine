@@ -139,6 +139,36 @@ fn everybody_has_a_model() {
     assert_ne!(tenth.moves(Who::Donkey, Doing::Walk, Some(Ware::Wood)), tenth.moves(Who::Donkey, Doing::Walk, None));
 }
 
+/// No corner of it hangs on a bone that goes elsewhere: that would be a thread from the animal into the air, and another
+/// one on the ground, where its shadow is.
+#[test]
+fn no_thread_hangs_on_a_donkey() {
+    let Some(tenth) = tenth() else { return };
+    let body = tenth.body(Who::Donkey).unwrap();
+    let model = tenth.model(&body).unwrap();
+    let mesh = &model.meshes[0];
+    assert!(mesh.skin.iter().all(|hold| hold.parts.iter().map(|p| u32::from(*p)).sum::<u32>() == 255));
+    let edges = |places: &[[f32; 3]]| -> Vec<f32> {
+        let long = |a: u32, b: u32| (0..3).map(|i| (places[a as usize][i] - places[b as usize][i]).powi(2)).sum::<f32>().sqrt();
+        mesh.indices.chunks_exact(3).flat_map(|t| [long(t[0], t[1]), long(t[1], t[2]), long(t[2], t[0])]).collect()
+    };
+    let still = edges(&mesh.vertices.iter().map(|v| v.place).collect::<Vec<_>>());
+    println!("the longest edge: {:.2}", still.iter().fold(0.0f32, |a, b| a.max(*b)));
+    let wares: Vec<_> = wares().map(Some).chain([None]).collect();
+    let mut clips = BTreeSet::new();
+    for doing in [Doing::Stand, Doing::Walk] {
+        clips.extend(wares.iter().filter_map(|ware| Some(tenth.moves(Who::Donkey, doing, *ware)?.clip)));
+    }
+    for name in clips {
+        let clip = tenth.clip(&body.rig, &name, true).unwrap();
+        for step in 0..=clip.steps() {
+            let moved = edges(&model.posed(0, clip.pose(step)));
+            let longer = moved.iter().zip(&still).map(|(now, was)| now - was).fold(0.0f32, f32::max);
+            assert!(longer < 0.5, "{name}, step {step}: {longer:.2} longer than at rest");
+        }
+    }
+}
+
 /// (In the files the earth has them at once, but the hunter still comes for them.)
 #[test]
 fn dead_animals_lie_on_the_ground() {

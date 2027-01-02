@@ -13,7 +13,7 @@ const LANGUAGE: u16 = 0x0409;
 /// `root`: the folder of the repository.
 #[allow(dead_code)]
 pub fn link(root: &Path) {
-    link_with(root, NAME, "wusel-engine.exe", &root.join("packaging/windows/program.manifest"), &["icon.ico", "save.ico", "replay.ico", "map.ico"]);
+    link_with(root, NAME, "wusel-engine.exe", &root.join("packaging/windows/program.manifest"), &["icon.ico", "save.ico", "replay.ico", "map.ico", "match.ico"]);
 }
 
 /// For another program than the engine: what it is, the name of its file, what it asks of the system.

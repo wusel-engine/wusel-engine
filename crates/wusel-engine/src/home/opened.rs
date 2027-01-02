@@ -1,28 +1,34 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! A file of ours that somebody opens in the system, by a double click for example: a savegame goes
-//! on, a replay is shown, and a map is chosen for the next match. If this program runs already and
+//! on, a replay is shown, a match does what people want of the two, and a map is chosen for the next match. If this program runs already and
 //! is in its menu, that one takes the file.
 
 use super::{Act, Home};
-use crate::{paths, releases, replay, savegame, settings};
+use crate::replay::matches::{self, Glance};
+use crate::{dates, paths, releases, replay, savegame, settings};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use wusel_library::{Added, Got};
+use wusel_menu::{Question, world::clock};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ours {
     Save,
     Replay,
+    /// Both in one.
+    Match,
     Map,
 }
 
 /// What a file is, by its name or by how it begins. `None`: none of ours.
 pub fn what(file: &Path) -> Option<Ours> {
     let ends = |all: &[&str]| file.extension().is_some_and(|e| all.iter().any(|a| e.eq_ignore_ascii_case(a)));
-    if savegame::is_named(file) {
+    if ends(&[matches::EXTENSION]) || matches::is_one(file) {
+        Some(Ours::Match)
+    } else if savegame::is_named(file) {
         Some(Ours::Save)
-    } else if ends(&[replay::EXTENSION, replay::EARLIER]) || replay::is_plain(file) || crate::platform::get().replay_reader(file).is_some() {
+    } else if ends(&[replay::EXTENSION, replay::EARLIER]) || replay::is_one(file) {
         Some(Ours::Replay)
     } else if ends(&[wusel_map::file::EXTENSION]) {
         Some(Ours::Map)
@@ -76,12 +82,17 @@ fn take(folder: &Path) -> Option<PathBuf> {
     })
 }
 
+/// The question what to do with a match.
+const MATCH: &str = "opened-match";
+
 #[derive(Default)]
 pub(super) struct Opened {
     /// Not until there is a menu in which nothing else goes on.
     file: Option<PathBuf>,
     /// A map on its way into the library.
     map: Option<PathBuf>,
+    /// A match, until they have said whether it goes on.
+    asked: Option<PathBuf>,
     /// When to look for one from another start, by the menu's clock.
     look: f64,
 }
@@ -110,8 +121,29 @@ impl Home {
         match what(&file) {
             Some(Ours::Save) => self.load(&file.display().to_string()),
             Some(Ours::Replay) => self.show_replay(file),
+            Some(Ours::Match) => match matches::glance(&file) {
+                Some(of) => {
+                    self.menu.ask(&mut self.ui, question(&file, &of));
+                    self.to_open.asked = Some(file);
+                }
+                // (that says what is wrong with it)
+                None => self.load(&file.display().to_string()),
+            },
             _ => self.open_map(file),
         }
+    }
+
+    /// `false`: that was not the question.
+    pub(super) fn opened_answered(&mut self, id: &str, answer: usize) -> bool {
+        if id != MATCH {
+            return false;
+        }
+        match (self.to_open.asked.take(), answer) {
+            (Some(file), 1) => self.show_replay(file),
+            (Some(file), 2) => self.load(&file.display().to_string()),
+            _ => {}
+        }
+        true
     }
 
     fn show_replay(&mut self, file: PathBuf) {
@@ -154,13 +186,14 @@ impl Home {
         self.menu.play_on(&mut self.ui, None, file, &title);
     }
 
-    /// Another app gives us a copy, which nobody keeps: a savegame and a replay get their place in our
+    /// Another app gives us a copy, which nobody keeps: savegames, replays and matches get their place in our
     /// folders and are opened there. Everything else comes back.
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     pub(super) fn keep_ours(&mut self, copy: PathBuf) -> Option<PathBuf> {
         let to = match what(&copy) {
             Some(Ours::Save) => paths::saves_dir(),
             Some(Ours::Replay) => paths::user_dir().join("replays"),
+            Some(Ours::Match) => matches::folder(),
             _ => return Some(copy),
         };
         let kept = keep(&copy, &to);
@@ -170,6 +203,21 @@ impl Home {
         self.open_file(kept.unwrap_or(copy));
         None
     }
+}
+
+/// Which match it is, and what can be done with it.
+fn question(file: &Path, of: &Glance) -> Question {
+    let (header, note) = (&of.chapter.header, &of.note);
+    let map = note.head.map.clone();
+    let name = matches::name_of(file).unwrap_or_else(|| map.clone());
+    let played = tr!("page-played", time = clock(note.head.seconds.into()).as_str());
+    let people = header.people(&note.debug).join(", ");
+    let people = if people.is_empty() { people } else { tr!("page-played-by", names = people.as_str()) };
+    let map = if map == name { String::new() } else { map };
+    let lines = [map, dates::moment(note.written / 1000), played, people];
+    let text = lines.into_iter().filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
+    let answers = ["page-cancel", "page-match-replay", "page-replay-go-on"].map(|key| tr!(key)).into();
+    Question { id: MATCH.into(), title: name, text, answers, ..Question::default() }
 }
 
 /// Moves a file into this folder; nothing there is written over.
@@ -198,8 +246,25 @@ mod tests {
         let of = |name: &str| what(Path::new(name));
         assert_eq!((of("Abend.wuselsave"), of("alt.s4save"), of("Runde.WUSELSAVE")), (Some(Ours::Save), Some(Ours::Save), Some(Ours::Save)));
         assert_eq!((of("a.wuselreplay"), of("17-x.replay"), of("Tal.wuselmap")), (Some(Ours::Replay), Some(Ours::Replay), Some(Ours::Map)));
+        assert_eq!((of("170-sp0-Tal.wuselmatch"), of("Tal.WuselMatch")), (Some(Ours::Match), Some(Ours::Match)));
         // the maps of the games start a match at once, as ever
         assert_eq!((of("Map/Campaign/roman01.map"), of("a.swd"), of("notes.txt"), of("wuselsave")), (None, None, None, None));
+    }
+
+    /// A match that somebody has opened says which one it is, whatever its file is called.
+    #[test]
+    fn a_match_goes_on_or_is_watched() {
+        use crate::replay::matches::tests::{Folder, played};
+        let folder = Folder::new("opened");
+        let (_, _, path) = played(&folder.0);
+        let other = folder.0.join("From a friend.wuselsave");
+        std::fs::copy(&path, &other).unwrap();
+        for (file, name) in [(path, "Meadow"), (other, "From a friend")] {
+            assert_eq!(what(&file), Some(Ours::Match));
+            let q = question(&file, &matches::glance(&file).unwrap());
+            assert_eq!((&*q.title, q.answers.len()), (name, 3));
+            assert!(q.text.contains("Ann") && !q.text.contains("page-") && q.answers.iter().all(|a| !a.contains("page-")), "{q:?}");
+        }
     }
 
     #[test]

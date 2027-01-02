@@ -41,7 +41,9 @@ impl Painted {
         let name = format!("houses/{}-{}", folk.name(), house.name());
         let (Some(model), Some(told)) = (self.files.read(&format!("{name}.glb")), self.files.read(&format!("{name}.json"))) else { return Ok(None) };
         let told = serde_json::from_slice(&told)?;
-        let mut home = home(glb::read(&model)?, &told)?;
+        let mut model = glb::read(&model)?;
+        model.meshes.iter_mut().for_each(apart);
+        let mut home = home(model, &told)?;
         self.paint(&mut home.model)?;
         home.frame = self.frame(folk, house, home.ends)?;
         Ok(Some(home))
@@ -101,8 +103,84 @@ impl Set for Painted {
         let Thing::Named(name) = thing else { return Ok(None) };
         let Some(file) = find(&NOBODYS, name).and_then(|file| self.files.read(&format!("houses/{file}.glb"))) else { return Ok(None) };
         let mut model = glb::read(&file).with_context(|| format!("our own {name}"))?;
+        model.meshes.iter_mut().for_each(apart);
         self.paint(&mut model)?;
         Ok(Some(model))
+    }
+}
+
+/// Where two walls meet, the end of one may lie exactly in the face of the other, each with its own stones: with every
+/// turn of the camera another one of them would be seen. The later one is moved a little in front.
+fn apart(mesh: &mut Mesh) {
+    /// Faces closer than this lie in each other
+    const CLOSE: f32 = 0.004;
+    /// So far apart they are from then on. From far away the card cannot tell less.
+    const STEP: f32 = 0.012;
+    /// Corners that only touch the other one are not in it
+    const EDGE: f32 = 0.01;
+    struct Face {
+        first: usize,
+        corners: [[f32; 3]; 3],
+        out: [f32; 3],
+        /// So far from the middle of the house it lies
+        off: f32,
+        /// How many steps it is moved
+        up: u32,
+    }
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let mut faces: Vec<Face> = Vec::with_capacity(mesh.indices.len() / 3);
+    for (n, three) in mesh.indices.chunks_exact(3).enumerate() {
+        let corners = [0, 1, 2].map(|i| mesh.vertices[three[i] as usize].place);
+        let out = cross(sub(corners[1], corners[0]), sub(corners[2], corners[0]));
+        let long = dot(out, out).sqrt();
+        if long > 1e-5 {
+            let out = out.map(|x| x / long);
+            faces.push(Face { first: n * 3, corners, out, off: dot(out, corners[0]), up: 0 });
+        }
+    }
+    faces.sort_by(|a, b| a.off.total_cmp(&b.off).then(a.first.cmp(&b.first)));
+    // Do they share more than an edge? Seen from in front of both no side of one has all of the other outside of it.
+    let shares = |a: &Face, b: &Face| {
+        let outside = |of: &Face, other: &Face| {
+            (0..3).any(|i| {
+                let side = sub(of.corners[(i + 1) % 3], of.corners[i]);
+                let inwards = cross(of.out, side);
+                let long = dot(inwards, inwards).sqrt().max(1e-6);
+                other.corners.iter().all(|corner| dot(sub(*corner, of.corners[i]), inwards) < EDGE * long)
+            })
+        };
+        !outside(a, b) && !outside(b, a)
+    };
+    let mut near: Vec<(usize, usize)> = Vec::new();
+    for i in 0..faces.len() {
+        for j in i + 1..faces.len() {
+            let (a, b) = (&faces[i], &faces[j]);
+            if b.off - a.off > CLOSE {
+                break;
+            }
+            if dot(a.out, b.out) > 0.9999 && shares(a, b) {
+                near.push(if a.first < b.first { (i, j) } else { (j, i) });
+            }
+        }
+    }
+    // (each after all that lie below it)
+    near.sort_by_key(|(below, _)| faces[*below].first);
+    for (below, above) in near {
+        faces[above].up = faces[above].up.max(faces[below].up + 1);
+    }
+    for face in faces.iter().filter(|face| face.up > 0) {
+        for index in &mut mesh.indices[face.first..face.first + 3] {
+            let old = *index as usize;
+            let mut vertex = mesh.vertices[old];
+            vertex.place = std::array::from_fn(|i| vertex.place[i] + face.out[i] * STEP * face.up as f32);
+            *index = mesh.vertices.len() as u32;
+            mesh.vertices.push(vertex);
+            if let Some(hold) = mesh.skin.get(old).copied() {
+                mesh.skin.push(hold);
+            }
+        }
     }
 }
 
@@ -268,6 +346,25 @@ mod tests {
         assert!(home.model.meshes[..2].iter().all(|m| m.skin.is_empty()));
         assert_eq!((home.door.as_ref().unwrap().mesh, home.work.as_ref().unwrap().mesh), (2, 3));
         assert_eq!((home.bursts[0].effect.as_str(), home.bursts[0].ends), ("smoke", None));
+    }
+
+    /// Two squares in one plane that cover each other in part, and one beside them that only touches the first.
+    #[test]
+    fn no_two_faces_lie_in_each_other() {
+        let square = |x: f32| [[x, 0.0, 0.0], [x + 1.0, 0.0, 0.0], [x + 1.0, 1.0, 0.0], [x, 0.0, 0.0], [x + 1.0, 1.0, 0.0], [x, 1.0, 0.0]];
+        let places: Vec<[f32; 3]> = [0.0, 0.5, -1.0].into_iter().flat_map(square).collect();
+        let vertices: Vec<Vertex> = places.iter().map(|place| Vertex { place: *place, ..Vertex::default() }).collect();
+        let parts = vec![wusel_model::Part { indices: 0..18, material: 0 }];
+        let mut mesh = Mesh { indices: (0..18).collect(), vertices, parts, ..Mesh::default() };
+        apart(&mut mesh);
+        let high: Vec<f32> = mesh.indices.iter().map(|i| mesh.vertices[*i as usize].place[2]).collect();
+        assert!(high[..6].iter().chain(&high[12..]).all(|z| *z == 0.0), "{high:?}");
+        assert!(high[6..12].iter().all(|z| *z > 0.005), "{high:?}");
+        assert_eq!(mesh.indices.len(), 18);
+        // Once is enough
+        let before = mesh.vertices.len();
+        apart(&mut mesh);
+        assert_eq!(mesh.vertices.len(), before);
     }
 
     #[test]

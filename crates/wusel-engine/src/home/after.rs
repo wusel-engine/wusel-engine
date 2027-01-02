@@ -320,6 +320,7 @@ pub(super) fn leave(r: &mut Running) {
     if let Some(t) = r.table.as_mut() {
         t.session.leave_ranked();
     }
+    super::saving::let_go(r);
     let table = r.table.take();
     super::leave::begin(r, super::leave::Old { table, ..Default::default() }, None, outcome);
 }
