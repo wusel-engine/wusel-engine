@@ -6,7 +6,7 @@
 //! On the disk they are as the interface wants them, packed: only what is seen is unpacked.
 
 use super::{hour, look::Which};
-use crate::{online, paths, settings};
+use crate::{online, settings};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, channel};
@@ -154,7 +154,7 @@ pub(super) fn cache(what: &str) -> PathBuf {
     if let Some(dir) = crate::android::cache_dir() {
         return dir.join(what);
     }
-    paths::user_dir().join("cache").join(what)
+    wusel_formats::home::cache().join(what)
 }
 
 /// This program: its version, and for whoever works on it when it was built.

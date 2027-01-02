@@ -112,7 +112,7 @@ fn once_for_all() {
             assert!(out.status.success() && said.contains("1 passed"), "{said}{}", String::from_utf8_lossy(&out.stderr));
         }
         // nothing is left but the one folder
-        let left: Vec<_> = std::fs::read_dir(home.join("lib-cache")).unwrap().flatten().map(|e| e.file_name()).collect();
+        let left: Vec<_> = std::fs::read_dir(home.join("cache/archives")).unwrap().flatten().map(|e| e.file_name()).collect();
         assert_eq!(left.len(), 1, "{left:?}");
     }
     std::fs::remove_dir_all(&base).unwrap();

@@ -7,6 +7,7 @@ use super::settler::{CYCLES, GUARD, Held, rounds, work_of};
 use super::{S4Look, on_point, picture_id, put};
 use crate::s4::pictures::own_figure;
 use crate::s4::play::walk_frame;
+use wusel_drawings::pack::there;
 use wusel_drawings::people::{Act, Good as Ware, Move, Person};
 use wusel_formats_s3::contents::{Action, Good, Settler};
 use wusel_view_s3::look::*;
@@ -47,9 +48,9 @@ fn act(who: &'static Person, what: Move) -> Option<(usize, &'static Act)> {
 }
 
 impl S4Look {
-    /// The figure for somebody the tribe does not have.
+    /// The figure for somebody the tribe does not have, once its pictures are here.
     pub(super) fn figure(&self, kind: Settler) -> Option<Figure> {
-        *self.figures.get(kind as usize)?
+        self.figures.get(kind as usize)?.filter(|_| there())
     }
 
     pub(super) fn draw_figure(

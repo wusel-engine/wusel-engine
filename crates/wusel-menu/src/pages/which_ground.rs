@@ -2,15 +2,20 @@
 
 //! A game is set up: one page that comes once, when somebody opens the menu of a game for the first time. Everything on it
 //! has a good answer already, so one press goes on. What it asks: our menu or the one the game had, for Settlers IV which of
-//! its two grounds one wants to see, among pictures of the same piece of land, and which way the map goes when the mouse pulls
-//! it. Below that one sees how far the program is with what it does by itself meanwhile ([`World::settling`]): a copy of the game
-//! in our own folder, and the finer pictures of Settlers IV. Nothing waits for them, and both can be stopped.
+//! its two grounds one wants to see, among pictures of the same piece of land, which way the map goes when the mouse pulls
+//! it, and the whole screen or a window. Below that one sees how far the program is with what it does by itself meanwhile
+//! ([`World::settling`]): the finer pictures of Settlers IV, which nothing waits for and which can be stopped, and a copy of the
+//! game in our own folder. The game begins when that is there, or cannot be made.
 //!
 //! The grounds are never seen without their pictures: whoever is faster waits where they are ([`Menu::waits_for_grounds`]), and if
 //! they cannot be made that line is left out and each map stays as it is.
 
 use super::shelf::is_strict;
-use crate::{menu::Menu, out::Out, world::*};
+use crate::{
+    menu::{Menu, Over, Question, Then},
+    out::Out,
+    world::*,
+};
 use std::rc::Rc;
 use wusel_input::action::Action;
 use wusel_match::GameId;
@@ -19,7 +24,7 @@ use wusel_ui::{
     page::*,
     screen::Room,
     theme::{Plate, Role},
-    ui::{Event, Ui, What},
+    ui::{Event, Place, Ui, What},
 };
 
 /// The kind of the page.
@@ -31,6 +36,8 @@ const WORDS: [&str; 4] = ["landscape-map", "landscape-first", "landscape-new-wor
 const DRAG: &str = "drag_land";
 /// The keys of the original, or the same in all games.
 const KEYS: &str = "keys";
+/// The whole screen, or a window.
+const SCREEN: &str = "fullscreen";
 
 /// How much wider than high the pictures are.
 const SHAPE: f32 = 16.0 / 9.0;
@@ -66,10 +73,12 @@ struct View {
     looks: (String, Vec<Choice>),
     grounds: (String, Vec<Choice>),
     drag: (String, Vec<Choice>, String),
+    /// The whole screen or a window, where there are windows.
+    screen: Option<(String, [(Id, String, bool); 2])>,
     work: Vec<Work>,
     go_on: (Id, String),
-    /// How far our copy of the game is, which the page waits for: what is said beside the button, the part, and the way past it.
-    copy: Option<(String, f32, (Id, String))>,
+    /// How far our copy of the game is, which the page waits for: what is said beside the button, and the part.
+    copy: Option<(String, f32)>,
     /// Why there is no copy: the game is read from where it is.
     failed: Option<String>,
     scrolls: Id,
@@ -162,6 +171,10 @@ impl Menu {
         let pulls = has(DRAG).map(|o| self.option_value(o) != 0);
         let drag = |with: bool| choice(if with { "drag:with" } else { "drag:against" }, self.t(if with { "settle-drag-with" } else { "settle-drag-against" }), Some(Picture::Drag(with)), pulls == Some(with));
         let drags = if pulls.is_some() { vec![drag(false), drag(true)] } else { Vec::new() };
+        let screen = |o: &Opt, full: bool| {
+            let name = if full { "settle-screen-full" } else { "settle-screen-window" };
+            (self.id(if full { "screen:full" } else { "screen:window" }), self.t(name), (self.option_value(o) != 0) == full)
+        };
         let mut work = Vec::new();
         if let Some(s) = &self.world.settling {
             let bytes = self.decimal(&format!("{:.1}", s.finer_bytes as f64 / 1e9));
@@ -171,12 +184,13 @@ impl Menu {
         let failed = self.world.settling.as_ref().and_then(|s| if let Some(Fetch::Failed(why)) = &s.copy { Some(why.clone()) } else { None });
         let name = copy.map_or_else(|| self.t("settle-ok"), |part| self.tw("settle-copying", &[("part", &((part * 100.0) as i32).to_string())]));
         let view = View {
-            copy: copy.map(|part| (self.t("settle-copy-text"), part, (self.id("settle-past"), self.t("settle-past")))),
+            copy: copy.map(|part| (self.t(if self.world.own_copies.as_ref().is_some_and(|c| c.waits) { "own-waits" } else { "settle-copy-text" }), part)),
             failed: failed.map(|why| self.tw("settle-copy-failed", &[("why", &why)])),
             note: self.t("settle-note"),
             looks: (self.t("settle-look"), looks),
             grounds: (self.t("landscape"), grounds),
             drag: (self.t("settle-drag"), drags, self.t(if pulls == Some(true) { "settle-drag-with-text" } else { "settle-drag-against-text" })),
+            screen: has(SCREEN).map(|o| (self.t("settle-screen"), [screen(o, true), screen(o, false)])),
             work,
             go_on: (self.id("settle-ok"), name),
             scrolls: self.id("landscape-all"),
@@ -209,9 +223,11 @@ impl Menu {
             return;
         }
         match name.split_once(':') {
-            None if name == "settle-ok" || name == "settle-past" => return self.settled(ui),
+            None if name == "settle-ok" && self.awaits_copy() => return,
+            None if name == "settle-ok" => return self.settled(ui),
             Some(("settle", which)) => self.at.settling.old = which == "old",
             Some(("ground", n)) => self.at.settling.ground = n.parse().unwrap_or(0),
+            Some(("screen", which)) => self.set_option(ui, SCREEN, (which == "full").into()),
             Some(("drag", way)) => self.set_option(ui, DRAG, (way == "with").into()),
             Some((way @ ("settle-load" | "settle-stop"), what)) => self.out(Out::Fetch { finer: what == "finer", on: way == "settle-load" }),
             _ => return,
@@ -219,14 +235,31 @@ impl Menu {
         self.refresh(ui);
     }
 
+    /// Our copy of the game is being made, and the game begins with that.
+    pub(crate) fn awaits_copy(&self) -> bool {
+        self.world.settling.as_ref().is_some_and(|s| matches!(s.copy, Some(Fetch::Coming(_))))
+    }
+
     /// How the program is with what it does meanwhile, or nothing of that any more.
     pub fn settling(&mut self, ui: &mut Ui, now: Option<Settles>) {
         if self.world.settling != now {
+            // (the one thing that is asked about: gigabytes, and the game can be played without)
+            let asks = self.page() == KIND && !self.world.can.phone && self.sheets.is_empty() && self.world.settling.is_none() && now.as_ref().is_some_and(|s| s.finer == Some(Fetch::Away));
             self.world.settling = now;
+            if asks {
+                self.ask_finer(ui);
+            }
             if self.page() == KIND {
                 self.refresh(ui);
             }
         }
+    }
+
+    fn ask_finer(&mut self, ui: &mut Ui) {
+        let bytes = self.world.settling.as_ref().map_or(0, |s| s.finer_bytes);
+        let text = self.tw("settle-finer-long", &[("size", &self.decimal(&format!("{:.1}", bytes as f64 / 1e9)))]);
+        let q = Question { text, ..self.question("settle-finer-ask", "", &["settle-finer-no", "settle-finer-yes"]) };
+        self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::Fetch { finer: true, on: true }])));
     }
 
     /// The answers; they are kept also if they are the usual ones, so nobody is asked again.
@@ -299,6 +332,15 @@ fn arrange(v: &View, room: &Room) -> Node {
         let says = text(&v.drag.2).lines(3).width(Len::Units(330.0)).own(Align::Center);
         kids.push(turning(vec![group(&v.drag.0, cards(&v.drag.1)), says]).gap(24.0).wide());
     }
+    if let Some((name, ways)) = &v.screen {
+        let way = |(id, name, on): &(Id, String, bool)| {
+            let sign = on.then(|| sign(Sign::Check, 20.0));
+            let inside = row(sign.into_iter().chain([label(name).lines(1)]).collect()).gap(6.0).align(Align::Center, Align::Center);
+            press(*id, inside).plate(Plate::Card).pad(14.0, 6.0).chosen(*on)
+        };
+        let all = vec![label(name).width(Len::Units(190.0)), way(&ways[0]), way(&ways[1])];
+        kids.push(row(all).gap(16.0).align(Align::Start, Align::Center).wide());
+    }
     for w in &v.work {
         let mut line = vec![label(&w.name).width(Len::Units(190.0)), note(&w.says).lines(2).wide()];
         line.extend(w.part.map(|p| progress(p).width(Len::Units(240.0))));
@@ -312,8 +354,8 @@ fn arrange(v: &View, room: &Room) -> Node {
     let mut below = vec![space().wide()];
     let go_on = match &v.copy {
         // (the button is the bar: one place to look at, and it becomes the way on)
-        Some((says, part, (past, word))) => {
-            below = vec![note(says).lines(2).wide(), button(*past, word)];
+        Some((says, part)) => {
+            below = vec![note(says).lines(2).wide()];
             press(v.go_on.0, column(vec![name.times(0.8), progress(*part).wide()]).gap(4.0).align(Align::Stretch, Align::Center)).off(true)
         }
         None => press(v.go_on.0, row(vec![name])),

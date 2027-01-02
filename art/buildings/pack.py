@@ -368,13 +368,13 @@ def large_table():
             with open(path) as f:
                 about = json.load(f)
             own = f"{folder}_{kind}".replace("-", "_").upper()
-            pictures = "".join(f"    Picture::new(include_bytes!(\"../pictures/{folder}/large/{kind.lower()}-{what}.png\"), "
+            pictures = "".join(f"    Picture::packed(packed!(\"pictures/{folder}/large/{kind.lower()}-{what}.png\"), "
                                f"[{about[what][0]}, {about[what][1]}], false),\n" for what in LARGE)
             statics.append(f"#[rustfmt::skip]\nstatic {own}: [Picture; {len(LARGE)}] = [\n{pictures}];\n")
             rows.append(f"    (Kind::{rust(kind)}, Manner::{manner}, &{own}),\n")
     with open(f"{CRATE}/src/large_table.rs", "w") as f:
         f.write("// SPDX-License-Identifier: GPL-3.0-or-later\n\n//! Written by `art/buildings/pack.py`.\n\n"
-                "use crate::{Kind, Manner, Picture};\n\n" + "\n".join(statics) +
+                "use crate::pack::packed;\nuse crate::{Kind, Manner, Picture};\n\n" + "\n".join(statics) +
                 f"\n/// The house and the frame of a building, with their shadows.\npub static ALL: [(Kind, Manner, &[Picture; {len(LARGE)}]); {len(rows)}] = [\n{''.join(rows)}];\n")
 
 
