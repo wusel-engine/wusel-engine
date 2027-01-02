@@ -1269,6 +1269,7 @@ pub fn first(name: &str) -> World {
         edition: "History Edition".into(),
         folder: Some(format!("/storage/emulated/0/WuselEngine/{folder}").into()),
         problem: problem.map(String::from),
+        incomplete: None,
         intro: false,
         manual: false,
     };
