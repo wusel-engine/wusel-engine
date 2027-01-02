@@ -299,12 +299,14 @@ fn maker(game: GameId, copy: &Path, from: &[PathBuf], any: bool) -> Option<PathB
 /// A copy of ours is made anew as a whole; the old one goes when the new one is complete. `wrong`: files of it that are not as
 /// they came. `tell` hears how much it is before it begins. False: nothing is here to make it from, and it stays as it is.
 fn renew(game: GameId, copy: &Path, from: &[PathBuf], wrong: &[PathBuf], watch: &Watch, tell: &dyn Fn(u64)) -> Result<bool> {
+    // (the last look may be long ago: maps that they have worked on or thrown away since are theirs, too)
+    let wrong = if wrong.is_empty() { faults(game, copy, watch)? } else { wrong.to_vec() };
     let Some(from) = maker(game, copy, from, !wrong.is_empty()) else { return Ok(false) };
     let mut lent = lends::files_for(game, &from);
     // (a copy that somebody has changed gives nothing to the new one)
     lent.retain(|l| wrong.is_empty() || !l.from.starts_with(copy));
     let plan = edition::game_plan(game, &from, &lent);
-    keep_maps(game, copy, &from, wrong, watch)?;
+    keep_maps(game, copy, &from, &wrong, watch)?;
     log::info!("{} is made anew from {}: {} files changed or gone", copy.display(), from.display(), wrong.len());
     anew(&plan, copy, copy, watch, tell)?;
     after_copy(game, copy, watch);
