@@ -702,6 +702,7 @@ impl Table {
         self.seen = state.now;
         self.events.clear();
         self.shared.begin(state);
+        self.solid.forget();
         let seats: Vec<Seat> = self.places.drain(..).map(|p| p.me.seat).collect();
         if let Err(error) = self.set_seats(state, seats) {
             log::error!("the views could not be made again: {error:#}");

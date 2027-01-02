@@ -5305,6 +5305,7 @@ dependencies = [
  "wusel-formats-s1",
  "wusel-formats-s2",
  "wusel-formats-s2ng",
+ "wusel-formats-s3",
  "wusel-gpu",
  "wusel-gpu3d",
  "wusel-land",

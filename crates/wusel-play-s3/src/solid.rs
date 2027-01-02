@@ -63,6 +63,11 @@ impl Builder {
         }
     }
 
+    /// Another match begins, and its eyes see nothing yet.
+    pub fn forget(&mut self) {
+        self.coming = None;
+    }
+
     /// Before the next picture; what is shown stays until the other one is ready.
     pub fn set_detail(&mut self, detail: Detail) {
         self.level.set(detail);
