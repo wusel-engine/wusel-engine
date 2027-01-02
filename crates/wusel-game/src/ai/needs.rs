@@ -371,6 +371,14 @@ impl EcoAi {
         Self::mines(pa, btype).all(|id| food(id) < 2)
     }
 
+    /// The mines of one that plays as the original's easy one, whose miners eat, have hardly anything left to eat. Without them there is
+    /// no iron and no weaponsmith, and if its bakery and its slaughterhouse waited for him there would never be any of it.
+    pub(super) fn mines_go_hungry(g: &Game, pa: &PlayerAi) -> bool {
+        let mines = [b::COALMINE, b::IRONMINE].into_iter().any(|t| Self::working(pa, t) > 0);
+        let food = || FOODS.iter().map(|f| pa.census.stock(*f)).sum::<u32>();
+        mines && pa.is_original() && pa.sturdy(g) && pa.digs_like_people(g) && food() < SPARE_FOOD
+    }
+
     /// Finished houses nobody works in: there is no tool for them.
     pub(super) fn empty_houses<'a>(g: &'a Game, pa: &'a PlayerAi) -> impl Iterator<Item = &'a super::Bld> {
         pa.census.buildings.iter().filter(|x| x.built && g.entities.building(x.id).is_some_and(|h| h.worker == 0))

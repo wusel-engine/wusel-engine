@@ -4,12 +4,13 @@
 
 use super::desk::Desk;
 use super::eco::{EcoAi, b, sq_amount};
+use super::hands::FEW_HANDS;
 use super::needs::{COAL, GOLD, IRON, LITTLE, MOUNTAIN_STONES, ROCKS};
 use super::{PlayerAi, SQ, sq_center, sq_of};
 use crate::entity::{Entity, Id, Kind};
 use crate::game::{Command, Game};
 use crate::grid::{DIRS, Pos, SPIRAL_MAX_RING, Spiral};
-use crate::ids::{good, settler::CARRIER};
+use crate::ids::{good, settler::{CARRIER, DIGGER}};
 use crate::specialists::{GEOLOGIST, PIONEER, SABOTEUR, is_sign};
 
 /// Every which cell around a tower is looked at.
@@ -38,7 +39,7 @@ const SPARE_IRON: u32 = 8;
 const CALLED: u32 = 2;
 /// Geologists are out for a while and at home three times as long.
 const OUT: u32 = 3 * 840;
-/// Pioneers of one that is stuck and else has none, and how long it is given at the beginning.
+/// Pioneers of an easy or a normal one that is stuck, and how long nobody of it looks for land at the beginning.
 const IN_NEED: u32 = 5;
 const NOT_YET: u32 = 5 * 840;
 
@@ -247,15 +248,19 @@ impl EcoAi {
         orders.into_iter().for_each(|o| g.ai_cmd(player, o));
     }
 
-    /// Whoever plays as the original's has pioneers only when it is stuck: nothing is being built, because no tower finds a place on
-    /// its land any more. As soon as something is built again they carry goods like before.
-    pub(super) fn pioneers_in_need(&self, g: &mut Desk, player: u8, pa: &PlayerAi) {
-        if g.tick > NOT_YET && pa.census.buildings.iter().all(|b| b.built) {
-            return self.pioneers(g, player, pa, IN_NEED);
+    /// The most pioneers it wants now. The first shovels are the diggers'; whoever plays as the original's has few of them, and more
+    /// when it is stuck: nothing is being built, or something it wants finds no place on its land.
+    pub(super) fn pioneers_wanted(&self, g: &Game, pa: &PlayerAi) -> u32 {
+        let skill = pa.skill();
+        let diggers = pa.census.settlers(DIGGER) as i32;
+        if !pa.is_original() {
+            return if diggers >= 2 * FEW_HANDS.min(skill.diggers) - 2 { skill.pioneers as u32 } else { 0 };
         }
-        let ids = Self::idle_specialists(g, player, PIONEER).into_iter().map(|x| x.0).collect::<Vec<_>>();
-        if !ids.is_empty() {
-            g.ai_cmd(player, Command::DismissSpecialists { player, ids });
+        let stuck = pa.census.buildings.iter().all(|b| b.built) || !self.no_place.is_empty();
+        match g.tick > NOT_YET {
+            true if stuck => IN_NEED.max(skill.pioneers as u32),
+            true if diggers >= FEW_HANDS => skill.pioneers as u32,
+            _ => 0,
         }
     }
 

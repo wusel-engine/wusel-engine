@@ -24,8 +24,18 @@ impl EcoAi {
         pa.sturdy(g) && [b::FISHER, b::GRAINFARM].iter().all(|t| c.count(*t) == 0 && self.hands_left(g, player, pa, *t) <= 0)
     }
 
-    pub(super) fn is_for_the_poor(btype: u16) -> bool {
-        FIRST.contains(&btype)
+    /// It does not wait until the usual order of things allows it.
+    pub(super) fn is_for_the_poor(&self, g: &Game, player: u8, pa: &PlayerAi, btype: u16) -> bool {
+        FIRST.contains(&btype) && self.is_poor(g, player, pa) || btype == b::TOOLSMITH && self.lacks_a_pickaxe(g, player, pa)
+    }
+
+    /// An easy or a normal one that has something to eat, but nobody for its first coal or iron mine: the last pickaxe is at the rocks.
+    /// Without these mines there is no iron, without iron no toolsmith, and without him no pickaxe, for ever. A bar of
+    /// iron and a coal are enough for one.
+    pub(super) fn lacks_a_pickaxe(&self, g: &Game, player: u8, pa: &PlayerAi) -> bool {
+        let c = &pa.census;
+        let nobody = |t: &u16| c.count(*t) == 0 && self.hands_left(g, player, pa, *t) <= 0;
+        pa.is_original() && pa.sturdy(g) && c.stock(good::IRONBAR) > 0 && c.stock(good::COAL) > 0 && [b::COALMINE, b::IRONMINE].iter().any(nobody)
     }
 
     /// What a poor town builds next.
@@ -41,6 +51,9 @@ impl EcoAi {
             let turned = if one_tool { 0 } else { 1 };
             return FIRST.into_iter().cycle().skip(turned).take(FIRST.len()).find(room).filter(|t| self.hands_left(g, player, pa, *t) > 0);
         }
+        if room(&b::TOOLSMITH) && self.lacks_a_pickaxe(g, player, pa) && self.hands_left(g, player, pa, b::TOOLSMITH) > 0 {
+            return Some(b::TOOLSMITH);
+        }
         // (where no ore was in reach at first: without iron all that is planned waits for him, and he for iron)
         if c.built(b::TOOLSMITH) > 0 && c.stock(good::IRONBAR) == 0 {
             let comes = [b::COALMINE, b::IRONMINE, b::SMELTIRON].into_iter().find(room).filter(|t| self.hands_left(g, player, pa, *t) > 0);
@@ -53,10 +66,14 @@ impl EcoAi {
         [b::FISHER, b::GRAINFARM].into_iter().filter(|_| first).find(|t| room(t) && self.hands_left(g, player, pa, *t) > 0)
     }
 
-    /// The only tool the smith of a poor town makes: a rod where there is fish, otherwise a scythe.
+    /// The only tool the smith of a poor town makes: a rod where there is fish, otherwise a scythe. (And the first mines come before
+    /// everybody else who waits for a tool.)
     pub(super) fn first_tool(&self, g: &Game, player: u8, pa: &PlayerAi) -> Option<u8> {
-        if pa.census.built(b::TOOLSMITH) == 0 || !self.is_poor(g, player, pa) {
+        if pa.census.built(b::TOOLSMITH) == 0 {
             return None;
+        }
+        if !self.is_poor(g, player, pa) {
+            return self.lacks_a_pickaxe(g, player, pa).then_some(good::PICKAXE);
         }
         let res = &g.ai.res;
         let ours = |x: i32, y: i32| self.border.contains(&(x, y)) || res.get(x, y).is_some_and(|s| s.owned_by(player) > 0);

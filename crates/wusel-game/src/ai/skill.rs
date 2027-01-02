@@ -204,7 +204,11 @@ const OURS: Skill = Skill {
     ..USUAL
 };
 
-/// The easy and the middle one only for those that build by a plan: without one they play as the original's ([`PlayerAi::is_original`]).
+/// The easy and the middle one of a free match ([`PlayerAi::is_original`]): the original's, but they send out those of their people who take
+/// land and look into the mountains. Theirs knew no pioneers at all: where no tower found a place they stood still for the rest of the match.
+const ORIGINAL: [Skill; 2] = [Skill { pioneers: 3, geologists: 1, ..USUAL }, Skill { pioneers: 5, geologists: 2, ..USUAL }];
+
+/// The easy and the middle one only for those that build by a plan: without one they play as the original's ([`ORIGINAL`]).
 /// (Measured over all tribes on six maps, 80 minutes: the hard one is ahead of the middle one in more
 /// than four matches of five, the middle one of the easy one in nearly all. For the hard one gold
 /// early on, houses, carriers to spare and towers torn down did most, and later one forester for two
@@ -293,7 +297,8 @@ impl PlayerAi {
         let planned = |own: Skill| Skill { diggers: own.diggers.min(diggers), builders: own.builders.min(builders), homes: own.homes.max(HOMES_WITH_A_PLAN), ..own };
         self.trial.unwrap_or_else(|| match self.level {
             _ if self.follows_a_plan() => planned(own),
-            _ if self.is_original() => USUAL,
+            1 if self.is_original() => ORIGINAL[0],
+            _ if self.is_original() => ORIGINAL[1],
             2.. if self.plain => without_a_plan(own),
             _ => own,
         })
@@ -345,7 +350,9 @@ mod tests {
     fn mayans_and_trojans_do_without_what_only_a_plan_can_use() {
         let of = |plain, level| format!("{:?}", PlayerAi { level, plain, ..PlayerAi::default() }.skill());
         for (plain, level) in [(true, 1), (false, 1), (true, 2), (false, 2)] {
-            assert_eq!(of(plain, level), format!("{USUAL:?}"), "easy and normal are as in the original");
+            let Skill { pioneers, geologists, .. } = ORIGINAL[usize::from(level) - 1];
+            assert_eq!(of(plain, level), format!("{:?}", Skill { pioneers, geologists, ..USUAL }), "easy and normal are as in the original but for their specialists");
+            assert!(pioneers > 0 && geologists > 0);
         }
         assert_ne!(of(true, 3), of(false, 3));
         let mut pa = PlayerAi { level: 3, plain: true, ..PlayerAi::default() };
