@@ -254,7 +254,8 @@ impl Game {
     }
 
     /// The next cell right at the walls of an enemy's house for a gardener of another tribe who was sent to it:
-    /// when the last of them is green, the house falls.
+    /// when the last of them is green, the house falls. Where somebody stands he goes last: people who only stand
+    /// about step aside for whoever comes to them, but nobody would come, and the house would stand for ever.
     pub(crate) fn dark_wall_cell(&self, gardener: Id, pos: Pos, sent: Pos) -> Option<Pos> {
         if !self.any_dark_full() {
             return None;
@@ -264,8 +265,9 @@ impl Game {
         let houses = self.dark_buildings_near(sent, AT_HOUSE).into_iter().filter(theirs);
         let house = houses.min_by_key(|&h| (self.entity_pos(h).dist(sent), h))?;
         let land = self.tiling().sector(&self.world, pos);
-        let cells = self.ground_around(house).into_iter().filter(|&c| self.tiling().sector(&self.world, c) == land && self.gardener_cell_ok(gardener, c));
-        cells.min_by_key(|c| (c.dist(pos), c.y, c.x))
+        let cells = self.ground_around(house).into_iter().filter(|&c| self.tiling().sector(&self.world, c) == land);
+        let free = |c: Pos| self.gardener_cell_ok(gardener, c).then_some((false, c)).or_else(|| self.gardener_cell_taken(gardener, c).then_some((true, c)));
+        cells.filter_map(free).min_by_key(|(taken, c)| (*taken, c.dist(pos), c.y, c.x)).map(|x| x.1)
     }
 
     /// Dark land that holds the houses of `owner`: of one who plays the tribe only his own.

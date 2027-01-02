@@ -937,6 +937,13 @@ impl Game {
         self.free_for(id, c) && self.world.flags[self.world.idx(c)] & flag::DARK != 0 && self.may_heal(owner, c)
     }
 
+    /// Dark land he could turn green if nobody stood there.
+    pub(crate) fn gardener_cell_taken(&self, id: Id, c: Pos) -> bool {
+        let owner = self.entities.get(id).map_or(0, |e| e.owner);
+        let i = self.world.idx(c);
+        self.entities.settler(self.world.map_obj[i]).is_some() && self.world.flags[i] & (flag::DARK | flag::WORK) == flag::DARK && self.may_heal(owner, c)
+    }
+
     /// In peace the Dark Tribe keeps its land and what it has built on it, and a player who plays it keeps
     /// what is his from his allies.
     fn may_heal(&self, owner: u8, c: Pos) -> bool {
