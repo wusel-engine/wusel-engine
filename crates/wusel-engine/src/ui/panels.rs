@@ -465,6 +465,7 @@ impl Ui {
             }
         }
         self.worked.look(g, player);
+        self.recruits.look(g, player);
         self.snap.min_carriers = ps.min_carriers;
         self.snap.most_carriers = g.most_kept_carriers();
         self.snap.tool_orders = ps.tool_orders.clone();

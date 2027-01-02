@@ -273,6 +273,7 @@ impl Ui {
             }
         }
         self.snap.tower_wish = wish;
+        self.about_garrison(inside.iter().map(Vec::len).sum(), coming.iter().sum(), wish.iter().map(|&n| usize::from(n)).sum());
         // (with several towers chosen an order may still mean one of the others)
         let one = self.houses <= 1;
         let room = tower.map_or([0; 2], |t| [false, true].map(|top| t.top.iter().filter(|x| **x == top).count()));

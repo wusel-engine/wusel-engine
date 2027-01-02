@@ -469,6 +469,8 @@ pub struct Ui {
     expected: Option<reasons::Known>,
     /// How much was worked in the player's houses lately (`reasons.rs`).
     worked: reasons::Worked,
+    /// Who became a soldier lately (`reasons.rs`).
+    recruits: reasons::Recruits,
     good_button: HashMap<u8, (u16, u16)>,
     button_good: HashMap<u16, u8>,
     static_good: HashMap<u16, u8>,
@@ -790,6 +792,7 @@ impl Ui {
             good_icon,
             expected: None,
             worked: Default::default(),
+            recruits: Default::default(),
             good_button,
             button_good,
             static_good,
