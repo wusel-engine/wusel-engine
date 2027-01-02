@@ -5,7 +5,7 @@
 //! curves and what is written down each minute ([`crate::chronicle`]) all go by this list. A new
 //! number is one more line here, with a name in the texts (`figure-<key>`).
 
-use crate::{Match, Part, chronicle::{Number, Sample}};
+use crate::{Match, Part, chronicle::{Number, Sample}, season};
 use wusel_game::{
     entity::Kind,
     game::Game,
@@ -58,6 +58,8 @@ enum From {
     /// Fighting strength at home, in percent.
     Defence,
     Points,
+    /// What the army is worth in the best lists ([`crate::season::might`]).
+    Might,
     /// Collected since the start.
     Mana,
     Spells,
@@ -128,6 +130,7 @@ pub const FIGURES: &[Figure] = {
         new(Overview, "lost", F::Number(Number::Lost)),
         new(Overview, "strength", F::Number(Number::Strength)),
         new(Overview, "defence", F::Defence),
+        new(Overview, "might", F::Might),
         new(Overview, "settlers", F::Number(Number::Settlers)),
         new(Overview, "buildings", F::Number(Number::Buildings)),
         part(Overview, "built", F::Built),
@@ -324,6 +327,25 @@ fn count_s4(g: &Game) -> Vec<Counted> {
     all
 }
 
+/// The fighting strength abroad, in percent.
+fn strength(g: &Game, player: u8) -> u32 {
+    (g.offence(player).max(0) as u32) * 100 / 256
+}
+
+/// What somebody's army is worth at the moment ([`season::might`]), without the statistics of everybody.
+pub fn might(g: &Game, player: u8) -> u32 {
+    let mut levels = [0; 4];
+    for e in g.entities.iter().filter(|e| e.alive && e.owner == player) {
+        if let Kind::Settler(s) = &e.kind
+            && matches!(warrior_type(s.stype), wt::SWORD | wt::BOW | wt::SPECIAL | wt::LEADER)
+        {
+            levels[usize::from(level(s.stype).clamp(1, 4)) - 1] += 1;
+        }
+    }
+    let mana = usize::from(player).checked_sub(1).and_then(|n| g.players.get(n)).map_or(0, |p| p.mana_total);
+    season::might(levels, strength(g, player), mana)
+}
+
 /// One number for everything somebody did; to beat others counts most.
 fn points(g: &Game, player: u8) -> u32 {
     let Some(p) = g.players.get(usize::from(player).wrapping_sub(1)) else { return 0 };
@@ -369,6 +391,7 @@ fn of_s4(g: &Game, c: &[Counted], player: u8, from: From) -> Option<u32> {
         From::Built => Some(p.tally.buildings.values().sum()),
         From::Defence => Some((g.defence(player).max(0) as u32) * 100 / 256),
         From::Points => Some(points(g, player)),
+        From::Might => Some(season::might(c.levels, strength(g, player), p.mana_total)),
         From::Mana => Some(p.mana_total),
         From::Spells => m.map(|m| m.spell_casts.iter().sum()),
         From::Spell(k) => m.map(|m| m.spell_casts.get(usize::from(k)).copied().unwrap_or(0)),

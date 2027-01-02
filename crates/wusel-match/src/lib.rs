@@ -39,6 +39,7 @@ pub mod same_tribes;
 pub mod sandbox;
 pub mod save_layout;
 pub mod script;
+pub mod season;
 pub mod setup;
 pub mod signals;
 pub mod spot;
