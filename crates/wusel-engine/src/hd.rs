@@ -1010,6 +1010,7 @@ impl Hd {
             self.frame += 1;
             return std::mem::take(&mut self.lacks);
         }
+        self.needed_now();
         self.hand_on(store, true);
         loop {
             let left = until.saturating_duration_since(Instant::now()).min(Duration::from_millis(2));
@@ -1214,10 +1215,7 @@ impl Hd {
         self.small.look((store.pixels() / 10 * 7).saturating_sub(taken), rest);
         let new: Vec<Done> = self.results.try_iter().collect();
         new.into_iter().for_each(|done| self.arrive(done));
-        // (somebody needs them by now)
-        for done in std::mem::take(&mut self.early) {
-            if self.asked.contains(&done.key) { self.arrived.push_back(done) } else { self.early.push_back(done) }
-        }
+        self.needed_now();
         self.put_on(store, device, queue, UPLOAD);
         self.hand_on(store, false);
         if !(self.asked.is_empty() && self.arrived.is_empty()) {
@@ -1229,6 +1227,13 @@ impl Hd {
             );
         }
         self.asked.clear();
+    }
+
+    /// What came early and has been asked for since goes before all that nobody needs yet.
+    fn needed_now(&mut self) {
+        for done in std::mem::take(&mut self.early) {
+            if self.asked.contains(&done.key) { self.arrived.push_back(done) } else { self.early.push_back(done) }
+        }
     }
 
     /// The threads have loaded something.
