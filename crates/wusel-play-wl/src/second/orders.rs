@@ -46,6 +46,8 @@ pub const CHOOSE: u16 = 21;
 /// `value`: everybody or nobody.
 pub const CHOOSE_ALL: u16 = 22;
 pub const DESTROY: u16 = 23;
+/// Yes, load the match saved last.
+pub const LOAD: u16 = 24;
 
 /// A button that gives such an order.
 pub fn act(kind: u16, at: Point, what: u32, value: i32) -> Act {
@@ -79,6 +81,17 @@ pub fn spot(item: Item) -> Point {
 pub fn who(id: Id) -> (u32, i32) {
     let n = id.packed();
     (n as u32, (n >> 32) as i32)
+}
+
+/// Somebody as `number` and `at` of a page about them.
+pub fn about(id: Id) -> (u32, Point) {
+    let (what, value) = who(id);
+    (what, Point { x: value as u16, y: (value as u32 >> 16) as u16 })
+}
+
+/// The same back.
+pub fn meant(number: u32, at: Point) -> Id {
+    id(number, (u32::from(at.y) << 16 | u32::from(at.x)) as i32)
 }
 
 fn id(what: u32, value: i32) -> Id {
@@ -195,7 +208,6 @@ pub fn order(state: &State, player: u8, memo: &Memo, action: &Action) -> Option<
         Action::Expedition { at, .. } => Order::Expedition(house(*at)?),
         Action::ShipWay { ship, way } => Order::Course { ship: *ships(state, player).get(*ship)?, dir: Some(*WAYS.get(usize::from(*way))?) },
         Action::ShipLand { ship } => Order::Land(*ships(state, player).get(*ship)?),
-        Action::ShipCancel { ship } => Order::Return(*ships(state, player).get(*ship)?),
         // (one gives peace or takes it back; who is in a team with whom stays as it is)
         Action::Treaty { player: with, alliance: false, .. } => {
             let with = *playing(state).get(*with)?;
@@ -247,8 +259,9 @@ fn own(state: &State, player: u8, memo: &Memo, o: &game::Order) -> Option<Order>
 /// What a note changes.
 pub fn remember(state: &State, player: u8, memo: &mut Memo, o: &game::Order) {
     let at = pt(o.at);
-    if memo.target != Some(at) {
-        *memo = Memo { target: Some(at), ..Memo::default() };
+    if matches!(o.kind, CHOOSE | CHOOSE_ALL | DESTROY) && memo.target != Some(at) {
+        (memo.target, memo.destroy) = (Some(at), false);
+        memo.chosen.clear();
     }
     match o.kind {
         CHOOSE => {
@@ -280,6 +293,10 @@ mod tests {
         let somebody = Id::unpacked(0x0000_0102_0000_0304);
         let (what, value) = who(somebody);
         assert_eq!(id(what, value), somebody);
+        for n in [0x0000_0102_0000_0304, 0xfedc_ba98_7654_3210] {
+            let (number, at) = about(Id::unpacked(n));
+            assert_eq!(meant(number, at), Id::unpacked(n));
+        }
         for d in Dir::ALL {
             assert_eq!(dir(direction(d)), d);
             assert!(WAYS.contains(&d));

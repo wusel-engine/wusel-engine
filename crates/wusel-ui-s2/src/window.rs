@@ -142,6 +142,7 @@ impl Window {
             Economy => 31,
             Thoughts => 32,
             Asked => 33,
+            Extra(e) if e.is_question() => 35,
             Extra(_) => 34,
         }
     }

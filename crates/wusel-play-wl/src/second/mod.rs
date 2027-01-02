@@ -11,6 +11,7 @@
 //! | [`pictures`] | what of Settlers II stands for the things of Widelands |
 //! | [`answers`] | what the windows get to know of the match |
 //! | [`pages`] | what the windows show that only Widelands has |
+//! | [`questions`] | what they ask before something that cannot be taken back |
 //! | [`orders`] | from what somebody does in them to an order for the rules |
 //! | [`seat`] | the windows of one seat: its input, what comes of it |
 //! | [`overlay`] | what is written over the land |
@@ -21,6 +22,7 @@ pub mod orders;
 pub mod overlay;
 pub mod pages;
 pub mod pictures;
+pub mod questions;
 pub mod seat;
 
 use crate::seat::Around;
@@ -206,6 +208,8 @@ pub struct Memo {
     pub target: Option<wusel_s2::geometry::Pt>,
     /// Rather burn the house than take it.
     pub destroy: bool,
+    /// Whether to load the match saved last: the question, what it is about, and the keys.
+    pub load: Option<[String; 3]>,
 }
 
 /// Where Settlers II is, if the windows of a match can come from it.

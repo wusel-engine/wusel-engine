@@ -5,7 +5,7 @@
 
 use super::answers::Answers;
 use super::names::{self, Word};
-use super::{kept, orders, point, pt, topic};
+use super::{kept, orders, point, pt, questions, topic};
 use wusel_formats_s2::content::io;
 use wusel_formats_wl::model::{BuildingId, BuildingKind, HelpTexts, Item, WareId, Wares, WorkerId};
 use wusel_formats_wl::program::SiteAction;
@@ -36,20 +36,20 @@ pub const ATTACK: u16 = 8;
 /// From this on a stock is never enough.
 const WITHOUT_END: u32 = 65_534;
 
-fn headline(name: impl Into<String>) -> Line {
+pub(super) fn headline(name: impl Into<String>) -> Line {
     Line { name: name.into(), ..Line::default() }
 }
 
-fn line(pic: Pic, name: impl Into<String>, words: impl Into<String>) -> Line {
+pub(super) fn line(pic: Pic, name: impl Into<String>, words: impl Into<String>) -> Line {
     Line { pic: Some(pic), name: name.into(), words: words.into(), ..Line::default() }
 }
 
-fn press(pic: usize, name: impl Into<String>, on: bool, act: Act) -> Press {
+pub(super) fn press(pic: usize, name: impl Into<String>, on: bool, act: Act) -> Press {
     Press { pic: Pic::io(pic), name: name.into(), on, act }
 }
 
 /// `act`, or a grey button.
-fn if_so(so: bool, act: impl FnOnce() -> Act) -> Act {
+pub(super) fn if_so(so: bool, act: impl FnOnce() -> Act) -> Act {
     if so { act() } else { Act::Nothing }
 }
 
@@ -58,7 +58,7 @@ pub(super) fn open(kind: u16, number: u32, at: Point) -> Act {
 }
 
 /// Lines of text as a page has them.
-fn paragraphs(text: &str) -> Vec<Line> {
+pub(super) fn paragraphs(text: &str) -> Vec<Line> {
     crate::pages::plain(text).lines().filter(|l| !l.trim().is_empty()).map(|l| Line { words: l.trim().into(), ..Line::default() }).collect()
 }
 
@@ -86,11 +86,14 @@ impl Answers<'_> {
         self.book.look.texts.building(Building::Other(b.0)).into()
     }
 
-    fn icon(&self, b: BuildingId) -> Pic {
+    pub(super) fn icon(&self, b: BuildingId) -> Pic {
         Pic::Icon(self.nation_of(self.me), Building::Other(b.0))
     }
 
     pub(super) fn page(&self, of: Extra) -> Option<Page> {
+        if of.is_question() {
+            return self.question(of);
+        }
         let player = self.me;
         let mut page = match of.kind {
             STOCKS => self.stocks(player),
@@ -266,12 +269,12 @@ impl Answers<'_> {
         if let Some(e) = enhancement.filter(|e| state.players[usize::from(state.owner(id))].buildings[e.building.index()]) {
             let name = self.word(Word::Enhance).replace("{}", &self.house_name(e.building));
             lines.push(headline(name.clone()));
-            let act = if_so(rules, || Act::All(vec![orders::act(orders::ENHANCE, at, e.building.0.into(), 0), Act::Close]));
+            let act = if_so(rules, || open(questions::ENHANCE, e.building.0.into(), at));
             lines.push(Line { presses: vec![press(io::YES, name, false, act)], ..line(self.icon(e.building), self.house_name(e.building), "") });
             lines.extend(self.cost(&e.cost));
         }
         if state.may_dismantle(id) {
-            let act = if_so(rules, || Act::All(vec![orders::act(orders::DISMANTLE, at, 0, 0), Act::Close]));
+            let act = if_so(rules, || open(questions::DISMANTLE, 0, at));
             lines.push(headline(self.word(Word::TakeDown)));
             lines.push(Line { presses: vec![press(io::DEMOLISH, self.word(Word::TakeDown), false, act)], ..line(self.icon(kind), self.house_name(kind), "") });
         }
@@ -406,6 +409,8 @@ impl Answers<'_> {
             let (Some(s), Some(bob)) = (state.as_ship(id), state.as_bob(id)) else { continue };
             let (what, value) = orders::who(id);
             let order = |kind: u16, at: Point| orders::act(kind, at, what, value);
+            let (number, half) = orders::about(id);
+            let ask = |kind: u16| open(kind, number, half);
             let waits = matches!(s.phase, Phase::Waiting | Phase::Scouting | Phase::SpaceFound);
             let mut presses = vec![press(io::GO_TO_PLACE, s.name.clone(), false, Act::Game(Action::GoTo(point(bob.at))))];
             let (mut ways, mut around) = (Vec::new(), Vec::new());
@@ -423,10 +428,10 @@ impl Answers<'_> {
                 around.push(press(io::PREVIOUS, self.word(Word::AroundLeft), false, if_so(rules, || order(orders::AROUND, Point { x: 0, y: 0 }))));
                 around.push(press(io::NEXT, self.word(Word::AroundRight), false, if_so(rules, || order(orders::AROUND, Point { x: 1, y: 0 }))));
                 presses.push(press(io::YES, self.word(Word::Land), false, if_so(rules && s.phase == Phase::SpaceFound, || order(orders::LAND, Point::default()))));
-                presses.push(press(io::HOME, self.word(Word::Home), false, if_so(rules, || order(orders::HOME, Point::default()))));
+                presses.push(press(io::HOME, self.word(Word::Home), false, if_so(rules, || ask(questions::HOME))));
             }
             let sinks = !matches!(s.phase, Phase::Doomed | Phase::Sinking | Phase::Landing);
-            presses.push(press(io::DEMOLISH, self.word(Word::GiveUp), false, if_so(self.rules && sinks, || order(orders::SINK, Point::default()))));
+            presses.push(press(io::DEMOLISH, self.word(Word::GiveUp), false, if_so(self.rules && sinks, || ask(questions::SINK))));
             lines.push(Line { presses, tone: if waits { Tone::Good } else { Tone::Usual }, ..line(Pic::io(io::SHIP), s.name.clone(), format!("{}/{}", s.loads.len(), s.capacity)) });
             // (two lines: a small view has no room for all of them beside each other)
             lines.extend([ways, around].into_iter().filter(|p| !p.is_empty()).map(|presses| Line { presses, ..Line::default() }));

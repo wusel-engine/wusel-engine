@@ -3,7 +3,7 @@
 
 use crate::{game::*, item::Act, look::Pic};
 use std::sync::Arc;
-use wusel_formats_s2::{Image, map::Resource};
+use wusel_formats_s2::{Image, content::io, map::Resource};
 
 /// Points of the demo map with something to see.
 pub mod place {
@@ -280,6 +280,18 @@ impl Demo {
         Page { title: "More".into(), lines }
     }
 
+    /// A question of a window.
+    fn question(at: Point) -> Page {
+        let yes = Act::All(vec![Act::Close, Act::Game(Action::Other(Order { kind: 2, at, what: 0, value: 0 }))]);
+        let press = |pic, name: &str, act| Press { pic: Pic::io(pic), name: name.into(), on: false, act };
+        let lines = vec![
+            Line { pic: Some(Pic::good(Good::Other(1))), name: "Take down".into(), ..Line::default() },
+            Line { words: "Shall the building be taken down? A builder comes and saves a part of the material. This cannot be undone.".into(), ..Line::default() },
+            Line { presses: vec![press(io::YES, "Yes", yes), press(io::NO, "No", Act::Close)], ..Line::default() },
+        ];
+        Page { title: "A house".into(), lines }
+    }
+
     /// The match asks something.
     pub fn ask(&mut self, id: u64) {
         self.asked = Some(Asked {
@@ -398,7 +410,9 @@ impl Game for Demo {
     }
 
     fn extra(&self, page: Extra) -> Option<Page> {
-        self.kinds.as_ref().map(|_| Self::page(page.at))
+        self.kinds.as_ref()?;
+        // (there is nothing to ask about beside the map)
+        if page.is_question() { (page.at.x < 1000).then(|| Self::question(page.at)) } else { Some(Self::page(page.at)) }
     }
 
     fn more(&self, at: Point) -> Vec<Page> {

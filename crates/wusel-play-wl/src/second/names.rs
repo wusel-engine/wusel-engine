@@ -172,6 +172,12 @@ pub enum Word {
     Needs,
     BuiltOf,
     Economy,
+    // Before what cannot be taken back.
+    AskTakeDown,
+    AskEnhance,
+    AskOtherSite,
+    AskSink,
+    AskHome,
 }
 
 impl Word {
@@ -215,6 +221,51 @@ impl Word {
             Needs => ["Needs", "Braucht", "Necesita", "Utilise", "Нужно", "需要", "Potrzebuje"],
             BuiltOf => ["Built of", "Baukosten", "Se construye con", "Construit avec", "Строится из", "建造材料", "Budowane z"],
             Economy => ["Settlement", "Siedlung", "Asentamiento", "Colonie", "Поселение", "聚落", "Osada"],
+            AskTakeDown => [
+                "Shall the building be taken down? A builder comes and saves a part of the material. This cannot be undone.",
+                "Soll das Gebäude abgebaut werden? Ein Bauarbeiter kommt und rettet einen Teil des Materials. Das lässt sich nicht rückgängig machen.",
+                "¿Desmontar el edificio? Vendrá un constructor y salvará parte del material. Esto no se puede deshacer.",
+                "Démonter le bâtiment ? Un constructeur vient et sauve une partie des matériaux. Cela ne peut pas être annulé.",
+                "Разобрать здание? Придёт строитель и спасёт часть материалов. Это нельзя отменить.",
+                "要拆除这座建筑吗？建筑工会来收回部分材料。此操作无法撤销。",
+                "Rozebrać budynek? Przyjdzie budowniczy i uratuje część materiału. Tego nie można cofnąć.",
+            ],
+            AskEnhance => [
+                "Shall the building be rebuilt? It does not work until the new one is finished. This cannot be undone.",
+                "Soll das Gebäude ausgebaut werden? Bis das neue fertig ist, arbeitet hier niemand. Das lässt sich nicht rückgängig machen.",
+                "¿Ampliar el edificio? No trabajará hasta que el nuevo esté terminado. Esto no se puede deshacer.",
+                "Agrandir le bâtiment ? Il ne travaille plus jusqu'à ce que le nouveau soit terminé. Cela ne peut pas être annulé.",
+                "Перестроить здание? Оно не будет работать, пока новое не готово. Это нельзя отменить.",
+                "要扩建这座建筑吗？新建筑完工前它不会工作。此操作无法撤销。",
+                "Rozbudować budynek? Nie będzie pracował, dopóki nowy nie zostanie ukończony. Tego nie można cofnąć.",
+            ],
+            AskOtherSite => [
+                "Shall the better building be built here at once? That needs more material. This cannot be undone.",
+                "Soll hier gleich das bessere Gebäude entstehen? Dafür wird mehr Material gebraucht. Das lässt sich nicht rückgängig machen.",
+                "¿Construir aquí directamente el edificio mejor? Hace falta más material. Esto no se puede deshacer.",
+                "Construire ici tout de suite le meilleur bâtiment ? Il faut plus de matériaux. Cela ne peut pas être annulé.",
+                "Сразу построить здесь лучшее здание? Понадобится больше материалов. Это нельзя отменить.",
+                "要在这里直接建造更好的建筑吗？这需要更多材料。此操作无法撤销。",
+                "Zbudować tu od razu lepszy budynek? Potrzeba na to więcej materiału. Tego nie można cofnąć.",
+            ],
+            AskSink => [
+                "Shall the ship be sunk? Everything on board is lost.",
+                "Soll das Schiff versenkt werden? Alles an Bord geht verloren.",
+                "¿Hundir el barco? Se pierde todo lo que lleva a bordo.",
+                "Couler le navire ? Tout ce qui est à bord est perdu.",
+                "Потопить корабль? Всё, что на борту, будет потеряно.",
+                "要凿沉这艘船吗？船上的一切都会失去。",
+                "Zatopić statek? Wszystko na pokładzie przepadnie.",
+            ],
+            AskHome => [
+                "Shall the expedition end? The ship brings everything on board back to a harbor.",
+                "Soll die Expedition beendet werden? Das Schiff bringt alles an Bord zurück in einen Hafen.",
+                "¿Terminar la expedición? El barco devuelve todo lo que lleva a bordo a un puerto.",
+                "Mettre fin à l'expédition ? Le navire ramène tout ce qui est à bord dans un port.",
+                "Закончить экспедицию? Корабль отвезёт всё, что на борту, обратно в гавань.",
+                "要结束远征吗？船会把船上的一切运回港口。",
+                "Zakończyć wyprawę? Statek odwiezie wszystko z pokładu do portu.",
+            ],
         };
         text[place(language)]
     }

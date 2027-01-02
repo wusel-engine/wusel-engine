@@ -22,7 +22,9 @@ const ROWS: usize = 11;
 const NUMBER: i32 = 44;
 
 pub fn window(cx: &Ctx, page: Extra, state: &State) -> Layout {
-    page_of(cx, cx.game.extra(page).unwrap_or_default(), state)
+    let mut l = page_of(cx, cx.game.extra(page).unwrap_or_default(), state);
+    l.modal = page.is_question();
+    l
 }
 
 /// The next page in the window of a building; `next`: the one after it.
@@ -93,11 +95,10 @@ fn line(l: &mut Layout, cx: &Ctx, line: &Line, y: i32, w: i32) {
         g.add(pic(at, shown).tip(line.name.as_str()));
         left = 32;
     }
-    // From the right edge to the left.
-    let mut right = w;
-    for press in line.presses.iter().rev() {
-        right -= b + 2;
-        let at = rect(right + 2, 0, b, b);
+    // At the right edge. (The first one comes first for the keys, too.)
+    let mut right = w - line.presses.len() as i32 * (b + 2);
+    for (i, press) in line.presses.iter().enumerate() {
+        let at = rect(right + 2 + i as i32 * (b + 2), 0, b, b);
         let color = if press.on { Green } else { Grey };
         let off = press.act == Act::Nothing;
         g.add(button(at, color, Show::Pic(press.pic), &press.name, press.act.clone()).on_if(press.on).off_if(off));

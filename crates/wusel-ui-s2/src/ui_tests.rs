@@ -615,6 +615,36 @@ fn time_passes() {
 
 /// What the match asks opens by itself, and can be put off.
 #[test]
+fn questions_of_a_window() {
+    let game = Demo::foreign();
+    let at = Point { x: 3, y: 4 };
+    let below = Window::Extra(Extra { kind: 3, ..Extra::default() });
+    let question = Window::Extra(Extra { kind: Extra::QUESTION, number: 0, at });
+    for view in VIEWS {
+        let mut ui = ui(Options::vanilla(), view);
+        ui.open(&game, below);
+        ui.open(&game, question);
+        let shown = ui.shown(&game).pop().expect("the question");
+        everything_fits("question", ui.size, &shown);
+        assert_eq!(ui.windows(), [below, question]);
+        // Return says yes, and the window below stays.
+        ui.keys = false;
+        let done = ui.event(&game, Event::Key(Key::Confirm)).actions;
+        assert!(done.iter().any(|a| matches!(a, Action::Other(o) if o.kind == 2 && o.at == at)), "{done:?}");
+        assert_eq!(ui.windows(), [below]);
+        // Back says no.
+        ui.open(&game, question);
+        let done = ui.event(&game, Event::Key(Key::Back)).actions;
+        assert!(!done.iter().any(Action::is_command), "{done:?}");
+        assert_eq!(ui.windows(), [below]);
+        // What it is about is gone.
+        ui.open(&game, Window::Extra(Extra { kind: Extra::QUESTION, number: 0, at: Point { x: 1000, y: 0 } }));
+        ui.tick(&game, 1);
+        assert_eq!(ui.windows(), [below]);
+    }
+}
+
+#[test]
 fn questions_of_the_match() {
     let answer = |a: &Act| matches!(a, Act::Game(Action::Answer { choice: 1, .. }));
     let mut first = first_ui();

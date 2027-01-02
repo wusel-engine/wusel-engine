@@ -214,6 +214,16 @@ pub struct Extra {
     pub at: Point,
 }
 
+impl Extra {
+    /// The kinds from this one on are questions: they come on top of the window that asks, and have
+    /// to be answered first. Return is the first answer that closes the window and does something.
+    pub const QUESTION: u16 = 1 << 15;
+
+    pub fn is_question(self) -> bool {
+        self.kind >= Self::QUESTION
+    }
+}
+
 /// What such a window shows, one below the other.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Page {

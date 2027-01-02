@@ -598,6 +598,7 @@ impl Ui {
         let gone = |w: &Open| match w.window {
             Window::House(p) | Window::Demolish(p) => game.house(p).is_none(),
             Window::Trade(p) => game.trade(p).is_none(),
+            Window::Extra(e) => e.is_question() && game.extra(e).is_none(),
             _ => false,
         };
         while let Some(i) = self.windows.iter().position(gone) {
