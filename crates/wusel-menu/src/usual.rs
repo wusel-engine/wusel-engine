@@ -1091,7 +1091,7 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
     // (between a story and several rows of buttons there is no room for it on a small screen: it
     // floats beside what somebody is at)
     let buttons = act.map_or(0, |p| if let Body::Items(l) = &p.body { l.items.len() } else { 0 });
-    let tight = both && (buttons > 1 && !side.is_empty() && (room.h < 940.0 || is_held(room)) || buttons > 2 && is_held(room));
+    let tight = both && (buttons > 1 && !side.is_empty() && (room.h < 940.0 || is_held(room)) || buttons > 2 && is_held(room) || buttons > 5 && room.h < 1200.0);
     let explains = explains.filter(|_| !tight);
     // (and of those buttons only the one of the page stays where they take the most)
     let mut stays = None;

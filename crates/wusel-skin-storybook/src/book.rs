@@ -394,6 +394,19 @@ impl<'a> Maker<'a> {
         (column(vec![first.wide(), grid]).gap(12.0), high + 12.0 + h)
     }
 
+    /// The same where a story stands above them: too many for both stand behind a door, and the button of the page stays.
+    fn acts_below(&self, l: &Items, w: f32) -> (Node, f32) {
+        let (all, h) = self.acts(l, w);
+        if l.items.len() < 4 || h + 240.0 <= self.stand.h {
+            return (all, h);
+        }
+        let (first, t) = (&l.items[0], self.stand.t);
+        let high = t.max(84.0).max(slip_h(first, w));
+        let more = Items::new("act-rest", l.items[1..].to_vec());
+        let rest = door(self.act().map_or("act", |a| a.0), &Body::Items(more), w, t).height(Len::Units(t));
+        (column(vec![slip(first, w).height(Len::Units(high)).wide(), rest.wide()]).gap(12.0), high + 12.0 + t)
+    }
+
     /// Slips of the same size, as many beside each other as their names
     /// allow.
     fn slips(&self, l: &[Item], chosen: Option<usize>, w: f32, least: f32) -> (Node, f32) {
@@ -701,7 +714,7 @@ impl<'a> Maker<'a> {
                         continue;
                     }
                     let w = s.inner(if one_leaf { s.w } else { wr });
-                    act = Some(if one_leaf { (self.act_line(l), self.act_h(l)) } else { self.acts(l, w) });
+                    act = Some(if one_leaf { (self.act_line(l), self.act_h(l)) } else if story_right { self.acts_below(l, w) } else { self.acts(l, w) });
                 }
                 Body::Items(l) if l.items.len() == 1 && !matches!(p.slot, "main" | "list") && l.items[0].pic.is_some() && l.items[0].progress.is_none() => {
                     left.push(piece(self.portrait(&l.items[0], s.inner(if one_leaf { s.w } else { wl })), if s.h < 720.0 { 160.0 } else { 230.0 }, 3.0, 2));
