@@ -12,6 +12,7 @@ use crate::{
     words::plain,
     world::*,
 };
+use wusel_match::GameId;
 use wusel_ui::{
     node::Sign,
     page::*,
@@ -60,7 +61,7 @@ impl Menu {
     }
 
     /// A line that says how it is with something.
-    pub(crate) fn line_of(&self, id: &str, name: &str, state: &str, sign: Option<Sign>) -> Item {
+    pub(crate) fn state_line(&self, id: &str, name: &str, state: &str, sign: Option<Sign>) -> Item {
         Item { note: state.into(), sign, ..Item::new(self.id(id), name) }
     }
 
@@ -87,7 +88,7 @@ impl Menu {
         let bar = |says: &str| Item { progress: Some(part), locked: true, rank: Rank::Main, ..Item::new(self.id("setup-ok"), says) };
         let act = |i: Item| Body::Items(Items::new("setup-act", vec![i]));
         if self.setup_way(s) == Way::Remove {
-            let line = self.line_of("setup-row:program", &self.t("setup-row-program"), &self.t("setup-runs"), None);
+            let line = self.state_line("setup-row:program", &self.t("setup-row-program"), &self.t("setup-runs"), None);
             return self
                 .setup_titled("setup-removing")
                 .with("rows", Body::Items(Items::new("setup-rows", vec![line])))
@@ -103,7 +104,7 @@ impl Menu {
         };
         let row = |(n, key): (usize, &str)| {
             let (state, sign) = state(n);
-            self.line_of(&format!("setup-row:{key}"), &self.t(&format!("setup-row-{key}")), &state, sign)
+            self.state_line(&format!("setup-row:{key}"), &self.t(&format!("setup-row-{key}")), &state, sign)
         };
         let rows = ["newest", "folder", "entries", "games"].into_iter().enumerate().map(row).collect();
         self.setup_titled("setup")
@@ -115,11 +116,11 @@ impl Menu {
 
     /// It is there, and the games come next.
     fn setup_done(&self, s: &Installing) -> Page {
-        let done = |key: &str, state: &str| self.line_of(&format!("setup-row:{key}"), &self.t(&format!("setup-row-{key}")), state, Some(Sign::Check));
+        let done = |key: &str, state: &str| self.state_line(&format!("setup-row:{key}"), &self.t(&format!("setup-row-{key}")), state, Some(Sign::Check));
         let have = self.world.have();
         let (all, found) = (4, have.iter().filter(|g| **g != GameId::Wl).count());
         let games = match found {
-            0 => self.line_of("setup-row:games", &self.t("setup-row-games"), &self.t("setup-none"), None),
+            0 => self.state_line("setup-row:games", &self.t("setup-row-games"), &self.t("setup-none"), None),
             n => done("games", &self.tw("setup-found", &[("n", &n.to_string()), ("all", &all.to_string())])),
         };
         let version = s.got.as_deref().or(s.takes()).unwrap_or(&self.world.version);
@@ -147,7 +148,7 @@ impl Menu {
 
     /// It is gone, and what of it is still there.
     fn setup_gone(&self, s: &Installing) -> Page {
-        let row = |key: &str, state: &str| self.line_of(&format!("setup-row:{key}"), &self.t(&format!("setup-row-{key}")), &self.t(state), Some(Sign::Check));
+        let row = |key: &str, state: &str| self.state_line(&format!("setup-row:{key}"), &self.t(&format!("setup-row-{key}")), &self.t(state), Some(Sign::Check));
         let settings = if s.drops_settings { "setup-away" } else { "setup-kept" };
         let mut rows = vec![row("program", "setup-away"), row("settings", settings)];
         if s.copies > 0 {
@@ -165,7 +166,7 @@ impl Menu {
     fn setup_failed(&self, s: &Installing, why: &str) -> Page {
         let mut page = self.setup_titled("setup-wrong");
         if let Some(free) = s.full {
-            let line = self.line_of("setup-row:free", &self.t("setup-row-free"), &self.megabytes(free), Some(Sign::Cross));
+            let line = self.state_line("setup-row:free", &self.t("setup-row-free"), &self.megabytes(free), Some(Sign::Cross));
             page = page.with("rows", Body::Items(Items::new("setup-rows", vec![line])));
         }
         if self.setup_way(s) == Way::Install {
@@ -240,11 +241,11 @@ impl Menu {
         // (an old setup that somebody has kept, and no net)
         let back = !old.is_empty() && super::newest::after(old, new);
         let with = [("old", old), ("new", new)];
-        let version = |key: &str, v: &str| self.line_of(&format!("setup-row:{key}"), &self.t(&format!("setup-row-{key}")), &self.tw("version", &[("version", v)]), None);
+        let version = |key: &str, v: &str| self.state_line(&format!("setup-row:{key}"), &self.t(&format!("setup-row-{key}")), &self.tw("version", &[("version", v)]), None);
         let mut rows = vec![version("old", old)];
         rows.extend((!again).then(|| version(if back { "file" } else { "new" }, new)));
         if s.before.is_none() {
-            rows.push(self.line_of("setup-row:settings", &self.t("setup-row-settings"), &self.t("setup-stay"), None));
+            rows.push(self.state_line("setup-row:settings", &self.t("setup-row-settings"), &self.t("setup-stay"), None));
         }
         let text = match () {
             _ if back => self.tw("setup-is-newer", &with),
@@ -275,12 +276,12 @@ impl Menu {
     fn setup_goes(&self, s: &Installing) -> Page {
         let mut set = vec![Entry::new(self.id("setup-stay-settings"), &self.t("setup-keep"), &self.t("setup-stay-settings-desc"), Value::Switch(!s.drops_settings))];
         let goes = self.tw("setup-goes-too", &[("size", &self.megabytes(s.program))]);
-        let mut rows = vec![Item { help: s.folder.as_str().into(), ..self.line_of("setup-row:program", &self.t("setup-row-program"), &goes, None) }];
+        let mut rows = vec![Item { help: s.folder.as_str().into(), ..self.state_line("setup-row:program", &self.t("setup-row-program"), &goes, None) }];
         if s.copies > 0 {
             let only = s.only.join(", ");
             match only.is_empty() {
                 // (they can be made again: nobody has to decide about them)
-                true => rows.push(self.line_of("setup-row:copies", &self.t("setup-row-copies"), &self.tw("setup-goes-too", &[("size", &self.megabytes(s.copies))]), None)),
+                true => rows.push(self.state_line("setup-row:copies", &self.t("setup-row-copies"), &self.tw("setup-goes-too", &[("size", &self.megabytes(s.copies))]), None)),
                 false => {
                     let note = self.tw("setup-stay-only", &[("games", &only)]);
                     let help = format!("{note}\n{}", self.t("setup-stay-copies-desc"));
@@ -288,7 +289,7 @@ impl Menu {
                 }
             }
         }
-        rows.push(self.line_of("setup-row:originals", &self.t("setup-row-originals"), &self.t("setup-stay-as"), None));
+        rows.push(self.state_line("setup-row:originals", &self.t("setup-row-originals"), &self.t("setup-stay-as"), None));
         let act = vec![self.small("setup-less", "setup-stays", None), self.main("setup-ok", "setup-remove-now", Some(Sign::Cross))];
         self.setup_titled("setup-remove-ask")
             .with("set", Body::Options(set.into()))

@@ -246,7 +246,7 @@ impl Menu {
         if g == GameId::S4 && self.world.grounds == Grounds::There {
             return self.pic(Picture::Ground(self.at.settling.ground as u8));
         }
-        let map = self.world.maps.iter().filter(|m| m.game == tag(g)).find_map(|m| m.path())?;
+        let map = self.world.maps.iter().filter(|m| m.game == g).find_map(|m| m.path())?;
         self.pic(Picture::MapLarge(map.into()))
     }
 
@@ -286,7 +286,7 @@ impl Menu {
         });
         let coming = finer.and_then(|f| if let Fetch::Coming(part) = f { Some(*part) } else { None });
         let failed = self.world.settling.as_ref().and_then(|s| if let Some(Fetch::Failed(why)) = &s.copy { Some(why.clone()) } else { None });
-        let credit = coming.map(|_| self.tw("settle-by", &[("size", &self.gigabytes(self.world.getting.finer_bytes))]));
+        let credit = coming.map(|_| self.tw("settle-by", &[("size", &self.in_gigabytes(self.world.getting.finer_bytes))]));
         let waits = self.world.own_copies.as_ref().is_some_and(|c| c.waits) && self.awaits_copy();
         let act = match self.work_on(g) {
             Some((part, fine)) => {

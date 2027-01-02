@@ -219,7 +219,7 @@ impl Menu {
                 _ => ("bought-waits", None),
             };
             let rank = if t == HD { Rank::Small } else { Rank::Normal };
-            Item { rank, badge: badge(t).into(), ..self.line_of(&format!("line:{t}"), &self.copy_name(t), &self.t(key), sign) }
+            Item { rank, badge: badge(t).into(), ..self.state_line(&format!("line:{t}"), &self.copy_name(t), &self.t(key), sign) }
         };
         let mut rows: Vec<Item> = all.iter().enumerate().map(row).collect();
         // (those that nothing can be made from, which are played with no more)

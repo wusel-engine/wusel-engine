@@ -57,7 +57,7 @@ impl Menu {
     }
 
     /// So many gigabytes, as people say it.
-    pub(super) fn gigabytes(&self, bytes: u64) -> String {
+    pub(super) fn in_gigabytes(&self, bytes: u64) -> String {
         self.tw("bought-size", &[("size", &self.decimal(&format!("{:.1}", bytes as f64 / 1e9)))])
     }
 
@@ -107,7 +107,7 @@ impl Menu {
         } else {
             (if g.edition.is_empty() { self.t("bought-there") } else { g.edition.to_string() }, Some(Sign::Check))
         };
-        Item { badge: badge(t).into(), help: help.into(), ..self.line_of(&format!("line:{t}"), &self.t(&format!("game-{t}")), &state, sign) }
+        Item { badge: badge(t).into(), help: help.into(), ..self.state_line(&format!("line:{t}"), &self.t(&format!("game-{t}")), &state, sign) }
     }
 
     /// How to get a game that is not here: say where it lies, or buy it.
@@ -148,13 +148,13 @@ impl Menu {
         let load = |key: &str| Item { badge: HD.into(), rank: Rank::Small, ..Item::new(self.id("finer-load"), &self.t(key)) };
         let (state, sign, way, help) = match f {
             Fetch::Away if asked == Some(false) => (self.t("bought-finer-later"), None, Some(load("settle-load")), ""),
-            Fetch::Away => (self.gigabytes(self.world.getting.finer_bytes), None, None, ""),
+            Fetch::Away => (self.in_gigabytes(self.world.getting.finer_bytes), None, None, ""),
             Fetch::Coming(part) => (self.tw("bought-loads", &[("part", &percent(*part))]), None, None, ""),
             Fetch::Here => (self.t(if asked == Some(true) { "bought-done" } else { "bought-there" }), Some(Sign::Check), None, ""),
             Fetch::Failed(why) => (self.t("bought-finer-failed"), Some(Sign::Cross), Some(load("setup-once-more")), &**why),
         };
         let help = if help.is_empty() { self.t("bought-finer-help") } else { help.into() };
-        Some((Item { badge: HD.into(), rank: Rank::Small, help: help.into(), ..self.line_of("line:hd", &self.t("settle-finer"), &state, sign) }, way))
+        Some((Item { badge: HD.into(), rank: Rank::Small, help: help.into(), ..self.state_line("line:hd", &self.t("settle-finer"), &state, sign) }, way))
     }
 
     /// All lines, and the buttons in them.
@@ -170,7 +170,7 @@ impl Menu {
                 let here = self.world.getting.tenth;
                 let state = self.t(if here { "bought-there" } else { "bought-missing" });
                 let name = self.t("bought-solid");
-                let line = self.line_of("line:s2-10th", &name, &state, here.then_some(Sign::Check));
+                let line = self.state_line("line:s2-10th", &name, &state, here.then_some(Sign::Check));
                 rows.push(Item { badge: TENTH.into(), rank: Rank::Small, help: self.t("bought-solid-help").into(), ..line });
                 ways.extend((!here).then(|| self.ways_to(TENTH)).into_iter().flatten());
             }
@@ -231,7 +231,7 @@ impl Menu {
             says.push(bad(why));
         }
         if let Some((needs, free)) = no_room {
-            says.push(bad(&self.tw("bought-full", &[("needs", &self.gigabytes(needs)), ("free", &self.gigabytes(free))])));
+            says.push(bad(&self.tw("bought-full", &[("needs", &self.in_gigabytes(needs)), ("free", &self.in_gigabytes(free))])));
         }
         // (the one word that is new here stands out)
         let word = format!("*{}*", plain(&self.t("bought-cache")));
@@ -319,13 +319,13 @@ impl Menu {
 
     /// The one thing that is asked about: gigabytes, and the game can be played without them.
     pub(crate) fn ask_finer(&mut self, ui: &mut Ui) {
-        let size = self.gigabytes(self.world.getting.finer_bytes);
+        let size = self.in_gigabytes(self.world.getting.finer_bytes);
         let mut lines = vec![self.t("settle-finer-long"), self.t("settle-finer-who"), self.tw("settle-finer-size", &[("size", &size)])];
         // (together with the copies that are still to come)
         let c = self.world.own_copies.as_ref();
         let needs = self.world.getting.finer_bytes + FINER_TAKES + c.map_or(0, |c| c.rows.iter().filter(|r| !r.done && self.world.getting.waits.contains(&r.tag)).map(OwnCopy::left).sum());
         if let Some(free) = c.and_then(|c| c.free).filter(|f| *f < needs) {
-            lines.push(self.tw("bought-full", &[("needs", &self.gigabytes(needs)), ("free", &self.gigabytes(free))]));
+            lines.push(self.tw("bought-full", &[("needs", &self.in_gigabytes(needs)), ("free", &self.in_gigabytes(free))]));
         }
         let text = lines.join("\n\n");
         let mut q = Question { text, ..self.question("settle-finer-ask", "", &["settle-finer-no", "settle-finer-yes"]) };
