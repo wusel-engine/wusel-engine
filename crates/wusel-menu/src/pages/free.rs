@@ -1927,7 +1927,11 @@ impl Menu {
     fn few_rules(&self, s: &Setup, page: Page) -> Page {
         let mut lines = self.options_of_match(s, |o| Self::is_few_rule(s, o));
         let find = self.at.free.find.trim();
-        lines.retain(|e| find.is_empty() || Menu::fits(find, &[&e.name, &e.help]));
+        if !find.is_empty() {
+            // (also what stands beside the players, or would if there were a peace)
+            lines.splice(0..0, self.options_of_match(s, |o| is_of_peace(&o.key)));
+            lines.retain(|e| Menu::fits(find, &[&e.name, &e.help]));
+        }
         if lines.is_empty() {
             lines.push(self.head("none", &self.t("no-hits")));
         }
