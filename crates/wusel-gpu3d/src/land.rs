@@ -78,6 +78,10 @@ struct Told {
     more: [f32; 4],
 }
 
+/// How large that is, for the test of the shaders.
+#[cfg(test)]
+pub(crate) const TOLD: usize = size_of::<Told>();
+
 /// A tile that is drawn, as the shader wants it.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
