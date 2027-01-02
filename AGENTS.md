@@ -71,6 +71,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-net` | Lockstep multiplayer and its UDP transport |
 | `wusel-engine` | The game client. `src/home/` connects the menus, `src/table/` the matches of Settlers I to III and Widelands; Settlers IV is drawn here |
 | `wusel-setup` | What the program needs to install and remove itself on Windows and Linux |
+| `wusel-patch` | What has changed between two packages of the program, and the new one out of the old one and that: for the updater |
 | `wusel-tool` | Inspects and exports the files of Settlers IV; a download of its own (`wusel-tool-<version>-windows.zip`, `-linux.tar.gz`), in none of the players' packages |
 
 Besides: `android/` is the app around the client, `warpzone/` the layer for warpzone.gg
@@ -683,6 +684,10 @@ distribution:
   invitation. The option `auto_updates` has the other ways, `test_versions` says which versions count
   (below, "Test versions"). To try it with releases of your own:
   `WUSEL_RELEASES=http://127.0.0.1:<port>`, `.github/scripts/made-up-release.py`;
+- beside its packages a release has patches from the one before it, `wusel-engine-<new>-from-<old>-<system>.patch`
+  (`.github/scripts/patches.sh`, made with `wusel-tool patch <old> <new> <out>`). The updater takes one, or a few in a
+  row, where the program is exactly the one it was made from, and the whole package in all other cases; the crate
+  `wusel-patch` says what is in them. An AppImage and the app for Android are always loaded as a whole;
 - a package that updates the engine itself builds it with
   `WUSEL_UPDATES=off` (or its platform answers `manages_updates`);
 - a build without any online play tells of Warpzone with one small button where one

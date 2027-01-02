@@ -60,6 +60,7 @@ wusel-skin-stone = { path = "../wusel-skin-stone" }
 wusel-skin-toybox = { path = "../wusel-skin-toybox" }
 wusel-skin-village = { path = "../wusel-skin-village" }
 wusel-setup = { path = "../wusel-setup" }
+wusel-patch = { path = "../wusel-patch" }
 wusel-sound = { path = "../wusel-sound" }
 wusel-threads = { path = "../wusel-threads" }
 wusel-drawings = { path = "../wusel-drawings" }
