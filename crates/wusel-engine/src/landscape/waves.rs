@@ -100,14 +100,15 @@ pub(super) struct Wave {
     /// How much of the land beside it is sand. All of it if there is none.
     beach: u8,
     dark: u8,
-    pad: u8,
+    /// How much of what is around is land: far out on a shallow sea there is no surf.
+    coast: u8,
 }
 
 pub(super) const ATTRIBUTES: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Uint16x2, 1 => Unorm8x4, 2 => Unorm8x4];
 
 impl Wave {
     fn new(land: &Landscape, seas: &[bool], (x, y): (u32, u32)) -> Self {
-        let (mut depth, mut open, mut beach) = ([0.0; 2], [0.0; 2], [0.0; 2]);
+        let (mut depth, mut open, mut beach, mut coast) = ([0.0; 2], [0.0; 2], [0.0; 2], [0.0; 2]);
         let add = |sum: &mut [f32; 2], what: f32, much: f32| *sum = [sum[0] + what * much, sum[1] + much];
         for dy in -AROUND..=AROUND {
             for dx in (-AROUND).max(dy - AROUND)..=AROUND.min(dy + AROUND) {
@@ -124,11 +125,13 @@ impl Wave {
                     Under::River => (None, 0.0),
                     Under::Sand | Under::Land => (Some(0.0), 0.0),
                 };
+                let dry = matches!(here, Under::Sand | Under::Land);
                 add(&mut open, is_open, 1.0);
+                add(&mut coast, f32::from(u8::from(dry)), 1.0);
                 if let Some(deep) = deep.filter(|_| far <= 2) {
                     add(&mut depth, deep, [1.5, 1.0, 0.5][far as usize]);
                 }
-                if far <= 3 && matches!(here, Under::Sand | Under::Land) {
+                if far <= 3 && dry {
                     add(&mut beach, f32::from(u8::from(here == Under::Sand)), 1.0);
                 }
             }
@@ -145,7 +148,7 @@ impl Wave {
             open: (mean(open, 0.0) * STEP).round() as u8,
             beach: (mean(beach, 1.0) * 255.0).round() as u8,
             dark: all(t.dark_land()),
-            pad: 0,
+            coast: (mean(coast, 0.0) * 255.0).round() as u8,
         }
     }
 }
@@ -224,6 +227,7 @@ mod tests {
         let steps: Vec<Wave> = (9..20).map(at).collect();
         assert!(steps.windows(2).all(|w| w[0].depth < w[1].depth && w[0].open <= w[1].open), "{steps:?}");
         assert_eq!((steps[0].wet, steps[1].wet, steps[1].beach), (0, 255, 255));
+        assert!(steps.windows(2).all(|w| w[0].coast >= w[1].coast) && steps[4].coast > 20 && steps[5].coast == 0, "{steps:?}");
         assert_eq!((at(40).depth, at(40).open), ((8.0 * STEP) as u8, (8.0 * STEP) as u8));
         // beside grass there is none
         let grass = all(&land(60, 60, |x, y| if x < 10 { 16 } else { coast(x, y) }), 0, 0);
