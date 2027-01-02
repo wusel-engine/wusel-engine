@@ -42,8 +42,6 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("opt-shadows-desc", "Softer shadows under buildings and people.", "Weichere Schatten unter Gebäuden und Menschen."),
     ("opt-zoom", "Largest zoom", "Größter Zoom"),
     ("opt-zoom-desc", "How far you can go away from the land.", "Wie weit du dich vom Land entfernen kannst."),
-    ("opt-menus-tidy", "Tidy original menus", "Aufgeräumte Originalmenüs"),
-    ("opt-menus-tidy-desc", "As little as possible on the menu, all campaigns behind one button and all maps in one list.", "So wenig wie möglich im Menü, alle Kampagnen hinter einem Knopf und alle Karten in einer Liste."),
     ("opt-guests", "Tribes from other games", "Völker aus anderen Spielen"),
     ("opt-guests-desc", "Also offers the campaigns, maps and tribes of your other games.", "Bietet auch die Kampagnen, Karten und Völker deiner anderen Spiele an."),
     ("opt-music", "Music", "Musik"),
@@ -903,6 +901,7 @@ pub fn full() -> World {
     };
     World {
         version: "0.3.0".into(),
+        painted: true,
         can: Can { public: true, friends: true, code: true, ranked: true, watch: true, minds: true, ..Can::default() },
         games: vec![
             GameFiles { tag: "s1".into(), ..GameFiles::default() },
@@ -1046,12 +1045,9 @@ pub fn learning() -> World {
     w
 }
 
-/// The same with a plain first page: the entries of a game's menu.
+/// The same as the program has it: its first page has the entries of a game's menu.
 pub fn plain() -> World {
-    let mut w = learning();
-    let kind = OptKind::Choice(["plain", "village"].map(|c| Named::is(c, c)).to_vec());
-    w.options.push(option("front_page", "optcat-picture", kind, Some([0, 0, 0]), 0));
-    w
+    World { painted: false, ..learning() }
 }
 
 /// The same for one who is alone and has not played yet.
@@ -1080,19 +1076,6 @@ pub fn original(game: GameId) -> World {
     if let Some(l) = &mut w.last {
         l.save = own;
     }
-    w
-}
-
-/// The same with every entry and every folder of maps where that game had them.
-pub fn untidy(game: GameId) -> World {
-    let mut w = original(game);
-    w.options.push(option("menus_tidy", "optcat-picture", OptKind::Switch, Some([0, 1, 1]), 0));
-    w
-}
-
-/// It says that the menu of the game is ours for it, or that made of its pictures.
-pub fn drawn(mut w: World, ours: bool) -> World {
-    w.options.push(option("menus_drawn", "optcat-picture", OptKind::Switch, None, ours.into()));
     w
 }
 
@@ -1234,6 +1217,7 @@ pub fn empty() -> World {
     computers();
     World {
         version: "0.3.0".into(),
+        painted: true,
         can: Can { quit: false, people: 4, folders: false, library: true, ..Can::default() },
         campaigns: Vec::new(),
         maps_done: true,
@@ -1285,6 +1269,7 @@ pub fn first(name: &str) -> World {
     let library = offers().into_iter().filter(|o| o.kind == OfferKind::Data).map(|o| Offer { state: state.clone(), ..o });
     World {
         can,
+        painted: true,
         first: true,
         no_access: name == "phone",
         games: match name {
@@ -1515,8 +1500,7 @@ impl Client {
                 let side = u32::from(key.size());
                 let game = crate::pages::key::game_of(key);
                 let mut s = setup(&MapEntry { game, name: Words::Game(key.title()), players: key.players(), width: side, height: side, coop: false, ..map(0) });
-                let teams = if menu.is_as_it_was() { key.teams(*teams) } else { key.sides(*teams) };
-                s.places.iter_mut().zip(teams).for_each(|(p, t)| p.team = t);
+                s.places.iter_mut().zip(key.sides(*teams)).for_each(|(p, t)| p.team = t);
                 menu.map_opened(ui, Ok(s));
             }
             Out::OpenGenerated(r) => {

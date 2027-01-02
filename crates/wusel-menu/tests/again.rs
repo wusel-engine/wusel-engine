@@ -808,16 +808,15 @@ fn a_computer_player_to_watch() {
     let before = setup(&d).map;
     let strength = kept(&d).computer;
     // (the menu of Settlers IV has it on its first page, that of all games behind one more button)
-    for (front, only) in [(1, None), (0, None), (0, Some(GameId::S4))] {
-        d.menu.world.options.iter_mut().filter(|o| o.key == "front_page").for_each(|o| o.value = front);
-        d.menu.world.only = only;
+    for (painted, only) in [(true, None), (false, None), (false, Some(GameId::S4))] {
+        (d.menu.world.painted, d.menu.world.only) = (painted, only);
         d.menu.home(&mut d.ui);
         d.wait(0.3);
         if only.is_none() {
             assert!(d.at("showcase").is_none(), "no room on a handheld");
             d.show("extras");
         }
-        assert!(d.row("showcase").is_some(), "first page {front}, menu of {only:?}");
+        assert!(d.row("showcase").is_some(), "painted: {painted}, menu of {only:?}");
     }
     d.menu.world.presets.extend(sample::many().presets.into_iter().filter(|p| p.id == "ubo"));
     // (a rule that the sample has not, as the table has it)
@@ -944,9 +943,8 @@ fn a_test_match() {
     let rule = d.menu.world.options.iter().find(|o| o.key == "carriers").unwrap().clone();
     d.menu.world.options.push(Opt { key: "cheats".into(), value: 0, ..rule });
     // the painted first page, the plain one and the menu of one game: each has it
-    for (front, only) in [(1, None), (0, None), (0, Some(GameId::S4))] {
-        d.menu.world.options.iter_mut().filter(|o| o.key == "front_page").for_each(|o| o.value = front);
-        d.menu.world.only = only;
+    for (painted, only) in [(true, None), (false, None), (false, Some(GameId::S4))] {
+        (d.menu.world.painted, d.menu.world.only) = (painted, only);
         d.menu.home(&mut d.ui);
         d.wait(0.3);
         if only.is_some() {
@@ -954,7 +952,7 @@ fn a_test_match() {
             d.click("extras");
             d.wait(0.3);
         }
-        assert!(d.at("test-match").is_some() || d.row("test-match").is_some(), "first page {front}, menu of {only:?}");
+        assert!(d.at("test-match").is_some() || d.row("test-match").is_some(), "painted: {painted}, menu of {only:?}");
     }
     // it is the way of a random map, with another end
     d.say("test-match", What::Press);

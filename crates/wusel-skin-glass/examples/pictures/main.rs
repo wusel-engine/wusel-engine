@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Pictures of all pages in the look of the original games, from the files of the player's own
+//! Pictures of all pages of our menu as each game shows it, with the names from the player's own
 //! copies (`WUSEL_DATA`, `WUSEL_DATA_S1` …): `cargo run --release --example pictures -- <folder>
 //! [filter …]`. Only pictures whose name contains all filters are written (`a+b`: one of them).
 //! `s4-menu-…` are the pages with a made-up world, `s4-empty-…` with nearly nothing in it,
 //! `s4-guests-…` with the other games in it, `s4-room-…` a match with other people, `s4-first-…` the first day, `s4-sheet-…` what lies over a page.
-//! `THEME=<file>` takes another theme without building anything, `CUTS=1` writes the pieces cut out
-//! of the game's files, too. `OFF=<option>` switches an option off, such as `widelands`.
+//! `OWN=1` writes the pictures of the look itself, too. `OFF=<option>` switches an option off, such as `widelands`.
 
 #[allow(dead_code)]
 mod desk;
@@ -18,7 +17,7 @@ use wusel_gpu::shot::save;
 use wusel_input::device::PadButton;
 use wusel_match::GameId;
 use wusel_menu::{KINDS, sample, world::tag};
-use wusel_skin_original::GAMES;
+use wusel_skin_glass::GAMES;
 use wusel_ui::node::id;
 
 /// Sheets that lie over a page.
@@ -52,8 +51,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         s.clear();
         let start = std::time::Instant::now();
         for (name, i) in s.dress(game, &folder, "en") {
-            if std::env::var_os("CUTS").is_some() {
-                save(&out.join(format!("cut-{name}.png")), (i.w, i.h), &i.rgba)?;
+            if std::env::var_os("OWN").is_some() {
+                save(&out.join(format!("own-{name}.png")), (i.w, i.h), &i.rgba)?;
             }
         }
         println!("{game:?}: its pictures were ready in {:.0?}", start.elapsed());
@@ -65,7 +64,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     let kinds = kinds.chain(["games", "start", "campaigns", "maps", "free"].map(|k| ("guests", k)));
                     let kinds = kinds.chain(["free", "people"].map(|k| ("room", k))).chain(["files", "welcome", "games"].map(|k| ("first", k)));
                     let kinds = kinds.chain(["options", "preset", "presets"].map(|k| ("many", k)));
-                    let kinds = kinds.chain(["start", "maps", "random", "single"].map(|k| ("untidy", k))).chain(["single", "random", "dials"].map(|k| ("menu", k)));
+                    let kinds = kinds.chain(["single", "random", "dials"].map(|k| ("menu", k)));
                     for (world, page) in kinds.chain(SHEETS.map(|k| ("sheet", k))) {
                         let name = format!("{}-{world}-{page}-{size}-{language}-{input}", tag(game));
                         // that one opens only from within another page
@@ -102,7 +101,6 @@ fn world_of(name: &str, game: GameId) -> wusel_menu::world::World {
         "first" => sample::first("found"),
         "room" => sample::room_world(),
         "many" => sample::many(),
-        "untidy" => sample::untidy(game),
         "guests" => desk::with_guests(game),
         _ => sample::original(game),
     };

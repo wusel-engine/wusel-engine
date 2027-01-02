@@ -4846,12 +4846,7 @@ dependencies = [
  "wusel-s2",
  "wusel-s3",
  "wusel-setup",
- "wusel-skin-living",
- "wusel-skin-oak",
- "wusel-skin-original",
- "wusel-skin-stone",
- "wusel-skin-storybook",
- "wusel-skin-toybox",
+ "wusel-skin-glass",
  "wusel-skin-village",
  "wusel-sound",
  "wusel-threads",
@@ -5539,6 +5534,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-skin-glass"
+version = "0.5.0"
+dependencies = [
+ "log",
+ "png",
+ "wgpu",
+ "wusel-formats",
+ "wusel-formats-s1",
+ "wusel-formats-s2",
+ "wusel-formats-s3",
+ "wusel-formats-wl",
+ "wusel-gpu",
+ "wusel-input",
+ "wusel-match",
+ "wusel-menu",
+ "wusel-ui",
+]
+
+[[package]]
 name = "wusel-skin-living"
 version = "0.5.0"
 dependencies = [
@@ -5562,28 +5576,6 @@ dependencies = [
  "wusel-menu",
  "wusel-skin-storybook",
  "wusel-ui",
-]
-
-[[package]]
-name = "wusel-skin-original"
-version = "0.5.0"
-dependencies = [
- "log",
- "png",
- "wgpu",
- "winreg",
- "wusel-formats",
- "wusel-formats-hd",
- "wusel-formats-s1",
- "wusel-formats-s2",
- "wusel-formats-s3",
- "wusel-formats-wl",
- "wusel-gpu",
- "wusel-input",
- "wusel-match",
- "wusel-menu",
- "wusel-ui",
- "zune-jpeg",
 ]
 
 [[package]]

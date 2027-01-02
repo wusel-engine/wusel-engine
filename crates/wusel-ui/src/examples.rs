@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! One example of every building block there is, with a line on what it is for: the catalogue of the
-//! interface is made of them (`cargo run --release -p wusel-skin-original --example catalog`).
+//! interface is made of them (`cargo run --release -p wusel-skin-glass --example catalog`).
 //!
 //! No list has to be kept: a new [`Kind`], [`Body`] or [`Value`] without an example here does not
 //! compile. What stands in an example is made up; [`PICTURE`] is a picture of whoever draws them.

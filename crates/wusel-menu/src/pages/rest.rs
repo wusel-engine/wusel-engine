@@ -24,12 +24,6 @@ pub(super) const SITE: &str = "https://wusel.warpzone.gg";
 /// Where players and makers talk with each other.
 pub const DISCORD: &str = "https://discord.gg/fzqeXfgyVQ";
 
-/// Whose the main menu is, by the names of the texts: as it was in the old game, the game's own menu
-/// with all that is better now, or one for all games.
-pub(super) const MANNERS: [&str; 3] = [OLD_MENU, "manner-game", "manner-new"];
-/// The one of these that is only shown to whoever looks for it.
-pub(super) const OLD_MENU: &str = "manner-old";
-
 impl Menu {
     pub(crate) fn honours(&self) -> Page {
         let l = &self.at.honours;
@@ -102,8 +96,7 @@ impl Menu {
             all.iter().map(make).collect()
         });
         let of = |row: Option<std::rc::Rc<str>>| all.iter().find(|c| Some(c.0.as_str()) == row.as_deref()).map(|c| &c.1);
-        let name = if self.world.only.is_some() && !self.has_help_page() { "original-credits" } else { "credits" };
-        let mut p = Page::new("credits", "credits", &self.t(name)).note(&self.t("credits-text")).with("list", Body::Items(items.clone()));
+        let mut p = Page::new("credits", "credits", &self.t("credits")).note(&self.t("credits-text")).with("list", Body::Items(items.clone()));
         if let Some(c) = of(self.seen_row(&items, l)) {
             let page = c.page.as_ref().map_or(String::new(), |p| format!("\n\n{}", plain(p)));
             let text = format!("{}{page}", plain(&c.text));

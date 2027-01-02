@@ -354,7 +354,7 @@ fn what_became_of_my_reports() {
 }
 
 fn ours(game: GameId) -> Desk {
-    desk(sample::drawn(sample::original(game), true))
+    desk(sample::original(game))
 }
 
 fn tabs(d: &Desk) -> Vec<String> {
@@ -438,7 +438,7 @@ fn loading_in_our_menus() {
 /// loaded and came alone) can be deleted, after a question.
 #[test]
 fn maps_with_a_sea_a_star_or_no_future() {
-    let mut w = sample::drawn(sample::original(GameId::S4), true);
+    let mut w = sample::original(GameId::S4);
     w.maps_folder = Some("/maps/mine".into());
     let here = w.maps.iter().position(|m| m.game == GameId::S4 && m.path().is_some() && !m.single_player && m.needs.is_none()).expect("a map");
     let mine = std::path::PathBuf::from("/maps/mine/valley.wuselmap");
@@ -483,7 +483,7 @@ fn maps_with_a_sea_a_star_or_no_future() {
 
 /// The page of all rules of a match on the first map of a game, in our menus.
 fn rules_of_a_match(game: GameId, guest: bool) -> Desk {
-    let mut w = sample::drawn(sample::original(game), true);
+    let mut w = sample::original(game);
     w.options.extend([
         Opt { rule: true, lobby: true, ..option("match_speed", &[], OptKind::Switch, Some([0, 0, 0]), 0) },
         Opt { rule: true, ..option("quiet_rule", &[], OptKind::Switch, Some([0, 0, 0]), 0) },

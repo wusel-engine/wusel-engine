@@ -148,28 +148,20 @@ impl Menu {
         }
         let line = |name: &str, value: Value| Entry::new(self.id(&format!("key-{name}")), &self.t(&format!("key-{name}")), &self.t(&format!("key-{name}-help")), value);
         let seed = line("seed", Value::Text { text: key.seed.to_string().into(), hint: self.t("key-seed-hint").into(), most: 6 });
-        let ours = self.is_drawn();
-        let mut entries = if ours { vec![seed.clone(), self.preview_line(), self.generator_line(0)] } else { vec![self.generator_line(0)] };
+        let mut entries = vec![seed, self.preview_line(), self.generator_line(0)];
         entries.extend(["size", "mirror", "land", "minerals"].map(|list| self.key_choice(&all, list)));
         entries.push(self.goods_wished());
         entries.extend(self.wished("goal", k.wish.goal));
         entries.push(self.key_choice(&all, "players"));
         entries.extend(self.wished("peace_time", k.wish.peace_time));
-        if ours {
-            // (a key comes and goes with the buttons below the map)
-            entries.push(self.played_line(&all.to_string()));
-        } else {
-            let typed = k.wrong.clone().unwrap_or_else(|| all.to_string());
-            entries.push(seed);
-            entries.push(line("text", Value::Text { text: typed.into(), hint: self.t("key-hint").into(), most: super::key::TYPED }));
-            entries.push(self.preview_line());
-        }
+        // (a key comes and goes with the buttons below the map)
+        entries.push(self.played_line(&all.to_string()));
         let mut lines: Vec<String> = k.wrong.iter().map(|_| self.t("key-wrong")).collect();
         lines.extend(self.state(&w.state, "generating"));
         lines.extend(super::key::is_larger(&all).then(|| self.t("key-larger")));
         let pic = (w.picture > 0 && !k.wish.covered).then(|| self.pic(Picture::Generated(w.picture))).flatten();
         let mode = usize::from(k.wish.goods).checked_sub(1).and_then(|goods| mode(ores_of(&key), goods));
-        let mut take = self.main("take", if ours { "maps-take" } else { "generator-take" }, Some(Sign::Check));
+        let mut take = self.main("take", "maps-take", Some(Sign::Check));
         if k.wrong.is_some() {
             (take.locked, take.help) = (true, self.t("key-wrong").into());
         }
@@ -177,15 +169,12 @@ impl Menu {
         act.extend(self.maps_beside(&k.seen));
         let copied = if super::key::is_larger(&all) { "key-copy-help-larger" } else { "key-copy-help" };
         let copy = Item { help: self.t(copied).into(), ..self.small("copy", "key-copy", None) };
-        p = p
-            .with("main", Body::Options(entries.into()))
+        p.with("main", Body::Options(entries.into()))
             .with("story", Body::Story { title: mode.unwrap_or_default().into(), text: plain(&lines.join("\n")).into(), pic })
             .with("act", Body::Items(Items::new("map-key-act", act)))
-            .with("more", self.taken_along("map-key-more", copy, &Clip::Key(all)));
-        if !ours {
-            p = self.with_played(p, &all.to_string());
-        }
-        p.code(self.id("key-seed")).code(self.id("key-text")).first("take")
+            .with("more", self.taken_along("map-key-more", copy, &Clip::Key(all)))
+            .code(self.id("key-seed"))
+            .first("take")
     }
 
     /// The map before this one, and the next: while there are any somebody went back from it is one of those, whatever its
@@ -231,29 +220,6 @@ impl Menu {
         self.played_keys().nth(if there { n } else { n.checked_sub(1)? }).map(|p| p.1)
     }
 
-    fn with_played(&self, mut p: Page, now: &str) -> Page {
-        let items = self.played_items(now);
-        if !items.items.is_empty() {
-            return p.with("recent", Body::Items(items));
-        }
-        p.aside.push(Item { help: self.t("key-played-none").into(), ..Item::new(self.id("played"), &self.t("key-played")) });
-        p
-    }
-
-    fn played_items(&self, now: &str) -> Items {
-        let one = |p: &Played| -> Option<Item> {
-            let key: MapKey = p.key.parse().ok().filter(|k| game_of(k) == GameId::S4)?;
-            let cells = [key.size().to_string(), key.players().to_string(), self.days_ago(p.at)];
-            let i = Item::new(self.id(&format!("played:{}", p.key)), &p.key);
-            Some(Item { pic: self.pic(Picture::Map(key.path())), map: true, note: cells.join(" · ").into(), cells: cells.map(Into::into).into(), ..i })
-        };
-        let items: Vec<Item> = self.world.memory.random.played.iter().filter_map(one).collect();
-        let chosen = items.iter().position(|i| &*i.name == now);
-        let head = |name: &str, key: &str| Head { id: self.id(name), name: self.t(key).into(), wide: 90.0, sorts: false, falls: false };
-        let titles = [head("played", "key-played"), head("played-size", "filter-size"), head("played-players", "key-players"), head("played-at", "key-played-at")];
-        Items { chosen, titles: titles.into(), ..Items::new("played-all", items) }
-    }
-
     /// Our own generator with the same settings at the same places.
     pub(crate) fn our_random_of_four(&self) -> Page {
         let (g, k, w) = (&self.at.generator, &self.at.keyed, &self.world.generator);
@@ -261,33 +227,27 @@ impl Menu {
         if let Some(tabs) = self.map_folders(true) {
             p = p.with("folders", tabs);
         }
-        let ours = self.is_drawn();
         let seed = Value::Text { text: g.recipe.seed.as_str().into(), hint: self.t("seed-hint").into(), most: 24 };
         let seed = Entry::new(self.id("seed"), &self.t("seed"), &self.t("seed-help"), seed);
-        let mut entries = if ours { vec![seed.clone(), self.preview_line(), self.generator_line(1)] } else { vec![self.generator_line(1)] };
+        let mut entries = vec![seed, self.preview_line(), self.generator_line(1)];
         entries.extend(OURS.iter().filter_map(|(id, name)| self.our_choice(id, name)));
         entries.extend([self.goods_wished()]);
         entries.extend(self.wished("goal", k.wish.goal));
         entries.extend(self.our_choice("players", "players"));
         entries.extend(self.wished("peace_time", k.wish.peace_time));
-        if ours {
-            entries.push(self.played_line(""));
-        } else {
-            entries.extend([seed, self.preview_line()]);
-        }
+        entries.push(self.played_line(""));
         let mut lines: Vec<String> = self.state(&w.state, "generating").into_iter().collect();
         lines.extend(w.notes.iter().cloned());
         let pic = (w.picture > 0 && !k.wish.covered).then(|| self.pic(Picture::Generated(w.picture))).flatten();
-        let mut act = vec![self.main("take", if ours { "maps-take" } else { "generator-take" }, Some(Sign::Check))];
+        let mut act = vec![self.main("take", "maps-take", Some(Sign::Check))];
         act.extend(self.maps_beside(&g.seen));
         let name = self.tw("map-generated", &[("seed", &g.recipe.seed)]);
         let copy = Item { help: self.t("copy-text-help").into(), note: name.into(), ..self.small("copy", "preset-share", None) };
-        p = p
-            .with("main", Body::Options(entries.into()))
+        p.with("main", Body::Options(entries.into()))
             .with("story", Body::Story { title: self.our_mode().unwrap_or_default().into(), text: plain(&lines.join("\n")).into(), pic })
             .with("act", Body::Items(Items::new("generator-act", act)))
-            .with("more", self.taken_along("generator-more", copy, &Clip::Recipe(Some(Box::new(g.recipe.clone())))));
-        if ours { p } else { self.with_played(p, "") }.first("take")
+            .with("more", self.taken_along("generator-more", copy, &Clip::Recipe(Some(Box::new(g.recipe.clone())))))
+            .first("take")
     }
 
     /// As [`mode`]: the ores of our generator are a number, and it is the next of the few that stand on the page.
@@ -335,12 +295,6 @@ impl Menu {
                     self.set_dial(&name[5..], Setting::Number(*v));
                 }
             }
-            (What::Press, _) if name.starts_with("played:") => {
-                if let Ok(key) = name[7..].parse() {
-                    self.take_key(key);
-                    self.open(ui, "map-key");
-                }
-            }
             (What::Choose(n), "key-played") => {
                 if let Some(key) = self.played_at(*n, "") {
                     self.take_key(key);
@@ -372,11 +326,6 @@ impl Menu {
                 self.open(ui, "generator");
                 self.generator_for(GameId::S4);
                 self.set_dial("richness", Setting::Number(ORES[2]));
-            }
-            (What::Press, _) if name.starts_with("played:") => {
-                if let Ok(key) = name[7..].parse() {
-                    self.take_key(key);
-                }
             }
             (What::Choose(n), "key-played") => {
                 if let Some(key) = self.played_at(*n, &MapKey::from(key).to_string()) {

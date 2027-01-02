@@ -14,7 +14,7 @@ use wusel_menu::{
     usual::{self, Usual},
     world::World,
 };
-use wusel_skin_original::{Original, theme_of};
+use wusel_skin_glass::Glass;
 use wusel_ui::{
     geom::{Rect, Sides},
     node::id,
@@ -35,7 +35,7 @@ fn worn(skin: Rc<dyn Skin>, sizes: Vec<(String, u32, u32)>) -> (Rc<dyn Skin>, Rc
 
 /// The look of our menu for a game, and the sizes of its pictures.
 fn ours(game: GameId) -> (Rc<dyn Skin>, Vec<(String, u32, u32)>) {
-    let look = Original::with(game, Path::new(""), "en", theme_of(game)).drawn();
+    let look = Glass::new(game, Path::new(""), "en");
     let sizes = look.pictures().into_iter().map(|(n, i)| (n, i.w, i.h)).collect();
     (Rc::new(look), sizes)
 }
@@ -78,7 +78,7 @@ fn nothing_is_cut_or_covered_on_our_pages() {
         for game in [GameId::S4, GameId::S3, GameId::S2, GameId::S1] {
             let (look, sizes) = ours(game);
             for language in LANGUAGES {
-                let begin = |world: World| Desk::wearing(worn(look.clone(), sizes.clone()), language, screen, sample::drawn(World { only: Some(game), ..world }, true));
+                let begin = |world: World| Desk::wearing(worn(look.clone(), sizes.clone()), language, screen, World { only: Some(game), ..world });
                 let mut told = |d: &Desk, what: &str| out.extend(wrong_with(d).into_iter().map(|p| format!("{game:?} {what} {size} {language}: {p}")));
                 let mut d = begin(sample::original(game));
                 // (the random maps of the originals are only in the menus of Settlers III and IV)
@@ -124,7 +124,7 @@ fn nothing_is_cut_or_covered_beside_a_match() {
         for game in [GameId::S4, GameId::S3, GameId::S2, GameId::S1] {
             let (look, sizes) = ours(game);
             for language in LANGUAGES {
-                let begin = || Desk::wearing(worn(look.clone(), sizes.clone()), language, screen, sample::drawn(sample::original(game), true));
+                let begin = || Desk::wearing(worn(look.clone(), sizes.clone()), language, screen, sample::original(game));
                 let mut told = |d: &Desk, what: &str| out.extend(wrong_with(d).into_iter().map(|p| format!("{game:?} {what} {size} {language}: {p}")));
                 let mut d = begin();
                 for kind in PAGES {
@@ -159,7 +159,7 @@ fn the_main_button_stays_where_it_is() {
     let mut wrong = Vec::new();
     for (size, screen) in windows().into_iter().take(2) {
         let (look, sizes) = ours(GameId::S4);
-        let mut d = Desk::wearing(worn(look, sizes), "de", screen, sample::drawn(sample::original(GameId::S4), true));
+        let mut d = Desk::wearing(worn(look, sizes), "de", screen, sample::original(GameId::S4));
         let mut first: Option<Rect> = None;
         for (kind, button) in [("maps", "take"), ("generator", "take"), ("map-key", "take"), ("free", "begin")] {
             d.show(kind);
@@ -189,8 +189,8 @@ fn entries_stay_where_they_are() {
         for ((name, world), language) in worlds.iter().flat_map(|w| ["de", "en", "ru"].map(|l| (w, l))) {
             let mut known: Vec<Option<Rect>> = vec![None; FIRST.len()];
             for game in [GameId::S4, GameId::S3, GameId::S2, GameId::S1] {
-                let skin: Rc<dyn Skin> = Rc::new(Original::with(game, Path::new(""), "en", theme_of(game)).drawn());
-                let mut d = Desk::wearing(worn(skin, Vec::new()), language, screen, sample::drawn(world(game), true));
+                let skin: Rc<dyn Skin> = Rc::new(Glass::new(game, Path::new(""), "en"));
+                let mut d = Desk::wearing(worn(skin, Vec::new()), language, screen, world(game));
                 // (the ways away are mere words: they begin at the same place, or end there)
                 let far = |entry: &str, a: &Rect, b: &Rect| {
                     let along = match entry {
@@ -241,8 +241,8 @@ fn the_version_is_always_there() {
         for (game, language) in [GameId::S4, GameId::S2].into_iter().flat_map(|g| ["de", "ru"].map(|l| (g, l))) {
             let mut at = Vec::new();
             for world in [old(game), new(game)] {
-                let skin: Rc<dyn Skin> = Rc::new(Original::with(game, Path::new(""), "en", theme_of(game)).drawn());
-                let mut d = Desk::wearing(worn(skin, Vec::new()), language, screen, sample::drawn(world, true));
+                let skin: Rc<dyn Skin> = Rc::new(Glass::new(game, Path::new(""), "en"));
+                let mut d = Desk::wearing(worn(skin, Vec::new()), language, screen, world);
                 d.show("start");
                 at.push(d.ui.rect(id("which-version")).map(|r| (r.right(), r.y)));
                 let news = d.ui.rect(id("news"));
@@ -283,7 +283,7 @@ fn the_frame_stays_from_page_to_page() {
             let mut first: Option<Vec<(&str, f32)>> = None;
             for kind in WALK.into_iter().filter(|k| *k != "help" || size != "phone") {
                 // (no match is open: over one the help is a smaller window)
-                let world = sample::drawn(World { only: Some(game), lookup: None, ..sample::original(game) }, true);
+                let world = World { only: Some(game), lookup: None, ..sample::original(game) };
                 let mut d = Desk::wearing(worn(look.clone(), sizes.clone()), "de", screen, world);
                 d.show(kind);
                 let title = d.menu.shown().title.to_string();

@@ -42,6 +42,9 @@ pub struct World {
     /// The menu is that of this game: only what belongs to it is shown, unless the others are its
     /// guests ([`World::has_guests`]).
     pub only: Option<GameId>,
+    /// The first page for all games is a painted place with a house for each way, as the looks for all games have it. The
+    /// program has none of them in its menu any more: only their own crates and examples show that page.
+    pub painted: bool,
     /// The original game chosen last, whatever the menu looks like now.
     pub home: Option<GameId>,
 
@@ -2066,8 +2069,6 @@ pub enum Picture {
     Report,
     /// The same piece of land on each ground of Settlers IV, by the values of the option `ground_set`.
     Ground(u8),
-    /// The menu of a game (`s2`), ours for it or the one it had.
-    Menu(String, bool),
     /// What the map does while the mouse pulls it: it goes with the mouse, or against it.
     Drag(bool),
 }
@@ -2083,7 +2084,7 @@ impl Picture {
         use Picture::*;
         match self {
             Campaign(..) | Emblem(_) | Painting(..) | Mission(..) | Briefing(..) | Map(_) | MapLarge(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
-            Save(_) | Replay(_) | Tribe(_) | Seen(_) | Game(_) | Sign(..) | Picture::Report | Ground(_) | Picture::Menu(..) | Drag(_) => true,
+            Save(_) | Replay(_) | Tribe(_) | Seen(_) | Game(_) | Sign(..) | Picture::Report | Ground(_) | Drag(_) => true,
             Subject(_, _, kind, _) | Dressed(_, _, kind, ..) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
             Honour(_) => false,
         }
@@ -2093,7 +2094,7 @@ impl Picture {
     pub fn game(&self) -> Option<&str> {
         match self {
             Picture::Tribe(t) => Some(tag(t.home().game)),
-            Picture::Subject(game, ..) | Picture::Dressed(game, ..) | Picture::Game(game) | Picture::Menu(game, _) => Some(game),
+            Picture::Subject(game, ..) | Picture::Dressed(game, ..) | Picture::Game(game) => Some(game),
             Picture::Ground(_) => Some("s4"),
             _ => None,
         }

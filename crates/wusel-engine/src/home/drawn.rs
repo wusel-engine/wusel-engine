@@ -2,16 +2,13 @@
 
 //! The pictures of a look. The program draws them itself, which takes seconds on a phone, so
 //! they are kept on the disk: until the program is another one, and for this size of the screen.
-//! They come in parts, those of the first page first, and nobody waits for the others.
 //! On the disk they are as the interface wants them, packed: only what is seen is unpacked.
 
 use super::{hour, look::Which};
 use crate::{online, settings};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::sync::mpsc::{Receiver, channel};
 use wusel_menu::{choice, usual::Usual};
-use wusel_skin_storybook::Storybook;
 use wusel_ui::{
     draw::Pic,
     files::{self, Large},
@@ -30,13 +27,12 @@ const FORM: &[u8; 8] = b"WPICS\0\0\x02";
 /// No picture is wider or higher. (A damaged file shall not ask for all the memory.)
 const LARGEST: u32 = 8192;
 
-/// What the pages begin with, and what comes part by part when it is ready.
+/// What the pages begin with.
 #[derive(Default)]
 pub struct Drawn {
     pub now: Ready,
     /// The large ones from files behind the first page.
     pub first: Vec<(String, Large)>,
-    pub later: Option<Receiver<Ready>>,
 }
 
 /// In any thread.
@@ -54,91 +50,47 @@ pub fn begin(which: Which, screen: Screen) -> Drawn {
 /// What is behind the first page, or behind the one that asks which game it shall be.
 fn behind_first(which: Which, screen: &Screen, asks: bool) -> Vec<(String, Large)> {
     let page = if asks { choice::with_town(Page::new("games", choice::KIND, "")) } else { Page::new("start", "start", "") };
-    files::behind(&Usual(which.skin(screen.unit()), None), &page, screen, hour())
+    files::behind(&Usual(which.skin(), None), &page, screen, hour())
 }
 
 /// The same for pages over a match: what is behind the first page is not to be seen there, and
 /// giving it to the card would take a frame of the match and more.
 pub fn over_match(which: Which, screen: Screen) -> Drawn {
     let unit = screen.unit();
-    // (whoever is here for the first time is welcomed on the pages of a book)
-    let at_once = if settings::first_launch_done() { 1 } else { 2 }.min(parts(which));
-    let (mut now, mut new) = (Vec::new(), Vec::new());
-    for n in 0..at_once {
-        let (some, kept) = part(which, unit, n, processors());
-        now.extend(some.iter().cloned());
-        if !kept {
-            new.push((n, some));
-        }
+    let (now, kept) = made(which, unit, processors());
+    if !kept {
+        let some = now.clone();
+        std::thread::spawn(move || keep(&file(which, unit), &some));
     }
-    let (to, later) = channel();
-    std::thread::spawn(move || {
-        for (n, some) in new {
-            keep(&file(which, unit, n), &some);
-        }
-        for n in at_once..parts(which) {
-            // (the first page is there now, and shall be quick)
-            let (some, kept) = part(which, unit, n, processors().div_ceil(2));
-            // (nobody may wait for them any more: they are kept all the same)
-            let _ = to.send(some.clone());
-            if !kept {
-                keep(&file(which, unit, n), &some);
-            }
-        }
-    });
-    Drawn { now, first: Vec::new(), later: Some(later) }
+    Drawn { now, first: Vec::new() }
 }
 
-/// All of them at once, for whoever shows this look, too.
+/// For whoever shows this look, too.
 pub fn all(which: Which, unit: f32) -> Ready {
-    let one = |n| {
-        let (some, kept) = part(which, unit, n, processors());
-        if !kept {
-            keep(&file(which, unit, n), &some);
-        }
-        some
-    };
-    (0..parts(which)).flat_map(one).collect()
+    let (some, kept) = made(which, unit, processors());
+    if !kept {
+        keep(&file(which, unit), &some);
+    }
+    some
 }
 
 /// They are drawn and kept, if they are not yet, for the menu of a game that is not open. Not on the thread that draws.
 pub(super) fn ahead(which: Which) {
-    for n in 0..parts(which) {
-        let file = file(which, 1.0, n);
-        if !file.is_file() {
-            let (some, kept) = part(which, 1.0, n, 1);
-            if !kept {
-                keep(&file, &some);
-            }
+    let file = file(which, 1.0);
+    if !file.is_file() {
+        let (some, kept) = made(which, 1.0, 1);
+        if !kept {
+            keep(&file, &some);
         }
     }
 }
 
-/// How many parts the pictures of a look have.
-fn parts(which: Which) -> usize {
-    if which == Which::Ours(2) { 3 } else { 1 }
-}
-
-/// Which part this picture of the storybook belongs to: that of the first page, of the pages of a
-/// book, or of the map with the campaigns. The last ones take longest.
-fn part_of(name: &str) -> usize {
-    match name {
-        _ if name.starts_with("book.world.") || name.starts_with("book.mark.") => 2,
-        "book.ground" | "book.paper" | "book.blank" | "book.shore" | "book.loose" => 1,
-        _ if name.starts_with("book.leaf") => 1,
-        _ => 0,
-    }
-}
-
 /// From the disk (then `true`), or drawn.
-fn part(which: Which, unit: f32, n: usize, threads: usize) -> (Ready, bool) {
-    if let Some(kept) = read(&file(which, unit, n)) {
+fn made(which: Which, unit: f32, threads: usize) -> (Ready, bool) {
+    if let Some(kept) = read(&file(which, unit)) {
         return (kept, true);
     }
-    let drawn = match which {
-        Which::Ours(2) => Storybook::new(unit).some(|name| part_of(name) == n, threads),
-        _ => which.skin(unit).pictures(),
-    };
+    let drawn = which.skin().pictures();
     // (what could not be made is tried again the next time)
     (packed::all(&drawn, threads.min(8)), drawn.is_empty())
 }
@@ -166,8 +118,8 @@ fn program() -> &'static str {
     })
 }
 
-fn file(which: Which, unit: f32, part: usize) -> PathBuf {
-    folder().join(format!("{}{}-{:08x}-{part}.pictures", program(), which.name(), which.unit(unit).to_bits()))
+fn file(which: Which, unit: f32) -> PathBuf {
+    folder().join(format!("{}{}-{:08x}.pictures", program(), which.name(), which.unit(unit).to_bits()))
 }
 
 fn read(file: &Path) -> Option<Ready> {
@@ -273,6 +225,7 @@ fn unpack(from: &[u8]) -> Option<Ready> {
 mod tests {
     use super::*;
     use wusel_input::draw::Image;
+    use wusel_match::GameId;
     use wusel_ui::node::id;
 
     fn some() -> Ready {
@@ -283,11 +236,11 @@ mod tests {
     /// Nobody sees something blurred first: neither behind the first page nor behind the first question.
     #[test]
     fn what_is_behind_the_first_pages_is_read_ahead() {
-        for number in 0..=5 {
-            let behind = |asks| behind_first(Which::Ours(number), &Screen::new(1280.0, 720.0), asks).into_iter().map(|p| p.0).collect::<Vec<_>>();
-            assert!(behind(true).contains(&"once.choice.town".to_string()), "look {number}");
+        for which in [Which::Village, Which::Glass(GameId::S4, "en"), Which::Plain] {
+            let behind = |asks| behind_first(which, &Screen::new(1280.0, 720.0), asks).into_iter().map(|p| p.0).collect::<Vec<_>>();
+            assert!(behind(true).contains(&"once.choice.town".to_string()), "{which:?}");
         }
-        assert!(!behind_first(Which::Ours(super::super::look::VILLAGE), &Screen::new(1280.0, 720.0), false).is_empty());
+        assert!(!behind_first(Which::Village, &Screen::new(1280.0, 720.0), false).is_empty());
     }
 
     #[test]

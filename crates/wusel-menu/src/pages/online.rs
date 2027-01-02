@@ -139,12 +139,9 @@ impl Menu {
         }
         let last = usize::from(can.ranked && !new) + usize::from(can.lan);
         p = p.with("tabs", Body::Pick(self.net_tabs(if lan { last } else { 0 })));
-        if !lan && can.friends && !new && self.is_drawn() {
+        if !lan && can.friends && !new {
             let names = vec![self.t("rooms-all"), self.t("rooms-friends")];
             p = p.with("kind", Body::Pick(self.pick("room-known", "", names, o.known as usize)));
-        } else if !lan && can.friends && !new {
-            let known = Entry::new(self.id("room-known"), &self.t("rooms-friends"), &self.t("rooms-friends-help"), Value::Switch(o.known));
-            p = p.with("known", Body::Options(vec![known].into()));
         }
         let name = net.account.as_ref().and_then(|a| a.names.get(a.at)).cloned().or_else(|| self.world.people.first().map(|p| p.name.clone())).unwrap_or_default();
         let me = named(self.small("profile", "profile", None), if name.is_empty() { "…" } else { &name });

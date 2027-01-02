@@ -176,8 +176,7 @@ impl Menu {
             return;
         }
         match self.at.keyed.key {
-            // (the menu of the original has the original's sizes)
-            Some(key) => self.take_key(if self.is_as_it_was() && is_larger(&key) { usual(&key) } else { key }),
+            Some(key) => self.take_key(key),
             None => {
                 let (games, here) = (self.key_games(), self.at.generator.recipe.game);
                 // (the page of Settlers IV has more to offer)
@@ -224,12 +223,8 @@ impl Menu {
                     GameId::S3 => with_seed(&s3::Key::default().into(), seed),
                     _ => {
                         let first = self.first_key();
-                        if let Some(first) = first {
-                            self.at.keyed.teams[of(&first)] = 2;
-                            with_seed(&first, seed)
-                        } else {
-                            with_seed(&Key::default().into(), seed)
-                        }
+                        self.at.keyed.teams[of(&first)] = 2;
+                        with_seed(&first, seed)
                     }
                 }
             }
@@ -237,20 +232,13 @@ impl Menu {
         self.take_key(key);
     }
 
-    /// The menu of an original game where everything is as that game had it: with its values, sizes and
-    /// teams. (A game chosen in our menu alone makes it none: it only says what is shown.)
-    pub fn is_as_it_was(&self) -> bool {
-        // (Settlers IV has one menu, whatever is chosen for the others)
-        self.world.only.is_some_and(|g| g != GameId::S4) && self.switched("menus_tidy") == Some(false)
-    }
-
-    /// What our own menu begins with; that of the original has the original's values.
-    fn first_key(&self) -> Option<MapKey> {
+    /// What the menu begins with.
+    fn first_key(&self) -> MapKey {
         if self.is_page_of_four() {
-            return Some(self.last_random().unwrap_or_else(|| self.usual_of_four()).into());
+            return self.last_random().unwrap_or_else(|| self.usual_of_four()).into();
         }
         let modest = Key { size: 512, players: 4, ..SIDES };
-        (!self.is_as_it_was()).then(|| if self.world.generator.modest { modest } else { SIDES }.into())
+        if self.world.generator.modest { modest } else { SIDES }.into()
     }
 
     pub(crate) fn take_key(&mut self, key: MapKey) {
@@ -287,10 +275,7 @@ impl Menu {
     /// One of the settings that are lists.
     pub(crate) fn key_choice(&self, key: &MapKey, list: &str) -> Entry {
         let game = game_of(key);
-        let (at, mut all) = place(key, list);
-        if game == GameId::S4 && list == "size" && self.is_as_it_was() && at < USUAL_SIZES {
-            all = USUAL_SIZES;
-        }
+        let (at, all) = place(key, list);
         let name = |n: usize| {
             let there = choose(key, list, n);
             match list {
@@ -375,7 +360,7 @@ impl Menu {
         if key != usual(&key) {
             more.push(self.small("reset", "reset", None));
         }
-        if self.first_key().is_some_and(|first| game == GameId::S4 && with_seed(&first, key.seed()) != key) {
+        if game == GameId::S4 && with_seed(&self.first_key(), key.seed()) != key {
             more.push(self.small("sides", "key-sides", None));
         }
         more.push(self.small("generator", "key-ours", Some(Sign::Dice)));
@@ -431,10 +416,9 @@ impl Menu {
                 self.take_key(usual(&key));
             }
             (What::Press, "sides") => {
-                if let Some(first) = self.first_key() {
-                    self.at.keyed.teams[of(&first)] = 2;
-                    self.take_key(with_seed(&first, key.seed()));
-                }
+                let first = self.first_key();
+                self.at.keyed.teams[of(&first)] = 2;
+                self.take_key(with_seed(&first, key.seed()));
             }
             (What::Press, "copy") => {
                 // (the page of the original takes nothing but the key)
@@ -501,9 +485,7 @@ impl Menu {
     /// It is said on the button itself on the page of Settlers IV, else in a few words.
     pub(crate) fn is_copied(&mut self, ui: &mut Ui, what: Clip) {
         if self.is_page_of_four() {
-            if self.is_drawn() {
-                ui.notify(&self.t(if matches!(what, Clip::Key(_)) { "key-copied" } else { "copied" }), 2.5);
-            }
+            ui.notify(&self.t(if matches!(what, Clip::Key(_)) { "key-copied" } else { "copied" }), 2.5);
             (self.at.keyed.clip, self.at.keyed.done) = (Some(what), Some(("copy", ui.now() + DONE)));
         } else {
             ui.notify(&self.t("copied"), 2.5);

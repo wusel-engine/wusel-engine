@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! How the pages look: one of our looks, or the menu of an original game, made from its files.
+//! How the pages look: the menu of the game somebody is in, or what the program has before that.
 
 use super::{drawn, gather, matching, seen};
 use crate::{options, settings};
@@ -9,30 +9,19 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use wusel_match::{GameId, files, lends};
 use wusel_menu::{usual::Usual, world::tag};
-use wusel_skin_living::Living;
-use wusel_skin_oak::Oak;
-use wusel_skin_original::{GAMES, Original, language_of};
-use wusel_skin_stone::{Stone, folk_of};
-use wusel_skin_storybook::Storybook;
-use wusel_skin_toybox::Toybox;
+use wusel_skin_glass::{GAMES, Glass, language_of};
 use wusel_skin_village::Village;
 use wusel_ui::skin::{Plain, Skin};
-
-/// Its number in the option `menu`.
-pub const VILLAGE: i32 = wusel_options::OUR_MENU;
 
 /// Which look it is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Which {
-    /// By the number of the option `menu`. 0: the plain one, if no original game can lend its own.
-    Ours(i32),
-    /// Number 6, built by the masons of the people somebody played last.
-    Stone(&'static str),
-    /// Of this game, with its name in one of its own languages. `true`: with finer pictures, if the
-    /// player has them.
-    Original(GameId, &'static str, bool),
-    /// Our own menu for this game, with its name in this language. `true`: that is a finer picture, if the player has one.
-    Drawn(GameId, &'static str, bool),
+    /// The program is being installed, or a newer version of it comes.
+    Village,
+    /// The menu of this game, with its name in this language.
+    Glass(GameId, &'static str),
+    /// No game is here.
+    Plain,
 }
 
 /// What the pages lie over.
@@ -40,69 +29,39 @@ pub(super) enum Which {
 pub(super) struct Under {
     /// The game of the match that runs behind them.
     pub game: Option<GameId>,
-    /// They belong to that match, such as its chains of goods: they are pages of its game, whatever
-    /// the menu looks like.
+    /// They belong to that match, such as its chains of goods: they are pages of its game.
     pub part: bool,
     /// They wear what the panels of its game are made of ([`matching`]), if its files are here.
     pub dressed: bool,
     /// The program has just begun, and a newer version of it comes before everything else: nobody is in the menu of a
-    /// game yet, so that page has our own look, as those have that ask for the game.
+    /// game yet, so that page has our own look, as the setup has.
     pub before: bool,
 }
 
-/// What the player has asked for; the look follows from it and the games that are here.
+/// What the look follows from, with the games that are here.
 #[derive(Clone, PartialEq)]
 pub(super) struct Asked {
-    option: i32,
     /// The program is only being installed, or a newer version of it is coming: that has a look of its own.
     setup: bool,
     game: Option<String>,
     language: &'static str,
-    folk: &'static str,
     guests: bool,
-    fine: bool,
-    drawn: bool,
     under: Under,
-}
-
-/// The pictures of the HD patch are wanted, in matches and so in the menu, too.
-pub(super) fn fine() -> bool {
-    options::value("hd_graphics") > 0
-}
-
-/// There are finer pictures for the menu of this game.
-fn is_fine(g: GameId) -> bool {
-    g == GameId::S4 && crate::hd::folder().is_some()
-}
-
-/// The people somebody played last.
-fn played() -> String {
-    settings::get().last_tribe.unwrap_or_default()
-}
-
-/// Our own menus for the games in place of those they had: everybody has them now, whatever the option `menus_drawn` has
-/// kept from before.
-pub(super) fn drawn() -> bool {
-    true
-}
-
-/// Whose menu it is: that of the game one is in. What the option `menu` has kept (one of the looks for all games) leads
-/// there, too.
-pub fn form() -> i32 {
-    0
+    /// Games have come or gone since then.
+    stale: bool,
 }
 
 /// The copy of a game from whose files its name comes: another one if the one in use lacks it.
 pub(super) fn with_name(g: GameId, language: &str) -> Option<PathBuf> {
-    wusel_skin_original::with_name(g, &lends::copies_of(g), language).cloned()
+    wusel_skin_glass::with_name(g, &lends::copies_of(g), language).cloned()
 }
 
-/// This game can lend its menu: ours for it needs nothing of its files, not even its name.
+/// This game has a menu here: it needs nothing of its files, not even its name.
 fn lends(g: GameId) -> bool {
-    files::folder(g).is_some_and(|f| drawn() || Original::is_there(g, &f))
+    files::folder(g).is_some()
 }
 
-/// The original game whose menu it is: of the match it lies over, else the one chosen last, else
+/// The game whose menu it is: of the match it lies over, else the one chosen last, else
 /// the first that is here. The match of a guest looks like the game it is played in.
 fn original(over: Option<GameId>) -> Option<GameId> {
     if over.is_some() && !options::on("guests") {
@@ -121,53 +80,35 @@ pub(super) fn host() -> Option<GameId> {
 impl Asked {
     /// Cheap enough for every picture.
     pub fn now(under: Under) -> Asked {
-        // (the setup is made for this one, whatever the program looks like later)
-        let setup = crate::setup::wanted() || under.before;
-        let option = if setup { VILLAGE } else { form() };
         Asked {
-            option,
-            setup,
+            setup: crate::setup::wanted() || under.before,
             game: settings::get().original,
             language: language_of(&crate::tr::language()),
-            folk: if option == 6 { folk_of(&played()) } else { "" },
             guests: options::on("guests"),
-            fine: fine(),
-            drawn: drawn(),
             under,
+            stale: false,
         }
     }
 
     /// Looks at the disk.
     pub fn which(&self) -> Which {
-        let of = |g: GameId| {
-            let fine = self.fine && is_fine(g);
-            if self.drawn { Which::Drawn(g, self.language, fine) } else { Which::Original(g, self.language, fine) }
-        };
-        if self.option != 0
-            && self.under.part
-            && let Some(g) = self.under.game.filter(|g| lends(*g))
-        {
-            return of(g);
-        }
-        match self.option {
-            0 => original(self.under.game).map_or(Which::Ours(0), of),
-            6 => Which::Stone(self.folk),
-            n => Which::Ours(n),
+        match self.setup {
+            true => Which::Village,
+            false => original(self.under.game).map_or(Which::Plain, |g| Which::Glass(g, self.language)),
         }
     }
 }
 
 /// A copy, and what of it may come later: a look that lacked something is not kept for good.
 fn made_of(g: GameId, copy: Option<PathBuf>) -> (Option<PathBuf>, u64) {
-    let stamp = copy.as_ref().map_or(0, |c| wusel_skin_original::name_stamp(g, c));
+    let stamp = copy.as_ref().map_or(0, |c| wusel_skin_glass::name_stamp(g, c));
     (copy, stamp)
 }
 
 impl Which {
-    /// The menu of this game, ours for it or the one it had, whatever the player has chosen.
-    pub(super) fn of_game(g: GameId, ours: bool) -> Which {
-        let (language, fine) = (language_of(&crate::tr::language()), fine() && is_fine(g));
-        if ours { Which::Drawn(g, language, fine) } else { Which::Original(g, language, fine) }
+    /// The menu of this game, whichever somebody is in.
+    pub(super) fn of_game(g: GameId) -> Which {
+        Which::Glass(g, language_of(&crate::tr::language()))
     }
 
     pub fn now(under: Under) -> Which {
@@ -177,58 +118,39 @@ impl Which {
     /// The pages show only this game.
     pub fn only(self, under: Under) -> Option<GameId> {
         match self {
-            // (the menu itself has another look)
-            Which::Original(..) | Which::Drawn(..) if under.part && form() != 0 => None,
-            Which::Original(g, ..) | Which::Drawn(g, ..) => Some(g),
-            Which::Ours(0) => under.game,
-            Which::Ours(_) | Which::Stone(_) => None,
+            Which::Glass(g, _) => Some(g),
+            Which::Plain => under.game,
+            Which::Village => None,
         }
     }
 
     /// For its files on the disk: another name if its pictures are others.
     pub fn name(self) -> String {
         match self {
-            Which::Ours(n) => n.to_string(),
-            Which::Stone(folk) => folk.into(),
-            Which::Original(g, language, fine) => {
-                let mut h = DefaultHasher::new();
-                made_of(g, files::folder(g)).hash(&mut h);
-                format!("{}{language}{}{:x}", tag(g), if fine { "-fine-" } else { "" }, h.finish() as u32)
-            }
-            Which::Drawn(g, language, fine) => {
+            Which::Village => "village".into(),
+            Which::Plain => "plain".into(),
+            Which::Glass(g, language) => {
                 let mut h = DefaultHasher::new();
                 made_of(g, with_name(g, language)).hash(&mut h);
-                format!("glass-{}{language}{}{:x}", tag(g), if fine { "-fine-" } else { "" }, h.finish() as u32)
+                format!("glass-{}{language}{:x}", tag(g), h.finish() as u32)
             }
         }
     }
 
     /// Pixels per unit its pictures are drawn for. (Those of the games have their own size.)
     pub fn unit(self, unit: f32) -> f32 {
-        if matches!(self, Which::Original(..) | Which::Drawn(..)) { 1.0 } else { unit }
+        if matches!(self, Which::Glass(..)) { 1.0 } else { unit }
     }
 
-    pub fn skin(self, unit: f32) -> Rc<dyn Skin> {
+    pub fn skin(self) -> Rc<dyn Skin> {
         match self {
-            Which::Ours(1) => Rc::new(Living::new()),
-            Which::Ours(2) => Rc::new(Storybook::new(unit)),
-            Which::Ours(3) => Rc::new(Toybox::new("Wusel Engine", unit)),
-            Which::Ours(VILLAGE) => Rc::new(Village::new()),
-            Which::Ours(5) => Rc::new(Oak::new()),
-            Which::Stone(_) => Rc::new(Stone::new(&played())),
-            Which::Original(g, language, fine) => {
-                match files::folder(g).and_then(|f| Original::new(g, &f, language)) {
-                    Some(o) => Rc::new(o.fine(fine)),
-                    // (they are gone since then)
-                    None => Which::Ours(0).skin(unit),
-                }
-            }
-            // (it needs nothing of what an old menu was made of)
-            Which::Drawn(g, language, fine) => match with_name(g, language).map(|f| Original::with(g, &f, language, "")) {
-                Some(o) => Rc::new(o.fine(fine).keeping(seen::name_or_make).drawn()),
-                None => Which::Ours(0).skin(unit),
+            Which::Village => Rc::new(Village::new()),
+            Which::Glass(g, language) => match with_name(g, language) {
+                Some(f) => Rc::new(Glass::new(g, &f, language).keeping(seen::name_or_make)),
+                // (its files are gone since then)
+                None => Which::Plain.skin(),
             },
-            Which::Ours(_) => {
+            Which::Plain => {
                 let night = include_str!("../../../wusel-ui/examples/pages/night.theme");
                 Rc::new(Plain::read(night, Vec::new()).expect("our own theme"))
             }
@@ -236,7 +158,7 @@ impl Which {
     }
 }
 
-/// The look the player has chosen, made for a screen with so many pixels per
+/// The look of the pages, made for a screen with so many pixels per
 /// unit.
 pub(super) struct Look {
     pub which: Which,
@@ -262,7 +184,7 @@ impl Look {
     }
 
     pub fn of(which: Which, unit: f32, under: Under) -> Self {
-        let skin = Rc::new(Usual(which.skin(unit), Some(Box::new(move || drawn::all(which, unit)))));
+        let skin = Rc::new(Usual(which.skin(), Some(Box::new(move || drawn::all(which, unit)))));
         Self { which, unit, skin, asked: Asked::now(under), fixed: false }
     }
 
@@ -292,6 +214,6 @@ impl Look {
 
     /// Games have come or gone.
     pub fn ask_again(&mut self) {
-        self.asked.option = -1;
+        self.asked.stale = true;
     }
 }

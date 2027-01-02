@@ -60,8 +60,9 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | **Menus and settings** | |
 | `wusel-menu` | All pages outside a match, without a window, a file or a network: the client puts what there is into a `World` and carries out the `Out`s it gets back |
 | `wusel-ui` | Widgets, layout, focus and themes. A look of the menus is a `Skin` |
-| `wusel-skin-village`, `-storybook`, `-living`, `-toybox`, `-oak`, `-stone` | The looks. `-village` is "Wusel", which they begin with: its first page is a village, all others stand as in our menus for the games, with the same sizes (`wusel-ui/src/measures.theme`; `wusel-skin-original/tests/same.rs` compares them) |
-| `wusel-skin-original` | The looks of the original games, made of the player's own files at run time (nothing of them is in here) |
+| `wusel-skin-glass` | Our menu for each game: one dark look in the colour of the game, with the name and the pointer from the player's own files, read at run time (nothing of them is in here) |
+| `wusel-skin-village` | The pages before that menu: the setup and the update when the program starts. The places of all other pages are behind its feature `places`, which the program goes without |
+| `wusel-skin-storybook`, `-living`, `-toybox`, `-oak`, `-stone` | Painted looks that nobody can choose any more. The program does not contain them; the tests of `wusel-menu` and `wusel-map-ui` draw every page in them, with the same sizes (`wusel-ui/src/measures.theme`; `wusel-skin-glass/tests/same.rs` compares them) |
 | `wusel-options` | The table of all options, presets and their files |
 | `wusel-share` | Presets, map recipes and computer players as a line of text |
 | `wusel-input` | Keyboard, mice, touch and controllers for up to twelve people |
@@ -136,6 +137,7 @@ missing. Widelands is free, but it has to be installed all the same.
 - Old mistakes in the rules are repaired in "Original", too. For Settlers IV the reference is the History Edition.
 - In Settlers IV the two differ only in transport and balance.
 - The interface is a choice of its own. It begins with the modern one, whichever rules are chosen.
+- The main menu is no choice: each game has one, ours, and nothing anybody has saved leads to another.
 
 This holds for Settlers I to IV.
 
@@ -208,8 +210,10 @@ What the History Edition of Settlers IV repaired or changed, and what we do abou
    that stand there at once: a new one belongs among them only if somebody looks for it
    in the first ten minutes of playing. What most people want alike is one line
    (`TOGETHER`). Everything else is found by the search and behind "Expert options".
-   No option is ever taken away; a test counts that all can be reached.
-7. What belongs to the screen or to the person before it (which menu, the size of the
+   No option is ever taken away; a test counts that all can be reached. Only if what it chose
+   is gone from the program itself, like the former main menus, its key moves into `GONE`
+   (`wusel-options/src/text.rs`): files and codes that name it are read, and nobody is told.
+7. What belongs to the screen or to the person before it (what is behind the menu, the size of the
    pointer, HD graphics, how many threads) is made with `personal`: the player's own choice
    is kept in the settings beside every preset, and choosing it makes no preset their own.
 

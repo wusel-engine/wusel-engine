@@ -54,8 +54,6 @@ const USUAL: i32 = 7;
 /// What somebody has chosen on the page and not said yet.
 #[derive(Default)]
 pub struct Settling {
-    /// The menu that the game had.
-    old: bool,
     ground: i32,
     /// The wheel zooms to the pointer.
     pointer: bool,
@@ -180,7 +178,6 @@ impl Menu {
         let (g, new) = (self.about(), self.settles().filter(|g| self.may_settle(*g)));
         let zooms = self.option(WHEEL).is_some_and(|o| self.option_value(o) != 0);
         self.at.settling = Settling {
-            old: !self.is_drawn() && self.switched("menus_drawn").is_some(),
             // (whoever comes for the first time has the pointer, until they say something else)
             pointer: zooms || g == GameId::S4 && new.is_some(),
             was: LOUD.map(|key| self.option(key).map_or(0, |o| self.option_value(o))),
@@ -382,7 +379,7 @@ impl Menu {
     pub(crate) fn settled(&mut self, ui: &mut Ui) {
         let Some(g) = self.settles() else { return self.open(ui, "start") };
         self.settle_graphics(ui);
-        let Settling { old, ground, pointer, .. } = std::mem::take(&mut self.at.settling);
+        let Settling { ground, pointer, .. } = std::mem::take(&mut self.at.settling);
         if g == GameId::S4 && !self.world.can.phone {
             self.set_if_new(ui, WHEEL, pointer.into());
         }
@@ -392,10 +389,7 @@ impl Menu {
         }
         if self.may_settle(g) {
             self.world.unsettled.retain(|t| t != tag(g));
-            // (who takes the old menu wants the keys of that game, too)
-            for (key, value) in [("menus_drawn", i32::from(!old)), (KEYS, i32::from(!old))] {
-                self.set_if_new(ui, key, value);
-            }
+            self.set_if_new(ui, KEYS, 1);
             self.out(Out::Settled(g));
             // (the film the game begins with, once; later it is among the help)
             if self.world.games.iter().any(|x| x.tag == tag(g) && x.intro) {

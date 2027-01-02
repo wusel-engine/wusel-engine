@@ -2208,48 +2208,14 @@ fn a_choice_in_its_own_order() {
     }
 }
 
-/// Settlers IV has our menu for it or its own, whatever somebody has chosen for all games: both are named for everybody, and
-/// from the first page of ours one gets to everything the other has.
+/// From the first page of Settlers IV one gets everywhere.
 #[test]
-fn settlers_iv_has_two_menus() {
-    let world = |ours: bool| {
-        let mut w = sample::drawn(sample::original(GameId::S4), ours);
-        let like = w.options.iter().find(|o| o.key == "updates").cloned().unwrap();
-        w.options.push(Opt { key: "menu".into(), kind: OptKind::Choice(["original", "living"].map(|l| Named::is(l, l)).to_vec()), value: 1, ..like });
-        w.groups[0].first[0].1.push("menu".into());
-        w.options.push(Opt { key: "experimental".into(), kind: OptKind::Switch, value: 1, ..w.options[w.options.len() - 1].clone() });
-        w
-    };
-    let line = |d: &Desk| {
-        let page = d.menu.shown();
-        let Some(Body::Options(all)) = page.part("main") else { panic!("no options") };
-        assert!(!all.iter().any(|e| [id("menu-look"), id("opt:menus_drawn")].contains(&e.id)), "one line says it");
-        let Some(Value::Few { names, at }) = all.iter().find(|e| e.id == id("opt:menu")).map(|e| &e.value) else { panic!("no choice") };
-        (names.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(" "), *at)
-    };
-    for ours in [true, false] {
-        let mut d = desk(world(ours));
-        d.show("options");
-        d.say("search", What::Text("opt-menu".into()));
-        assert_eq!(line(&d), ("Modern Original (Experimental)".into(), usize::from(!ours)));
-        d.say("opt:menu", What::Choose(usize::from(ours)));
-        assert_eq!(line(&d).1, usize::from(ours));
-        let set = |key: &str| d.asked(|o| matches!(o, Out::Set { key: k, .. } if k == key));
-        assert_eq!((d.asked(|o| *o == Out::Set { key: "menus_drawn".into(), value: (!ours).into() }), set("menu")), (1, 0), "that of the other games stays");
-    }
-    // while nobody has asked for what is experimental its own one is only named: a press asks about that first
-    let mut w = world(true);
-    w.options.iter_mut().filter(|o| o.key == "experimental").for_each(|o| o.value = 0);
+fn from_the_first_page_of_settlers_iv() {
+    let mut w = sample::original(GameId::S4);
+    let like = w.options.iter().find(|o| o.key == "updates").cloned().unwrap();
+    w.options.retain(|o| o.key != "experimental");
+    w.options.push(Opt { key: "experimental".into(), kind: OptKind::Switch, value: 1, ..like });
     let mut d = desk(w);
-    d.show("options");
-    d.say("search", What::Text("opt-menu".into()));
-    d.say("opt:menu", What::Choose(1));
-    assert_eq!((d.asked(|o| matches!(o, Out::Set { .. })), line(&d).1), (0, 0));
-    // (the question is about the menu, and a yes chooses it)
-    assert!(d.reads("The original's menu"));
-    d.click("answer:1");
-    assert_eq!((d.asked(|o| *o == Out::Set { key: "experimental".into(), value: 1 }), line(&d).1), (1, 1));
-    let mut d = desk(world(true));
     d.show("start");
     assert!(d.at("continue").is_some() && d.at("showcase").is_none() && d.at("campaigns").is_none());
     assert!(["support", "report", "intro"].iter().all(|n| d.at(*n).is_none()), "they are behind the options");
@@ -2279,11 +2245,11 @@ fn settlers_iv_has_two_menus() {
     }
 }
 
-/// In our own menus the pictures of the pages that somebody can open next are known before they do.
+/// The pictures of the pages that somebody can open next are known before they do.
 #[test]
 fn the_next_pages_are_ready() {
     for game in [GameId::S1, GameId::S2, GameId::S3, GameId::S4] {
-        let mut d = desk(sample::drawn(sample::original(game), true));
+        let mut d = desk(sample::original(game));
         let ahead = d.menu.pictures_ahead();
         assert!(!ahead.is_empty(), "{game:?}");
         d.show("maps");
@@ -2292,10 +2258,6 @@ fn the_next_pages_are_ready() {
         assert!(chosen.is_none_or(|p| ahead.contains(&p)), "{game:?}: the map that is chosen at first");
         assert!(d.menu.pictures_ahead().is_empty(), "nothing is made for pages further away");
     }
-    // (the menus of the originals make theirs when they are opened)
-    let mut d = desk(sample::drawn(sample::original(GameId::S4), false));
-    d.show("start");
-    assert!(d.menu.pictures_ahead().is_empty());
 }
 
 /// The map editor of our menus is one page with a tab for each way to a map, and whoever has gone from one to the next is
@@ -2303,7 +2265,7 @@ fn the_next_pages_are_ready() {
 #[test]
 fn the_editor_has_three_tabs() {
     for game in [GameId::S2, GameId::S4] {
-        let mut d = desk(sample::drawn(sample::original(game), true));
+        let mut d = desk(sample::original(game));
         d.show("start");
         d.click("editor");
         assert_eq!(d.menu.page(), "editor", "{game:?}");
@@ -2436,12 +2398,12 @@ fn games_that_are_not_here_yet() {
     assert_eq!((d.menu.page(), d.asked(|o| *o == Out::Rescan)), ("bought", 1));
 }
 
-/// Nothing is only in one of the two menus of Settlers IV, for somebody alone and where several play. Where one of them has it
-/// in another place that is said here.
+/// Nothing is out of reach in the menu of a game, for somebody alone and where several play: everything is on one of these
+/// pages, and a button leads to each of them.
 #[test]
-fn both_menus_of_settlers_iv_have_everything() {
-    let ways = |ours: bool, alone: bool| {
-        let mut w = sample::drawn(sample::original(GameId::S4), ours);
+fn everything_in_the_menu_of_a_game_can_be_reached() {
+    let all = |game: GameId, alone: bool| {
+        let mut w = sample::original(game);
         let like = w.options.iter().find(|o| o.key == "updates").cloned().unwrap();
         w.options.retain(|o| o.key != "experimental");
         w.options.push(Opt { key: "experimental".into(), value: 1, ..like });
@@ -2453,113 +2415,44 @@ fn both_menus_of_settlers_iv_have_everything() {
         let mut look = |d: &Desk| {
             let page = d.menu.shown();
             let items = page.parts.iter().filter_map(|p| if let Body::Items(l) = &p.body { Some(l.items.iter()) } else { None }).flatten();
-            all.extend(items.chain(&page.aside).filter(|i| !i.id.is_none()).map(|i| d.menu.name_of(i.id).to_string()).filter(|n| !n.contains(':')));
+            all.extend(items.filter(|i| !i.id.is_none()).map(|i| d.menu.name_of(i.id).to_string()));
         };
         for page in ["start", "extras", "options", "profile", "maps", "saves"] {
             d.show(page);
             look(&d);
         }
         d.menu.open(&mut d.ui, "start");
-        if ours {
-            d.say("single", What::Press);
-            look(&d);
-        }
+        d.say("single", What::Press);
+        look(&d);
         all
     };
-    for alone in [true, false] {
-        let (new, old) = (ways(true, alone), ways(false, alone));
-        // (whose finer pictures and whose program these are stands among the credits, and "news" is the line with the version)
-        let gone: Vec<&String> = old.difference(&new).filter(|n| !["hd-patch", "engine", "news"].contains(&n.as_str())).collect();
-        // ("Single player" is a page only in ours, whose line with the version leads to what is new; the last match is the first
-        // line behind "Load game" in the other one, and random maps are a tab of its maps)
-        let more: Vec<&String> = new.difference(&old).filter(|n| !["single", "which-version", "continue", "generator", "back"].contains(&n.as_str())).collect();
-        assert!(gone.is_empty() && more.is_empty(), "alone {alone}: only in the old one {gone:?}, only in ours {more:?}");
+    let wanted = [
+        "tutorial", "campaigns", "maps", "generator", "online", "continue", "saves", "replays", "people", "honours", "editor", "options", "extras", "sources", "manual", "controls",
+        "intro", "news", "report", "discord", "credits", "games", "quit",
+    ];
+    for (game, alone) in [GameId::S1, GameId::S2, GameId::S3, GameId::S4].into_iter().flat_map(|g| [(g, true), (g, false)]) {
+        let there = all(game, alone);
+        let missing: Vec<&str> = wanted.into_iter().filter(|n| !there.contains(*n)).collect();
+        assert!(missing.is_empty(), "{game:?}, alone {alone}: {missing:?} in {there:?}");
     }
 }
 
-/// Whose the main menu is: the settings call it as the first page does, in every language.
+/// The main menu is no choice, and nothing in the settings or a search asks for one.
 #[test]
-fn the_main_menu_in_the_settings() {
-    let world = |menu: i32, drawn: i32| {
-        let mut w = sample::full();
-        let like = w.options.iter().find(|o| o.key == "updates").cloned().unwrap();
-        let looks = ["original", "living", "stone"].map(|l| Named::is(l, &format!("Look {l}"))).to_vec();
-        w.options.push(Opt { key: "menu".into(), kind: OptKind::Choice(looks), value: menu, ..like.clone() });
-        // (as in the program: only the menu of one game has something to say there)
-        if menu == 0 {
-            w.options.push(Opt { key: "menus_drawn".into(), value: drawn, ..like });
+fn no_option_is_about_the_main_menu() {
+    for w in [sample::full(), sample::plain(), sample::original(GameId::S2), sample::original(GameId::S4)] {
+        let gone = ["menu", "front_page", "menus_tidy", "menus_drawn", "menu_hour"];
+        assert!(w.options.iter().all(|o| !gone.contains(&&*o.key)));
+        let mut d = desk(w);
+        d.show("options");
+        for word in ["", "menu"] {
+            d.say("search", What::Text(word.into()));
+            assert!(!entries(&d).iter().any(|e| e == "menu-look" || gone.iter().any(|g| *e == format!("opt:{g}"))), "{word}: {:?}", entries(&d));
         }
-        w.groups[0].first[0].1.push("menu".into());
-        w
-    };
-    let line = |d: &Desk, name: &str| {
-        let page = d.menu.shown();
-        let Some(Body::Options(all)) = page.part("main") else { panic!("no options") };
-        all.iter().find(|e| e.id == id(name)).and_then(|e| if let Value::Choice { names, at } | Value::Few { names, at } = &e.value { Some((names.iter().map(|n| n.to_string()).collect::<Vec<_>>(), *at)) } else { None })
-    };
-    for (language, file) in [("en", words::ENGLISH), ("de", words::GERMAN)].into_iter().chain(words::OTHERS) {
-        let mut d = desk(world(1, 1));
-        d.menu.speak(&mut d.ui, words::of_file(file));
-        d.show("options");
-        let mut first = ["new", "game", "old"].map(|m| words::find(file, &format!("page-manner-{m}-short"), &[]).unwrap());
-        first[2] += &format!(" ({})", words::find(file, "page-experimental", &[]).unwrap());
-        // (the old one is for whoever looks for it)
-        assert_eq!(line(&d, "opt:menu"), Some((first[..2].to_vec(), 0)), "{language}");
-        d.say("search", What::Text("opt-menu".into()));
-        assert_eq!(line(&d, "opt:menu"), Some((first.to_vec(), 0)), "{language}");
-    }
-    let set = |d: &Desk, key: &str, v: i32| d.asked(|o| *o == Out::Set { key: key.into(), value: v });
-    // ours has several looks
-    let mut d = desk(world(1, 1));
-    d.show("options");
-    assert_eq!(line(&d, "menu-look"), Some((vec!["Look living".into(), "Look stone".into()], 0)));
-    d.say("menu-look", What::Choose(1));
-    assert_eq!((set(&d, "menu", 2), line(&d, "menu-look").unwrap().1), (1, 1));
-    // what is chosen already changes nothing
-    d.say("opt:menu", What::Choose(0));
-    assert_eq!(d.asked(|o| matches!(o, Out::Set { .. })), 1);
-    // the old one of a game, and the one drawn in its style
-    for (way, drawn) in [(1, 1), (2, 0)] {
-        let mut d = desk(world(1, 1));
-        d.show("options");
-        d.say("opt:menu", What::Choose(way));
-        assert_eq!((set(&d, "menus_drawn", drawn), set(&d, "menu", 0), line(&d, "menu-look")), (1, 1, None), "{way}");
-        // the program tells the menu, which is that of this game now, and it says the same
-        let mut d = desk(world(0, drawn));
-        d.show("options");
-        assert_eq!(line(&d, "opt:menu").unwrap().1, way);
-        d.say("search", What::Text("opt-menu".into()));
-        assert!(!entries(&d).contains(&"opt:menus_drawn".to_string()), "one line is enough: {:?}", entries(&d));
-        d.say("opt:menu", What::Choose(3 - way));
-        assert_eq!((set(&d, "menus_drawn", 1 - drawn), line(&d, "opt:menu").unwrap().1), (1, 3 - way));
-    }
-    // the usual look needs no line: the others come while one is worn, or in a search
-    let mut w = world(1, 1);
-    let looks = ["original", "living", "storybook", "toybox", "village", "oak", "stone"].map(|l| Named::is(l, &format!("Look {l}"))).to_vec();
-    w.options.iter_mut().filter(|o| o.key == "menu").for_each(|o| (o.kind, o.value) = (OptKind::Choice(looks.clone()), 4));
-    let mut d = desk(w);
-    d.show("options");
-    assert_eq!((line(&d, "menu-look"), line(&d, "opt:menu").unwrap().1), (None, 0));
-    d.say("search", What::Text("opt-menu".into()));
-    assert_eq!(line(&d, "menu-look").map(|l| (l.0.len(), l.1)), Some((6, 3)));
-    d.say("menu-look", What::Choose(5));
-    d.say("search", What::Text(String::new()));
-    assert_eq!((set(&d, "menu", 6), line(&d, "menu-look").map(|l| l.1)), (1, Some(5)));
-    d.say("menu-look", What::Choose(3));
-    assert_eq!((set(&d, "menu", 4), line(&d, "menu-look")), (1, None));
-    d.say("search", What::Text("look oak".into()));
-    assert!(entries(&d).contains(&"menu-look".to_string()), "{:?}", entries(&d));
-    let mut d = desk(world(1, 1));
-    d.show("options");
-    // a search for any of these words leads there, once
-    for word in ["style of the game", "as in the original", "look stone"] {
-        d.say("search", What::Text(word.into()));
-        assert_eq!(entries(&d).iter().filter(|e| *e == "opt:menu").count(), 1, "{word}: {:?}", entries(&d));
     }
 }
 
-/// Whoever wants a plain first page has the entries of a game's menu there, and everything else is one
-/// page further.
+/// While no game is here the first page has the entries of a game's menu, and everything else is one page further.
 #[test]
 fn a_plain_first_page() {
     let ids = |d: &Desk| {
@@ -2582,13 +2475,10 @@ fn a_plain_first_page() {
         d.menu.open(&mut d.ui, "start");
         d.wait(0.5);
     }
-    // nothing to go on with, and it is the village again as soon as somebody says so
+    // nothing to go on with
     let mut d = desk(sample::plain_new());
     d.show("start");
     assert_eq!(ids(&d)[0], "tutorial");
-    d.menu.world.options.iter_mut().filter(|o| o.key == "front_page").for_each(|o| o.value = 1);
-    d.menu.refresh(&mut d.ui);
-    assert!(ids(&d).contains(&"campaigns".to_string()) && !d.menu.shown().is_plain());
 }
 
 /// Whoever plays as in the original has no friends' list and no ladder, but others to play with.
@@ -2598,7 +2488,7 @@ fn others_can_join_without_friends_and_ladder() {
     let network = Can { public: false, code: false, lan: true, ..service };
     for (can, door) in [(service, Door::Public), (network, Door::Lan)] {
         for only in [None, Some(GameId::S4)] {
-            let mut w = if let Some(g) = only { sample::untidy(g) } else { sample::full() };
+            let mut w = if let Some(g) = only { sample::original(g) } else { sample::full() };
             w.can = can;
             let mut d = desk(w);
             d.show("online");
@@ -3840,19 +3730,15 @@ fn the_first_start_on_a_phone() {
     assert!(d.menu.shown().back.is_none());
 }
 
-/// Who taps a game has its own menu then, and nothing else is asked: one menu for all games is among
-/// the options. That makes no preset anybody's own.
+/// Who taps a game has its own menu then, and nothing else is asked. That makes no preset anybody's own.
 #[test]
 fn the_first_choice_leads_into_the_menu_of_the_game() {
     let started = || {
         let mut d = first_start("found");
         (d.menu.world.preset, d.menu.world.campaign_preset) = (2, 2);
         d.menu.world.options = sample::full().options;
-        d.menu.world.options.extend(sample::untidy(GameId::S3).options.into_iter().filter(|o| o.key == "menus_tidy"));
         d.menu.world.options.iter_mut().filter(|o| o.key == "hints").for_each(|o| o.key = "touch_buttons".into());
-        let menu = d.menu.world.options.iter().find(|o| o.key == "touch_buttons").cloned().unwrap();
-        d.menu.world.options.push(Opt { key: "menu".into(), presets: None, value: 1, ..menu });
-        d.menu.world.options.iter_mut().filter(|o| ["touch_buttons", "menus_tidy"].contains(&&*o.key)).for_each(|o| o.presets = None);
+        d.menu.world.options.iter_mut().filter(|o| o.key == "touch_buttons").for_each(|o| o.presets = None);
         d.menu.world.welcome = vec!["touch_buttons".into()];
         d.menu.refresh(&mut d.ui);
         d.click("go-on");
@@ -3870,8 +3756,7 @@ fn the_first_choice_leads_into_the_menu_of_the_game() {
     assert_eq!((d.menu.page(), d.menu.world.only), ("start", Some(GameId::S3)));
     let w = &d.menu.world;
     assert_eq!((w.presets[w.preset].built_in, w.preset, w.campaign_preset), (true, 2, 2));
-    assert_eq!(d.asked(|o| *o == Out::Set { key: "menu".into(), value: 0 }), 1);
-    assert_eq!(d.asked(|o| matches!(o, Out::Set { .. } | Out::UsePreset(_) | Out::SavePreset(_))), 1);
+    assert_eq!(d.asked(|o| matches!(o, Out::Set { .. } | Out::UsePreset(_) | Out::SavePreset(_))), 0);
     // and from there it is one press to the other games
     d.click("games");
     assert_eq!(d.menu.page(), "games");
@@ -3951,7 +3836,7 @@ fn which_landscape_is_asked_once() {
 #[test]
 fn nobody_sees_the_landscapes_without_their_pictures() {
     let on = |grounds: Grounds| {
-        let mut d = desk(World { grounds, ..one_game("found", 1) });
+        let mut d = desk(World { grounds, ..one_game("found") });
         d.show("games");
         d
     };
@@ -3987,7 +3872,7 @@ fn nobody_sees_the_landscapes_without_their_pictures() {
     assert_eq!((d.menu.page(), d.menu.world.only), ("start", Some(GameId::S3)));
     // the program begins with the only game: they are there by then, or nobody is asked
     for (grounds, page) in [(Grounds::There, "landscape"), (Grounds::Coming, "start"), (Grounds::Never, "start")] {
-        let d = begun(World { grounds, ..one_game("one", 0) });
+        let d = begun(World { grounds, ..one_game("one") });
         assert_eq!(d.menu.page(), page, "{grounds:?}");
         assert!(untouched(&d));
     }
@@ -3998,7 +3883,7 @@ fn nobody_sees_the_landscapes_without_their_pictures() {
 #[test]
 fn the_first_menu_opens_in_its_own_look() {
     let on = |games: &str, page: &str| {
-        let mut d = desk(World { dresses: true, grounds: Grounds::Never, ..one_game(games, 1) });
+        let mut d = desk(World { dresses: true, grounds: Grounds::Never, ..one_game(games) });
         d.show(page);
         d
     };
@@ -4033,19 +3918,18 @@ fn the_first_menu_opens_in_its_own_look() {
     d.show("help");
     d.menu.look_comes(&mut d.ui, false);
     assert_eq!(d.menu.page(), "help");
-    assert_eq!(begun(World { dresses: true, grounds: Grounds::Never, ..one_game("one", 0) }).menu.page(), "start");
+    assert_eq!(begun(World { dresses: true, grounds: Grounds::Never, ..one_game("one") }).menu.page(), "start");
 }
 
 /// A first start with these games ([`sample::first`]), all options of the first questions, and the
 /// question about the ground.
-fn one_game(games: &str, menu: i32) -> World {
+fn one_game(games: &str) -> World {
     let any = sample::full().options[0].clone();
     let own = |key: &str, kind: OptKind, value: i32| Opt { key: key.into(), kind, presets: None, value, rule: false, off: None, ..any.clone() };
     let choice = |words: &[&str]| OptKind::Choice(words.iter().map(|w| Named::key(w, w)).collect());
     let mut w = sample::first(games);
     w.options = sample::full().options;
-    w.options.retain(|o| !["menu", "ground_set"].contains(&&*o.key));
-    w.options.push(own("menu", choice(&["original", "one"]), menu));
+    w.options.retain(|o| o.key != "ground_set");
     w.options.push(own("ground_set", choice(&["map", "first", "new-world", "snow"]), 0));
     w.options.push(own("auto_updates", OptKind::Switch, 1));
     w.options.push(own("crash_reports", OptKind::Switch, 1));
@@ -4073,7 +3957,7 @@ fn begun(w: World) -> Desk {
 fn one_game_has_its_own_menu_at_once() {
     let welcomed = |d: &Desk| d.asked(|o| *o == Out::Welcomed);
     // (as the client has settled it before the first picture)
-    let mut d = begun(World { home: Some(GameId::S4), only: Some(GameId::S4), ..one_game("one", 0) });
+    let mut d = begun(World { home: Some(GameId::S4), only: Some(GameId::S4), ..one_game("one") });
     assert_eq!(d.menu.page(), "landscape");
     assert_eq!(d.asked(|o| matches!(o, Out::Original(_) | Out::Set { .. } | Out::Welcomed)), 0);
     d.click("ground:2");
@@ -4101,7 +3985,7 @@ fn one_game_has_its_own_menu_at_once() {
     d.click("options");
     assert_eq!(welcomed(&d), 1);
     // whoever leaves at once has not
-    let mut d = begun(World { ground_is_open: false, ..one_game("one", 0) });
+    let mut d = begun(World { ground_is_open: false, ..one_game("one") });
     assert_eq!(d.menu.page(), "start");
     d.click("quit");
     assert_eq!(welcomed(&d), 0);
@@ -4112,21 +3996,20 @@ fn one_game_has_its_own_menu_at_once() {
 #[test]
 fn which_games_are_one() {
     // (the client has not settled it here)
-    let mut d = begun(one_game("free", 1));
+    let mut d = begun(one_game("free"));
     assert_eq!((d.menu.page(), d.menu.world.only, d.menu.world.first), ("start", Some(GameId::Wl), true));
     assert_eq!(d.asked(|o| *o == Out::Original(GameId::Wl)), 1);
-    assert_eq!(d.asked(|o| *o == Out::Set { key: "menu".into(), value: 0 }), 1);
     assert!(d.reads("What the program does by itself"));
-    d = begun(one_game("both", 1));
+    d = begun(one_game("both"));
     assert_eq!((d.menu.page(), d.menu.world.only), ("landscape", Some(GameId::S4)));
-    d = begun(one_game("found", 1));
+    d = begun(one_game("found"));
     assert_eq!((d.menu.page(), d.menu.world.first), ("games", true));
     assert_eq!(d.asked(|o| matches!(o, Out::Original(_) | Out::Set { .. })), 0);
     d.click("look:s4");
     d.wait(0.5);
     assert_eq!((d.menu.page(), d.asked(|o| *o == Out::Welcomed)), ("landscape", 1));
     // (`Home` begins with the files then)
-    let mut d = from_the_files(one_game("half", 1));
+    let mut d = from_the_files(one_game("half"));
     d.click("go-on");
     d.wait(0.5);
     assert_eq!((d.menu.page(), d.menu.world.only, d.menu.world.first), ("start", Some(GameId::S3), true));
@@ -4181,26 +4064,21 @@ fn the_menu_of_an_original_game() {
         Some(Body::Items(i)) => i.items.iter().map(|i| i.name.to_string()).collect::<Vec<_>>(),
         _ => Vec::new(),
     };
+    let ways = |d: &Desk| match d.menu.shown().part("main") {
+        Some(Body::Items(i)) => i.items.iter().map(|i| d.menu.name_of(i.id).to_string()).collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
     // as little as possible, and nothing is further away than two steps
-    let all = ["Tutorial", "Campaigns", "Single player", "Multiplayer", "Load game", "Profile: Anna", "Help", "AI test", "Map editor", "Options", "Quit"];
-    assert_eq!(names(&d, "main"), all);
-    // what friends see of whoever plays is chosen beside their number
-    let aside = |d: &Desk| d.menu.shown().aside.iter().map(|i| i.name.to_string()).collect::<Vec<_>>();
-    assert_eq!(aside(&d), ["Online", "HD-Patch by WizzardMaker", "Wusel Engine"]);
-    d.say("seen-as", What::Press);
+    let all = ["tutorial", "single", "online", "saves", "continue", "people", "editor", "options", "quit"];
+    assert_eq!(ways(&d), all);
+    let single = ["campaigns", "maps", "generator", "showcase", "back"];
+    d.click("single");
     d.wait(0.3);
-    d.say_on(id("choose").at(0), "choice:2", What::Press);
-    d.wait(0.3);
-    assert_eq!((d.asked(|o| *o == Out::Seen(Seen::Invisible)), &*aside(&d)[0]), (1, "Invisible"));
-    d.say("hd-patch", What::Press);
-    assert_eq!(d.asked(|o| matches!(o, Out::Web(page) if page == "https://settlers4-hd.com/")), 1);
-    d.say("engine", What::Press);
-    assert_eq!(d.asked(|o| matches!(o, Out::Web(page) if page.ends_with("/wusel-engine"))), 1);
+    assert_eq!(ways(&d), single);
     d.click("campaigns");
-    // first what they belong to (the lessons have their own way), and how strong the computer players are
+    // first what they belong to (the lessons have their own way)
     let pack = "The Trojans and the Elixir of Power";
     assert_eq!(names(&d, "main"), ["Base game", pack]);
-    d.say("campaign-level", What::Choose(0));
     d.say("pack:The Settlers IV", What::Press);
     d.wait(0.3);
     assert_eq!(names(&d, "main"), ["The Romans", "The Vikings", "The Dark Tribe"]);
@@ -4218,7 +4096,7 @@ fn the_menu_of_an_original_game() {
         d.wait(0.5);
         assert_eq!(d.menu.page(), page);
     }
-    assert_eq!(names(&d, "main"), all);
+    assert_eq!(ways(&d), single, "one comes back to where one was");
     // random maps are beside the others; first the settings that game had itself, and ours one step further
     d.click("maps");
     let Some(Body::Pick(tabs)) = d.menu.shown().part("tabs").cloned() else { panic!("no tabs") };
@@ -4235,25 +4113,33 @@ fn the_menu_of_an_original_game() {
     d.wait(0.5);
     d.menu.home(&mut d.ui);
     d.wait(0.5);
-    assert_eq!((d.menu.page(), names(&d, "main")), ("start", all.map(String::from).to_vec()));
+    assert_eq!(d.menu.page(), "start");
     for page in ["maps", "saves", "replays", "options"] {
         d.menu.open(&mut d.ui, page);
         assert!(d.menu.shown().part("game").is_none(), "{page}");
     }
     d.menu.open(&mut d.ui, "start");
     d.wait(0.3);
-    // the help is a page of its own, with nothing but what somebody looks for there
+    // the help is a page of its own behind the options, with nothing but what somebody looks for there
+    d.click("options");
+    d.wait(0.3);
     d.click("extras");
     d.wait(0.3);
-    assert_eq!(names(&d, "main")[..5], ["Manual", "Controls", "Report a bug", "Credits & Thanks", "Discord"]);
-    // (a look without a place for the film has it there, too)
+    assert_eq!(ways(&d), ["tutorial", "manual", "controls", "book", "report", "discord", "chains", "intro", "credits"]);
+    // (without a key for the help there is no other way to these two)
+    for page in ["book", "chains"] {
+        d.click(page);
+        assert_eq!(d.menu.page(), page);
+        d.click("back");
+        assert_eq!(d.menu.page(), "extras");
+    }
     d.click("intro");
     assert_eq!(d.asked(|o| *o == Out::Intro(GameId::S4)), 1);
     d.menu.open(&mut d.ui, "start");
     d.wait(0.3);
-    // (recordings are a tab of the savegames)
+    // (recordings are behind the savegames)
     d.click("saves");
-    d.say("save-kind", What::Choose(3));
+    d.say("replays", What::Press);
     assert_eq!(d.menu.page(), "replays");
     d.menu.open(&mut d.ui, "start");
     d.wait(0.3);
@@ -4267,11 +4153,12 @@ fn the_menu_of_an_original_game() {
 
     // whoever has not played yet sees the same
     let mut d = desk(World { last: None, ..sample::original(GameId::S4) });
-    assert_eq!(names(&d, "main")[..5], ["Tutorial", "Campaigns", "Single player", "Multiplayer", "Load game"]);
+    assert_eq!(ways(&d)[..4], all[..4]);
+    assert!(d.at("continue").is_none());
     // a new version that was there at the start comes by itself the next time; only one that came
     // later is worth a word
     let news = |d: &Desk| match d.menu.shown().part("news") {
-        Some(Body::Items(i)) => i.items.first().map(|i| (i.rank == Rank::Main, i.name.to_string())),
+        Some(Body::Items(i)) => i.items.last().map(|i| (i.rank == Rank::Main, i.name.to_string())),
         _ => None,
     };
     d.menu.world.update = wusel_menu::world::Update::Ready("9.9".into());
@@ -4332,27 +4219,15 @@ fn the_lessons_of_all_games() {
     assert!(d.at("tutorial").is_none());
 }
 
-/// Where nothing is to be tidied, the entries and the folders of maps are those that game had.
+/// The maps of a game are on one page: tabs for those of one player, for several and for random ones, and whose they are is
+/// chosen above the list.
 #[test]
-fn an_original_menu_as_it_was() {
-    let mut d = desk(sample::untidy(GameId::S4));
+fn the_maps_of_a_game_have_tabs() {
+    let mut d = desk(sample::original(GameId::S4));
     let names = |d: &Desk, slot: &str| match d.menu.shown().part(slot) {
         Some(Body::Items(i)) => i.items.iter().map(|i| i.name.to_string()).collect::<Vec<_>>(),
         _ => Vec::new(),
     };
-    // Settlers IV has one menu, whatever somebody has chosen before
-    assert_eq!(names(&d, "main"), names(&desk(sample::original(GameId::S4)), "main"));
-    d.click("extras");
-    d.wait(0.3);
-    d.click("manual");
-    assert_eq!(d.asked(|o| *o == Out::Manual(GameId::S4)), 1);
-    // Settlers III has everything where it was
-    let mut third = desk(sample::untidy(GameId::S3));
-    let pack = "Quest of the Amazons";
-    assert_eq!(names(&third, "main"), ["Tutorial", "Campaigns", pack, "Scenario", "Multiplayer", "Load game", "Options", "Credits", "More", "Quit"]);
-    third.click("pack:0");
-    assert!(third.menu.page().starts_with("campaign") && third.menu.shown().title.contains(pack), "{}", third.menu.shown().title);
-
     let tabs = |d: &Desk, slot: &str| match d.menu.shown().part(slot) {
         Some(Body::Pick(p)) => (p.names.iter().map(|n| n.to_string()).collect::<Vec<_>>(), p.at),
         _ => panic!("no {slot}"),
@@ -4382,73 +4257,34 @@ fn an_original_menu_as_it_was() {
     let all = parts.pop().unwrap();
     assert!(all == single && parts.iter().map(Vec::len).sum::<usize>() == all.len(), "{parts:?}");
 
-    let mut d = desk(sample::original(GameId::S4));
-    d.show("maps");
-    assert_eq!((tabs(&d, "tabs").0, names(&d, "list")), (folders.map(String::from).to_vec(), single));
-
-    // elsewhere the same maps are in one list, and what they are for is a small choice
-    let mut d = desk(sample::untidy(GameId::S3));
-    d.show("maps");
-    let (own_at, all) = (tabs(&d, "tabs").0.iter().position(|n| n == "Own maps").unwrap(), tabs(&d, "tabs").0);
-    let mut kept = Vec::new();
-    for n in (0..all.len()).filter(|n| all[*n] != "Random map") {
-        d.say("folders", What::Choose(n));
-        kept.push(names(&d, "list"));
-        if n == own_at {
-            break;
-        }
+    // the same in the other games, with what there is in each
+    for game in [GameId::S2, GameId::S3] {
+        let mut d = desk(sample::original(game));
+        d.show("maps");
+        let all = tabs(&d, "tabs").0;
+        assert!(all.iter().all(|t| folders.contains(&t.as_str()) || t == "Maps") && all.iter().any(|t| t == "Random map"), "{game:?}: {all:?}");
+        // (whoever wants a random one has it from the first page, too)
+        d.menu.open(&mut d.ui, "start");
+        d.wait(0.3);
+        d.click("single");
+        d.wait(0.3);
+        d.click("generator");
+        d.wait(0.3);
+        assert!(d.menu.page() != "start" && d.menu.shown().part("folders").is_some(), "{game:?}");
     }
-    let own = kept.last().cloned().unwrap();
-    let mut d = desk(sample::original(GameId::S3));
-    d.show("maps");
-    assert!(d.menu.shown().part("tabs").is_none(), "it was said before that it is to be one of these");
-    assert_eq!(tabs(&d, "kind").0, ["All", "Single player", "Multiplayer", "Own maps"]);
-    assert_eq!(names(&d, "list").len(), kept.iter().map(Vec::len).sum::<usize>());
-    d.say("map-kind", What::Choose(3));
-    assert_eq!(names(&d, "list"), own);
-    // more of them above the list, in the line of what it shows
-    assert_eq!(names(&d, "more"), ["More maps"]);
-    d.wait(0.3);
-    let (more, search) = (d.ui.rect(id("sources")).unwrap(), d.ui.rect(id("search")).unwrap());
-    assert!((more.center().1 - search.center().1).abs() < 2.0, "{more:?} beside {search:?}");
-    d.click("sources");
-    assert_eq!(d.menu.page(), "sources");
-    d.key(Key::Escape);
-    d.wait(0.5);
-    assert_eq!((d.menu.page(), names(&d, "list")), ("maps", own));
-    // whoever wants the other kind goes back to where both are, and is not asked again there either
-    d.menu.open(&mut d.ui, "start");
-    d.wait(0.3);
-    d.click("single");
-    d.wait(0.3);
-    d.click("generator");
-    d.wait(0.3);
-    assert!(d.menu.shown().part("folders").is_none());
-    d.key(Key::Escape);
-    d.wait(0.5);
-    assert!(names(&d, "main").contains(&"Maps".into()));
-
-    // Settlers II has an entry for each campaign
-    let old = names(&desk(sample::untidy(GameId::S2)), "main");
-    assert!(old[..2] == ["Roman campaign", "World campaign"] && !old.contains(&"Campaigns".into()), "{old:?}");
 }
 
-/// No two entries of the front page of a game have the same sign.
+/// No two of the small entries of the front page of a game, which stand beside each other, have the same sign.
 #[test]
 fn every_entry_of_a_games_front_page_has_its_own_sign() {
     for game in GameId::ALL {
         let page = desk(sample::original(game)).menu.shown();
-        // (what is in the window "Help" is not seen beside the others)
-        // (and Settlers IV has a page for that)
-        for (window, least) in [(false, 6), (true, 4)].into_iter().filter(|w| !w.0 || game != GameId::S4) {
-            let of = |p: &&wusel_ui::page::Part| (p.slot == "support") == window;
-            let all = page.parts.iter().filter(of).filter_map(|p| if let Body::Items(i) = &p.body { Some(i.items.iter()) } else { None });
-            let mut signs: Vec<_> = all.flatten().filter_map(|i| Some((format!("{:?}", i.sign?), i.name.to_string()))).collect();
-            assert!(signs.len() > least, "{game:?}: {signs:?}");
-            signs.sort();
-            let twice = signs.windows(2).find(|w| w[0].0 == w[1].0);
-            assert!(twice.is_none(), "{game:?}: {twice:?}");
-        }
+        let all = page.parts.iter().filter_map(|p| if let Body::Items(i) = &p.body { Some(i.items.iter()) } else { None });
+        let mut signs: Vec<_> = all.flatten().filter(|i| i.rank == Rank::Small).filter_map(|i| Some((format!("{:?}", i.sign?), i.name.to_string()))).collect();
+        assert!(signs.len() > 2, "{game:?}: {signs:?}");
+        signs.sort();
+        let twice = signs.windows(2).find(|w| w[0].0 == w[1].0);
+        assert!(twice.is_none(), "{game:?}: {twice:?}");
     }
 }
 
@@ -5078,14 +4914,13 @@ fn a_map_from_a_key() {
     assert_eq!(d.menu.match_picture(setup), Some(Picture::Map(path)));
 }
 
-/// With a game chosen the random maps begin as in our menu for all of them; only where everything is as
-/// that game had it, they begin as there.
+/// With a game chosen the random maps begin as in the menu for all of them.
 #[test]
 fn a_chosen_game_does_not_change_what_random_maps_begin_with() {
     use wusel_mapkeys::{Key, MapKey, Mirror};
-    // (Settlers IV has one menu, whatever is chosen for the others: it begins with what people play)
+    // (with what people play)
     let usual = Key { seed: 0, size: 1024, land: 90, minerals: 15, mirror: Mirror::Short, players: 8 };
-    for (world, begins, sizes) in [(sample::original(GameId::S4), usual, 17), (sample::untidy(GameId::S4), usual, 17)] {
+    for (world, begins, sizes) in [(sample::original(GameId::S4), usual, 17)] {
         let mut d = desk(world);
         d.show("maps");
         let random = match d.menu.shown().part("tabs") {
@@ -5157,9 +4992,9 @@ fn a_random_map_with_what_its_match_needs() {
     d.show("maps");
     d.say("folders", What::Choose(2));
     let page = d.menu.shown();
-    let Some(Body::Items(played)) = page.part("recent") else { panic!("nothing was played") };
-    assert_eq!(played.items.len(), 1);
     let Some(Body::Options(all)) = page.part("main") else { panic!("no settings") };
+    let played = all.iter().find(|e| *d.menu.name_of(e.id) == *"key-played").expect("those that were played");
+    assert!(!played.off && matches!(&played.value, Value::Choice { names, .. } if !names.is_empty()));
     let goods = all.iter().find(|e| *d.menu.name_of(e.id) == *"key-goods").and_then(|e| e.value.chosen()).map(|c| c.trim_end().to_string());
     assert_eq!(goods.as_deref(), Some("Many"));
     // our own generator has the same settings at the same places
@@ -5196,14 +5031,8 @@ fn matches_with_friends() {
     d.wait(0.3);
     d.say("people", What::Press);
     assert_eq!(d.menu.page(), "profile");
-    assert!(d.menu.shown().part("friends").is_some());
-    // what can be done with one of them stands on their own page, and back is the profile again
-    let friend = d.menu.world.online.friends[0].id.clone();
-    d.say(&format!("friend:{friend}"), What::Press);
-    assert_eq!((d.menu.page(), &*d.menu.shown().title), ("online", "Friends"));
-    d.key(Key::Escape);
-    d.wait(0.3);
-    assert_eq!(d.menu.page(), "profile");
+    d.say("profile-tab", What::Choose(1));
+    assert!(d.menu.page() == "profile" && d.menu.shown().part("friends").is_some());
 }
 
 /// Settlers III has two settings of its own; seed and players are ours.
@@ -6704,8 +6533,7 @@ fn every_text_is_there() {
         }
         let of_iv: fn() -> World = || sample::original(GameId::S4);
         let of_ii: fn() -> World = || sample::original(GameId::S2);
-        let as_it_was: fn() -> World = || sample::untidy(GameId::S4);
-        for world in [sample::full, sample::empty, sample::room_world, of_iv, of_ii, as_it_was] {
+        for world in [sample::full, sample::plain, sample::empty, sample::room_world, of_iv, of_ii] {
             for kind in KINDS.into_iter().filter(|k| *k != "mind") {
                 let mut d = Desk::new("night", language, screens()[2].1, world());
                 d.menu = Menu::new(world(), say.clone());

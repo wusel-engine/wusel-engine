@@ -155,14 +155,14 @@ pub fn ground(game: GameId) -> Image {
     stuff::framed(&stuff.calm(PAGE, Calm { endless: true, seen: 0.75, bright: 0.9 }, seed), DUSK)
 }
 
-/// `folder`: where the game is, for its name. `fine`: as [`crate::Original::fine`].
+/// `folder`: where the game is, for its name.
 pub fn pictures(game: GameId, folder: &Path, language: &str, keep: Keep) -> Vec<(String, Image)> {
     let mut all = vec![("coat.shade".into(), stuff::shade())];
     let (w, h, rgba) = wusel_ui::files::decode(include_bytes!("../../wusel-menu/signs/wusel.webp")).unwrap_or_default();
     all.push(("coat.sign".into(), Image { w, h, rgba }));
     // (Widelands has a large one)
     let name = crate::name(game, folder, language, keep);
-    all.extend(name.or_else(|| crate::logo(game, folder, language, false)).map(|i| ("coat.logo".into(), i)));
+    all.extend(name.or_else(|| crate::logo(game, folder, language)).map(|i| ("coat.logo".into(), i)));
     all
 }
 

@@ -99,8 +99,6 @@ pub struct Pages {
     /// The start page of an original game shows what one can play alone.
     pub single: bool,
     pub campaigns: List,
-    /// Only the campaigns of this add-on are shown; `""`: only those of the game itself.
-    pub pack: Option<String>,
     /// Of the campaigns of a game with add-ons only those of one are shown at a time: its name.
     /// `None`: that of the campaign played last.
     pub shelf: Option<String>,
@@ -128,8 +126,6 @@ pub struct Pages {
     pub saves: List,
     /// The map whose savegames are open in it.
     pub save_folder: Option<String>,
-    /// Which kind of them is shown (Settlers IV), once somebody has chosen one.
-    pub save_kind: Option<usize>,
     pub saving: saving::At,
     pub replays: List,
     pub options: options::Options,

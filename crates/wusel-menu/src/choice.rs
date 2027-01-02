@@ -37,13 +37,6 @@ pub fn files() -> [(String, Cow<'static, [u8]>); 3] {
     ]
 }
 
-/// The pixels of the picture (width, height, RGBA), for as long as there is nothing else behind the
-/// pages of a menu; [`wusel_ui::files::cut_pixels`] gives them the shape of a window. On a phone it
-/// takes a tenth of a second to read them.
-pub fn land() -> Option<(u32, u32, Vec<u8>)> {
-    wusel_ui::files::decode(include_bytes!("../signs/land.webp")).inspect_err(|e| log::error!("the land behind the pages: {e}")).ok()
-}
-
 /// The town belongs to the page ([`Page::about`]); one without it has the plain ground.
 pub fn with_town(mut page: Page) -> Page {
     page.about = Some(About { pic: Some(TOWN.into()), ..About::default() });
@@ -116,10 +109,6 @@ mod tests {
             let at = (((h - 2) * w + x) * 4) as usize;
             assert!((0..3).all(|i| town[at + i].abs_diff(dark[i]) < 6), "{x}: {:?}", &town[at..at + 3]);
         }
-        // (what stands behind the pages meanwhile has the shape of the window)
-        let land = land().unwrap();
-        let shapes = [(1920, 1080), (2400, 1080), (1080, 2400)].map(|s| wusel_ui::files::cut_pixels(&land, s));
-        assert_eq!(shapes.map(|s| (s.0, s.1)), [(1920, 1080), (2400, 1080), (486, 1080)]);
     }
 
     #[test]

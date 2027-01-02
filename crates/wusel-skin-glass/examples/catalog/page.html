@@ -72,15 +72,9 @@ dialog img { max-width: 98vw; max-height: 96vh; cursor: zoom-out }
       <li>It works in the look of every game at once, and is in here the next time.</li>
       <li>First a picture and the yes of a founder, then the page.</li>
     </ol></article>
-    <article><h3>A sign or picture as in the original</h3><ol>
-      <li>It is cut out of the files of the player's own copy while the program runs: <code>crates/wusel-skin-original/src/iv.rs</code> (<code>iii.rs</code>, <code>ii.rs</code>, <code>i.rs</code>) says which file and which part of it.</li>
-      <li><code>CUTS=1</code> with the example <code>pictures</code> writes all pieces that are cut out now.</li>
-      <li>One the game does not have is put together from its own: frame, stone and letters, with <code>art.rs</code> and <code>stuff.rs</code>.</li>
-      <li>Never trace one, and never put one into the repository.</li>
-    </ol></article>
     <article><h3>Sizes and looks</h3><ol>
-      <li>The sizes of Settlers IV count for every game: <code>crates/wusel-ui/src/measures.theme</code>.</li>
-      <li>Colours, frames and letters of a game: its <code>.theme</code> beside the <code>.rs</code>. <code>THEME=&lt;file&gt;</code> tries another one without building anything.</li>
+      <li>The sizes are the same for every game: <code>crates/wusel-ui/src/measures.theme</code>.</li>
+      <li>Colours and frames: <code>crates/wusel-skin-glass/src/coat.rs</code> with <code>coat.theme</code>. A game has only one colour of its own.</li>
       <li>A box of its own is <code>look.&lt;name&gt;</code> there and <code>.look("name")</code> in the code.</li>
       <li>See it small, on a phone and with large letters: the example <code>pictures</code> makes every size.</li>
     </ol></article>
@@ -98,7 +92,6 @@ const groups = [
   ["roles", "Letters", "What a text is; the theme says how that looks."],
   ["signs", "Signs", ""],
   ["pages", "Pages", "Every page of the menu, with made-up data."],
-  ["original", "As the original has it", "The pages before a match as the files of the game lay them out, in their own size (800 x 600). What the game writes there while it runs is missing."],
 ];
 let at = 0, been = [], marks = false;
 const $ = q => document.querySelector(q);
@@ -117,7 +110,7 @@ function card(e) {
   a.append(make("h3", "[" + e.name + "]"));
   if (e.says) a.append(make("p", e.says));
   if (e.place) a.append(make("p", e.place, { className: "place" }));
-  if (e.group != "pages" && e.group != "original") {
+  if (e.group != "pages") {
     const p = make("p", e.pages.length ? "On " + e.pages.length + " pages: " : "On no page of the menu now.", { className: "pages" });
     e.pages.forEach((n, i) => p.append(i ? ", " : "", make("a", n, { href: "#pages-" + n })));
     a.append(p);

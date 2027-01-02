@@ -1,5 +1,5 @@
 # How large everything on a page is, and how much air it has: the same in our menus for the games
-# (wusel-skin-original) and in the look Wusel (wusel-skin-village), which read this before their own
+# (wusel-skin-glass) and in the look Wusel (wusel-skin-village), which read this before their own
 # files. So a page has all its things at the same places in each of them, and only what they are made
 # of, their colours and their letters differ. Whoever changes a size does it here.
 panels = true

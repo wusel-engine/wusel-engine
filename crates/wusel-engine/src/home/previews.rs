@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Small pictures of the menus somebody can choose from while a game is set up: the first page of each, drawn as it will be, on a
-//! thread of its own. Across that of the menu the game had lies a ribbon that says it is experimental.
+//! The name of a game that is still being tried out, with a ribbon across it that says so.
 
-use super::{drawn, fonts, gather, look::Which, say};
+use super::{fonts, look::Which};
 use crate::gpu::Gpu;
 use anyhow::Result;
-use std::path::PathBuf;
 use std::rc::Rc;
 use wusel_input::draw::Image;
 use wusel_match::GameId;
-use wusel_menu::{Menu, usual::Usual, world::World};
 use wusel_ui::{
     draw::List,
     geom::Rect,
@@ -21,49 +18,9 @@ use wusel_ui::{
     ui::{Source, Ui},
 };
 
-const SIZE: (u32, u32) = (960, 540);
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-/// The ribbon: how long the picture of its words is and how high it is, and how steeply it rises (sine and cosine).
+/// The ribbon: how long the picture of its words is and how high it is.
 const RIBBON: (u32, u32) = (620, 92);
-const RISES: (f32, f32) = (0.4067, 0.9135);
-
-/// The first page of the menu of this game. `ours`: ours for it, with this map at its right.
-pub(super) fn menu(gpu: &Gpu, game: GameId, ours: bool, map: Option<PathBuf>) -> Result<Image> {
-    let which = Which::of_game(game, ours);
-    let skin = Rc::new(Usual(which.skin(1.0), None));
-    let mut options = gather::options();
-    options.iter_mut().filter(|o| o.key == "menus_drawn").for_each(|o| o.value = ours.into());
-    let world = World {
-        version: crate::online::VERSION.into(),
-        language: gather::language(),
-        can: gather::can(),
-        games: gather::games(),
-        originals: gather::originals(),
-        options,
-        home: Some(game),
-        only: Some(game),
-        ..World::default()
-    };
-    let screen = Screen::new(SIZE.0 as f32, SIZE.1 as f32);
-    let mut ui = Ui::with_pictures(skin.clone(), drawn::all(which, 1.0), fonts(), screen);
-    ui.calm = true;
-    let mut menu = Menu::new(world, say());
-    menu.open(&mut ui, "start");
-    let mut below = List::default();
-    let all = Rect::new(0.0, 0.0, SIZE.0 as f32, SIZE.1 as f32);
-    let [r, g, b] = wusel_ui::skin::Skin::dark(&*skin);
-    below.fill(all, 0.0, [r, g, b, 255]);
-    let mut paint = Renderer::new(&gpu.device, FORMAT);
-    if let Some(i) = map.filter(|_| ours).and_then(|p| super::pictures::preview(&p, (640, 480))) {
-        paint.set(&gpu.device, &gpu.queue, id("land"), i.w, i.h, &i.rgba);
-        below.picture(id("land"), Rect::new(all.w * 0.45, -all.h * 0.2, all.w * 0.75, all.h * 1.4), 0.0, [255; 4]);
-    }
-    let mut image = draw(gpu, &mut ui, paint, SIZE, below)?;
-    if !ours {
-        lay_ribbon(&mut image, &words(gpu)?);
-    }
-    Ok(image)
-}
 
 fn draw(gpu: &Gpu, ui: &mut Ui, mut paint: Renderer, size: (u32, u32), mut list: List) -> Result<Image> {
     // (what comes softly is there after some seconds)
@@ -77,7 +34,7 @@ fn draw(gpu: &Gpu, ui: &mut Ui, mut paint: Renderer, size: (u32, u32), mut list:
         paint.prepare(&gpu.device, &gpu.queue, size, &list, ui.fonts());
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("a menu to choose"),
+            label: Some("a ribbon"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view,
                 depth_slice: None,
@@ -95,7 +52,7 @@ fn draw(gpu: &Gpu, ui: &mut Ui, mut paint: Renderer, size: (u32, u32), mut list:
 
 /// "Experimental" in the letters of our menus, dark on yellow.
 fn words(gpu: &Gpu) -> Result<Image> {
-    let skin = Which::of_game(GameId::S4, true).skin(1.0);
+    let skin = Which::of_game(GameId::S4).skin();
     let screen = Screen::new(RIBBON.0 as f32, RIBBON.1 as f32);
     // (on so small a screen everything is small)
     let large = 1.0 / screen.unit();
@@ -110,20 +67,11 @@ fn words(gpu: &Gpu) -> Result<Image> {
     draw(gpu, &mut ui, Renderer::new(&gpu.device, FORMAT), RIBBON, below)
 }
 
-/// Where a ribbon lies on a picture: its middle in pixels, how steeply it rises (sine and cosine), how large it is, and whether
-/// it ends with its words or goes on to the edges.
+/// Where a ribbon lies on a picture: its middle in pixels, how steeply it rises (sine and cosine), and how large it is.
 struct Lies {
     at: (f32, f32),
     rises: (f32, f32),
     k: f32,
-    ends: bool,
-}
-
-/// Across the middle of a picture, from one edge to the other.
-pub(super) fn lay_ribbon(on: &mut Image, words: &Image) {
-    let (w, h) = (on.w as f32, on.h as f32);
-    // (as large as the picture is)
-    lay(on, words, &Lies { at: (w / 2.0, h / 2.0), rises: RISES, k: w / SIZE.0 as f32 * 1.1, ends: false });
 }
 
 /// The name of a game that is still being tried out, with the ribbon slanting below it.
@@ -150,7 +98,7 @@ fn with_ribbon(name: &Image, words: &Image) -> Image {
         let (x, y) = ((n as u32 % w) as f32 + 0.5 - from_x, (n as u32 / w) as f32 + 0.5 - from_y);
         p.copy_from_slice(&between(name, x / k - 0.5, y / k - 0.5));
     }
-    lay(&mut all, words, &Lies { at: (w as f32 / 2.0, h as f32 * 0.82), rises: (0.1045, 0.9945), k: 0.95, ends: true });
+    lay(&mut all, words, &Lies { at: (w as f32 / 2.0, h as f32 * 0.82), rises: (0.1045, 0.9945), k: 0.95 });
     all
 }
 
@@ -189,7 +137,7 @@ fn lay(on: &mut Image, words: &Image, l: &Lies) {
                 p[3] = (all * 255.0).round() as u8;
             }
         };
-        let edge = v.min(high - v).min(if l.ends { u.min(long - u) } else { f32::MAX });
+        let edge = v.min(high - v).min(u.min(long - u));
         if edge < -10.0 {
             continue;
         }
@@ -230,16 +178,5 @@ mod tests {
         assert_eq!((all.w, all.h), TRIAL);
         assert_eq!((at(440, 180), at(5, 5)[3], at(5, 550)[3]), ([200, 30, 30, 255], 0, 0));
         assert!(at(440, 459)[1] > 150 && at(440, 459)[3] == 255);
-    }
-
-    /// It lies across the middle, and the corners stay as they are.
-    #[test]
-    fn a_ribbon_lies_across() {
-        let mut i = Image { w: 96, h: 54, rgba: [10, 20, 30, 255].repeat(96 * 54) };
-        let words = Image { w: RIBBON.0, h: RIBBON.1, rgba: [240, 180, 40, 255].repeat((RIBBON.0 * RIBBON.1) as usize) };
-        lay_ribbon(&mut i, &words);
-        let at = |x: usize, y: usize| i.rgba[(y * 96 + x) * 4];
-        assert!(at(48, 27) > 200 && at(20, 39) > 200 && at(76, 14) > 200);
-        assert_eq!((at(2, 2), at(93, 51)), (10, 10));
     }
 }

@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use wusel_input::draw::Image;
 use wusel_match::{GameId, files};
 use wusel_menu::usual::Usual;
-use wusel_skin_original::{calm::DUSK, coat, stuff};
+use wusel_skin_glass::{calm::DUSK, coat, stuff};
 use wusel_ui::skin::{Plain, Skin};
 
 type Rgb = [u8; 3];
