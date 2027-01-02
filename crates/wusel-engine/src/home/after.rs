@@ -276,18 +276,20 @@ pub(crate) fn known_of_s4(o: Outcome, known: impl Fn(u8) -> bool) -> Outcome {
 
 /// What the players of a team have together, for every team of which nobody's numbers are known. That must not tell
 /// of one of them alone: there is nothing where somebody knows a part of it, or where fewer than two of them still
-/// play. (Whoever plays alone is in no team.)
+/// play and have such a number (not every game in a match has all of them). (Whoever plays alone is in no team.)
 fn with_teams(mut o: Outcome, known: &impl Fn(u8) -> bool) -> Outcome {
     let mut teams: BTreeMap<u8, Vec<&Contender>> = BTreeMap::new();
     for c in o.players.iter().filter(|c| c.team > 0) {
         teams.entry(c.team).or_default().push(c);
     }
     teams.retain(|_, t| !t.iter().any(|c| known(c.number)) && t.iter().filter(|c| c.out.is_none()).count() > 1);
-    let teams: Vec<(u8, Vec<u8>)> = teams.into_iter().map(|(t, all)| (t, all.iter().map(|c| c.number).collect())).collect();
+    // (with whether each still plays)
+    let teams: Vec<(u8, BTreeMap<u8, bool>)> = teams.into_iter().map(|(t, all)| (t, all.iter().map(|c| (c.number, c.out.is_none())).collect())).collect();
     for f in o.groups.iter_mut().flat_map(|g| &mut g.all) {
-        let of = |(t, players): &(u8, Vec<u8>)| {
-            let all: Vec<&[(u32, u32)]> = f.lines.iter().filter(|l| players.contains(&l.0)).map(|l| &l.1[..]).collect();
-            (!all.is_empty()).then(|| (*t, together(&all, f.percent)))
+        let of = |(t, players): &(u8, BTreeMap<u8, bool>)| {
+            let all: Vec<&[(u32, u32)]> = f.lines.iter().filter(|l| players.contains_key(&l.0)).map(|l| &l.1[..]).collect();
+            let playing = f.lines.iter().filter(|l| players.get(&l.0) == Some(&true)).count();
+            (playing > 1).then(|| (*t, together(&all, f.percent)))
         };
         f.teams = teams.iter().filter_map(of).collect();
     }
@@ -445,6 +447,10 @@ mod tests {
         assert_eq!(seen(Some(200), &[1, 2]), (vec![1, 2], vec![]), "the number of the one who is left");
         assert_eq!(seen(None, &[1, 2, 3, 4, 5]), (vec![1, 2, 3, 4, 5], vec![]));
         assert_eq!(together(&[&[(0, 20)], &[(60, 41)]], true), [(0, 20), (60, 31)]);
+        // (the other one plays another game, which has no such number)
+        let mut mixed = all(None);
+        mixed.groups[0].all[0].lines.retain(|l| l.0 != 4);
+        assert!(with_teams(mixed, &|p| p < 3).groups[0].all[0].teams.is_empty(), "the number of the only one who has it");
     }
 
     #[test]
