@@ -422,8 +422,9 @@ impl Stage {
     }
 
     /// Whoever kept in mind what stands there has not looked for a while: the next [`Self::whole`] tells everything.
+    /// (The eyes may be others, too, so the land and its fog are looked at anew even if no time has passed.)
     pub fn forget(&mut self) {
-        self.kept = Kept::default();
+        (self.kept, self.time) = (Kept::default(), None);
     }
 
     /// Takes away what the last picture had. The answer is the time of the new one.
