@@ -561,7 +561,7 @@ fn the_others_win_with_gardeners() {
     let Some(mut g) = free_game(rules, &[3, 0], 1, true) else { return };
     // (nobody defends it)
     for id in [dark::SWORDSMAN, dark::BOWMAN, dark::DARK_GARDENER].into_iter().flat_map(|t| people(&g, DARK, t)).collect::<Vec<Id>>() {
-        g.kill(id);
+        g.remove_from_map(id);
     }
     let (seat, farm) = (temple(&g), houses(&g, DARK, bt::MUSHROOM_FARM)[0]);
     let uid = |g: &Game, id| g.entities.get(id).unwrap().uid;
