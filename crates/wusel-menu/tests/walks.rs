@@ -4984,12 +4984,12 @@ fn a_random_map_with_what_its_match_needs() {
         _ => panic!("no story"),
     };
     assert_eq!(mode(&d), "HGHG");
-    d.say("key-goods", What::Choose(1));
+    d.say("key-goods", What::Choose(3));
     assert_eq!(mode(&d), "HGMG");
     d.say("key-minerals", What::Choose(0));
     assert_eq!(mode(&d), "LGMG");
     d.say("key-minerals", What::Choose(2));
-    d.say("key-goods", What::Choose(0));
+    d.say("key-goods", What::Choose(2));
     assert_eq!(mode(&d), "HGLG", "many ores, few goods to begin with");
     // the land is seen, but for whoever does not want that
     let seen = |d: &Desk| matches!(d.menu.shown().part("story"), Some(Body::Story { pic: Some(_), .. }));
@@ -5001,7 +5001,7 @@ fn a_random_map_with_what_its_match_needs() {
     d.show("maps");
     d.say("folders", What::Choose(2));
     assert!(seen(&d), "it is there again the next time");
-    d.say("key-goods", What::Choose(0));
+    d.say("key-goods", What::Choose(2));
     d.click("take");
     assert_eq!(d.menu.page(), "free");
     let setup = d.menu.world.setup.clone().expect("its map is there");
@@ -5030,7 +5030,7 @@ fn a_random_map_with_what_its_match_needs() {
     };
     assert_eq!(ores(&d).as_deref(), Some("Large"));
     d.say("dial:richness", What::Choose(0));
-    d.say("key-goods", What::Choose(1));
+    d.say("key-goods", What::Choose(3));
     assert_eq!((ores(&d).as_deref(), mode(&d)), (Some("Small"), "LGMG".to_string()));
 }
 
