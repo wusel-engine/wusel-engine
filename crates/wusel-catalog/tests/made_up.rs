@@ -468,7 +468,7 @@ fn searching_and_sorting() {
 fn all_campaigns_without_any_game() {
     let counts = [
         (GameId::S1, vec![("s1:missions", 30), ("s1:training", 6)]),
-        (GameId::S2, vec![("s2:roman", 10), ("s2:world", 9)]),
+        (GameId::S2, vec![("s2:roman", 10), ("s2:world", 9), ("s2:tutorial", 8)]),
         (
             GameId::S3,
             vec![
@@ -544,7 +544,9 @@ fn a_few_files_of_a_game() {
     let list = campaigns::of(GameId::S2, Some(&dir), Language::English);
     let roman = &list[0];
     // two folders of the same name in different case: either is found
-    let found: usize = list.iter().map(|c| c.missions.iter().filter(|m| m.path().is_some()).count()).sum();
+    // (the lessons need no files of their own)
+    assert!(list[2].ready());
+    let found: usize = list[..2].iter().map(|c| c.missions.iter().filter(|m| m.path().is_some()).count()).sum();
     assert!(roman.installed && !roman.ready() && found >= 1);
     if roman.missions[0].path().is_some() {
         assert_eq!(roman.missions[0].title, Text::Game("I - The Start".into()));
@@ -585,17 +587,19 @@ fn missions_open_in_a_row_or_by_choice() {
     assert!(of_map(&s4, Path::new("other.map")).is_none());
 }
 
-/// Every lesson of Settlers IV says what it is about, in every language, with its number.
+/// Every lesson of Settlers II and IV says what it is about, in every language, with its number.
 #[test]
 fn lessons_have_names() {
     for language in [Language::English, Language::German, Language::French, Language::Spanish, Language::Russian, Language::Chinese] {
-        let s4 = campaigns::of(GameId::S4, None, language);
-        let c = s4.iter().find(|c| c.id == "s4:tutorial").unwrap();
-        let names: Vec<String> = c.missions.iter().map(|m| m.title.show(language)).collect();
-        for (i, name) in names.iter().enumerate() {
-            let (count, about) = name.split_once(" · ").unwrap_or_else(|| panic!("{language:?}: {name}"));
-            assert!(count.ends_with(&format!(" {}", i + 1)) && !about.is_empty(), "{language:?}: {name}");
-            assert!(names.iter().filter(|n| n.ends_with(&format!(" · {about}"))).count() == 1, "{language:?}: {name} twice");
+        for (game, id) in [(GameId::S2, "s2:tutorial"), (GameId::S4, "s4:tutorial")] {
+            let all = campaigns::of(game, None, language);
+            let c = all.iter().find(|c| c.id == id).unwrap();
+            let names: Vec<String> = c.missions.iter().map(|m| m.title.show(language)).collect();
+            for (i, name) in names.iter().enumerate() {
+                let (count, about) = name.split_once(" · ").unwrap_or_else(|| panic!("{language:?}: {name}"));
+                assert!(count.ends_with(&format!(" {}", i + 1)) && !about.is_empty(), "{language:?}: {name}");
+                assert!(names.iter().filter(|n| n.ends_with(&format!(" · {about}"))).count() == 1, "{language:?}: {name} twice");
+            }
         }
     }
     assert_eq!(campaigns::lesson(8).show(Language::German), "Tutorial 8 · Soldaten");
@@ -755,7 +759,7 @@ fn mission_texts_of_several_editions() {
 fn settlers_2_missions_have_scripts() {
     let campaigns = campaigns::of(GameId::S2, None, Language::English);
     let mut count = 0;
-    for campaign in &campaigns {
+    for campaign in campaigns.iter().filter(|c| c.kind != Kind::Tutorial) {
         for m in &campaign.missions {
             let script = wusel_s2::campaign::find(&campaign.id, &m.id);
             let script = script.unwrap_or_else(|| panic!("{} {} has no script", campaign.id, m.id));

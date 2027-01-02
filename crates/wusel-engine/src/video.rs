@@ -848,8 +848,8 @@ mod tests {
             all.extend(map_folders(game).iter().map(|f| (game, f.0.to_owned())));
             for c in campaigns::of(game, None, Language::English) {
                 for m in &c.missions {
-                    // (those of Settlers I are made from their number, not read)
-                    if game != GameId::S1 {
+                    // (those of Settlers I are made from their number and the lessons of II drawn, not read)
+                    if game != GameId::S1 && (game, c.kind) != (GameId::S2, campaigns::Kind::Tutorial) {
                         all.push((game, m.map.name.clone()));
                     }
                     for won in [false, true] {
