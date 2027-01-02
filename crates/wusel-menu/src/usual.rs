@@ -416,15 +416,16 @@ fn story(title: &Rc<str>, text: &Rc<str>, pic: Option<wusel_ui::draw::Pic>, high
 
 /// The same beside a list ([`Page::is_steady`]): whoever goes from one to the next finds everything
 /// where it was. What there is to read moves in a window of its own, and begins at its top.
-fn steady_story((title, text, pic): (&Rc<str>, &Rc<str>, Option<wusel_ui::draw::Pic>), page: &Page, room: &Room) -> Node {
-    // (with little room the picture moves with the words, or two lines of these would be left)
-    let low = room.h < if room.finger > 64.0 { 1250.0 } else { 1040.0 } || is_held(room);
+fn steady_story((title, text, pic): (&Rc<str>, &Rc<str>, Option<wusel_ui::draw::Pic>), page: &Page, room: &Room, many: bool) -> Node {
+    // (with little room, or above `many` buttons, the picture moves with the words, or two lines of these would be left)
+    let low = many || room.h < if room.finger > 64.0 { 1250.0 } else { 1040.0 } || is_held(room);
     let roomy = room.h >= 1200.0;
-    let high = if low || roomy { story_high(room, room.h < 820.0) } else { 150.0 };
+    let high = if many && room.h < 940.0 { 80.0 } else if low || roomy { story_high(room, room.h < 820.0) } else { 150.0 };
     let mut kids: Vec<Node> = Vec::new();
     match pic {
         Some(p) => kids.push(picture(p, 420.0, high).fitted(if ["maps", "library", "map-sources", "campaign", "plans"].contains(&&*page.kind) { Fit::Land } else { Fit::Cover }).wide()),
-        None if page.is_pictured() => kids.push(space().height(Len::Units(high))),
+        // (an empty place would be all there is to see above many buttons)
+        None if page.is_pictured() && (!many || is_held(room)) => kids.push(space().height(Len::Units(high))),
         None => {}
     }
     // (the list has the whole name as well)
@@ -1009,12 +1010,13 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
     // (whoever has a controller reads in the story what the hint would say)
     let help = parts.take("help").filter(|_| room.is_fine() || &*page.kind != "chains");
     let making = page.parts.iter().any(|p| p.slot == "main" && matches!(p.body, Body::Options(_)));
+    let many = act.is_some_and(|p| matches!(&p.body, Body::Items(l) if l.items.len() > 5)) && room.h < 1200.0;
     let tale = parts.take("story").map(|p| match &p.body {
         Body::Story { title, text, pic: Some(pic) } if making => {
             let taken = act.map_or(0.0, |p| if let Body::Own(f) = &p.body && let Len::Units(w) = f(room).w { w } else { 0.0 });
             new_map(title, text, *pic, ((room.w - 28.0) / 3.1).max(taken), room)
         }
-        Body::Story { title, text, pic } if page.is_steady() => steady_story((title, text, *pic), page, room),
+        Body::Story { title, text, pic } if page.is_steady() => steady_story((title, text, *pic), page, room, many),
         // (a map with nothing cut off)
         _ if ["maps", "library", "map-sources", "campaign"].contains(&&*page.kind) => {
             let mut n = aside(p, room, low);
@@ -1114,7 +1116,7 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
         beside.extend(tale.map(|t| if page.is_steady() { t } else { scroll(page.id.at(5), t) }));
         if !side.is_empty() {
             let side = scroll(page.id.at(2), column(side).gap(if is_held(room) { 8.0 } else { 14.0 }));
-            beside.push(if both { side.height(Len::Fit).most(0.0, room.h * 0.34) } else { side });
+            beside.push(if both { side.height(Len::Fit).most(0.0, room.h * if many && room.h < 940.0 { 0.28 } else { 0.34 }) } else { side });
         }
     }
     if let (Some(n), false, true) = (explains, low, has_side) {
