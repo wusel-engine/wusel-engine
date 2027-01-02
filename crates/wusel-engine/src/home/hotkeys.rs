@@ -182,6 +182,28 @@ fn function(name: &str) -> Vec<String> {
         "onMenuOpenBuildingsMiscKey" => "s4_build_others",
         "onMenuOpenBuildingsMilitaryKey" => "s4_build_military",
         "onMenuOpenSettlersOverviewKey" => "s4_population",
+        "onBuildingPausedToggleSelectNextOneKey" => "s4_stop_next",
+        "onBuildingPausedToggleSelectNextOneWithSameBuildingStateKey" => "s4_stop_next",
+        "onBuildingPriorityToggleSelectNextOneKey" => "s4_priority_next",
+        "onBuildingPriorityToggleAndSetToSameStateForAllBuildingsOfSelectedOneKey" => "s4_priority_kind",
+        "onSubmenuSelectedItemSetZeroKey" => "s4_nothing",
+        "onSubmenuSelectedItemSetInfKey" => "s4_no_end",
+        "onSubmenuSelectedItemAdd5Key" => "s4_more_5",
+        "onSubmenuSelectedItemAdd1Key" => "s4_more_1",
+        "onSubmenuSelectedItemSub1Key" => "s4_less_1",
+        "onSubmenuSelectedItemSub5Key" => "s4_less_5",
+        "onMenuOpenBuildingsMiscKeyAndEyecatcherSubmenu" => "s4_ornaments",
+        "onMenuOpenExtrasMissionDescription" => "s4_task",
+        "onMenuOpenStatsLand" => "s4_statistics_land",
+        "onMenuOpenStatsGoods" => "s4_statistics_goods",
+        "onMenuOpenStatsFighting" => "statistics",
+        "onStartNextEyecatcherPlacementKey" | "onStartNextEyecatcherPlacementKeyAndOpenSubmenu" => "s4_next_ornament",
+        "onStartPreviousEyecatcherPlacementKey" | "onStartPreviousEyecatcherPlacementKeyAndOpenSubmenu" => "s4_previous_ornament",
+        "onSelectFinishedTOOLSMITH" | "onSelectFinishedTOOLSMITHAndCenterScreen" => "s4_go_toolsmith",
+        "onSelectFinishedWEAPONSMITH" | "onSelectFinishedWEAPONSMITHAndCenterScreen" => "s4_go_weaponsmith",
+        "onSelectFinishedVEHICLEHALL" | "onSelectFinishedVEHICLEHALLAndCenterScreen" => "s4_go_vehicles",
+        "onSelectFinishedBARRACKS" | "onSelectFinishedBARRACKSAndCenterScreen" => "s4_go_barracks",
+        "onSelectFinishedSHIPYARD" | "onSelectFinishedSHIPYARDAndCenterScreen" => "s4_go_shipyard",
         "onMenuOpenSettlersKey" => "s4_professions",
         "onMenuOpenSettlersSpecialistsKey" => "s4_specialists",
         "onMenuOpenSettlersFindKey" => "s4_find",
@@ -216,6 +238,10 @@ fn function(name: &str) -> Vec<String> {
     }
     if let Some(n) = digit("onAssignSelectionToGroupKey") {
         return vec![ours(&format!("make_group_{n}"))];
+    }
+    let nth = name.strip_prefix("onStartBuildingPlacementOfCurrentBuildingMenuBuilding").and_then(|n| n.parse::<u8>().ok());
+    if let Some(n) = nth.filter(|n| (1..=10).contains(n)) {
+        return vec![ours(&format!("s4_nth_{n}"))];
     }
     let Some(houses) = name.strip_prefix("onStartBuildingPlacementOf") else { return Vec::new() };
     let known = |h: &&str| crate::keys::HOUSES.contains(h);
@@ -284,7 +310,7 @@ mod tests {
     fn functions_are_real() {
         let keys = crate::keys::Keys::new(Default::default(), &Default::default());
         let text = include_str!("hotkeys.rs");
-        let names = text.split('"').filter(|w| w.starts_with("on") && w.ends_with("Key"));
+        let names = text.split('"').filter(|w| ["onMenu", "onSelect", "onStart"].iter().any(|s| w.starts_with(s)) || w.starts_with("on") && w.ends_with("Key"));
         for id in names.flat_map(function) {
             let action = keys.actions.list().iter().find(|i| i.id == id).unwrap_or_else(|| panic!("{id}")).action;
             assert!(keys.has(action), "{id}");

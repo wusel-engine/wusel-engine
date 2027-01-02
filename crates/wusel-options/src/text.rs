@@ -175,7 +175,7 @@ pub fn fold(values: &mut Map<String, Value>) {
 
 /// Where Settlers IV shows the stocks were two options once: `side_block`, what stands in the side panel,
 /// and `counters`, the bar beside it, which is that of Settlers III now. Whoever had the bar has it in the
-/// place of the overview, which said the same once more. And whoever has nothing there only because Modern
+/// place of the overview, which said the same once more. And whoever has nothing there only because Wusel
 /// had nothing, `made_from` which all of it was written down, has what the original shows.
 fn stock_view(values: &mut Map<String, Value>, made_from: usize) {
     const NOW: &str = "stock_view";
@@ -226,9 +226,12 @@ fn one_ground(values: &mut Map<String, Value>) {
 }
 
 /// Options there were in earlier versions: what they chose is so for everybody now, and a text that names them is not
-/// newer than this program. The last five were about the main menu, of which there is one now, whatever somebody had.
-const GONE: [&str; 9] =
-    ["community_maps", "debug_view", "message_list", "chat_see_through", "menu", "front_page", "menus_tidy", "menus_drawn", "menu_hour"];
+/// newer than this program. Those from `menu` on were about the main menu, of which there is one now, whatever somebody had;
+/// then the arrows that the original does not have, and the mills, which always turn evenly.
+const GONE: [&str; 11] = [
+    "community_maps", "debug_view", "message_list", "chat_see_through", "menu", "front_page", "menus_tidy", "menus_drawn", "menu_hour", "fifty_at_once",
+    "even_sails",
+];
 
 /// What a word or number of `hd_ground` from before means: whether the HD ground is on, and the word of
 /// `ground_set` that says the rest. `None`: it is no such word.

@@ -50,7 +50,7 @@ pub struct World {
 
     pub campaigns: Vec<Campaign>,
     pub progress: Progress,
-    /// The one preset of all campaigns: 0 Vanilla (exactly the original), 1 Classic, 2 Modern.
+    /// The one preset of all campaigns: 0 Vanilla (exactly the original), 1 Classic, 2 Wusel.
     pub campaign_preset: usize,
     /// A briefing is being read aloud.
     pub speaking: bool,
@@ -592,6 +592,8 @@ pub struct GameFiles {
     pub tag: String,
     /// "History Edition", if somebody knows.
     pub edition: String,
+    /// Whether its last patch is in it, ready to read; empty if nobody knows.
+    pub patch: String,
     pub folder: Option<PathBuf>,
     /// Why it cannot be played although it is there, ready to read.
     pub problem: Option<String>,

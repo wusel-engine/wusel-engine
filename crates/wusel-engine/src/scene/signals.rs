@@ -64,16 +64,19 @@ impl Scene {
             return at.filter(|_| on).is_some_and(|at| v.point(self.place, signal, at));
         }
         let Some(orders) = at.and_then(|at| self.signs.all.give(self.player, signal, at)) else { return false };
-        for order in orders {
-            self.session.command(self.player, order);
-        }
+        self.session.signal(self.player, orders);
         true
     }
 
     /// What shows a place goes down, or up: a short press gives the plain signal, a long one what was
     /// chosen in the wheel meanwhile.
     pub(crate) fn signal_key(&mut self, down: bool, by: By) {
-        if down {
+        if self.session.is_replay() {
+            // (whoever watches with others can only show them the plain ones: there is nothing to choose)
+            if down {
+                self.give_signal(Signal::Look, self.cursor);
+            }
+        } else if down {
             self.open_wheel(self.cursor, by, Signal::Look);
         } else {
             self.close_wheel();
@@ -115,7 +118,7 @@ impl Scene {
 
     /// Whether a finger that rests there opens the wheel: it has taken a signal into its hand before.
     pub(crate) fn may_wheel(&self, x: f32, y: f32) -> bool {
-        self.fingers.armed().is_some() && self.shown_cell(x, y).is_some()
+        !self.session.is_replay() && self.fingers.armed().is_some() && self.shown_cell(x, y).is_some()
     }
 
     /// Before every picture, as [`Self::turn_ring`]. True: there is a wheel.

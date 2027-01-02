@@ -5,7 +5,9 @@
 
 use crate::replay::{Viewer, clock};
 use crate::rooms::Room;
+use crate::signals;
 use std::collections::BTreeMap;
+use std::time::Instant;
 use wusel_gpu::Camera;
 use wusel_match::signals::Signal;
 use wusel_net::lobby::HOST;
@@ -31,6 +33,8 @@ pub struct Along {
     put: Vec<Option<Camera>>,
     /// What was pointed at, for each of the people here.
     points: Vec<Vec<Point>>,
+    /// From which machines, and when: no more of one than in a match.
+    lately: Vec<(u32, Instant)>,
     /// The number of the last thing somebody did.
     serial: Option<u32>,
     /// Everybody in the room.
@@ -41,6 +45,24 @@ pub struct Along {
 impl Along {
     fn say(&mut self, line: String) {
         self.line = Some((line, LINE_MS));
+    }
+
+    /// Whether this machine has pointed at so much that more would only disturb.
+    fn is_enough(&self, machine: u32, now: Instant) -> bool {
+        let (most, seconds) = signals::MOST;
+        let lately = |at: Instant| now.duration_since(at).as_secs_f64() < seconds;
+        self.lately.iter().filter(|l| l.0 == machine && lately(l.1)).count() >= most
+    }
+
+    /// Something that somebody has pointed at has come: whether it is to be seen. Every machine counts for
+    /// itself, whatever the others let through.
+    fn takes(&mut self, machine: u32, now: Instant) -> bool {
+        if self.is_enough(machine, now) {
+            return false;
+        }
+        self.lately.retain(|l| now.duration_since(l.1).as_secs_f64() < signals::MOST.1);
+        self.lately.push((machine, now));
+        true
     }
 
     /// How many people are in the room.
@@ -233,9 +255,13 @@ impl Viewer {
 
     // ---- to point at something ----
 
-    /// Somebody at this screen points at a place of the land. False: there is nobody to see it.
+    /// Somebody at this screen points at a place of the land. False: there is nobody to see it, or it would be
+    /// too much.
     pub fn point(&mut self, i: usize, signal: Signal, at: [u16; 2]) -> bool {
         let who = Who { local: i as u8, ..self.first() };
+        if self.along.is_enough(who.machine, Instant::now()) {
+            return false;
+        }
         self.room.as_mut().map(|r| r.point(Point { who, signal, at })).is_some()
     }
 
@@ -246,7 +272,9 @@ impl Viewer {
 
     /// What was pointed at since one of the views asked last.
     pub fn points(&mut self, i: usize) -> Vec<Point> {
-        let new = self.room.as_mut().map(Room::points).unwrap_or_default();
+        let now = Instant::now();
+        let mut new = self.room.as_mut().map(Room::points).unwrap_or_default();
+        new.retain(|p| self.along.takes(p.who.machine, now));
         self.along.points.resize_with(self.views.len().max(i + 1), Vec::new);
         self.along.points.iter_mut().for_each(|p| p.extend(&new));
         std::mem::take(&mut self.along.points[i])
@@ -262,6 +290,18 @@ pub fn color(who: Who) -> [u8; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Ten in ten seconds, whatever a machine sends, and the others may still point.
+    #[test]
+    fn nobody_points_at_too_much() {
+        let (mut along, now) = (Along::default(), Instant::now());
+        let after = |seconds: f32| now + std::time::Duration::from_secs_f32(seconds);
+        assert_eq!((0..30).filter(|_| along.takes(1, now)).count(), 10);
+        assert!(along.is_enough(1, after(9.0)) && !along.takes(1, after(9.0)));
+        assert!(!along.is_enough(2, now) && along.takes(2, after(9.0)));
+        assert!(along.takes(1, after(10.5)) && !along.is_enough(1, after(10.5)));
+        assert_eq!(along.lately.len(), 2, "the old ones are forgotten");
+    }
 
     #[test]
     fn a_view_shows_as_much_on_every_screen() {

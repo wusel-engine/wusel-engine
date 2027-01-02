@@ -93,7 +93,8 @@ impl Sites {
         let (mut stuck, mut seen) = (Vec::new(), HashMap::new());
         for e in g.entities.iter().filter(|e| e.alive && e.owner == player) {
             let Kind::Building(b) = &e.kind else { continue };
-            let Some(site) = b.site.as_ref().filter(|_| b.working) else { continue };
+            // (one that shall only be levelled waits for its player)
+            let Some(site) = b.site.as_ref().filter(|s| b.working && !(s.only_level && s.level_left == 0)) else { continue };
             let pile = |of: fn(&wusel_game::entity::Pile) -> u8| site.piles.map(|p| g.entities.pile(p).map_or(0, of));
             let here = pile(|p| p.amount);
             let work = Work::of(site);
@@ -140,6 +141,7 @@ mod tests {
         Site {
             stage: 5, dig: Vec::new(), level_total: 0, level_left: 0, max_diggers: 1, diggers: Vec::new(), builders: vec![(0, 7)],
             work_total: 100, work_done: 10, consumed: [1, 0, 0], cost: [3, 2, 0], piles: [1, 2, 0], digger_came: true,
+            only_level: false,
         }
     }
 

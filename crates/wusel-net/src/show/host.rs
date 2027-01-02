@@ -199,6 +199,7 @@ impl Host {
     }
 
     pub fn point(&mut self, point: Point) {
+        let point = point.plain();
         self.points.push(point);
         self.out.push((To::All, Word::Point(point)));
     }

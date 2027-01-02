@@ -165,8 +165,9 @@ impl Game {
     }
 
     /// Convert goods: whole piles of the source good in the radius, lying about or in stock,
-    /// become the destination good; about `limit` units, whoever owns them. A balance that wants more
-    /// than the original ever did means it to the unit ([`Game::spell_convert_all`]).
+    /// become the destination good; about `limit` units, whoever owns them. With
+    /// `Tweaks::converted_beside` what was in stock lies beside the store afterwards. A balance that
+    /// wants more than the original ever did means it to the unit ([`Game::spell_convert_all`]).
     fn spell_convert(&mut self, owner: u8, tribe: u8, at: Pos, r: i32, limit: usize) -> usize {
         let (src, dst) = self.converted_goods(tribe);
         if src == 0 || dst == 0 || dst as usize >= good::COUNT || src == dst {
@@ -175,7 +176,7 @@ impl Game {
         if limit >= CONVERT_ALL {
             return self.spell_convert_all(owner, (src, dst), at, r, limit);
         }
-        let (enough, most) = (limit.max(10) - 2, limit.max(8) + 2);
+        let (enough, most) = (limit.max(10) - 2, self.converted_at_most(limit as i32) as usize);
         let mut done = 0;
         for c in self.spell_cells(owner, at, r) {
             let pid = self.world.pile[self.world.idx(c)];
@@ -185,7 +186,8 @@ impl Game {
             if p.good != src || !stock || n == 0 || done + n > most {
                 continue;
             }
-            if p.leaving == 0 && p.coming == 0 {
+            let moves = self.tweaks.converted_beside && p.role != PileRole::Anywhere;
+            if p.leaving == 0 && p.coming == 0 && !moves {
                 self.entities.pile_mut(pid).unwrap().good = dst;
             } else {
                 // (what carriers have been promised stays what it is)
@@ -229,6 +231,11 @@ impl Game {
             }
         }
         done
+    }
+
+    /// So many pieces at most become another good if the spell is good for `limit`.
+    pub fn converted_at_most(&self, limit: i32) -> i32 {
+        if limit >= CONVERT_ALL as i32 { limit } else { limit.max(8) + 2 }
     }
 
     /// The goods of a tribe's spell that turns one into another.
@@ -614,6 +621,7 @@ impl Game {
             return;
         }
         self.world.ground[i] = new;
+        self.world.forget_kept(i);
         self.world.note_ground(i);
         if now {
             self.world.flags[i] |= flag::BLOCKED;

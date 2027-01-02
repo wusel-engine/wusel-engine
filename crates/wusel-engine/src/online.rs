@@ -623,6 +623,12 @@ impl HostMap {
         if setup.options.is_empty() || setup.campaign {
             setup.options = crate::options::rules(&[setup.rules()]);
         }
+        let rules = setup.rules().into();
+        wusel_options::settle(&mut setup.options, rules);
+        // (what a script has fixed stays as it says)
+        for (key, v) in setup.fixed_options().into_iter().filter(|_| !setup.campaign) {
+            setup.options.iter_mut().filter(|o| o.0 == key).for_each(|o| o.1 = v);
+        }
         let land = self.land(&setup.repeat)?;
         let network = !wusel_match::options::values_alone(&setup.options, setup.campaign);
         let begun = setup.begin(&*land, Some(&self.path), &rulebook(network)?, seed);
@@ -646,6 +652,7 @@ impl HostMap {
                 g.tweaks = crate::options::tweaks();
                 if is_campaign_map(&self.path) {
                     g.tweaks.agreed = Default::default();
+                    g.tweaks.quarter_strength = false;
                 }
                 let mut m = Match::from(g);
                 m.agree_on_cheats(wusel_options::value_in(&crate::options::rules(&[GameId::S4]), "cheats") != 0);

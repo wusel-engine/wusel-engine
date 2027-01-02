@@ -4,11 +4,11 @@
 //! a name.
 
 use crate::text::Kept;
-use crate::{Changes, Game, OPTIONS, Opt, Scope};
+use crate::{Changes, Game, OPTIONS, Opt, Scope, find};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The built-in presets, by the name files, savegames and other releases know them by, for ever. Players
-/// read other names: the second is called Classic and the third Modern. The first, exactly the original, is
+/// read other names: the second is called Classic and the third Wusel. The first, exactly the original, is
 /// a switch among the settings ([`by_name`] knows all of them).
 pub const BUILTIN: [&str; 3] = ["vanilla", "vanilla-plus", "recommended"];
 pub const VANILLA: usize = 0;
@@ -16,7 +16,7 @@ pub const VANILLA_PLUS: usize = 1;
 pub const RECOMMENDED: usize = 2;
 /// What settings mean that say nothing about a preset: they are older than the presets.
 pub const DEFAULT: &str = BUILTIN[RECOMMENDED];
-/// The preset of a new installation: the newest UBO, which is Modern with that balance for The Settlers IV.
+/// The preset of a new installation: the newest UBO, which is Wusel with that balance for The Settlers IV.
 pub const FIRST: &str = "ubo";
 
 /// Characters of a preset's name and of its author's.
@@ -93,9 +93,10 @@ pub fn base_of(id: &str) -> Option<usize> {
 }
 
 /// One of [`BUILTIN`] by its name for files or by the one players read, in English: for texts and settings
-/// that somebody writes by hand.
+/// that somebody writes by hand. Wusel was called Modern until 0.5.
 pub fn by_name(name: &str) -> Option<usize> {
-    let shown = ["strict-vanilla", "classic", "modern"];
+    let shown = ["strict-vanilla", "classic", "wusel"];
+    let name = if name.trim().eq_ignore_ascii_case("modern") { shown[RECOMMENDED] } else { name };
     BUILTIN.iter().position(|b| *b == name).or_else(|| shown.iter().position(|b| b.eq_ignore_ascii_case(name.trim())))
 }
 
@@ -175,7 +176,15 @@ impl Preset {
     /// The options every player of a match shares, for a match of these games:
     /// what a host sends and the rules begin with.
     pub fn rules(&self, games: &[Game]) -> Vec<(String, i32)> {
-        rules_for(games).map(|o| (o.key.into(), o.in_games(self.value(o), games))).collect()
+        rules_for(games).map(|o| (o.key.into(), self.rule(o, games))).collect()
+    }
+
+    /// What a rule is in a new match of these games, its own first: as this preset has it, or as it was decided for all
+    /// ([`crate::decided`]).
+    fn rule(&self, o: &Opt, games: &[Game]) -> i32 {
+        let value = |key: &str| find(key).map_or(0, |o| self.value(o));
+        let decided = games.first().and_then(|g| crate::decided(o.key, *g, self.base, value));
+        o.in_games(decided.unwrap_or_else(|| self.value(o)), games)
     }
 
     /// Everything that is not the same in `other`, options first. (Not what is no matter of presets.)
@@ -211,7 +220,7 @@ impl Preset {
     /// Is a match of these games the same with the rules of `other`? With a
     /// built-in one: "is this still Classic?"
     pub fn has_rules_of(&self, other: &Preset, games: &[Game]) -> bool {
-        rules_for(games).all(|o| o.in_games(self.value(o), games) == o.in_games(other.value(o), games)) && games.iter().all(|&g| self.numbers(g) == other.numbers(g))
+        rules_for(games).all(|o| self.rule(o, games) == other.rule(o, games)) && games.iter().all(|&g| self.numbers(g) == other.numbers(g))
     }
 }
 

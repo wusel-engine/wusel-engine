@@ -113,9 +113,34 @@ pub enum Own {
     DebugBuild,
     /// A page of the panel: main tab and tab.
     Page(u8, u8),
+    /// The building stops work or goes on, and the next one that does as it did is shown;
+    StopNext,
+    /// the same with the priority of a site.
+    PriorityNext,
+    /// To a building of this kind (as the game's files call it), and to the next one if its panel is
+    /// open: a finished one before building sites.
+    Workshop(&'static str),
+    /// More or less of what is chosen on the page that is open.
+    Amount(Step),
+    /// The page with the ornaments,
+    Ornaments,
+    /// and one after the other of them to place.
+    Ornament { back: bool },
+    /// The building with this number on the page that is open, from 1.
+    Nth(u8),
 }
 
-const OWN: [(Own, &str, &str, Use); 74] = [
+/// The buttons beside an amount.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    Less(u8),
+    More(u8),
+    /// As many as there can be.
+    NoEnd,
+    Nothing,
+}
+
+const OWN: [(Own, &str, &str, Use); 103] = [
     (Own::Alike, "s4_alike", "Select all like this nearby", Use::Hold),
     (Own::AllAlike, "s4_all_alike", "The same, further away", Use::Hold),
     (Own::Straight, "s4_straight", "Go there without fighting", Use::Press),
@@ -190,6 +215,35 @@ const OWN: [(Own, &str, &str, Use); 74] = [
     (Own::Page(2, 0), "s4_stock", "Goods in stock", Use::Press),
     (Own::Page(2, 1), "s4_shares", "Distribution of goods", Use::Press),
     (Own::Page(2, 2), "s4_transport", "Order of transport", Use::Press),
+    (Own::StopNext, "s4_stop_next", "Stop or start, then next", Use::Press),
+    (Own::PriorityNext, "s4_priority_next", "Priority, then the next site", Use::Press),
+    (Own::Workshop("TOOLSMITH"), "s4_go_toolsmith", "To the tool smith", Use::Press),
+    (Own::Workshop("WEAPONSMITH"), "s4_go_weaponsmith", "To the weapon smith", Use::Press),
+    (Own::Workshop("VEHICLEHALL"), "s4_go_vehicles", "To the vehicle hall", Use::Press),
+    (Own::Workshop("BARRACKS"), "s4_go_barracks", "To the barracks", Use::Press),
+    (Own::Workshop("SHIPYARDA"), "s4_go_shipyard", "To the shipyard", Use::Press),
+    (Own::Amount(Step::Less(5)), "s4_less_5", "Amount: 5 fewer", Use::Press),
+    (Own::Amount(Step::Less(1)), "s4_less_1", "Amount: 1 fewer", Use::Press),
+    (Own::Amount(Step::More(1)), "s4_more_1", "Amount: 1 more", Use::Press),
+    (Own::Amount(Step::More(5)), "s4_more_5", "Amount: 5 more", Use::Press),
+    (Own::Amount(Step::NoEnd), "s4_no_end", "Amount: no limit", Use::Press),
+    (Own::Amount(Step::Nothing), "s4_nothing", "Amount: none", Use::Press),
+    (Own::Ornaments, "s4_ornaments", "Buildings: ornaments", Use::Press),
+    (Own::Ornament { back: false }, "s4_next_ornament", "Next ornament", Use::Press),
+    (Own::Ornament { back: true }, "s4_previous_ornament", "Previous ornament", Use::Press),
+    (Own::Nth(1), "s4_nth_1", "Building 1 of the page", Use::Press),
+    (Own::Nth(2), "s4_nth_2", "Building 2 of the page", Use::Press),
+    (Own::Nth(3), "s4_nth_3", "Building 3 of the page", Use::Press),
+    (Own::Nth(4), "s4_nth_4", "Building 4 of the page", Use::Press),
+    (Own::Nth(5), "s4_nth_5", "Building 5 of the page", Use::Press),
+    (Own::Nth(6), "s4_nth_6", "Building 6 of the page", Use::Press),
+    (Own::Nth(7), "s4_nth_7", "Building 7 of the page", Use::Press),
+    (Own::Nth(8), "s4_nth_8", "Building 8 of the page", Use::Press),
+    (Own::Nth(9), "s4_nth_9", "Building 9 of the page", Use::Press),
+    (Own::Nth(10), "s4_nth_10", "Building 10 of the page", Use::Press),
+    (Own::Page(3, 1), "s4_statistics_land", "Statistics: land", Use::Press),
+    (Own::Page(3, 2), "s4_statistics_goods", "Statistics: goods", Use::Press),
+    (Own::Page(5, 1), "s4_task", "Task of the match", Use::Press),
 ];
 
 /// The buildings that can be placed with a key of their own, as the game's files call them.
@@ -358,6 +412,36 @@ const TABLE: &[Line] = {
         (O(Own::Page(2, 0)), "KeyZ", "", "", ""),
         (O(Own::Page(2, 1)), "KeyX", "", "", ""),
         (O(Own::Page(2, 2)), "KeyC", "", "", ""),
+        // (without a key until the player gives them one)
+        (O(Own::StopNext), "", "", "", ""),
+        (O(Own::PriorityNext), "", "", "", ""),
+        (O(Own::Workshop("TOOLSMITH")), "", "", "", ""),
+        (O(Own::Workshop("WEAPONSMITH")), "", "", "", ""),
+        (O(Own::Workshop("VEHICLEHALL")), "", "", "", ""),
+        (O(Own::Workshop("BARRACKS")), "", "", "", ""),
+        (O(Own::Workshop("SHIPYARDA")), "", "", "", ""),
+        (O(Own::Amount(Step::Less(5))), "", "", "", ""),
+        (O(Own::Amount(Step::Less(1))), "", "", "", ""),
+        (O(Own::Amount(Step::More(1))), "", "", "", ""),
+        (O(Own::Amount(Step::More(5))), "", "", "", ""),
+        (O(Own::Amount(Step::NoEnd)), "", "", "", ""),
+        (O(Own::Amount(Step::Nothing)), "", "", "", ""),
+        (O(Own::Ornaments), "", "", "", ""),
+        (O(Own::Ornament { back: false }), "", "", "", ""),
+        (O(Own::Ornament { back: true }), "", "", "", ""),
+        (O(Own::Nth(1)), "", "", "", ""),
+        (O(Own::Nth(2)), "", "", "", ""),
+        (O(Own::Nth(3)), "", "", "", ""),
+        (O(Own::Nth(4)), "", "", "", ""),
+        (O(Own::Nth(5)), "", "", "", ""),
+        (O(Own::Nth(6)), "", "", "", ""),
+        (O(Own::Nth(7)), "", "", "", ""),
+        (O(Own::Nth(8)), "", "", "", ""),
+        (O(Own::Nth(9)), "", "", "", ""),
+        (O(Own::Nth(10)), "", "", "", ""),
+        (O(Own::Page(3, 1)), "", "", "", ""),
+        (O(Own::Page(3, 2)), "", "", "", ""),
+        (O(Own::Page(5, 1)), "", "", "", ""),
     ]
 };
 
@@ -973,6 +1057,17 @@ mod tests {
                 let n = |k: &Keys| k.bindings.chords(Context::Match, a).len();
                 assert!(n(&now) > 0 || n(&before) == 0, "{a:?} {rules:?}");
             }
+        }
+    }
+
+    /// What was added for whoever had it elsewhere takes no key away from anything.
+    #[test]
+    fn new_actions_wait_for_a_key() {
+        let all = keys(Rules { more: true, ..Rules::default() });
+        for own in [Own::StopNext, Own::Workshop("BARRACKS"), Own::Amount(Step::More(5)), Own::Ornaments, Own::Nth(10), Own::Page(3, 2)] {
+            let action = all.action(own);
+            assert!(all.own(action) == Some(own) && all.has(action), "{own:?}");
+            assert!(all.bindings.chords(Context::Match, action).is_empty(), "{own:?}");
         }
     }
 

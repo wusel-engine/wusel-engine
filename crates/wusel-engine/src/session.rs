@@ -439,6 +439,15 @@ impl Session {
         }
     }
 
+    /// What a player shows the allies ([`wusel_match::signals::Signal::orders`]): all of it has to be there in
+    /// the same tick.
+    pub fn signal(&mut self, player: u8, orders: Vec<Order>) {
+        match self {
+            Session::Guest(g) if g.players.contains(&player) => g.commands_as(player, orders),
+            _ => orders.into_iter().for_each(|o| self.command(player, o)),
+        }
+    }
+
     /// A command of the game itself (issuer 0: computer control, alliances),
     /// which only a single-player game or the host may give.
     pub fn system_command(&mut self, cmd: impl Into<Order>) {

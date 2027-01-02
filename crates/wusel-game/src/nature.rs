@@ -314,7 +314,7 @@ impl Game {
             let i = self.world.idx(p);
             self.world.flags[i] &= !flag::REPELLING;
             if self.world.pile[i] == 0 {
-                self.world.set_move_class(p, cost::NORMAL);
+                self.world.set_move_class(p, self.world.class_when_free(p));
             }
         }
         self.tile_object(&cells, blocking);
@@ -393,7 +393,7 @@ impl Game {
         let good = |q: Pos| {
             w.inside(q) && {
                 let g = w.ground[w.idx(q)];
-                (ground::grass_family(g) || desert && g >> 4 == 4) && (paths || g != ground::PAVED_PATH)
+                (ground::grass_family(g) || desert && g >> 4 == 4) && (paths && !w.paving_stays(w.idx(q)) || g != ground::PAVED_PATH)
             }
         };
         good(p) && crate::grid::DIRS.iter().all(|d| good(p.offset(d.0, d.1))) && self.object_fits(p, ANY_TREE, 0)
@@ -703,8 +703,12 @@ impl Game {
         if self.tweaks.agreed.paths_planted() > 0 {
             // (there is a path only if he may dig it up)
             for q in std::iter::once(p).chain(crate::grid::DIRS.iter().map(|d| p.offset(d.0, d.1))) {
-                if self.world.inside(q) && self.world.ground[self.world.idx(q)] == ground::PAVED_PATH {
-                    self.world.clear_road(self.world.idx(q));
+                if !self.world.inside(q) {
+                    continue;
+                }
+                let i = self.world.idx(q);
+                if self.world.ground[i] == ground::PAVED_PATH && !self.world.paving_stays(i) {
+                    self.world.clear_road(i);
                 }
             }
         }

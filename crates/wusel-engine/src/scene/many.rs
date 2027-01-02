@@ -85,6 +85,7 @@ fn house_of(c: &Command) -> Option<Id> {
         Command::Demolish { id }
         | Command::SetWorking { id, .. }
         | Command::SitePriority { id }
+        | Command::LevelOnly { id, .. }
         | Command::SetStorageAccept { id, .. }
         | Command::SetWorkArea { id, .. }
         | Command::TowerCommand { id, .. }
@@ -106,6 +107,10 @@ fn also(g: &Game, c: &Command, id: Id) -> Option<Command> {
         // (it turns round what is: only for those that are like the first)
         Command::SitePriority { .. } => {
             return (b.site.is_some() && b.priority == a.priority).then_some(Command::SitePriority { id });
+        }
+        Command::LevelOnly { on, .. } => {
+            let differs = b.site.as_ref().is_some_and(|s| s.only_level != on) && (!on || g.can_only_level(id));
+            return differs.then_some(Command::LevelOnly { id, on });
         }
         _ if !same_page(a, b) => return None,
         _ => {}
@@ -380,6 +385,15 @@ pub(super) mod tests {
         let [near, far] = [site, other].map(|id| g.entities.get(id).unwrap().pos);
         assert_eq!([near, far].map(|at| sites(&g, 1, Some(at))), [vec![site, other], vec![other, site]]);
         assert!(sites(&g, 2, Some(near)).is_empty());
+        // only where there is still something to level
+        g.tweaks.level_first = true;
+        for (id, left) in [(site, 5), (other, 0)] {
+            let s = g.entities.building_mut(id).unwrap().site.as_mut().unwrap();
+            (s.stage, s.level_left) = (2, left);
+        }
+        let level = |id: Id, on: bool| Command::LevelOnly { id, on };
+        assert_eq!(also(&g, &level(other, true), site), Some(level(site, true)));
+        assert_eq!([also(&g, &level(site, true), other), also(&g, &level(site, false), other)], [None, None]);
         // what is not for a house goes to nobody else
         assert_eq!(also(&g, &Command::GiveUp { player: 1 }, b), None);
     }

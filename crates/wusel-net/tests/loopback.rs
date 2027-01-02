@@ -10,6 +10,7 @@ fn rules() -> std::sync::Arc<wusel_game::rules::Rules> {
 }
 use wusel_game::game::{Command, Game};
 use wusel_match::setup::MapData;
+use wusel_match::signals::Signal;
 use wusel_match::Match;
 use wusel_net::lockstep::{GuestSession, Host, Line, is_same_match};
 use wusel_net::transport::loopback::{Endpoint, Hub};
@@ -553,6 +554,12 @@ fn chat_and_pause() {
     assert!(last(&gs[0].chat) == whispered && last(&gs[1].chat) == whispered);
     assert_eq!(gs[1].chat.last().unwrap().from, "player 2");
     assert_eq!(last(&host.chat).unwrap().1, "to alice");
+    // one of the newer signals: the note which one it is comes along with it, to everybody
+    gs[0].commands_as(2, Signal::Careful.orders([30, 40]));
+    run(&mut host, &mut gs, 500);
+    let shown = |m: &Match| m.signals(0).map(|s| (s.player, s.signal)).collect::<Vec<_>>();
+    assert_eq!(shown(&host.game), [(2, Signal::Careful)]);
+    assert!(gs.iter().all(|g| shown(g.game.as_ref().unwrap()) == [(2, Signal::Careful)]));
     // bob pauses
     gs[1].request_pause(true);
     run(&mut host, &mut gs, 500);

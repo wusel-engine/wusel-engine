@@ -187,8 +187,8 @@ impl Soldiers {
             let one = |kind: u16| {
                 let v = g.settler_values(tribe, kind).filter(|v| v.health > 0 && v.damage > 0)?;
                 let hit = |strength: i32| ((strength * v.damage + 127) >> 8).max(1);
-                let frames = g.part_frames(tribe, military::fight_part(kind, false), 0).1;
-                Some(Soldier { kind, health: v.health, away: hit(away), home: hit(home), pace: BEAT.ms(g.numbers().attack_ticks(kind, frames)) as u32 })
+                let ticks = g.attack_frames(tribe, kind, military::fight_part(kind, false), 0).1;
+                Some(Soldier { kind, health: v.health, away: hit(away), home: hit(home), pace: BEAT.ms(ticks) as u32 })
             };
             kinds.filter_map(one).collect::<Vec<_>>()
         };

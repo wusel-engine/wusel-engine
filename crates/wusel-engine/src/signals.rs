@@ -30,7 +30,7 @@ pub const STAY: f32 = 6.0;
 const FADE: f32 = 0.6;
 /// So many signals a player can give in so many seconds, and no more of one are shown. (The match
 /// counts, too, but in its own time, which can be a faster one.)
-const MOST: (usize, f64) = (wusel_match::signals::MOST, 10.0);
+pub const MOST: (usize, f64) = (wusel_match::signals::MOST, 10.0);
 /// Directions that a pin at the edge can point to.
 const WAYS: usize = 16;
 /// Seconds between two sounds of the same signal: people at one screen hear it once.

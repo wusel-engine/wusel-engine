@@ -16,8 +16,8 @@ mod crush;
 mod dark;
 mod edges;
 mod explain;
+mod facts;
 pub mod fingers;
-mod fifty;
 pub(crate) mod finder;
 #[cfg(test)]
 mod fits;
@@ -223,8 +223,6 @@ pub(super) enum Local {
     Options,
     HelpLine,
     AskToLeave,
-    /// So many people more or fewer (`fifty.rs`).
-    Many { page: usize, by: i32 },
 }
 
 /// For `Label::moved`: beyond all controls and numbers.
@@ -462,6 +460,8 @@ pub struct Ui {
     counted: crate::kept::Kept<(u64, u8, u32, bool), std::sync::Arc<panels::Stats>>,
     /// The next click on the map sets a patrol point.
     patrol: bool,
+    /// The next click on the map says where the ferries let everybody out.
+    unload: bool,
     /// Building type → display name (from the build buttons' tooltips).
     pub building_names: HashMap<u16, String>,
     /// Good → (static icon, button pair), and button image → good.
@@ -504,7 +504,6 @@ pub struct Ui {
     snap: panels::Snap,
     hover: Option<(usize, u16)>,
     held: Option<Held>,
-    hold: Option<fifty::Hold>,
     /// The numbers in the upper right corner (`crate::pulse`), and whether the player hides them.
     pub pulse: crate::pulse::Pulse,
     pub pulse_hidden: bool,
@@ -646,6 +645,11 @@ impl Ui {
     /// The next click on the map sets a patrol point.
     pub fn patrol_pending(&self) -> bool {
         self.patrol
+    }
+
+    /// The next click on the map says where the ferries let everybody out.
+    pub fn unload_pending(&self) -> bool {
+        self.unload
     }
 }
 
@@ -795,6 +799,7 @@ impl Ui {
             work_area: None,
             units: Vec::new(),
             patrol: false,
+            unload: false,
             building_names,
             tribe,
             tip_good,
@@ -840,7 +845,6 @@ impl Ui {
             snap: panels::Snap::default(),
             hover: None,
             held: None,
-            hold: None,
             tip: None,
             map_title: String::new(),
             label: Default::default(),
@@ -1485,16 +1489,12 @@ impl Ui {
                 Some(Local::AskToLeave) if self.free => return Some(UiEvent::QuitToMenu),
                 Some(Local::AskToLeave) if self.ended => return Some(UiEvent::EndGame),
                 Some(Local::AskToLeave) => self.ask_to_leave(),
-                Some(Local::Many { page, by }) => {
-                    self.hold(Some((page, by)));
-                    self.many(page, by);
-                }
                 Some(Local::Fine) => {
                     let on = crate::options::on("hd_graphics");
                     crate::options::choose(["hd_graphics", "hd_ground"].map(|key| (key, if on { 0 } else { crate::options::best(key) })));
                 }
                 Some(Local::Sharper) => {
-                    let next = crate::options::sharper(crate::options::value("sharpen"), crate::hd::on());
+                    let next = crate::options::sharper(crate::options::value("sharpen"));
                     crate::options::choose([("sharpen", next)]);
                 }
                 Some(Local::ToolSooner(sooner)) => self.move_tool(sooner),
@@ -1523,9 +1523,6 @@ impl Ui {
             0 | 13 | 19 => {
                 self.held = Some(Held::Button(c, k.id));
                 self.set_pressed(c, k.id, true);
-                if matches!(Self::step_of(self.tname(k.tooltip)), Some((_, None))) {
-                    self.hold(None);
-                }
                 Some(UiEvent::Clicked)
             }
             17 | 18 => {
@@ -1563,7 +1560,6 @@ impl Ui {
     pub fn mouse_up(&mut self, x: f32, y: f32) -> Option<UiEvent> {
         self.lesson_let_go();
         self.news_dropped();
-        let went = self.let_go();
         self.drop_below();
         match self.glance.let_go(x, y) {
             Some(glance::What::Good(good)) if crate::options::on("ware_pages") => self.open_ware(good),
@@ -1574,7 +1570,7 @@ impl Ui {
             Held::Button(c, id) => {
                 self.set_pressed(c, id, false);
                 let (hc, k) = self.control_at(x, y)?;
-                (hc == c && k.id == id && !went)
+                (hc == c && k.id == id)
                     .then(|| self.action(c, &k))
                     .flatten()
             }

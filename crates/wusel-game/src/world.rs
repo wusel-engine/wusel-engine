@@ -68,6 +68,11 @@ pub mod cost {
     pub const REPELLED: u8 = 7;
 }
 
+/// Bare earth that never becomes grass again ([`World::kept`]).
+pub const EARTH_STAYS: u8 = 1;
+/// A paved way that never becomes earth again.
+pub const PAVING_STAYS: u8 = 2;
+
 /// What lies beyond the map's edge.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Edge {
@@ -105,6 +110,9 @@ pub struct World {
     pub walk: Pieces<u8, 256>,
     /// Owner: player from 1 on, 0 = nobody.
     pub owner: Pieces<u8>,
+    /// Ground that stays what it is ([`EARTH_STAYS`], [`PAVING_STAYS`], 0: it does not). Empty without
+    /// the rule `Tweaks::lasting_ground`.
+    pub kept: Pieces<u8>,
     /// Bumped whenever ground types/heights change (renderer refresh).
     pub ground_version: u64,
     /// Cells whose ground changed since the ship water map last looked at
@@ -271,6 +279,7 @@ impl World {
             resource: Pieces::of(0, cells),
             walk: Pieces::of(cost::NORMAL, cells),
             owner: Pieces::of(0, cells),
+            kept: Pieces::default(),
             ground_version: 0,
             ground_dirty: None,
             deco_version: 0,
@@ -314,10 +323,49 @@ impl World {
         };
     }
 
+    /// The ways and the bare earth of the map stay for ever from now on, and so does the earth under
+    /// buildings (`Tweaks::lasting_ground`).
+    pub(crate) fn keep_ground(&mut self) {
+        let keep = |g: &u8| match *g {
+            ground::DUSTY_PATH => EARTH_STAYS,
+            ground::PAVED_PATH => PAVING_STAYS,
+            _ => 0,
+        };
+        self.kept = self.ground.iter().map(keep).collect();
+    }
+
+    /// The map has a paved way here that nobody may take away.
+    pub(crate) fn paving_stays(&self, i: usize) -> bool {
+        self.kept.get(i) == Some(&PAVING_STAYS) && self.ground[i] == ground::PAVED_PATH
+    }
+
+    /// The move-cost class of a cell that nothing keeps people away from any more. (In the original
+    /// earth and paving under what has gone are no faster than grass.)
+    pub(crate) fn class_when_free(&self, p: Pos) -> u8 {
+        match self.ground[self.idx(p)] {
+            _ if self.kept.is_empty() => cost::NORMAL,
+            ground::DUSTY_PATH => cost::DUSTY,
+            ground::PAVED_PATH => cost::PAVED,
+            _ => cost::NORMAL,
+        }
+    }
+
     /// A carrier stepped onto `p`: grow the road there.
     pub fn increase_walk_count(&mut self, p: Pos) {
         let i = self.idx(p);
         if !ground::grass_family(self.ground[i]) {
+            return;
+        }
+        if !self.kept.is_empty() {
+            // (in the original the count begins anew after 31, and a road that is trodden so often
+            // can stay for ever)
+            let (n, class) = (((self.walk[i] >> 3) + 1).min(31), self.walk[i] & 7);
+            self.walk[i] = class | (n << 3);
+            if n >= 15 && class != cost::PAVED {
+                self.set_road(i, cost::PAVED, ground::PAVED_PATH);
+            } else if n >= 10 && class == cost::NORMAL {
+                self.set_road(i, cost::DUSTY, ground::DUSTY_PATH);
+            }
             return;
         }
         let n = ((self.walk[i] >> 3) + 1) & 31;
@@ -331,6 +379,9 @@ impl World {
 
     /// World-time cursor visit: roads fade slowly.
     pub fn decrease_walk_count(&mut self, i: usize) {
+        if !self.kept.is_empty() {
+            return self.wear_off(i);
+        }
         let n = self.walk[i] >> 3;
         if n == 0 || !ground::grass_family(self.ground[i]) {
             return;
@@ -341,6 +392,24 @@ impl World {
             10 => self.set_road(i, cost::DUSTY, ground::DUSTY_PATH),
             6 => self.set_road(i, cost::NORMAL, ground::GRASS),
             _ => {}
+        }
+    }
+
+    /// The same where ground can stay: a road becomes earth again, and that grass, unless it stays.
+    /// What lay or stood there at the time does not change it: then it happens later.
+    fn wear_off(&mut self, i: usize) {
+        if !ground::grass_family(self.ground[i]) || self.paving_stays(i) {
+            return;
+        }
+        let (n, class) = ((self.walk[i] >> 3).saturating_sub(1), self.walk[i] & 7);
+        self.walk.set(i, class | (n << 3));
+        let g = self.ground[i];
+        if class == cost::PAVED || g == ground::PAVED_PATH {
+            if n <= 10 {
+                self.set_road(i, cost::DUSTY, ground::DUSTY_PATH);
+            }
+        } else if (class == cost::DUSTY || g == ground::DUSTY_PATH) && n <= 6 && self.kept[i] != EARTH_STAYS {
+            self.set_road(i, cost::NORMAL, ground::GRASS);
         }
     }
 
@@ -358,6 +427,17 @@ impl World {
             self.ground[i] = ground::DUSTY_PATH;
             self.ground_changed(i);
         }
+        if !self.kept.is_empty() && self.ground[i] == ground::DUSTY_PATH {
+            self.kept.set(i, EARTH_STAYS);
+            self.walk.set(i, if self.walk[i] & 7 == cost::REPELLED { cost::REPELLED } else { cost::DUSTY });
+        }
+    }
+
+    /// Whatever ground is here, it does not stay by itself any more.
+    pub(crate) fn forget_kept(&mut self, i: usize) {
+        if !self.kept.is_empty() {
+            self.kept.set(i, 0);
+        }
     }
 
     /// A path becomes grass again.
@@ -365,6 +445,7 @@ impl World {
         if matches!(self.ground[i], ground::DUSTY_PATH | ground::PAVED_PATH) {
             let class = if self.walk[i] & 7 == cost::REPELLED { cost::REPELLED } else { cost::NORMAL };
             (self.ground[i], self.walk[i]) = (ground::GRASS, class);
+            self.forget_kept(i);
             self.ground_changed(i);
         }
     }
@@ -405,6 +486,7 @@ pub(crate) mod tests {
             resource: Pieces::of(0, n),
             walk: Pieces::of(0, n),
             owner: Pieces::of(0, n),
+            kept: Pieces::default(),
             ground_version: 0,
             ground_dirty: None,
             deco_version: 0,
@@ -462,6 +544,83 @@ pub(crate) mod tests {
         }
         assert_eq!((w.move_class(road), w.ground[w.idx(road)]), (cost::PAVED, ground::PAVED_PATH));
         assert_eq!((w.move_class(sand), w.ground[w.idx(sand)]), (cost::PAVED, ground::GRASS));
+    }
+
+    /// `Tweaks::lasting_ground`, and what was before it.
+    #[test]
+    fn ground_that_stays() {
+        let (grass, earth, paved) = (ground::GRASS, ground::DUSTY_PATH, ground::PAVED_PATH);
+        let [of_earth, of_paving, trodden, site] = [2, 5, 8, 11].map(|x| Pos::new(x, 4));
+        let begin = |stays: bool| {
+            let mut w = world(16, 8, Edge::End);
+            w.ground.fill(grass);
+            for (p, g) in [(of_earth, earth), (of_paving, paved)] {
+                let i = w.idx(p);
+                w.ground[i] = g;
+            }
+            (0..w.cells()).for_each(|i| w.mark_ground(i));
+            if stays {
+                w.keep_ground();
+            }
+            w
+        };
+        let look = |w: &World, p: Pos| (w.ground[w.idx(p)], w.move_class(p));
+        let tread = |w: &mut World, p: Pos, often: usize| (0..often).for_each(|_| w.increase_walk_count(p));
+        let wait = |w: &mut World, p: Pos, long: usize| (0..long).for_each(|_| w.decrease_walk_count(w.idx(p)));
+
+        let mut w = begin(true);
+        w.bare_earth(site);
+        for p in [of_earth, of_paving, site] {
+            let first = look(&w, p);
+            assert_eq!(first, if p == of_paving { (paved, cost::PAVED) } else { (earth, cost::DUSTY) });
+            wait(&mut w, p, 40);
+            assert_eq!(look(&w, p), first);
+            // a road on top of it goes again, but no further than it was before
+            for often in [12, 15, 40, 200] {
+                tread(&mut w, p, often);
+                assert_eq!(look(&w, p), if often < 15 { first } else { (paved, cost::PAVED) }, "{often}");
+                wait(&mut w, p, 40);
+                assert_eq!(look(&w, p), first, "{often}");
+            }
+        }
+        // on grass: earth, a road, earth, grass, however often somebody has walked there
+        for often in [15, 32, 33, 200] {
+            tread(&mut w, trodden, 10);
+            assert_eq!(look(&w, trodden), (earth, cost::DUSTY));
+            tread(&mut w, trodden, often - 10);
+            assert_eq!(look(&w, trodden), (paved, cost::PAVED));
+            wait(&mut w, trodden, often.min(31) - 10);
+            assert_eq!(look(&w, trodden), (earth, cost::DUSTY));
+            wait(&mut w, trodden, 4);
+            assert_eq!(look(&w, trodden), (grass, cost::NORMAL));
+            wait(&mut w, trodden, 10);
+        }
+        // a pile lies on the road while nobody walks there
+        tread(&mut w, trodden, 20);
+        w.set_move_class(trodden, cost::REPELLED);
+        wait(&mut w, trodden, 40);
+        assert_eq!(look(&w, trodden), (paved, cost::REPELLED));
+        w.set_move_class(trodden, w.class_when_free(trodden));
+        assert_eq!(look(&w, trodden), (paved, cost::PAVED));
+        wait(&mut w, trodden, 2);
+        assert_eq!(look(&w, trodden), (grass, cost::NORMAL));
+        // a building on the map's own way: there is earth afterwards
+        w.bare_earth(of_paving);
+        wait(&mut w, of_paving, 40);
+        assert_eq!(look(&w, of_paving), (earth, cost::DUSTY));
+        // a spell is stronger
+        w.clear_road(w.idx(of_paving));
+        assert_eq!((look(&w, of_paving), w.kept[w.idx(of_paving)]), ((grass, cost::NORMAL), 0));
+
+        // without the rule all of them become grass once somebody has walked there
+        let mut w = begin(false);
+        w.bare_earth(site);
+        for p in [of_earth, of_paving, site] {
+            tread(&mut w, p, 12);
+            wait(&mut w, p, 40);
+            assert_eq!(look(&w, p), (grass, cost::NORMAL));
+        }
+        assert!(w.kept.is_empty());
     }
 
     /// Every cell of a wrapping map has six different neighbours, and each

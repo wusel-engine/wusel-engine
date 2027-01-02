@@ -5,7 +5,7 @@ use wusel_formats::{install, map::MapFile};
 use wusel_game::entity::{Id, Kind, PileRole};
 use wusel_game::game::{Command, Game};
 use wusel_game::grid::{Pos, Spiral};
-use wusel_game::vehicle::vt;
+use wusel_game::vehicle::{Order, vt};
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::{Arc, OnceLock};
 
@@ -1829,6 +1829,233 @@ fn nobody_waits_for_a_ferry_out_of_reach() {
     cmd(&mut g, 1, board);
     assert_eq!(units(&g), 0);
     run_until(&mut g, 4000, |g| units(g) + usize::from(g.ferry_load(ferry)) == 5).expect("nobody hangs between");
+}
+
+/// With the rule `seats_count` only as many go to a ferry out of reach as have a seat there, the
+/// nearest, and [`Game::ride`] says who. In matches from before everybody goes.
+#[test]
+fn a_ferry_out_of_reach_calls_as_many_as_it_has_seats() {
+    let Some(mut g) = game("Map/Campaign/viking02.map") else {
+        return;
+    };
+    g.ensure_water();
+    let start = g.players[0].start;
+    let home = g.tiling().sector(&g.world, start);
+    let round = |at: Pos, n: usize| Spiral::get().up_to(n).iter().map(move |s| at.offset(s.dx as i32, s.dy as i32));
+    let shore = |f: Pos| {
+        let dry = |c: &Pos| g.world.inside(*c) && !g.world.blocked(*c) && !g.is_water(*c) && g.tiling().sector(&g.world, *c) == home;
+        round(f, 12).find(dry).map(|c| c.dist(f))
+    };
+    let far = round(start, 74).find(|&f| g.world.inside(f) && g.ship_nav(f) != 0 && shore(f) == Some(9)).expect("such a place");
+    let ferry = g.add_vehicle(1, vt::FERRY, far, -1).unwrap();
+    let ids: Vec<Id> = (0..40)
+        .map(|_| {
+            let p = g.free_cell_near(start).unwrap();
+            let id = g.spawn_settler(1, 29, p).unwrap();
+            g.make_unit(id);
+            id
+        })
+        .collect();
+    let board = Command::BoardFerry { player: 1, ferry, ids: ids.clone() };
+    let goes = |g: &Game, id: Id| g.unit(id).is_some_and(|u| u.dest.is_some());
+    let sent = |g: &Game| ids.iter().copied().filter(|&id| goes(g, id)).collect::<BTreeSet<Id>>();
+    let mut old = g.clone();
+    cmd(&mut old, 1, board.clone());
+    assert_eq!(sent(&old).len(), 40, "as it was");
+
+    g.tweaks.seats_count = true;
+    let ride = g.ride(1, ferry, &ids).expect("an own ferry");
+    assert_eq!((ride.seats, ride.free, ride.who.len()), (15, 15, 15));
+    assert_eq!(g.ride(2, ferry, &ids), None, "another player's");
+    // (the second order reaches the same ones)
+    g.step(&[(1, board.clone()), (1, board)]);
+    assert_eq!(sent(&g), ride.who.iter().copied().collect::<BTreeSet<Id>>());
+    let d = |id: Id| g.entities.get(id).unwrap().pos.dist(far);
+    let (nearest, others): (Vec<Id>, Vec<Id>) = ids.iter().partition(|&id| ride.who.contains(id));
+    assert!(nearest.iter().map(|&id| d(id)).max() <= others.iter().map(|&id| d(id) + 1).min(), "the nearest");
+    // a wheeled vehicle needs more room than one
+    let near = g.free_cell_near(ids.iter().map(|&id| g.entities.get(id).unwrap().pos).min_by_key(|p| p.dist(far)).unwrap()).unwrap();
+    let cart = g.add_vehicle(1, vt::CART, wheeler_cell(&g, near), -1).unwrap();
+    let all: Vec<Id> = ids.iter().copied().chain([cart]).collect();
+    let with = g.ride(1, ferry, &all).unwrap().who;
+    assert!(with.len() <= 15 && (!with.contains(&cart) || with.len() < 15));
+    // whoever drives there already is still one of those who come along, in a seat that is free for it
+    let at = g.entities.get(cart).unwrap().pos;
+    let uid = g.entities.get(ferry).unwrap().uid;
+    g.entities.vehicle_mut(cart).unwrap().order = Order::Board { ferry, uid, at };
+    let ride = g.ride(1, ferry, &[cart]).unwrap();
+    assert_eq!((ride.free, ride.who), (15, vec![cart]));
+    assert_eq!(g.ride(1, ferry, &[]).unwrap().free, 10, "for the others");
+}
+
+/// A map with two shores: the water of a landing at the land of the first player, that of a landing at
+/// another land, and the numbers of both lands.
+fn two_shores() -> Option<(Game, [Pos; 2], [u32; 2])> {
+    for map in ["Map/Campaign/viking02.map", "Map/Campaign/roman01.map", "Map/Campaign/MCD2_viking1.map"] {
+        let mut g = game(map)?;
+        g.ensure_water();
+        let start = g.players[0].start;
+        let home = g.tiling().sector(&g.world, start);
+        let Some((here, _)) = landing_near(&g, start, home, 70) else { continue };
+        if let Some((there, land)) = other_landing(&g, here, home) {
+            return Some((g, [here, there], [home, land]));
+        }
+    }
+    panic!("no map with two shores");
+}
+
+/// A cell of a land near a place, where people can stand.
+fn dry_near(g: &Game, at: Pos, land: u32) -> Pos {
+    let mut near = Spiral::get().up_to(14).iter().map(|s| at.offset(s.dx as i32, s.dy as i32));
+    near.find(|&c| g.world.inside(c) && !g.world.blocked(c) && !g.is_water(c) && g.tiling().sector(&g.world, c) == land).expect("land")
+}
+
+fn aboard(g: &Game, ferry: Id) -> Vec<Id> {
+    vehicle(g, ferry).passengers.iter().map(|p| p.0).collect()
+}
+
+/// With the rule `unload_there` a ferry sails to the place it is told, lands and lets everybody out on
+/// that land, with one order. Without the rule, and for anybody else, nothing happens.
+#[test]
+fn a_ferry_sails_to_where_it_lets_people_out() {
+    let Some((mut g, [here, there], [_, land])) = two_shores() else {
+        return;
+    };
+    let to = dry_near(&g, there, land);
+    let ferry = g.add_vehicle(1, vt::FERRY, here, -1).unwrap();
+    assert_eq!(g.add_settlers_to_ferry(ferry, 29, 5), 5);
+    let all = aboard(&g, ferry);
+    let order = |player: u8, ids: &[Id]| Command::UnloadAt { player, ids: ids.to_vec(), to };
+
+    // (as in matches from before the rule)
+    cmd(&mut g, 1, order(1, &[ferry]));
+    assert_eq!(vehicle(&g, ferry).order, Order::None);
+    g.tweaks.unload_there = true;
+    cmd(&mut g, 2, order(2, &[ferry]));
+    assert_eq!(vehicle(&g, ferry).order, Order::None, "another player's");
+
+    let at = g.landing_for(ferry, to, &[]).expect("a landing there");
+    cmd(&mut g, 1, order(1, &[ferry]));
+    assert_eq!(vehicle(&g, ferry).order, Order::Unload { at, to });
+    run_until(&mut g, 30_000, |g| vehicle(g, ferry).order == Order::None).expect("it arrives");
+    assert!(aboard(&g, ferry).is_empty(), "everybody got off");
+    for id in all {
+        let at = g.entities.get(id).unwrap().pos;
+        assert_eq!(g.tiling().sector(&g.world, at), land, "{id} on that land");
+        assert!(g.unit(id).is_some(), "a unit again");
+    }
+    run(&mut g, 100);
+
+    // somebody gets off where it lies, too, and an empty ferry stays there
+    let lies = g.entities.get(ferry).unwrap().pos;
+    cmd(&mut g, 1, order(1, &[ferry]));
+    assert_eq!(vehicle(&g, ferry).order, Order::None, "nobody aboard");
+    assert_eq!(g.add_settlers_to_ferry(ferry, 29, 1), 1);
+    let last = aboard(&g, ferry)[0];
+    cmd(&mut g, 1, order(1, &[ferry]));
+    run_until(&mut g, 2_000, |g| aboard(g, ferry).is_empty()).expect("off again");
+    assert_eq!(g.tiling().sector(&g.world, g.entities.get(last).unwrap().pos), land);
+    assert!(g.entities.get(ferry).unwrap().pos.dist(lies) < 20);
+}
+
+/// Several ferries get a place each. The old order still lets people out at once, where the ferry is.
+#[test]
+fn ferries_land_side_by_side() {
+    let Some((mut g, [here, there], [home, land])) = two_shores() else {
+        return;
+    };
+    g.tweaks.unload_there = true;
+    let to = dry_near(&g, there, land);
+    let ferries: Vec<Id> = (0..3)
+        .map(|_| {
+            let mut near = Spiral::get().up_to(30).iter().map(|s| here.offset(s.dx as i32, s.dy as i32));
+            let at = near.find(|&c| g.ship_nav(c) > 0 && g.sea(c) == g.sea(here) && g.veh.ids.keys().all(|&o| g.entities.get(o).unwrap().pos.dist(c) > 4));
+            let id = g.add_vehicle(1, vt::FERRY, at.expect("water"), -1).unwrap();
+            assert_eq!(g.add_settlers_to_ferry(id, 29, 3), 3);
+            id
+        })
+        .collect();
+    let all: Vec<Id> = ferries.iter().flat_map(|&f| aboard(&g, f)).collect();
+    cmd(&mut g, 1, Command::UnloadAt { player: 1, ids: ferries.clone(), to });
+    let goals = |g: &Game| {
+        let goal = |&f: &Id| match vehicle(g, f).order {
+            Order::Unload { at, .. } => Some(at),
+            _ => None,
+        };
+        ferries.iter().filter_map(goal).collect::<BTreeSet<Pos>>()
+    };
+    assert_eq!(goals(&g).len(), 3, "a place for each");
+    run_until(&mut g, 30_000, |g| ferries.iter().all(|&f| vehicle(g, f).order == Order::None)).expect("they arrive");
+    let out = all.iter().filter(|&&id| g.on_map(id)).count();
+    assert_eq!(out, 9, "everybody got off");
+    assert!(all.iter().all(|&id| g.tiling().sector(&g.world, g.entities.get(id).unwrap().pos) == land));
+
+    let mut h = two_shores().unwrap().0;
+    h.tweaks.unload_there = true;
+    let ferry = h.add_vehicle(1, vt::FERRY, here, -1).unwrap();
+    assert_eq!(h.add_settlers_to_ferry(ferry, 29, 2), 2);
+    let two = aboard(&h, ferry);
+    cmd(&mut h, 1, Command::UnloadFerry { id: ferry });
+    assert!(aboard(&h, ferry).is_empty());
+    assert!(two.iter().all(|&id| h.tiling().sector(&h.world, h.entities.get(id).unwrap().pos) == home));
+}
+
+/// Where no ferry comes near no order is given, and one that is stopped or sent elsewhere on the way
+/// keeps everybody aboard. If it sinks, nobody waits for it.
+#[test]
+fn a_ferry_that_does_not_land_keeps_its_people() {
+    let Some((mut g, [here, there], [home, land])) = two_shores() else {
+        return;
+    };
+    g.tweaks.unload_there = true;
+    let to = dry_near(&g, there, land);
+    let ferry = g.add_vehicle(1, vt::FERRY, here, -1).unwrap();
+    assert_eq!(g.add_settlers_to_ferry(ferry, 29, 4), 4);
+    let order = Command::UnloadAt { player: 1, ids: vec![ferry], to };
+
+    let out = Pos::new(-5, -5);
+    assert_eq!(g.landing_for(ferry, out, &[]), None, "outside");
+    // (the middle of a land, as far from every shore as there is a place)
+    let (w, h) = (g.world.w, g.world.h);
+    let inland = (0..h).step_by(8).flat_map(|y| (0..w).step_by(8).map(move |x| Pos::new(x, y))).find(|&c| {
+        let wet = |s: &wusel_game::grid::SpiralEntry| g.ship_nav(c.offset(s.dx as i32, s.dy as i32)) > 0;
+        g.tiling().sector(&g.world, c) == home && !Spiral::get().up_to(66).iter().any(wet)
+    });
+    for to in [Some(out), inland].into_iter().flatten() {
+        assert_eq!(g.landing_for(ferry, to, &[]), None);
+        cmd(&mut g, 1, Command::UnloadAt { player: 1, ids: vec![ferry], to });
+        assert_eq!((&vehicle(&g, ferry).order, g.ferry_load(ferry)), (&Order::None, 4));
+    }
+
+    let sails = |g: &mut Game| {
+        cmd(g, 1, order.clone());
+        run(g, 30);
+        assert!(matches!(vehicle(g, ferry).order, Order::Unload { .. }), "on its way");
+    };
+    sails(&mut g);
+    cmd(&mut g, 1, Command::StopVehicles { player: 1, ids: vec![ferry] });
+    run(&mut g, 200);
+    assert_eq!((&vehicle(&g, ferry).order, g.ferry_load(ferry)), (&Order::None, 4), "stopped");
+    sails(&mut g);
+    cmd(&mut g, 1, Command::MoveVehicles { player: 1, ids: vec![ferry], to: here });
+    run_until(&mut g, 4_000, |g| vehicle(g, ferry).order == Order::None).expect("back");
+    assert_eq!(g.ferry_load(ferry), 4, "sent back");
+    sails(&mut g);
+    assert_eq!(g.passengers_of(1, 29), 4);
+    cmd(&mut g, 1, Command::DestroyVehicle { id: ferry });
+    run(&mut g, 10);
+    assert_eq!(g.passengers_of(1, 29), 0, "sunk");
+
+    // one that gets no further than to the shore it came from lets nobody out there
+    let dry = |c: Pos| !Spiral::get().up_to(16).iter().any(|s| g.ship_nav(c.offset(s.dx as i32, s.dy as i32)) > 0);
+    let mut cells = (0..h).step_by(4).flat_map(|y| (0..w).step_by(4).map(move |x| Pos::new(x, y)));
+    let at = cells.find(|&c| g.tiling().sector(&g.world, c) == home && dry(c)).expect("a place without water");
+    let to = dry_near(&g, here, home);
+    let ferry = g.add_vehicle(1, vt::FERRY, here, -1).unwrap();
+    assert_eq!(g.add_settlers_to_ferry(ferry, 29, 4), 4);
+    g.entities.vehicle_mut(ferry).unwrap().order = Order::Unload { at, to };
+    run_until(&mut g, 30_000, |g| vehicle(g, ferry).order == Order::None).expect("it gives up");
+    assert_eq!(g.ferry_load(ferry), 4, "everybody stays aboard");
 }
 
 /// To a ferry out of reach specialists go like the soldiers, and an own tower at that shore calls

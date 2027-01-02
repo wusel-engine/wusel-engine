@@ -1030,7 +1030,8 @@ pub fn launch_game(
     let rules = if is_mission { rules } else { wusel_match::changed_rules(&rules, &l.changes) };
     // (the menu of Settlers IV has modes of its own, only the usual one leaves the goal open)
     let is_free = !is_mission && !setup.tutorial && matches!(l.mode, None | Some(1));
-    let tweaks = options::tweaks();
+    let mut tweaks = options::tweaks();
+    tweaks.quarter_strength &= !is_mission && !setup.tutorial;
     setup.united = tweaks.united_scripts;
     setup.began.language = tr::language();
     setup.began.clock = dates::on_the_wall();
@@ -1423,6 +1424,7 @@ impl App {
                 if !platform::get().start_hidden() {
                     scene.audio.start();
                 }
+                split::ready(&gpu, (config.width, config.height), &mut scene, &mut [], None);
                 scene.session.has_loaded(loading.take());
                 Some(scene)
             }

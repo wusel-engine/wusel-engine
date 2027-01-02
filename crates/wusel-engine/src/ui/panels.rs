@@ -147,6 +147,9 @@ pub(super) struct Snap {
     pub wheelers: Vec<Id>,
     /// The ferry they would go aboard.
     pub ferry: Option<Id>,
+    /// A selected ferry has somebody aboard and can be told where to let them out (the rule
+    /// `unload_there`).
+    pub unload_there: bool,
     /// Where the arrow on the page of a single vehicle leads.
     pub next_vehicle: Option<(Id, wusel_game::grid::Pos)>,
     /// The selection is a manakopter.
@@ -163,11 +166,8 @@ pub(super) struct Snap {
     pub trade_orders: Vec<u8>,
     /// Recruitment orders.
     pub recruit: [u8; 10],
-    /// In the part of the realm at the screen's centre: how many people of a trade, and how many
-    /// carriers may still learn one; and those of the whole realm.
-    pub people: HashMap<u16, u32>,
+    /// How many carriers may still learn a trade in the part of the realm at the screen's centre.
     pub free: u32,
-    pub spare: u32,
 }
 
 /// A player setting changed by a command in flight.
@@ -479,7 +479,6 @@ impl Ui {
         self.script.peace = wusel_match::agreed::Peace::of_s4(g);
         self.audio_cur = *audio;
         self.repeat();
-        self.go_on();
         let pi = player.saturating_sub(1) as usize;
         let Some(ps) = g.players.get(pi) else { return };
         // snapshot for the click handlers
@@ -712,7 +711,6 @@ impl Ui {
                 _ => {}
             }
         }
-        self.snap.spare = spare(&stats.carriers_here, ps.min_carriers);
         self.arrange(g);
         self.cut_task();
         if !numbers && self.is_open(tables::OVERVIEW) {
@@ -722,7 +720,7 @@ impl Ui {
         // (the arrow of the overview lies on the frame of the next box)
         self.show_army();
         self.show_overview(g, &stats, player);
-        self.add_fifty();
+        self.tell_facts(g);
     }
 
     /// The ways to all settings and to the makers of the program, from `y` on.
@@ -1222,6 +1220,7 @@ impl Ui {
         }
         if site.is_some() {
             self.show_site_buttons(way, self.context_container(g, tribe, btype, false));
+            self.offer_level_only(g, id);
         }
         // small labels left of the picture: site progress
         let small: Vec<Control> = cont
@@ -1503,7 +1502,7 @@ impl Ui {
         } else {
             0
         };
-        (self.snap.free, self.snap.people) = (free, settlers.clone());
+        self.snap.free = free;
         // the original always hides the extra tool icon and its count
         // under the bottom row (controls 1267/1281, the same in every DAT)
         self.set_hidden(30, 1267, true);
@@ -1611,7 +1610,7 @@ impl Ui {
         let n_of = |t: u16| settlers.get(&t).copied().unwrap_or(0);
         let carriers = n_of(settler::CARRIER);
         let min = if looks { self.snap.min_carriers as u32 } else { 0 };
-        (self.snap.free, self.snap.people) = (carriers.saturating_sub(min), settlers.clone());
+        self.snap.free = carriers.saturating_sub(min);
         for k in cont.controls.iter() {
             let n = self.tname(k.tooltip);
             // the original hides "Zero" when the page opens and never
@@ -2603,7 +2602,14 @@ impl Ui {
                     }
                     for (key, act) in [("hd_graphics", Local::Fine), ("sharpen", Local::Sharper)] {
                         let Some(o) = crate::options::find(key).filter(|o| crate::options::offered(o)) else { continue };
-                        let (v, name) = (crate::options::value(key), tr!(&o.name_key()));
+                        // (there are two steps of it, and only in HD)
+                        let step = crate::options::graphics().filter(|_| crate::hd::on());
+                        let v = match (act, step) {
+                            (Local::Sharper, None) => continue,
+                            (Local::Sharper, Some(step)) => step.sharpen(),
+                            _ => crate::options::value(key),
+                        };
+                        let name = tr!(&o.name_key());
                         let rect = [x, top, WIDE, 26.0];
                         self.extras.push(match act {
                             Local::Fine => Extra { look: Look::Switch, font: 7, on: v != 0, ..Extra::local(rect, name, act) },

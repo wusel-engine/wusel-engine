@@ -192,7 +192,7 @@ impl Moving {
         parts
     }
 
-    /// The same with the wheels of mills that turn evenly (option `even_sails`): one picture at every
+    /// The same with the wheels of mills that turn evenly: one picture at every
     /// tick for all tribes, with a gentle beginning and end. In the original those of Romans and
     /// Vikings show each for three ticks and all are cut off where they are. What is heard stays.
     pub fn evenly(&self, e: &Entity, b: &Building, info: &BuildingInfo, tribe: u8, tick: u32, frames: &mut dyn FnMut(i32) -> usize) -> Vec<Part> {

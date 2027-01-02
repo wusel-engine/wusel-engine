@@ -270,18 +270,25 @@ impl Menu {
         let rules = self.world.options.iter().filter(|o| o.rule && o.presets.is_some());
         // (a proposed peace time comes from the preset, too)
         let rules = rules.filter(|o| o.key != "peace_time" || !self.proposes_peace());
-        let own = rules.filter_map(|o| s.options.iter().find(|v| v.0 == o.key && v.1 != self.usual_rule(p, o)));
+        let own = rules.filter_map(|o| s.options.iter().find(|v| v.0 == o.key && v.1 != self.usual_rule(p, o, Some(s.rules()))));
         own.cloned().collect()
     }
 
     /// What this preset means for a match here: who has guests wants to see them at the table,
-    /// whatever it says.
-    pub(crate) fn usual_rule(&self, p: &Preset, o: &Opt) -> i32 {
-        match () {
+    /// whatever it says. In some games much of it is decided for everybody.
+    pub(crate) fn usual_rule(&self, p: &Preset, o: &Opt, game: Option<GameId>) -> i32 {
+        let value = |key: &str| self.world.options.iter().find(|o| o.key == key).map_or(0, |o| p.value(o));
+        match game.and_then(|g| wusel_options::decided(&o.key, g.into(), p.base, value)) {
+            Some(v) => v,
             _ if self.left_out(o) => 0,
             _ if o.key == "more_tribes" && self.world.has_guests() => 1,
             _ => p.value(o),
         }
+    }
+
+    /// Whose rules the match has that is being arranged.
+    pub(crate) fn game_of_match(&self) -> Option<GameId> {
+        self.world.setup.as_ref().map(|s| s.rules())
     }
 
     /// The match on the page of a free game; `None`: there is none of our own.

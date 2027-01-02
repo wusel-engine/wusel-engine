@@ -265,6 +265,8 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     } else {
         let split::Screen { mut scene, mut views, mut beside, bar } =
             split::Screen::open(&r.gpu, r.format, session, texture_set, map.as_deref(), zoom, &seats, upscale::factor(r.config.height) > 1.0)?.named(&title);
+        // (so the others of a network match wait for that as well)
+        split::ready(&r.gpu, (r.config.width, r.config.height), &mut scene, &mut views, beside.as_ref());
         scene.session.has_loaded(loading);
         if let Some(b) = &mut beside {
             b.attach(&mut scene);

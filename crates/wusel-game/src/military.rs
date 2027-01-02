@@ -56,7 +56,7 @@ pub mod bt {
 }
 
 /// All the health a building of this type can have.
-pub(crate) fn full_health(info: &wusel_formats::gamedata::BuildingInfo) -> i32 {
+pub fn full_health(info: &wusel_formats::gamedata::BuildingInfo) -> i32 {
     if bt::is_tower(info.id as u16) { info.hitpoints / 4 } else { info.hitpoints }
 }
 
@@ -244,6 +244,10 @@ pub fn props(c: Class) -> ClassProps {
         },
     }
 }
+
+/// Frames of a shot with the bow where all tribes shoot equally fast: as many as most archers have
+/// pictures of it (the Mayas have 21, the Dark Tribe 19).
+const SHOT: u32 = 20;
 
 /// Fight animation job part name of a unit type.
 pub fn fight_part(stype: u16, heal: bool) -> &'static str {
@@ -775,6 +779,13 @@ impl Game {
     /// Everybody begins with this, of 256. (For more players than the original has: as for its
     /// eight.)
     fn strength_at_first(&self) -> i64 {
+        match self.tweaks.quarter_strength && self.strength_as_for().is_none() {
+            true => 64,
+            false => self.strength_by_players(),
+        }
+    }
+
+    fn strength_by_players(&self) -> i64 {
         768 / (self.strength_as_for().unwrap_or(self.players.len().min(8)) as i64 + 4)
     }
 
@@ -862,7 +873,8 @@ impl Game {
                 t = t.min(384);
                 let o = self.mil.players[p - 1].strength_override;
                 if o > 0 {
-                    t = (o as i64 * 256 / 100).clamp(base, 384);
+                    // (a map was made for the limits of the original)
+                    t = (o as i64 * 256 / 100).clamp(self.strength_by_players(), 384);
                 }
             }
             if ignore {
@@ -1511,6 +1523,15 @@ impl Game {
     }
 
     // ---------------------------------------------------------- helpers
+
+    /// What a soldier does who strikes, shoots or heals toward `dir`: the part of his animation, and
+    /// how many ticks it takes.
+    pub fn attack_frames(&self, tribe: u8, stype: u16, part: &str, dir: u8) -> (u16, u32) {
+        let (p, frames) = self.part_frames(tribe, part, dir);
+        let shoots = (32..=34).contains(&crate::folk::moves_like(stype)) && part.ends_with("_SHOOT");
+        let frames = if self.tweaks.archers_alike && shoots { SHOT } else { frames };
+        (p, self.numbers().attack_ticks(stype, frames))
+    }
 
     /// Frame count of a unit's animation part toward direction `dir`.
     pub fn part_frames(&self, tribe: u8, part: &str, dir: u8) -> (u16, u32) {
