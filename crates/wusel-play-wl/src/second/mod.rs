@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A match of Widelands with the windows of Settlers II: for those who play with the pictures of Settlers II.
+//! A match of Widelands with the windows of Settlers II.
 //!
 //! The windows are the ones of `wusel-ui-s2`. Here is what they ask about the match, and what they want from it.
-//! Whoever does not have Settlers II, or wants Widelands' pictures, gets the windows in [`crate::pages`].
+//! Whoever does not have Settlers II gets the windows in [`crate::pages`], and so do the scenarios.
 //!
 //! | Module | What |
 //! |---|---|
@@ -12,12 +12,16 @@
 //! | [`answers`] | what the windows get to know of the match |
 //! | [`pages`] | what the windows show that only Widelands has |
 //! | [`orders`] | from what somebody does in them to an order for the rules |
+//! | [`seat`] | the windows of one seat: its input, what comes of it |
+//! | [`overlay`] | what is written over the land |
 
 pub mod answers;
 pub mod names;
 pub mod orders;
+pub mod overlay;
 pub mod pages;
 pub mod pictures;
+pub mod seat;
 
 use crate::seat::Around;
 use anyhow::{Context, Result};
@@ -37,6 +41,16 @@ use wusel_wl::State;
 
 /// Whose houses can be seen.
 const NATIONS: [Nation; 4] = [Nation::Romans, Nation::Vikings, Nation::Africans, Nation::Japanese];
+
+/// What a client lets people choose of them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Windows {
+    /// Of the player, such as `de`.
+    pub language: String,
+    pub ui: wusel_ui_s2::Options,
+    /// What the window for the keys says, if they are not those of the original.
+    pub key_help: Option<Arc<str>>,
+}
 
 /// What everybody at the screen shares.
 pub struct Book {
@@ -195,12 +209,12 @@ pub struct Memo {
 }
 
 /// Where Settlers II is, if the windows of a match can come from it.
-pub fn wanted(language: &Option<String>, two: &Option<PathBuf>, folder: &str) -> Option<(String, PathBuf)> {
+pub fn wanted(windows: &Option<Windows>, two: &Option<PathBuf>, folder: &str) -> Option<(String, PathBuf)> {
     // (the story of a scenario tells people to press the buttons of Widelands)
     if !folder.is_empty() {
         return None;
     }
-    Some((language.clone()?, two.clone()?))
+    Some((windows.as_ref()?.language.clone(), two.clone()?))
 }
 
 /// The map's nodes as the windows know them, and back.

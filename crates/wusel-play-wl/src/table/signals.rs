@@ -44,7 +44,7 @@ impl Table {
         let p = self.places.get(seat).filter(|p| p.area.contains(x, y))?;
         let land = &self.viewers.get(p.viewer)?.eyes.land;
         let at = [x - p.area.x as f32, y - p.area.y as f32];
-        if p.hit(at).is_some() {
+        if p.covers(at) {
             return None;
         }
         let node = node_at(land, &p.camera(), p.area.size(), at);
@@ -72,7 +72,8 @@ impl Table {
     /// So wide are the buttons for fingers at least that fit the interface of a seat, in pixels of
     /// the window.
     pub fn least_finger(&self, seat: usize) -> f32 {
-        self.places.get(seat).map_or(0.0, |p| crate::node::BUTTON * p.k)
+        let least = |p: &Place| if p.second.is_some() { wusel_ui_s2::fingers::LEAST as f32 } else { crate::node::BUTTON };
+        self.places.get(seat).map_or(0.0, |p| least(p) * p.k)
     }
 
     /// The button for fingers that writes to the others: it begins a line, and pressed again it puts

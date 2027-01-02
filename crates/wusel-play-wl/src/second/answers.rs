@@ -16,7 +16,9 @@ use wusel_formats_s2::Image;
 use wusel_formats_s2::content::{self, Nation, Size};
 use wusel_formats_wl::model::{BuildingId, BuildingKind, Item, Wares};
 use wusel_s2::geometry::{Dir, Pt};
+use wusel_players::marks::Mark;
 use wusel_ui_s2::game::{self as ui, Building, Good, Inside, Job, Kept, Layers, Merchandise, Period, Point, STEPS, Statistic};
+use wusel_view_wl::pictures::Index;
 use wusel_view_wl::{Eyes, minimap};
 use wusel_wl::building::{self, Former, Use};
 use wusel_wl::diary::Count;
@@ -33,11 +35,17 @@ pub struct Stand<'a> {
     pub eyes: &'a Eyes,
     /// The colours of the terrains on the small map.
     pub terrain: &'a [Rgb],
+    /// In which everybody is seen there.
+    pub colors: &'a [Rgb],
+    pub index: &'a Index,
+    /// What allies show on it, and another number whenever that looks different.
+    pub marks: &'a [Mark],
+    pub beat: u32,
 }
 
 /// The small maps that were drawn last, with their time and who was where.
 #[derive(Default)]
-pub struct Minis(RefCell<Vec<(Layers, u32, Arc<Image>)>>);
+pub struct Minis(RefCell<Vec<(Layers, (u32, u32), Arc<Image>)>>);
 
 impl Minis {
     pub fn forget(&self) {
@@ -47,7 +55,7 @@ impl Minis {
     fn get(&self, state: &State, stand: Stand, layers: Layers, numbers: bool) -> Arc<Image> {
         // (soldiers blink twice a second; large maps take longer to draw)
         let pace = 500 * (state.ground.size.count() as u32).div_ceil(1 << 15).min(6);
-        let now = state.time / pace;
+        let now = (state.time / pace, stand.beat);
         let mut list = self.0.borrow_mut();
         if let Some(done) = list.iter().find(|m| m.0 == layers && m.1 == now) {
             return done.2.clone();
@@ -64,7 +72,12 @@ impl Minis {
             numbers,
         };
         let (width, height) = minimap::size(stand.eyes);
-        let mut image = Image { width, height, origin_x: 0, origin_y: 0, rgba: minimap::draw(stand.eyes, state, stand.terrain, shown) };
+        stand.index.wear(stand.colors);
+        let mut rgba = minimap::draw(stand.eyes, state, stand.terrain, shown);
+        for m in stand.marks {
+            m.draw(&mut rgba, (width, height), [f32::from(m.at.0) * 2.0 + f32::from(m.at.1 & 1), m.at.1.into()], true, 1.0);
+        }
+        let mut image = Image { width, height, origin_x: 0, origin_y: 0, rgba };
         if layers.square > 0 {
             image = square(&image, layers.square.into());
         }
