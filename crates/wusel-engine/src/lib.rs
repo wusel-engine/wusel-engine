@@ -1423,6 +1423,7 @@ impl App {
                 if !platform::get().start_hidden() {
                     scene.audio.start();
                 }
+                split::ready(&gpu, (config.width, config.height), &mut scene, &mut [], None);
                 scene.session.has_loaded(loading.take());
                 Some(scene)
             }
