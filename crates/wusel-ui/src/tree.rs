@@ -1557,6 +1557,26 @@ mod tests {
         }
     }
 
+    /// What an item has besides stands in its line, half as high as it is and before the lock, so that the locks are below
+    /// each other; on anything else it lies at the upper edge.
+    #[test]
+    fn a_mark_is_in_its_line() {
+        use crate::node::{Align, Sign, id, label, press, row, sign};
+        let marked = |kids| {
+            let mut n = press("one", row(kids));
+            n.mark(&[(id("one"), Sign::Play)].into());
+            n
+        };
+        let means = |n: &Node| n.kids.iter().map(|k| k.means == id("one")).collect::<Vec<_>>();
+        for (line, there) in [(marked(vec![label("Name")]), vec![false, true]), (marked(vec![label("Name"), sign(Sign::Lock, 32.0)]), vec![false, true, false])] {
+            assert_eq!(means(&line), there);
+            assert!(line.kids[1].float.is_none() && line.kids[1].own == Some(Align::Center));
+        }
+        let mut card = press("one", crate::node::column(vec![label("Name")]));
+        card.mark(&[(id("one"), Sign::Play)].into());
+        assert!(means(&card) == [false, true] && card.kids[1].float.is_some());
+    }
+
     #[test]
     fn twelve_flags_on_one_spot_move_apart() {
         let whole = Rect::new(0.0, 0.0, 800.0, 500.0);

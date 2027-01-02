@@ -796,8 +796,9 @@ impl Node {
         self.kids.iter_mut().for_each(|k| k.open_with(names));
     }
 
-    /// What can be pressed with one of these names has this sign: a line at its end over the other signs,
-    /// anything else in the middle of its upper edge, for signs of many kinds stand in the corners.
+    /// What can be pressed with one of these names has this sign: a line at its end, half as high as it is, where its
+    /// other sign is or before that one (so those stay below each other); anything else in the middle of its upper edge,
+    /// for signs of many kinds stand in the corners.
     /// Where a look has put it somewhere itself ([`besides`]) it stays.
     pub(crate) fn mark(&mut self, all: &Rc<[(Id, Sign)]>) {
         if let Kind::Rows(r) = &mut self.kind {
@@ -811,8 +812,13 @@ impl Node {
         }
         match all.iter().find(|(id, _)| self.press && *id == self.id) {
             Some((id, s)) if !self.has_mark(*id) => {
-                let (x, y) = if matches!(self.kind, Kind::Row { .. }) { (1.0, -6.0) } else { (0.5, 4.0) };
-                self.kids.push(besides(*id, *s).lies((x, 0.0), (x, 0.0), (0.0, y)));
+                // (as large as the signs of a line)
+                if matches!(self.kind, Kind::Row { .. }) {
+                    let signs = self.kids.iter().rev().take_while(|k| matches!(k.kind, Kind::Sign(..))).count();
+                    self.kids.insert(self.kids.len() - signs, besides(*id, *s).width(Len::Units(32.0)).height(Len::Units(32.0)).own(Align::Center));
+                } else {
+                    self.kids.push(besides(*id, *s).lies((0.5, 0.0), (0.5, 0.0), (0.0, 4.0)));
+                }
             }
             Some(_) => {}
             None => self.kids.iter_mut().for_each(|k| k.mark(all)),
