@@ -628,8 +628,8 @@ fn a_computer_plays_it() {
     assert!([set::TOWER, set::FORTRESS, set::TEMPLE, set::CAMP].iter().all(|&h| houses(&g, DARK, h).is_empty()));
 }
 
-/// A computer of another tribe knows how to beat it: its army goes for the farms and then for the temple, and its gardeners
-/// come and make the land green.
+/// A computer of another tribe knows how to beat it: its army comes, and then its gardeners, who make the land at its farms and
+/// at its temple green.
 #[test]
 fn a_computer_beats_it_with_gardeners() {
     let Some(rules) = rules() else { return };
@@ -659,7 +659,8 @@ fn a_computer_beats_it_with_gardeners() {
     let how = |g: &Game| {
         let mil = g.ai.players[usize::from(ROMANS) - 1].mil.as_ref().unwrap();
         let fighters = |p: u8| [29, 30, 31, 32, 33, 34].map(|t| people(g, p, t).len());
-        let squads: Vec<_> = mil.squads.iter().map(|s| (s.kind, s.status, s.members.len(), s.members.first().and_then(|m| g.entities.get(m.0)).map(|e| e.pos), s.dest)).collect();
+        let first = |m: &[(Id, u32)]| m.first().and_then(|m| g.unit(m.0).map(|u| (pos(g, m.0), u.mode, u.target, u.building, u.inside)));
+        let squads: Vec<_> = mil.squads.iter().map(|s| (s.kind, s.status, s.members.len(), first(&s.members), s.dest)).collect();
         format!("attacks {}, {:?}, fighters {:?} against {:?}, squads {squads:?}, {}", mil.attacks, mil.attack, fighters(ROMANS), fighters(DARK), siege(g, farm))
     };
     let mut story = Vec::new();
@@ -669,9 +670,14 @@ fn a_computer_beats_it_with_gardeners() {
         }
         done
     };
-    let farm_falls = until(&mut g, 14 * 60 * 30, |g| look(g, g.farms_destroyed(ROMANS) > 0));
-    let temple_falls = farm_falls && until(&mut g, 14 * 60 * 30, |g| look(g, g.defeated(DARK)));
-    assert!(farm_falls && temple_falls, "the {} stands: {}", if farm_falls { "temple" } else { "farm" }, story.join("\n"));
+    // (which of its houses falls first is a matter of the land)
+    let wins = until(&mut g, 14 * 60 * 40, |g| look(g, g.defeated(DARK)));
+    assert!(wins && !g.defeated(ROMANS), "the temple stands: {}", story.join("\n"));
+    // afterwards they all go home
+    run(&mut g, 14 * 60 * 5);
+    let army = |g: &Game| [31, 34].into_iter().flat_map(|t| people(g, ROMANS, t)).filter(|&id| !g.unit(id).is_some_and(|u| u.inside)).collect::<Vec<Id>>();
+    let away: Vec<_> = army(&g).into_iter().filter(|&id| pos(&g, id).dist(home) > 90).map(|id| (pos(&g, id), g.unit(id).cloned())).collect();
+    assert!(away.is_empty(), "they stay there: {away:?}, {}", how(&g));
 }
 
 /// An ally's gardeners leave its land as it is.
