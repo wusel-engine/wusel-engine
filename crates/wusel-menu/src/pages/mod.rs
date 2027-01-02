@@ -29,6 +29,7 @@ mod handicap;
 mod help;
 pub(crate) mod key;
 pub(crate) mod library;
+mod map_sources;
 pub(crate) mod maps;
 mod minds;
 mod modes;
@@ -115,6 +116,7 @@ pub struct Pages {
     pub starts: starts::Starts,
     pub maps: maps::Maps,
     pub library: library::Library,
+    pub map_sources: map_sources::MapSources,
     pub sources: sources::Sources,
     pub setup: setup::At,
     pub copies: copies::At,
@@ -191,6 +193,7 @@ impl Pages {
             "campaign" => &mut self.campaign.list,
             "maps" => &mut self.maps.list,
             "library" => &mut self.library.list,
+            "map-sources" => &mut self.map_sources.list,
             "sources" => &mut self.sources.list,
             "online" if self.online.tab == 1 => &mut self.online.friends,
             "online" => &mut self.online.rooms,

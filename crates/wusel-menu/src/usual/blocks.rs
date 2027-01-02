@@ -34,7 +34,7 @@ fn shape(page: &Page) -> Option<Shape> {
         "generator" | "map-key" | "new-map" => Shape::Fields,
         "extras" => Shape::Tiles,
         "free" => Shape::Match,
-        "saves" | "replays" | "library" | "offers" | "plans" | "minds" | "online" | "ranked" | "honours" | "report" | "my-reports" => Shape::List,
+        "saves" | "replays" | "library" | "map-sources" | "plans" | "minds" | "online" | "ranked" | "honours" | "report" | "my-reports" => Shape::List,
         // (one whose missions are places of a world keeps its map to choose from)
         "campaign" if !others::is_world(page) => Shape::List,
         "duel" => Shape::Fields,
@@ -414,8 +414,9 @@ impl<'a> Blocks<'a> {
                 _ => space(),
             },
         };
-        // (of these nothing has a picture)
-        let pictured = list.is_some() && !["ranked", "minds", "my-reports"].contains(&&*self.page.kind);
+        // (of these nothing has a picture, or not everything)
+        let shown = |p: &&Part| matches!(&p.body, Body::Story { pic: Some(_), .. });
+        let pictured = list.is_some() && !["ranked", "minds", "my-reports"].contains(&&*self.page.kind) && (&*self.page.kind != "map-sources" || self.page.parts.iter().any(|p| shown(&p)));
         let right = self.beside(parts, pictured, false);
         let rest = self.rest(parts);
         out.push(self.two(column([left].into_iter().chain(rest).collect()).gap(12.0), right));

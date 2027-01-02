@@ -139,3 +139,115 @@ fn the_wheel_and_the_interface_of_a_match() {
     let Value::Choice { names, .. } = line(&d, "opt:overview").value else { panic!("no list") };
     assert!(&*names[0] == "modern" && names.last().unwrap().starts_with("classic"), "{names:?}");
 }
+
+/// The menu of Settlers IV with a collection that may be loaded, one campaign that may be, too, and a page for the rest.
+fn places_with_maps() -> World {
+    let mut w = sample::original(GameId::S4);
+    let source = |id: &str, group, press| Source {
+        id: id.into(),
+        group,
+        games: vec!["s4".into()],
+        name: format!("Place {id}"),
+        about: "Maps to play on.".into(),
+        people: vec!["A. Player".into()],
+        licence: press.then(|| "CC0".into()),
+        page: Some(format!("https://{id}.example/maps/")),
+        press,
+        on: true,
+        ..Source::default()
+    };
+    w.sources = vec![source("many", Group::Maps, true), source("saga", Group::Campaigns, true), source("old", Group::Maps, false)];
+    let offer = |id: &str, from: &str, kind, title: &str, by: &str, players| Offer {
+        id: id.into(),
+        kind,
+        title: title.into(),
+        authors: vec![by.into()],
+        tag: "s4".into(),
+        players,
+        bytes: 1 << 20,
+        press: true,
+        from: Some(from.into()),
+        ..Offer::default()
+    };
+    w.library = vec![
+        offer("many/bay", "many", OfferKind::Map, "Bay", "Zora", 2),
+        offer("many/hill", "many", OfferKind::Map, "Hill", "Alma", 4),
+        offer("many/wood", "many", OfferKind::Map, "Wood", "Bert", 2),
+        offer("saga/one", "saga", OfferKind::Campaign, "Saga", "Carla", 0),
+    ];
+    w
+}
+
+fn rows(d: &Desk) -> Vec<String> {
+    let page = d.menu.shown();
+    if let Some(Body::Items(all)) = page.part("list") { all.items.iter().map(|i| i.name.to_string()).collect() } else { Vec::new() }
+}
+
+fn buttons(d: &Desk) -> Vec<String> {
+    let page = d.menu.shown();
+    if let Some(Body::Items(all)) = page.part("act") { all.items.iter().map(|i| d.menu.name_of(i.id).to_string()).collect() } else { Vec::new() }
+}
+
+/// "Download maps" lists the places; only what may be loaded is, and never without a question.
+#[test]
+fn where_maps_are_from() {
+    let mut d = desk(places_with_maps());
+    d.show("maps");
+    d.say("sources", What::Press);
+    d.wait(0.3);
+    assert_eq!((d.menu.page(), rows(&d)), ("map-sources", vec!["Place many".into(), "Place saga".into(), "Place old".into()]));
+    // a collection: one by one, or all of it after a question
+    assert_eq!(buttons(&d), ["list", "load"]);
+    let loads = |d: &Desk| d.asked(|o| matches!(o, Out::Download(_)));
+    d.say("load", What::Press);
+    d.wait(0.3);
+    assert!(loads(&d) == 0 && d.reads("https://many.example/maps/") && d.reads("3.0 MB"), "{:?}", d.texts());
+    d.click("answer:0");
+    assert_eq!(loads(&d), 0);
+    d.say("load", What::Press);
+    d.wait(0.3);
+    d.click("answer:1");
+    assert_eq!(loads(&d), 3);
+    // one thing alone has one button
+    d.choose("source:saga");
+    assert_eq!(buttons(&d), ["load"]);
+    // what we may not load is on its page, and after that in the downloads
+    d.choose("source:old");
+    assert_eq!(buttons(&d)[0], "page");
+    d.say("page", What::Press);
+    assert_eq!(d.asked(|o| *o == Out::Web("https://old.example/maps/".into())), 1);
+    assert_ne!(buttons(&d)[0], "page");
+    assert_eq!(d.menu.hand_for().as_deref(), Some("old"));
+    // a part of them
+    d.say("source-what", What::Choose(2));
+    assert_eq!(rows(&d), ["Place saga"]);
+    d.say("source-what", What::Choose(0));
+    d.say("search", What::Text("nobody has this".into()));
+    assert!(rows(&d).is_empty());
+}
+
+/// Single maps are loaded with one press, and can be removed again.
+#[test]
+fn single_maps_of_a_place() {
+    let mut d = desk(places_with_maps());
+    d.show("map-sources");
+    d.say("list", What::Press);
+    d.wait(0.3);
+    assert_eq!((d.menu.page(), rows(&d)), ("library", vec!["Bay".into(), "Hill".into(), "Wood".into()]));
+    d.say("library-players", What::Choose(2));
+    assert_eq!(rows(&d), ["Bay", "Wood"]);
+    d.say("library-players", What::Choose(0));
+    d.say("sort:by", What::Press);
+    assert_eq!(rows(&d), ["Hill", "Wood", "Bay"]);
+    d.say("search", What::Text("zora".into()));
+    assert_eq!(rows(&d), ["Bay"]);
+    d.say("download", What::Press);
+    assert_eq!(d.asked(|o| *o == Out::Download("many/bay".into())), 1);
+    d.menu.world.library[0].state = OfferState::Here { map: Some("/maps/bay.map".into()), newer: false, own: false };
+    d.menu.refresh(&mut d.ui);
+    assert_eq!(buttons(&d)[..2], ["play", "remove"]);
+    d.say("remove", What::Press);
+    d.wait(0.3);
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| *o == Out::Remove("many/bay".into())), 1);
+}

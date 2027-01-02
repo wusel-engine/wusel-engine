@@ -415,7 +415,7 @@ fn steady_story((title, text, pic): (&Rc<str>, &Rc<str>, Option<wusel_ui::draw::
     let high = if low || roomy { story_high(room, room.h < 820.0) } else { 150.0 };
     let mut kids: Vec<Node> = Vec::new();
     match pic {
-        Some(p) => kids.push(picture(p, 420.0, high).fitted(if ["maps", "library", "campaign", "plans"].contains(&&*page.kind) { Fit::Land } else { Fit::Cover }).wide()),
+        Some(p) => kids.push(picture(p, 420.0, high).fitted(if ["maps", "library", "map-sources", "campaign", "plans"].contains(&&*page.kind) { Fit::Land } else { Fit::Cover }).wide()),
         None if page.is_pictured() => kids.push(space().height(Len::Units(high))),
         None => {}
     }
@@ -1008,7 +1008,7 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
         }
         Body::Story { title, text, pic } if page.is_steady() => steady_story((title, text, *pic), page, room),
         // (a map with nothing cut off)
-        _ if ["maps", "library", "campaign"].contains(&&*page.kind) => {
+        _ if ["maps", "library", "map-sources", "campaign"].contains(&&*page.kind) => {
             let mut n = aside(p, room, low);
             if let Some(Kind::Picture { fit, .. }) = n.kids.first_mut().map(|k| &mut k.kind) {
                 *fit = Fit::Whole;
