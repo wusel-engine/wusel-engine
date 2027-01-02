@@ -396,9 +396,14 @@ pub fn count_manuals(all: &[Files]) -> usize {
     manuals().flat_map(|f| &f.names).filter(is_pdf).count() + pages.len()
 }
 
+/// The copy in use and, after it, those that may lend something.
+pub fn copies_of(game: GameId) -> Vec<PathBuf> {
+    folder(game).into_iter().chain(others(game)).collect()
+}
+
 /// The copies in which a manual is looked for, the one in use first.
 pub fn with_manuals(game: GameId) -> Vec<PathBuf> {
-    folder(game).into_iter().chain(others(game)).collect()
+    copies_of(game)
 }
 
 /// The manual of III is a PDF at GOG and pages in three languages in the History Edition: each has what the other lacks.

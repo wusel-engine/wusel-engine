@@ -140,6 +140,14 @@ pub fn power() -> Power {
     Power { memory: wusel_match::repeat::memory_here(), speed: wusel_match::load::speed() }
 }
 
+/// What to tell about a copy in use that can be played but lacks something everybody would miss. (Settlers IV has its
+/// own look at its files: [`crate::genuine`].)
+pub fn incomplete(game: GameId) -> Option<String> {
+    let copy = copies::look(game, files::folder(game).filter(|_| game != GameId::S4)?);
+    let place = copy.folder.display().to_string();
+    (!copy.lacks.is_empty()).then(|| tr!("folder-part", folder = place.as_str(), parts = copy.lacks.join(", ").as_str()))
+}
+
 pub fn games() -> Vec<GameFiles> {
     // Widelands can be a download of ours, and others have been handed over
     files::add_folders(widelands::games(&library_folders()));
@@ -149,7 +157,8 @@ pub fn games() -> Vec<GameFiles> {
         let intro = game_of(tag).is_some_and(|g| crate::video::intro(g).is_some());
         let manual = folder.is_some() && game_of(tag).is_some_and(crate::outside::has_manual);
         let edition = |f: &PathBuf| super::sources::edition(copies::look(game_of(tag)?, f.clone()).edition).into();
-        GameFiles { tag: tag.into(), edition: folder.as_ref().and_then(edition).unwrap_or_default(), folder, problem, intro, manual }
+        let incomplete = game_of(tag).filter(|_| problem.is_none()).and_then(incomplete);
+        GameFiles { tag: tag.into(), edition: folder.as_ref().and_then(edition).unwrap_or_default(), folder, problem, incomplete, intro, manual }
     };
     TAGS.map(of).into()
 }
