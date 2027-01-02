@@ -1286,12 +1286,13 @@ impl<T: Transport> GuestSession<T> {
         self.transport.rtt_ms(self.host)
     }
 
-    /// How long (milliseconds) ticks are to lie in the [`Store`] with this line, and as the host wants it.
-    fn keeps(&self) -> f32 {
+    /// How long (milliseconds) ticks are to lie in the [`Store`] with this line, and as the host wants it,
+    /// if a `tick` takes so long.
+    fn keeps(&self, tick: f32) -> f32 {
         let least = self.options.as_deref().map_or(0, least_delay);
         // (a long tick is worked out between coming and being due)
         let work = self.game.as_ref().filter(|g| g.is_slow()).map_or(0, |g| g.lead().as_millis() as u32);
-        reaction::keep(self.round_trip().unwrap_or(0), self.transport.rtt_spread_ms(self.host), work, least)
+        reaction::keep(self.round_trip().unwrap_or(0), self.transport.rtt_spread_ms(self.host), work, least, tick)
     }
 
     /// Like [`GuestSession::new`] as if this program were another release.
@@ -1723,7 +1724,7 @@ impl<T: Transport> GuestSession<T> {
     /// `passed` is new. `allows` may hold up the next one, after so many of them.
     pub fn run(&mut self, acc: &mut f32, passed: f32, speed: f32, allows: impl Fn(&Live, u32) -> bool, mut on_tick: impl FnMut(&Match, &[(u8, Order)])) {
         let Some(tick_ms) = self.game.as_ref().map(|g| g.beat().length()) else { return };
-        let (ready, keep) = (self.ready_ticks(), self.keeps());
+        let (ready, keep) = (self.ready_ticks(), self.keeps(tick_ms / speed));
         *acc += self.store.haste(passed / speed, keep) * speed;
         if self.store.is_dry() && ready > 0 {
             // (what was late is shown at once, and the next one a whole tick after it)

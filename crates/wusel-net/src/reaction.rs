@@ -150,9 +150,12 @@ impl Store {
 
 /// How long ticks are to lie in a guest's store: what the line's `spread` and the `work` at a tick ask
 /// for, or as long as the host lets orders wait at `least`, of which the way (half of `round`) is over
-/// when they come.
-pub(crate) fn keep(round: u32, spread: Option<u32>, work: u32, least: u32) -> f32 {
-    (SPARE + spread.unwrap_or(round / 8) + work).max(least.saturating_sub(round / 2)) as f32
+/// when they come. Never more than [`MAX_DELAY`] ticks, which take `tick` milliseconds each: orders
+/// do not wait longer at the host either, and a guest must not stay so far behind that it has to stop.
+pub(crate) fn keep(round: u32, spread: Option<u32>, work: u32, least: u32, tick: f32) -> f32 {
+    let most = MAX_DELAY as f32 * tick;
+    let needs = (SPARE + spread.unwrap_or(round / 8) + work) as f32;
+    needs.max(most.min(least as f32) - (round / 2) as f32).min(most)
 }
 
 #[cfg(test)]
@@ -269,8 +272,10 @@ mod tests {
 
     #[test]
     fn a_store_is_as_large_as_the_host_lets_orders_wait() {
-        assert_eq!((keep(40, Some(3), 0, 0), keep(40, None, 30, 0)), (13.0, 45.0));
-        assert_eq!(keep(40, Some(3), 30, 600), 580.0);
+        assert_eq!((keep(40, Some(3), 0, 0, 50.0), keep(40, None, 30, 0, 50.0)), (13.0, 45.0));
+        assert_eq!(keep(40, Some(3), 30, 600, 50.0), 580.0);
+        assert_eq!(keep(40, Some(3), 30, 1000, 12.5), 330.0, "a fast match");
+        assert_eq!(keep(4000, None, 30, 0, 12.5), 350.0, "a bad line, too");
         let all = plays(60, 300.0, |t| if t < 20 { 600 } else { 0 });
         assert_eq!(stood(&all[3..]), 0);
         assert!(least(&all[50..]) >= 300.0 - 16.0, "{all:?}");
