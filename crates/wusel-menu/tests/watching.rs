@@ -199,6 +199,32 @@ fn the_land_is_free() {
     }
 }
 
+/// The panel of a game with its small map leaves little of a small window: the bar is no longer in the middle, but all its
+/// buttons are on its plate, and the panel is free.
+#[test]
+fn a_small_window_has_all_of_it() {
+    let screen = Screen::new(800.0, 600.0).zoomed(0.75);
+    let k = screen.unit();
+    // (Settlers III and IV, in pixels: where the land begins, and where the bar may)
+    for (land, from) in [(176.0, 284.0), (207.0, 294.0)] {
+        let most = 2.0 * ((land + screen.w) / 2.0 - from);
+        let above = || items("above", [(land / k, 1.0), (most / k, 0.0)].map(|p| Item { place: Some(p), ..Item::default() }).into());
+        for (what, _, page) in all().into_iter().filter(|(what, ..)| ["running", "back", "replay"].contains(what)) {
+            let ui = alone("night", "en", screen, page.with("above", above()));
+            assert_eq!(ui.problems(), Vec::<String>::new(), "{what}, {from}");
+            let plate = ui.rect(BAR).unwrap();
+            assert!(plate.x >= from - 1.0 && plate.right() <= screen.w, "{what}, {from}: {plate:?}");
+            for (slot, count) in [("left", 2), ("seen", 1), ("play", 5), ("pace", 3), ("close", 1), ("end", 2)] {
+                for n in 0..count {
+                    let n = if slot == "seen" { n + 1 } else { n };
+                    let r = ui.rect(id(slot).at(n)).unwrap_or_else(|| panic!("{what}, {from}: {slot} {n} is not there"));
+                    assert!(r.x >= plate.x && r.right() <= plate.right(), "{what}, {from}: {slot} {n} at {r:?} of {plate:?}");
+                }
+            }
+        }
+    }
+}
+
 /// The lists open over the bar, on the screen, and everybody in them can be reached.
 #[test]
 fn everybody_can_be_chosen() {

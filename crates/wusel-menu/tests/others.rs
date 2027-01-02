@@ -6,7 +6,7 @@ use crate::desk::Desk;
 use wusel_match::GameId;
 use wusel_menu::{Out, sample, world::*};
 use wusel_ui::{
-    page::{Body, Entry, Value},
+    page::{Body, Cell, Entry, Value},
     screen::Screen,
     ui::What,
 };
@@ -446,6 +446,22 @@ fn loading_in_our_menus() {
     }
 }
 
+/// In the menu of one game, matches of the others are not there: nobody has to take back a filter that nobody has set.
+#[test]
+fn nothing_saved_of_this_game() {
+    let mut w = sample::original(GameId::S4);
+    w.options.iter_mut().filter(|o| o.key == "guests").for_each(|o| o.value = 0);
+    w.saves.retain(|s| !s.games.is_empty() && !s.games.contains(&GameId::S4));
+    w.replays.retain(|r| !r.games.is_empty() && !r.games.contains(&GameId::S4));
+    assert!(!w.saves.is_empty());
+    let mut d = desk(w);
+    for (page, says) in [("saves", "No savegames yet"), ("replays", "No replays yet")] {
+        d.show(page);
+        d.wait(0.3);
+        assert!(d.reads(says) && !d.reads("Nothing found"), "{page}: {:?}", d.texts());
+    }
+}
+
 /// Beside the button of the page there is only the way to all the others; nothing there is locked without a word, and deleting asks.
 fn seldom_needed(d: &mut Desk, rest: &str) {
     let behind = format!("behind:{rest}");
@@ -570,6 +586,26 @@ fn rules_that_others_have_too() {
         let all = names(&d);
         assert!(all.contains(&"shared".to_owned()), "{game:?}: {all:?}");
         assert_eq!(all.contains(&"economy".to_owned()), game == GameId::S2, "{game:?}: {all:?}");
+    }
+}
+
+/// Four players can be seen at once where the page has room for them: their list does not move inside of itself.
+#[test]
+fn all_players_of_a_new_match() {
+    let mut w = sample::original(GameId::S4);
+    let map = w.maps.iter().find(|m| m.game == GameId::S4 && m.players == 4 && m.needs.is_none()).cloned().expect("a map for four");
+    w.setup = Some(sample::setup(&map));
+    let mut d = Desk::new("night", "en", Screen::new(1280.0, 800.0), w);
+    d.wait(0.5);
+    d.show("free");
+    d.wait(0.5);
+    let page = d.menu.shown();
+    let Some(Body::People(all)) = page.part("people") else { panic!("no players: {:?}", d.texts()) };
+    let names: Vec<String> = all.rows.iter().filter_map(|r| r.cells.iter().find_map(|c| if let Cell::Press { name, .. } = c { Some(name.to_string()) } else { None })).collect();
+    assert_eq!(names.len(), 4, "{names:?}");
+    for name in &names {
+        let (there, seen) = (names.iter().filter(|n| *n == name).count(), d.texts().iter().filter(|t| *t == name).count());
+        assert!(seen >= there, "{name}: {seen} of {there}, {:?}", d.texts());
     }
 }
 
