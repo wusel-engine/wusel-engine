@@ -409,6 +409,20 @@ pub(super) mod tests {
         crate::options::EVERY.set(None);
     }
 
+    /// Neither a donkey nor a trading ship can be sent anywhere, the others can.
+    #[test]
+    fn who_trades_takes_no_orders() {
+        use crate::mil_view::{selectable, steered};
+        let Some((_, mut g, soldiers)) = some() else { return };
+        // (ships only where there is water enough for them)
+        let (w, h) = (g.world.w, g.world.h);
+        let mut add = |kind| (0..h / 4).flat_map(|y| (0..w / 4).map(move |x| Pos::new(x * 4, y * 4))).find_map(|at| g.add_vehicle(1, kind, at, -1));
+        let [Some(trader), Some(ferry), Some(cart)] = [vt::TRANSPORT, vt::FERRY, vt::CART].map(&mut add) else { panic!("there is no room for them") };
+        let donkey = all(&g, 1, settler::DONKEY)[0];
+        assert!([trader, ferry, cart, donkey, soldiers[0]].iter().all(|&id| selectable(&g, 1, id)));
+        assert_eq!([trader, ferry, cart, donkey, soldiers[0]].map(|id| steered(&g, id)), [false, true, true, false, true]);
+    }
+
     /// As in the original a click on an own donkey shows its load, or that it has none.
     #[test]
     fn donkeys_can_be_looked_at() {

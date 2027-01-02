@@ -12,7 +12,7 @@ use wusel_input::action::Action;
 
 use super::Scene;
 use crate::keys::{Keys, Own};
-use crate::mil_view::{DONKEYS, SOLDIERS, SelKind, Sort, sel_kind, selectable, sort_of};
+use crate::mil_view::{DONKEYS, SOLDIERS, SelKind, Sort, sel_kind, selectable, sort_of, steered};
 use crate::ui::UiEvent;
 use crate::ui::keys::Jump;
 use crate::ui::zoom::Reach;
@@ -597,12 +597,12 @@ impl Scene {
     /// Send the selected to a cell: soldiers move, specialists go to work, vehicles
     /// drive, sail or attack an enemy there; an own ferry or manakopter there is
     /// boarded. Shift: when they have done what they do, pioneers all the way; Ctrl: soldiers go to and fro;
-    /// Alt: nobody fights or works. False if nobody is selected.
+    /// Alt: nobody fights or works. False if nobody is selected who can be sent.
     pub fn order_units(&mut self, to: Pos, held: Mods) -> bool {
         let g = self.session.game();
         let player = self.player;
-        let ids = self.mil.selected.clone();
-        let Some(kind) = ids.iter().find_map(|&id| sel_kind(g, player, id)).filter(|k| *k != SelKind::Donkey) else { return false };
+        let ids: Vec<Id> = self.mil.selected.iter().copied().filter(|&id| steered(g, id)).collect();
+        let Some(kind) = ids.iter().find_map(|&id| sel_kind(g, player, id)) else { return false };
         for c in self.orders(kind, ids, to, held) {
             self.player_command(c);
         }
@@ -683,7 +683,7 @@ impl Scene {
     pub fn stop_vehicles(&mut self) {
         let player = self.player;
         let g = self.session.game();
-        let ids: Vec<Id> = self.mil.selected.iter().copied().filter(|&id| g.entities.vehicle(id).is_some()).collect();
+        let ids: Vec<Id> = self.mil.selected.iter().copied().filter(|&id| g.entities.vehicle(id).is_some() && steered(g, id)).collect();
         if !ids.is_empty() {
             self.player_command(Command::StopVehicles { player, ids });
         }

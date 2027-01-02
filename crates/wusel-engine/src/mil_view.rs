@@ -702,6 +702,17 @@ pub fn donkey_to_see(g: &Game, player: u8, id: Id) -> bool {
     g.entities.get(id).is_some_and(own) && g.on_map(id)
 }
 
+/// Whether the player can send a selected one somewhere. Donkeys and trading ships go only where a
+/// market place or a port sends them, as in the original.
+pub fn steered(g: &Game, id: Id) -> bool {
+    use wusel_game::{ids::settler, vehicle::vt};
+    g.entities.get(id).is_some_and(|e| match &e.kind {
+        Kind::Settler(s) => s.stype != settler::DONKEY,
+        Kind::Vehicle(v) => v.vtype != vt::TRANSPORT,
+        _ => false,
+    })
+}
+
 /// Kind of a selectable entity.
 pub fn sel_kind(g: &Game, player: u8, id: Id) -> Option<SelKind> {
     if selectable_unit(g, player, id) {

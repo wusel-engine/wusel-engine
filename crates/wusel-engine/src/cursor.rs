@@ -543,8 +543,9 @@ pub fn choose(scene: &Scene, input: Input) -> u16 {
         _ => Mode::Usual,
     };
     let g = scene.game();
-    // (somebody who has just died may still be among them)
-    let first = scene.mil.selected.iter().find_map(|&id| g.entities.get(id).filter(|e| e.alive)).map(|e| match &e.kind {
+    // (somebody who has just died may still be among them, or a trading ship among others)
+    let there = || scene.mil.selected.iter().filter_map(|&id| g.entities.get(id).filter(|e| e.alive));
+    let first = there().find(|e| crate::mil_view::steered(g, e.id)).or_else(|| there().next()).map(|e| match &e.kind {
         Kind::Settler(s) => First::Settler(s.stype),
         Kind::Vehicle(v) => First::Vehicle(v.vtype),
         _ => First::Other,
@@ -569,7 +570,7 @@ fn meant(mode: Mode, first: Option<First>, input: Input) -> u16 {
     // Ctrl+Shift counts as Alt
     let alt = input.alt || (input.ctrl && input.shift);
     match first {
-        None | Some(First::Other | First::Settler(1 | 60)) => return ARROW,
+        None | Some(First::Other | First::Settler(1 | 60) | First::Vehicle(wusel_game::vehicle::vt::TRANSPORT)) => return ARROW,
         _ if alt => return MOVE,
         Some(First::Vehicle(wusel_game::vehicle::vt::CART)) => CART,
         Some(First::Vehicle(_)) => SWORD,
@@ -658,7 +659,7 @@ mod tests {
         }
         let cart = Some(First::Vehicle(wusel_game::vehicle::vt::CART));
         assert_eq!((of(cart, none), of(cart, alt), of(Some(First::Vehicle(wusel_game::vehicle::vt::FERRY)), none)), (CART, MOVE, SWORD));
-        for nobody in [None, Some(First::Other), Some(First::Settler(1)), Some(First::Settler(60))] {
+        for nobody in [None, Some(First::Other), Some(First::Settler(1)), Some(First::Settler(60)), Some(First::Vehicle(wusel_game::vehicle::vt::TRANSPORT))] {
             assert_eq!([none, alt].map(|i| of(nobody, i)), [ARROW; 2]);
         }
         // what the next click is for, and the land while it is dragged
