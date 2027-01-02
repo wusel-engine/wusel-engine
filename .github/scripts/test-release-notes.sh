@@ -129,4 +129,13 @@ git tag v0.8.12-2
 commit 'Changelog: Cows sleep'
 is 'a test version has those before it' '0.8.12-3 0.8.12-2 0.8.12-1 0.8.12 0.8' "$(history 0.8.12-3 "$which")"
 is 'a finished one does not' '0.8.15 0.8.12 0.8' "$(history 0.8.15 "$which")"
+
+# the next version: the releases keep their entries, and the collection stays what it is
+sed -i 's/0.8.0/0.9.0/' Cargo.toml
+git add Cargo.toml
+commit 'Changelog: Dogs bark'
+git tag v0.9.16
+commit 'Changelog: Eagles land'
+is 'the version after it' '0.9.17 0.9.16 0.8.12 0.8.11 0.8' "$(history 0.9.17 '[.[] | .version | select(. != "0.7.9")] | join(" ")')"
+is 'without the collection in its notes' '- Eagles land' "$(notes)"
 exit "$bad"

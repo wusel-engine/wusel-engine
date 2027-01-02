@@ -4,9 +4,9 @@
 # Everything comes from this repository, nothing from GitHub. Newest first: this version with its
 # notes, the finished ones before it with theirs, and at the end the collection
 # crates/wusel-engine/changes.json, which says by hand what all versions up to its commit "until" brought.
-# The first release with the collection's number (0.6.…) has it as its own notes, together with what
-# came since; in the releases after that this entry is called 0.6. Until then it goes by the number that
-# counts now (0.5), and the releases between have entries of their own.
+# It has a number of its own (0.5), and every release after that commit has an entry of its own. Were it
+# the number of a version still to come, the first release of that one would have it as its own notes,
+# together with what came since, and until then it would go by the number that counts now.
 # Test versions (0.5.2814-3) are left out: the next finished one says all of it. Only a test version
 # has those before it, too, back to the last finished one.
 # Each entry has `lines`: {text, words, part, kind}. `part` (wusel, s1 … s4, wl, 3d) and `kind` (new, fixed,
@@ -72,7 +72,7 @@ fi
 first=
 for t in $finished; do
   [ "$t" != "v$version" ] || continue
-  if reached "$now" "$own"; then
+  if [ "$now" = "$own" ]; then
     ! reached "$(base "$t")" "$own" || { before+=("$t"); first=$t; }
   else
     # (the one that was made of that very commit is in the collection)
