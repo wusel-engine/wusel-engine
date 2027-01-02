@@ -10,6 +10,7 @@ use wusel_gpu::gpu::Gpu;
 use wusel_land::{Land, Shape, Tuft};
 
 use crate::View;
+use crate::draw::Count;
 use crate::land::{index_buffer, vertex_buffer};
 use crate::quick::Table;
 
@@ -149,12 +150,16 @@ impl Grass {
         self.grower.asked.is_empty() && !self.shown.iter().any(|(patch, ..)| self.patches[patch].old)
     }
 
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+    /// Tells how much that is.
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) -> Count {
+        let mut count = Count::default();
         pass.set_index_buffer(self.blades.0.slice(..), wgpu::IndexFormat::Uint32);
         for (key, shown, fewer) in &self.shown {
             pass.set_vertex_buffer(0, self.patches[key].tufts.slice(..));
             pass.draw_indexed(self.blades.1[*fewer].clone(), 0, 0..*shown);
+            count.one(self.blades.1[*fewer].len() as u32, *shown);
         }
+        count
     }
 
     /// Triangles of the last picture.

@@ -23,7 +23,7 @@ use wusel_formats_hd::ground::Look;
 use wusel_game::world::{Edge, World, flag};
 use wusel_gpu::Camera;
 use wusel_gpu3d::camera::Edges;
-use wusel_gpu3d::{Care, Next, Renderer, View};
+use wusel_gpu3d::{Care, Drawn, Next, Renderer, View};
 use wusel_land::Shape;
 use wusel_threads::pieces::Pieces;
 use wusel_view_3d::detail::{self, Level, Made, Refused, allowed};
@@ -224,9 +224,9 @@ impl Scene {
         self.solid.on
     }
 
-    /// The part of the window's size in which it is drawn, each way, and milliseconds of the card for that.
-    pub fn solid_size(&self) -> Option<(f32, f32)> {
-        self.solid.shown().map(|renderer| (renderer.pace.part(), renderer.pace.last))
+    /// How its last picture was drawn, and what it took.
+    pub fn solid_drawn(&self) -> Option<Drawn> {
+        self.solid.shown().map(Renderer::drawn)
     }
 
     /// So many views of one window share the time of a picture.

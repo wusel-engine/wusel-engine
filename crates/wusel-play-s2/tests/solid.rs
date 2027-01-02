@@ -248,7 +248,7 @@ fn it_shows_more_or_less() {
     let whole = sharpest(&mut desk, "solid-whole");
     let first = desk.table.solid_level().unwrap();
     for (wanted, known, found) in [(Some(3), None, None), (None, Some(1), Some(1)), (Some(0), None, None), (None, None, Some(first))] {
-        desk.table.set_solid_detail(Detail { wanted, known });
+        desk.table.set_solid_detail(Detail { wanted, known, memory: 0 });
         desk.frame();
         assert_eq!(desk.table.solid(), Solid::On, "{wanted:?} {known:?}");
         desk.table.finish_solid(&desk.gpu, &desk.state);
@@ -265,8 +265,8 @@ fn it_shows_more_or_less() {
 fn a_house_leaves_no_hole_in_the_land() {
     let Some(mut desk) = solid(wild(3), &[Some(0)], WINDOW) else { return };
     let black = |picture: &[u8]| picture.chunks_exact(4).filter(|p| p[..3].iter().all(|v| *v < 8)).count();
-    for wanted in 0..4 {
-        desk.table.set_solid_detail(Detail { wanted: Some(wanted), known: None });
+    for wanted in 0..5 {
+        desk.table.set_solid_detail(Detail { wanted: Some(wanted), known: None, memory: 0 });
         desk.frame();
         desk.table.finish_solid(&desk.gpu, &desk.state);
         let before = black(&sharpest(&mut desk, "solid-before"));

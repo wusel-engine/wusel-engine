@@ -203,7 +203,7 @@ impl Show {
             let clouds = stage.smoke().map_or(0, |s| s.count());
             format!("; {many} moving {triangles}, for the sun {shading}, {own} poses of their own, {clouds} clouds")
         });
-        format!("triangles: ground {ground} in {tiles} tiles, water {water}, grass {grass}, {many} things {triangles}, {stamps} pictures of things, for the sun {shading}{life}")
+        format!("triangles: ground {ground} in {tiles} tiles, water {water}, grass {grass}, {many} things {triangles}, {stamps} pictures of things, for the sun {shading}{life}; {}", self.renderer.drawn())
     }
 }
 

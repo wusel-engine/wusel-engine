@@ -264,6 +264,51 @@ pub struct Renderer {
     pub guest: bool,
     /// Tells how long everything takes, if there is one
     pub clock: Option<Clock>,
+    /// What is in the last picture, and in the pictures of the sun that were painted for it
+    pub counts: [Count; 2],
+}
+
+/// How much there was to draw.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Count {
+    /// How many times the card was told to draw something: each costs the processor time
+    pub calls: u32,
+    pub triangles: u32,
+}
+
+impl Count {
+    /// So many corners were drawn, in so many copies.
+    pub(crate) fn one(&mut self, corners: u32, copies: u32) {
+        (self.calls, self.triangles) = (self.calls + 1, self.triangles + corners / 3 * copies);
+    }
+}
+
+impl std::ops::AddAssign for Count {
+    fn add_assign(&mut self, other: Count) {
+        (self.calls, self.triangles) = (self.calls + other.calls, self.triangles + other.triangles);
+    }
+}
+
+/// How the last picture was drawn and what it took, for whoever measures.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Drawn {
+    /// Which of [`Care::LEVELS`]
+    pub level: Option<usize>,
+    /// The part of the window's size, each way
+    pub part: f32,
+    /// Milliseconds the card took for the last picture it has told of
+    pub card: f32,
+    /// See [`Renderer::counts`]
+    pub counts: [Count; 2],
+}
+
+impl std::fmt::Display for Drawn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Drawn { level, part, card, counts: [seen, dark] } = self;
+        let level = level.map_or("?".to_owned(), |level| level.to_string());
+        write!(f, "detail {level}, {:.0} %, {card:.1} ms, {} calls with {} triangles", part * 100.0, seen.calls, seen.triangles)?;
+        write!(f, ", for the sun {} with {}", dark.calls, dark.triangles)
+    }
 }
 
 /// A renderer that takes more or less care, for the same world: all that takes a while to make is there, so that a
@@ -755,6 +800,7 @@ impl Renderer {
             loaded: care,
             guest: false,
             clock: None,
+            counts: [Count::default(); 2],
         }
     }
 
@@ -762,6 +808,10 @@ impl Renderer {
     /// one can come instead of it, and nothing has to be loaded again: [`Next`].
     pub fn covers(&self, care: &Care) -> bool {
         self.loaded.covers(care)
+    }
+
+    pub fn drawn(&self) -> Drawn {
+        Drawn { level: self.care.number(), part: self.pace.part(), card: self.pace.last, counts: self.counts }
     }
 
     /// `next` comes instead of this one.
@@ -781,7 +831,8 @@ impl Renderer {
         let fine = fine.filter(|sun| self.care.turns && sun.new);
         // (and that is when there is time for the coarse one)
         let coarse = coarse.filter(|_| !self.old || self.age < OFTEN || self.care.turns && fine.is_none());
-        Suns::new(view, light.to, (light.reach, self.care.shade), self.care.wide, [fine, coarse])
+        let suns = Suns::new(view, light.to, (light.reach, self.care.shade), self.care.wide, [fine, coarse]);
+        if self.care.shadows { suns } else { suns.none() }
     }
 
     /// Something has changed in the world that throws shadows. Those of what is close are right in the
@@ -874,6 +925,7 @@ impl Renderer {
         if let Some(clock) = &mut clock {
             clock.between(encoder, "pages");
         }
+        let (mut seen, mut dark) = (Count::default(), Count::default());
         for (i, (picture, _, bind)) in self.shades.iter().enumerate().filter(|(i, _)| suns.all[*i].new) {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("3d shade"),
@@ -883,24 +935,24 @@ impl Renderer {
             });
             pass.set_bind_group(0, bind, &[]);
             pass.set_vertex_buffer(1, places.slice(..));
-            draw_dark(&mut pass, &self.shade_solid, (shading[i], bumps), |_| true);
-            draw(&mut pass, &self.shade_cut, (shading[i], bumps), |m, _| m.cut());
+            dark += draw_dark(&mut pass, &self.shade_solid, (shading[i], bumps), |_| true);
+            dark += draw(&mut pass, &self.shade_cut, (shading[i], bumps), |m, _| m.cut());
             if let Some(moving) = moving.filter(|_| i == 0)
                 && moving.begin(&mut pass, 1)
             {
                 let things = moving.things(1);
-                draw_dark(&mut pass, &self.moved.shade_solid, (&things, bumps), |away| away != CUT);
-                draw(&mut pass, &self.moved.shade_cut, (&things, bumps), |m, away| m.cut() && away != CUT);
-                draw(&mut pass, &self.moved.shade_grown, (&things, bumps), |m, away| m.alpha != Alpha::Blend && away == CUT);
+                dark += draw_dark(&mut pass, &self.moved.shade_solid, (&things, bumps), |away| away != CUT);
+                dark += draw(&mut pass, &self.moved.shade_cut, (&things, bumps), |m, away| m.cut() && away != CUT);
+                dark += draw(&mut pass, &self.moved.shade_grown, (&things, bumps), |m, away| m.alpha != Alpha::Blend && away == CUT);
                 pass.set_vertex_buffer(1, places.slice(..));
             }
             if let Some((stamps, stood)) = stamps {
                 pass.set_pipeline(&self.shade_stamps);
-                stamps.draw(&mut pass, &stood[1 + i]);
+                dark += stamps.draw(&mut pass, &stood[1 + i]);
             }
             if let Some(land) = land {
                 pass.set_pipeline(&self.shade_ground);
-                land.draw_shade(&mut pass, i);
+                dark += land.draw_shade(&mut pass, i);
             }
             drop(pass);
             if let Some(clock) = &mut clock {
@@ -930,30 +982,30 @@ impl Renderer {
             }
         };
         let [close, whole] = &self.solid;
-        draw(&mut pass, &self.simple_solid, (things, bumps), |m, away| m.alpha == Alpha::Solid && m.sort(bumps) == Sort::Simple && away < 2);
-        draw(&mut pass, close, (things, bumps), |m, away| m.alpha == Alpha::Solid && !matches!(m.sort(bumps), Sort::Simple | Sort::Owned) && away < 2);
-        draw(&mut pass, whole, (things, bumps), |m, away| m.alpha == Alpha::Solid && m.sort(bumps) != Sort::Owned && away > 1);
-        draw(&mut pass, &self.owned, (things, bumps), |m, _| m.sort(bumps) == Sort::Owned);
+        seen += draw(&mut pass, &self.simple_solid, (things, bumps), |m, away| m.alpha == Alpha::Solid && m.sort(bumps) == Sort::Simple && away < 2);
+        seen += draw(&mut pass, close, (things, bumps), |m, away| m.alpha == Alpha::Solid && !matches!(m.sort(bumps), Sort::Simple | Sort::Owned) && away < 2);
+        seen += draw(&mut pass, whole, (things, bumps), |m, away| m.alpha == Alpha::Solid && m.sort(bumps) != Sort::Owned && away > 1);
+        seen += draw(&mut pass, &self.owned, (things, bumps), |m, _| m.sort(bumps) == Sort::Owned);
         mark(&mut pass, "solid");
         let [close, whole] = &self.cut;
-        draw(&mut pass, &self.leaf, (things, bumps), |m, away| m.cut() && m.sort(bumps) == Sort::Leaves && away < 1);
-        draw(&mut pass, &self.simple_cut, (things, bumps), |m, away| m.cut() && m.sort(bumps) == Sort::Simple && away < 1);
-        draw(&mut pass, close, (things, bumps), |m, away| m.cut() && m.sort(bumps) == Sort::Full && away < 1);
-        draw(&mut pass, whole, (things, bumps), |m, away| m.cut() && away > 0);
+        seen += draw(&mut pass, &self.leaf, (things, bumps), |m, away| m.cut() && m.sort(bumps) == Sort::Leaves && away < 1);
+        seen += draw(&mut pass, &self.simple_cut, (things, bumps), |m, away| m.cut() && m.sort(bumps) == Sort::Simple && away < 1);
+        seen += draw(&mut pass, close, (things, bumps), |m, away| m.cut() && m.sort(bumps) == Sort::Full && away < 1);
+        seen += draw(&mut pass, whole, (things, bumps), |m, away| m.cut() && away > 0);
         mark(&mut pass, "leaves");
         if let Some(moving) = moving
             && moving.begin(&mut pass, 0)
         {
             let things = moving.things(0);
             let MovedWays { dyed, owned, solid, cut, leaf, grown, .. } = &self.moved;
-            draw(&mut pass, owned, (&things, bumps), |m, away| m.sort(bumps) == Sort::Owned && away != CUT);
-            draw(&mut pass, leaf, (&things, bumps), |m, away| m.sort(bumps) == Sort::Leaves && m.cut() && away == 0);
-            draw(&mut pass, grown, (&things, bumps), |m, away| m.alpha != Alpha::Blend && away == CUT);
+            seen += draw(&mut pass, owned, (&things, bumps), |m, away| m.sort(bumps) == Sort::Owned && away != CUT);
+            seen += draw(&mut pass, leaf, (&things, bumps), |m, away| m.sort(bumps) == Sort::Leaves && m.cut() && away == 0);
+            seen += draw(&mut pass, grown, (&things, bumps), |m, away| m.alpha != Alpha::Blend && away == CUT);
             for (i, far) in [false, true].into_iter().enumerate() {
                 let near = |away: u8| away != CUT && (away > 1) == far;
-                draw(&mut pass, &dyed[i], (&things, bumps), |m, away| m.sort(bumps) == Sort::Dyed && near(away));
-                draw(&mut pass, &solid[i], (&things, bumps), |m, away| m.alpha == Alpha::Solid && !matches!(m.sort(bumps), Sort::Dyed | Sort::Owned) && near(away));
-                draw(&mut pass, &cut[i], (&things, bumps), |m, away| {
+                seen += draw(&mut pass, &dyed[i], (&things, bumps), |m, away| m.sort(bumps) == Sort::Dyed && near(away));
+                seen += draw(&mut pass, &solid[i], (&things, bumps), |m, away| m.alpha == Alpha::Solid && !matches!(m.sort(bumps), Sort::Dyed | Sort::Owned) && near(away));
+                seen += draw(&mut pass, &cut[i], (&things, bumps), |m, away| {
                     m.cut() && m.sort(bumps) != Sort::Dyed && !(m.sort(bumps) == Sort::Leaves && away == 0) && near(away)
                 });
             }
@@ -962,34 +1014,36 @@ impl Renderer {
         }
         if let Some((stamps, stood)) = stamps {
             pass.set_pipeline(&self.stamps);
-            stamps.draw(&mut pass, &stood[0]);
+            seen += stamps.draw(&mut pass, &stood[0]);
             mark(&mut pass, "stamps");
         }
         if let Some(land) = land {
             pass.set_pipeline(&self.grass);
-            land.draw_grass(&mut pass);
+            seen += land.draw_grass(&mut pass);
             mark(&mut pass, "grass");
             pass.set_pipeline(&self.ground);
-            land.draw_ground(&mut pass);
+            seen += land.draw_ground(&mut pass);
             mark(&mut pass, "ground");
         }
         pass.set_pipeline(&self.sky);
         pass.draw(0..3, 0..1);
+        seen.one(3, 1);
         mark(&mut pass, "sky");
         if let Some(land) = land {
             pass.set_pipeline(&self.water);
-            land.draw_water(&mut pass);
+            seen += land.draw_water(&mut pass);
             pass.set_pipeline(&self.sea);
-            land.draw_sea(&mut pass);
+            seen += land.draw_sea(&mut pass);
             mark(&mut pass, "water");
         }
-        draw(&mut pass, &self.blend, (things, bumps), |m, _| m.alpha == Alpha::Blend);
+        seen += draw(&mut pass, &self.blend, (things, bumps), |m, _| m.alpha == Alpha::Blend);
         if let Some(smoke) = smoke {
             pass.set_pipeline(&self.smoke);
-            smoke.draw(&mut pass);
+            seen += smoke.draw(&mut pass);
             mark(&mut pass, "smoke");
         }
         drop(pass);
+        self.counts = [seen, dark];
         if let Some((finished, _)) = &sheet.finished {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("3d finish"),
@@ -1117,14 +1171,14 @@ pub(crate) fn depth(
     wgpu::RenderPassDepthStencilAttachment { view, depth_ops, stencil_ops: None }
 }
 
-/// All things of the `wanted` kind of material and coarseness.
+/// All things of the `wanted` kind of material and coarseness. Tells how much that is.
 fn draw(
     pass: &mut wgpu::RenderPass<'_>,
     pipeline: &wgpu::RenderPipeline,
     (things, bumps): (&[Thing], bool),
     wanted: impl Fn(&Material, u8) -> bool,
-) {
-    draw_each(pass, pipeline, bumps, things.iter().filter(|t| wanted(t.material, t.away)).cloned());
+) -> Count {
+    draw_each(pass, pipeline, bumps, things.iter().filter(|t| wanted(t.material, t.away)).cloned())
 }
 
 /// The shadows of all that is solid. They don't look like anything, so that parts of a mesh are drawn as one that
@@ -1134,7 +1188,7 @@ fn draw_dark(
     pipeline: &wgpu::RenderPipeline,
     (things, bumps): (&[Thing], bool),
     wanted: impl Fn(u8) -> bool,
-) {
+) -> Count {
     let mut things = things.iter().filter(|t| t.material.alpha == Alpha::Solid && wanted(t.away)).cloned().peekable();
     let whole = std::iter::from_fn(|| {
         let mut thing = things.next()?;
@@ -1143,7 +1197,7 @@ fn draw_dark(
         }
         Some(thing)
     });
-    draw_each(pass, pipeline, bumps, whole);
+    draw_each(pass, pipeline, bumps, whole)
 }
 
 /// With their `bumps` and all that, or without.
@@ -1152,8 +1206,8 @@ fn draw_each<'a>(
     pipeline: &wgpu::RenderPipeline,
     bumps: bool,
     things: impl Iterator<Item = Thing<'a>>,
-) {
-    let mut last: Option<Thing> = None;
+) -> Count {
+    let (mut last, mut count): (Option<Thing>, _) = (None, Count::default());
     for thing in things {
         if last.is_none() {
             pass.set_pipeline(pipeline);
@@ -1169,8 +1223,10 @@ fn draw_each<'a>(
             }
         }
         pass.draw_indexed(thing.part.clone(), 0, thing.places.clone());
+        count.one(thing.part.len() as u32, thing.places.len() as u32);
         last = Some(thing);
     }
+    count
 }
 
 #[cfg(test)]
@@ -1178,6 +1234,18 @@ mod tests {
     use wgpu::naga::valid::{Capabilities, ValidationFlags, Validator};
 
     use super::*;
+
+    #[test]
+    fn all_copies_count() {
+        let (mut all, mut one) = (Count::default(), Count::default());
+        one.one(300, 20);
+        one.one(6, 4);
+        all += one;
+        all += one;
+        assert_eq!(all, Count { calls: 4, triangles: 2 * (2000 + 8) });
+        let drawn = Drawn { level: Some(2), part: 0.6, card: 12.5, counts: [all, Count::default()] };
+        assert_eq!(drawn.to_string(), "detail 2, 60 %, 12.5 ms, 4 calls with 4016 triangles, for the sun 0 with 0");
+    }
 
     /// Needs no card: what is wrong in a shader is found here and not when somebody wants to see the land in 3D.
     #[test]

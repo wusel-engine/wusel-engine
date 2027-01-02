@@ -3,6 +3,8 @@
 // What everything that is drawn shares: the frame, noise, clouds, light and shadow.
 
 // How much care is taken with it all; `care.rs` writes here what is so on a slow card.
+// Does anything throw shadows? Otherwise the sun is never painted
+const SHADES = true;
 // Have shadows soft edges?
 const SOFT = true;
 // Is there a second picture of the sun, for what is far away?
@@ -141,6 +143,9 @@ fn suns_see(world: vec3f, normal: vec3f) -> Suns {
 }
 
 fn unshaded_at(fine: vec3f, coarse: vec3f) -> f32 {
+    if !SHADES {
+        return 1.0;
+    }
     let is_fine = !WIDE || max(abs(fine.x), abs(fine.y)) < 0.98;
     let at = select(coarse, fine, is_fine);
     let out = max(abs(at.x), abs(at.y));

@@ -125,7 +125,7 @@ fn coarser_ones_need_not_be_loaded_again() {
             Ok(sources.clone())
         })));
         levels.map(|level| {
-            desk.table.set_solid_detail(Detail { wanted: Some(level), known: None });
+            desk.table.set_solid_detail(Detail { wanted: Some(level), known: None, memory: 0 });
             desk.table.finish_solid(&desk.gpu, &desk.state);
             assert_eq!(desk.table.solid(), Solid::On);
             (sharpest(&mut desk, &format!("tenth-{}-{level}", levels[0])), asked.load(Ordering::Relaxed))

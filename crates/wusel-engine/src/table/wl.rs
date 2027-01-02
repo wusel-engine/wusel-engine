@@ -23,6 +23,7 @@ use wusel_input::action::Action;
 use wusel_drawings::pointers::Sign;
 use wusel_formats::gfx::player_color;
 use wusel_gpu::WorldView;
+use wusel_gpu3d::Drawn;
 use wusel_looks::guise::Guise;
 use wusel_match::{GameId, Match, Order, files};
 use wusel_play_wl::options::{Drag, Folders, PadStyle, Places};
@@ -443,8 +444,8 @@ impl Table for Screen {
         }
     }
 
-    fn solid_size(&self) -> Option<(f32, f32)> {
-        self.table.solid_size()
+    fn solid_drawn(&self) -> Option<Drawn> {
+        self.table.solid_drawn()
     }
 
     fn waits_for(&self) -> Option<String> {

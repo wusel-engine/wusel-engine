@@ -31,6 +31,7 @@ use wusel_match::cheats::Trick;
 use wusel_match::{GameId, Match, Order, Why, files, lends};
 use wusel_play_s2::eyes::Among;
 use wusel_gpu::{Other, WorldView};
+use wusel_gpu3d::Drawn;
 use wusel_looks::guise::{self as looks, Guise};
 use wusel_play_s2::options::{Drag, Language, Military, PadStyle, Places, Style};
 use wusel_play_s2::table::{self as play, Beside, Files};
@@ -579,8 +580,8 @@ impl Table for Screen {
         self.table.is_loading()
     }
 
-    fn solid_size(&self) -> Option<(f32, f32)> {
-        self.table.solid_size()
+    fn solid_drawn(&self) -> Option<Drawn> {
+        self.table.solid_drawn()
     }
 
     fn waits_for(&self) -> Option<String> {
