@@ -312,6 +312,9 @@ fn flag(l: &mut Layout, cx: &Ctx, at: Point, n: &Node) {
     }
     if !f.headquarters {
         buttons.push((118, 234, and_close(Action::PullDownFlag(at))));
+    }
+    // (other rules send them from there, too)
+    if !f.headquarters || cx.game.kinds().is_some() {
         buttons.push((io::GEOLOGIST, 254, and_close(Action::CallGeologist(at))));
         buttons.push((io::SCOUT, 255, and_close(Action::SendScout(at))));
     }
