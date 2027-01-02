@@ -104,7 +104,7 @@ pub(super) fn to_confirm() -> Vec<GameId> {
 /// Somebody was asked about them since the program was started.
 static PUT_OFF: AtomicBool = AtomicBool::new(false);
 /// Tells a program that we start in our place that it was so.
-pub(crate) const ASKED: &str = "WUSEL_PUT_OFF";
+pub(crate) const WAS_PUT_OFF: &str = "WUSEL_PUT_OFF";
 
 /// They are asked again when they start the program the next time, and not before: each match ends in a new menu.
 pub(super) fn put_off() {
@@ -112,13 +112,13 @@ pub(super) fn put_off() {
 }
 
 pub(super) fn is_put_off() -> bool {
-    PUT_OFF.load(Ordering::Relaxed) || std::env::var_os(ASKED).is_some()
+    PUT_OFF.load(Ordering::Relaxed) || std::env::var_os(WAS_PUT_OFF).is_some()
 }
 
 /// For whoever plays it is still the same program that `next` begins.
 pub(crate) fn goes_on(next: &mut Command) -> &mut Command {
     if is_put_off() {
-        next.env(ASKED, "1");
+        next.env(WAS_PUT_OFF, "1");
     }
     next
 }
@@ -1064,7 +1064,7 @@ mod tests {
         let told = || {
             let mut next = Command::new("next");
             goes_on(&mut next);
-            let told = next.get_envs().any(|(name, value)| name == ASKED && value.is_some());
+            let told = next.get_envs().any(|(name, value)| name == WAS_PUT_OFF && value.is_some());
             told
         };
         assert_eq!((is_put_off(), told()), (false, false));
