@@ -254,7 +254,8 @@ impl Table {
         let peoples = nations.iter().map(|&n| (n.into(), n)).collect();
         let mut wardrobe = Wardrobe::new(folders, landscape, peoples, own);
         wardrobe.open(&options.looks(first.is_some()));
-        let (art, look): (Box<dyn Pictures>, _) = match first {
+        let asked = options.language;
+        let (art, mut look): (Box<dyn Pictures>, _) = match first {
             Some(first) => {
                 let names = wusel_ui_s2::art::texts(&files.s2, options.language);
                 let look = first.art.look(first.texts, names, options.language);
@@ -273,6 +274,13 @@ impl Table {
                 (Box::new(art), look)
             }
         };
+        // Before none at all: those of an edition in another language than all of ours.
+        if look.texts.game.is_empty()
+            && let Some(own) = wusel_ui_s2::art::own_texts(&files.s2, asked)
+        {
+            options.language = asked;
+            (look.language, look.texts) = (asked, own);
+        }
         let look = Arc::new(look);
         let texts = mission::texts_in(files.s2.clone(), options.language);
         let keys = Keys::new(options.keys, Default::default());

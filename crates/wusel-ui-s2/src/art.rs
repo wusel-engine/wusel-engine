@@ -383,9 +383,16 @@ fn read_me(root: &Path, language: Language) -> String {
 /// stays empty: the interface can be used without, by its pictures.
 /// The game's texts, as far as the folder has them.
 pub fn texts(root: &Path, language: Language) -> Texts {
-    // An edition that has none of our languages shows its own.
-    let own = text::own_language(root);
-    let code = own.as_deref().unwrap_or(language.folder());
+    texts_of(root, language.folder(), language)
+}
+
+/// The texts of an edition that has none of our languages, in its own: the last that is asked for, as another copy of the
+/// game may have the player's.
+pub fn own_texts(root: &Path, language: Language) -> Option<Texts> {
+    Some(texts_of(root, &text::own_language(root)?, language))
+}
+
+fn texts_of(root: &Path, code: &str, language: Language) -> Texts {
     let find = |name: &str| {
         let places = [
             format!("LOCA/{code}/{name}.ENG"),
