@@ -425,7 +425,7 @@ impl Session {
         match self {
             Session::Local { pending, past, .. } => match (cmd, past.as_mut().filter(|t| t.past.is_back())) {
                 // (nothing happens in the match by these)
-                (Order::Signal { .. }, Some(_)) => {}
+                (order, Some(_)) if wusel_match::signals::is_of_signal(&order) => {}
                 (look @ Order::Cheat(Trick::Look | Trick::DebugView), Some(turn)) => _ = turn.past.hold(issuer, look),
                 (order, Some(_)) if crate::home::cheating::asks_to_play_on(issuer, &order) => {}
                 (order, _) => pending.push((issuer, order)),

@@ -81,6 +81,11 @@ impl Scene {
     /// Before every picture. `held`: where a finger rests that may open the ring, or did;
     /// `now`: where it is.
     pub fn turn_ring(&mut self, held: Option<(f32, f32)>, now: (f32, f32), size: (u32, u32)) {
+        // (a signal in hand comes first)
+        if self.turn_wheel(held, now) {
+            self.ring = None;
+            return;
+        }
         match (&mut self.ring, held) {
             (None, Some((x, y))) => {
                 if self.may_ring(x, y) {
@@ -102,10 +107,13 @@ impl Scene {
 
     /// The controller's stick points into the ring and does not move the pointer.
     pub fn rings_with_pad(&self) -> bool {
-        self.ring.as_ref().is_some_and(|o| o.pad && o.is_shown())
+        self.wheels_with_pad() || self.ring.as_ref().is_some_and(|o| o.pad && o.is_shown())
     }
 
     pub fn point_ring(&mut self, x: f32, y: f32) {
+        if self.point_wheel(x, y) {
+            return;
+        }
         if let Some(open) = self.ring.as_mut().filter(|o| o.pad) {
             let t = open.seconds();
             open.ring.stick(x, y, t);
@@ -222,6 +230,7 @@ impl Scene {
 
     /// The ring, and the name of the order above its button or the place, all as the game's own pages have it.
     pub(super) fn draw_ring(&mut self, gpu: &Gpu, w: u32) {
+        self.draw_wheel(gpu, w);
         let Some(open) = self.ring.as_ref().filter(|o| o.is_shown()) else { return };
         let r = &open.ring;
         let at = r.at;

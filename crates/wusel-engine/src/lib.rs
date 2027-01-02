@@ -1726,6 +1726,11 @@ impl App {
                     self.pad_mods = Default::default();
                 }
                 pad::Action::Do(action) => hands::act(r, el, action),
+                pad::Action::Signal(down) => {
+                    if let Some(sc) = r.scene.as_mut() {
+                        sc.signal_key(down, signals::By::Pad);
+                    }
+                }
                 pad::Action::Before(act) => bar_act(r, 0, &act),
                 pad::Action::Pan(way, pixels, seconds) => {
                     if let Some(sc) = r.scene.as_mut() {
@@ -1808,6 +1813,15 @@ impl App {
                     self.pad_mods = Default::default();
                 }
                 pad::Action::Before(act) => bar_act(r, slot, &act),
+                pad::Action::Signal(down) => {
+                    let scene = match slot {
+                        0 => r.scene.as_mut(),
+                        _ => r.views.get_mut(slot - 1).map(|v| &mut v.scene),
+                    };
+                    if let Some(sc) = scene {
+                        sc.signal_key(down, signals::By::Pad);
+                    }
+                }
                 pad::Action::Do(action) => self.as_view(el, slot, |app, el| {
                     if let Some(r) = app.run.as_deref_mut() {
                         hands::act(r, el, action);
@@ -1962,7 +1976,10 @@ fn on_buttons(r: &mut Running, t: &winit::event::Touch) -> Vec<winit::event::Tou
             on = sc.press_button(&own);
             if starts {
                 // (the ring of orders is that of the first view, as everything a finger does without a view of its own)
-                r.touch.ring = n == 0 && on.is_none() && sc.may_ring(own.location.x as f32, own.location.y as f32);
+                r.touch.ring = n == 0 && on.is_none() && {
+                    let (x, y) = (own.location.x as f32, own.location.y as f32);
+                    sc.may_wheel(x, y) || sc.may_ring(x, y)
+                };
             }
             if on.is_none() && drawn.is_none() {
                 let back = |t: winit::event::Touch| {

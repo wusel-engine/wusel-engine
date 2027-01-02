@@ -257,14 +257,14 @@ pub fn shape(symbol: Symbol, x: f32, y: f32) -> f32 {
 }
 
 /// Distance to a line.
-fn line(x: f32, y: f32, [ax, ay]: [f32; 2], [bx, by]: [f32; 2]) -> f32 {
+pub fn line(x: f32, y: f32, [ax, ay]: [f32; 2], [bx, by]: [f32; 2]) -> f32 {
     let (px, py, dx, dy) = (x - ax, y - ay, bx - ax, by - ay);
     let t = ((px * dx + py * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
     (px - dx * t).hypot(py - dy * t)
 }
 
 /// Distance to a rectangle around the middle.
-fn slab(x: f32, y: f32, w: f32, h: f32) -> f32 {
+pub fn slab(x: f32, y: f32, w: f32, h: f32) -> f32 {
     let (dx, dy) = (x.abs() - w, y.abs() - h);
     dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0)
 }
