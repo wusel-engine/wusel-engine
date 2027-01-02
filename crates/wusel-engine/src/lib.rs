@@ -3004,6 +3004,19 @@ fn table_wish(r: &mut Running, wish: table::Out) {
         table::Out::Pointer { x, y } => {
             return hold::put(r, (x.into(), y.into()));
         }
+        table::Out::Learnt => {
+            let m = t.session.running();
+            let seconds = (!m.cheats().used()).then_some(m.seconds() as u32);
+            if let Some((mission, written @ false)) = &mut r.mission {
+                *written = true;
+                home::won(mission, seconds);
+            }
+            return;
+        }
+        table::Out::Onward(way) => {
+            r.onward = Some(way);
+            return home::saving::away_from(r);
+        }
         table::Out::Leave => return home::saving::away_from(r),
         table::Out::AskToLeave => {
             if !home::saving::ask(r) {
@@ -3149,6 +3162,8 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
             }
             tr!("settings-coming")
         }
+        // (no lesson has two games)
+        table::Out::Learnt | table::Out::Onward(_) => return,
         table::Out::Order(..) | table::Out::Say(_) | table::Out::Tell(..) | table::Out::Point(..) | table::Out::Draw(..) | table::Out::Bar(..) => return,
     };
     if let Some(b) = r.beside.as_mut() {
