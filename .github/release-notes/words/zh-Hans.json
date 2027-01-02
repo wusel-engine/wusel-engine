@@ -1545,5 +1545,6 @@
  "3D: The light no longer glares, beaches and roads of The Settlers II are pale instead of orange, and roads are as narrow as in the flat picture. Unknown land and sea fade into haze in the distance.": "3D：光线不再刺眼，工人物语2的沙滩和道路是浅色而不是橙色，道路与平面画面中一样窄。未知的陆地和海洋在远处隐入薄雾。",
  "3D: Buildings of The Settlers I no longer hang in the air on a slope, bowmen of The Settlers IV look like soldiers instead of hunters, and the stones of ruins no longer change while the camera turns.": "3D：工人物语1的建筑建在山坡上时不再悬空，工人物语4的弓箭手看起来是士兵而不是猎人，镜头旋转时废墟的石块也不再变化。",
  "The menu of one game no longer tells you to remove a filter when nothing of this game is saved yet.": "某一款游戏还没有任何存档时，它的菜单不再提示你去掉筛选条件。",
- "In a small window all buttons of a recording's bar are on the bar, and its labels are no longer cut off.": "在小窗口中，录像控制条的所有按钮都在控制条之内，文字也不再被截断。"
+ "In a small window all buttons of a recording's bar are on the bar, and its labels are no longer cut off.": "在小窗口中，录像控制条的所有按钮都在控制条之内，文字也不再被截断。",
+ "Long names of players above the table of the statistics are no longer cut.": "统计表格上方较长的玩家名称不再被截断。"
 }
