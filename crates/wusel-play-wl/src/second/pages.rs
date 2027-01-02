@@ -408,31 +408,33 @@ impl Answers<'_> {
             let order = |kind: u16, at: Point| orders::act(kind, at, what, value);
             let waits = matches!(s.phase, Phase::Waiting | Phase::Scouting | Phase::SpaceFound);
             let mut presses = vec![press(io::GO_TO_PLACE, s.name.clone(), false, Act::Game(Action::GoTo(point(bob.at))))];
-            let mut ways = Vec::new();
+            let (mut ways, mut around) = (Vec::new(), Vec::new());
             if waits {
                 let (rules, open) = (self.rules, state.open_water(id));
                 for (n, dir) in orders::WAYS.into_iter().enumerate() {
                     let by = Dir::ALL.iter().position(|d| *d == dir).unwrap_or(0);
                     let way = Point { x: by as u16, y: 0 };
                     let here = s.voyage.as_ref().is_some_and(|v| v.course == Some(dir));
-                    ways.push(press(io::SHIP_DIRECTIONS + n, String::new(), here, if_so(rules && open[by], || order(orders::COURSE, way))));
+                    // (the pictures begin at the lower right, the ways at the top)
+                    ways.push(press(io::SHIP_DIRECTIONS + (n + 4) % 6, String::new(), here, if_so(rules && open[by], || order(orders::COURSE, way))));
                 }
-                ways.push(press(io::PREVIOUS, self.word(Word::AroundLeft), false, if_so(rules, || order(orders::AROUND, Point { x: 0, y: 0 }))));
-                ways.push(press(io::NEXT, self.word(Word::AroundRight), false, if_so(rules, || order(orders::AROUND, Point { x: 1, y: 0 }))));
+                let stay = self.a.texts.get("Anchor at the current location");
+                around.push(press(io::NO, stay, s.phase == Phase::Waiting, if_so(rules, || order(orders::COURSE, Point { x: 6, y: 0 }))));
+                around.push(press(io::PREVIOUS, self.word(Word::AroundLeft), false, if_so(rules, || order(orders::AROUND, Point { x: 0, y: 0 }))));
+                around.push(press(io::NEXT, self.word(Word::AroundRight), false, if_so(rules, || order(orders::AROUND, Point { x: 1, y: 0 }))));
                 presses.push(press(io::YES, self.word(Word::Land), false, if_so(rules && s.phase == Phase::SpaceFound, || order(orders::LAND, Point::default()))));
                 presses.push(press(io::HOME, self.word(Word::Home), false, if_so(rules, || order(orders::HOME, Point::default()))));
             }
             let sinks = !matches!(s.phase, Phase::Doomed | Phase::Sinking | Phase::Landing);
             presses.push(press(io::DEMOLISH, self.word(Word::GiveUp), false, if_so(self.rules && sinks, || order(orders::SINK, Point::default()))));
             lines.push(Line { presses, tone: if waits { Tone::Good } else { Tone::Usual }, ..line(Pic::io(io::SHIP), s.name.clone(), format!("{}/{}", s.loads.len(), s.capacity)) });
-            if !ways.is_empty() {
-                lines.push(Line { presses: ways, ..Line::default() });
-            }
+            // (two lines: a small view has no room for all of them beside each other)
+            lines.extend([ways, around].into_iter().filter(|p| !p.is_empty()).map(|presses| Line { presses, ..Line::default() }));
             for (item, n) in state.count_loads(&s.loads) {
                 lines.push(line(self.pic(item), self.item_name(item), n.to_string()));
             }
-            // (one without work, or on an expedition, can be sent somewhere)
-            if waits || s.phase == Phase::Transport && !state.ship_busy(id) {
+            // (only one on an expedition takes orders)
+            if waits {
                 let goals = ports.iter().map(|(port, at)| (*at, state.warehouse_name(*port).to_string(), state.dock_of(*port).map(Goal::Dock)));
                 let spaces = state.players[usize::from(player)].spaces.iter().map(|p| (*p, self.a.texts.get("Port Space"), Some(Goal::Space(*p))));
                 for (at, name, goal) in goals.chain(spaces) {
