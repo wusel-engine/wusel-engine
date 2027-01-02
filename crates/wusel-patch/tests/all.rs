@@ -161,6 +161,34 @@ fn begins_anywhere() {
     assert!(std::fs::read(&tar).unwrap() == new);
 }
 
+/// A patch that somebody has thought out: no file outside the program's folder, not thousands of them at once.
+#[test]
+fn opens_only_what_is_in_the_folder() {
+    let f = Folder::new("paths");
+    let (patch, tar) = (f.0.join("patch"), f.0.join("2.tar"));
+    let refused = |paths: &[&str]| {
+        let old: Vec<_> = paths.iter().map(|p| format!(r#"{{"path":"{p}","size":1,"sha256":""}}"#)).collect();
+        let head = format!(r#"{{"old":[{}],"size":1,"sha256":"","streams":[1,18446744073709551615,1]}}"#, old.join(","));
+        let all = [&wusel_patch::MAGIC[..], &(head.len() as u32).to_le_bytes()[..], head.as_bytes()].concat();
+        std::fs::write(&patch, all).unwrap();
+        let mut opened = 0;
+        let mut open = |_: &str| -> io::Result<Box<dyn Source>> {
+            opened += 1;
+            Err(io::ErrorKind::NotFound.into())
+        };
+        let e = apply(&patch, &mut open, &tar).unwrap_err();
+        assert!(!tar.exists());
+        (opened, format!("{e:#}"))
+    };
+    for path in ["/dev/zero", "../a", "a/../../b"] {
+        let (opened, why) = refused(&[path]);
+        assert!(opened == 0 && why.contains("bad path"), "{why}");
+    }
+    assert_eq!(refused(&["a"; 65]).0, 0);
+    assert_eq!(refused(&["a/b"]).0, 1);
+    refused(&[]);
+}
+
 /// Nothing in common, nothing large, and the same once more.
 #[test]
 fn goes_to_the_ends() {

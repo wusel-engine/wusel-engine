@@ -30,7 +30,7 @@ mod package;
 pub use apply::{Source, apply};
 
 use anyhow::{Context, Result, ensure};
-use lzma_rust2::{Lzma2Options, Lzma2Writer, LzmaOptions};
+use lzma_rust2::{Lzma2Options, Lzma2Writer};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io::Write;
@@ -43,8 +43,9 @@ pub const MAGIC: &[u8; 12] = b"wuselpatch1\n";
 /// an installed copy may have been changed, and they are not worth the question.)
 const LARGE: usize = 64 << 10;
 
-/// How much of what it has written the packer looks back on.
-const DICTIONARY: u32 = LzmaOptions::DICT_SIZE_DEFAULT;
+/// How much of what it has written the packer looks back on. (Part of the layout: a program that is out
+/// already unpacks with this.)
+const DICTIONARY: u32 = 8 << 20;
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Head {

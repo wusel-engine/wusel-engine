@@ -9,7 +9,7 @@ use lzma_rust2::Lzma2Reader;
 use sha2::{Digest, Sha256};
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Component, Path};
 
 /// An old file.
 pub trait Source: Read + Seek {}
@@ -18,21 +18,24 @@ impl<T: Read + Seek> Source for T {}
 
 /// No head is longer.
 const HEAD: u32 = 1 << 20;
+/// Nor are there more old files: all of them are open at the same time.
+const FILES: usize = 64;
 const PIECE: usize = 64 << 10;
 
 /// Build the new package, unpacked into one `.tar`, and write it to `to`. `open` opens an old file by its
-/// path in the program's folder (with `/`). An error says that this cannot be done here, because
+/// path in the program's folder (with `/`). Returns the SHA-256 of what it has written. An error says that this cannot be done here, because
 /// another version lies there, somebody has changed it or the disk is full; then nothing is left of `to`.
-pub fn apply(patch: &Path, open: &mut dyn FnMut(&str) -> io::Result<Box<dyn Source>>, to: &Path) -> Result<()> {
-    let made = (|| -> Result<()> {
+pub fn apply(patch: &Path, open: &mut dyn FnMut(&str) -> io::Result<Box<dyn Source>>, to: &Path) -> Result<String> {
+    let made = (|| -> Result<String> {
         let mut file = BufWriter::new(File::create(to)?);
-        build(patch, open, &mut file)?;
-        Ok(file.flush()?)
+        let sum = build(patch, open, &mut file)?;
+        file.flush()?;
+        Ok(sum)
     })();
     made.inspect_err(|_| _ = std::fs::remove_file(to))
 }
 
-pub fn build(patch: &Path, open: &mut dyn FnMut(&str) -> io::Result<Box<dyn Source>>, to: &mut dyn Write) -> Result<()> {
+pub fn build(patch: &Path, open: &mut dyn FnMut(&str) -> io::Result<Box<dyn Source>>, to: &mut dyn Write) -> Result<String> {
     let mut file = File::open(patch)?;
     let mut begin = [0; MAGIC.len() + 4];
     file.read_exact(&mut begin)?;
@@ -44,11 +47,13 @@ pub fn build(patch: &Path, open: &mut dyn FnMut(&str) -> io::Result<Box<dyn Sour
     file.read_exact(&mut head)?;
     let head: Head = serde_json::from_slice(&head)?;
 
+    ensure!(head.old.len() <= FILES, "a bad patch");
     let mut old = Text::default();
     for o in &head.old {
+        ensure!(Path::new(&o.path).components().all(|c| matches!(c, Component::Normal(_))), "a bad path in the patch");
         let mut source = open(&o.path).with_context(|| o.path.clone())?;
         let mut sum = Sha256::new();
-        let size = io::copy(&mut source, &mut sum)?;
+        let size = io::copy(&mut (&mut source).take(o.size.saturating_add(1)), &mut sum)?;
         ensure!(size == o.size && hex(&sum.finalize()) == o.sha256, "{} is not the one the patch was made from", o.path);
         old.parts.push((old.size, BufReader::with_capacity(PIECE, source)));
         old.size += size;
@@ -60,7 +65,7 @@ pub fn build(patch: &Path, open: &mut dyn FnMut(&str) -> io::Result<Box<dyn Sour
         let mut part = File::open(patch)?;
         part.seek(SeekFrom::Start(at))?;
         streams.push(BufReader::new(Lzma2Reader::new(BufReader::new(part.take(size)), DICTIONARY, None)));
-        at += size;
+        at = at.saturating_add(size);
     }
     let [list, differences, fresh] = &mut streams[..] else { bail!("a bad patch") };
 
@@ -85,8 +90,9 @@ pub fn build(patch: &Path, open: &mut dyn FnMut(&str) -> io::Result<Box<dyn Sour
         let far = go >> 1;
         place = if go & 1 == 1 { place.checked_sub(far) } else { place.checked_add(far) }.context("a bad patch")?;
     }
-    ensure!(hex(&out.sum.finalize()) == head.sha256, "what came out of it is damaged (checksum)");
-    Ok(())
+    let sum = hex(&out.sum.finalize());
+    ensure!(sum == head.sha256, "what came out of it is damaged (checksum)");
+    Ok(sum)
 }
 
 /// So many bytes, as many at a time as we have room for.
