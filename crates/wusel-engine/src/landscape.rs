@@ -14,6 +14,7 @@ use crate::gpu::Gpu;
 
 mod edges;
 mod soft;
+mod waves;
 use edges::Edges;
 
 /// Screen size of one map step at zoom 1.0: 24 px across, 12 px per
@@ -38,9 +39,13 @@ struct Globals {
     smooth: f32,
     /// How much there is to see of the edges between grounds, see [`edges::seen`].
     edges: f32,
-    pad: [f32; 2],
+    /// Where the waves are, and how much there is to see of them: [`waves::moment`], [`waves::seen`].
+    moment: f32,
+    waves: f32,
     /// See [`soft::waters`].
     waters: [[f32; 4]; 16],
+    /// The mean colour of the open sea, and of a dark one.
+    seas: [[f32; 4]; 2],
 }
 
 #[repr(C)]
@@ -226,13 +231,17 @@ struct Old {
     rows: u64,
     /// The same for the edges between grounds ([`edges`]): these look farther around.
     edges: u64,
+    /// The same for the waves, which look farther still.
+    waves: u64,
     /// Some of it was higher or lower before.
     moved: bool,
+    /// Some of it has become water, or is none any more.
+    water: bool,
 }
 
 impl Old {
     fn is_there(self) -> bool {
-        self.rows | self.edges != 0
+        self.rows | self.edges | self.waves != 0
     }
 
     /// The rows that follow each other, first and behind the last.
@@ -250,8 +259,9 @@ impl Old {
 }
 
 struct Chunk {
-    /// The triangles and their number, those of its edges, and the soft ground over them; `None`: not built, or put away.
-    mesh: Option<(wgpu::Buffer, u32, Edges, Edges)>,
+    /// The triangles and their number, those of its edges, the soft ground over them, and the waves; `None`: not built,
+    /// or put away.
+    mesh: Option<(wgpu::Buffer, u32, Edges, Edges, Edges)>,
     /// World-pixel bounds (x0, y0, x1, y1).
     bounds: [f32; 4],
     /// When it was last in view, as [`LandscapeMesh::time`] counts.
@@ -266,8 +276,10 @@ pub struct LandscapeMesh {
     /// The cells the chunks were built from (kept up to date per chunk as
     /// it is scanned).
     land: Landscape,
-    /// Grounds go over into each other, see [`soft`].
+    /// Grounds go over into each other, see [`soft`], and there are waves on the water.
     soft: bool,
+    /// Which water has waves, see [`waves::seas`]; empty: none.
+    seas: Vec<bool>,
     /// Per chunk: the caller's change key when its cells were last scanned.
     scanned: Vec<u64>,
     /// Per chunk: which cells it is built from changed since it was built, and whether any did since it was
@@ -337,7 +349,7 @@ fn both(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
 }
 
-fn chunk_mesh(device: &wgpu::Device, land: &Landscape, cx: u32, cy: u32, soft: bool) -> Chunk {
+fn chunk_mesh(device: &wgpu::Device, land: &Landscape, cx: u32, cy: u32, soft: bool, seas: &[bool]) -> Chunk {
     let all = (0, CHUNK);
     let (verts, bounds) = rows(land, cx, cy, all);
     let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -350,7 +362,8 @@ fn chunk_mesh(device: &wgpu::Device, land: &Landscape, cx: u32, cy: u32, soft: b
         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
     });
     let (edges, over) = (Edges::new(device, edges::rows(land, cx, cy, all, soft)), Edges::new(device, soft_rows(land, cx, cy, all, soft)));
-    Chunk { mesh: Some((vbuf, verts.len() as u32, edges, over)), bounds, seen: 0 }
+    let waves = Edges::new(device, waves::rows(land, seas, cx, cy, all));
+    Chunk { mesh: Some((vbuf, verts.len() as u32, edges, over, waves)), bounds, seen: 0 }
 }
 
 impl LandscapeMesh {
@@ -358,10 +371,11 @@ impl LandscapeMesh {
     pub fn new(device: &wgpu::Device, land: Landscape, soft: bool) -> Self {
         let per_row = land.w.div_ceil(CHUNK);
         let count = per_row * land.h.div_ceil(CHUNK);
+        let seas = if soft { waves::seas(&land) } else { Vec::new() };
         let chunk = |i: usize| {
             let (cx, cy) = (i as u32 % per_row, i as u32 / per_row);
             match count as usize <= KEPT {
-                true => chunk_mesh(device, &land, cx, cy, soft),
+                true => chunk_mesh(device, &land, cx, cy, soft, &seas),
                 false => Chunk { mesh: None, bounds: chunk_bounds(&land, cx, cy), seen: 0 },
             }
         };
@@ -372,6 +386,7 @@ impl LandscapeMesh {
             per_row,
             land,
             soft,
+            seas,
             scanned: vec![UNSCANNED; n],
             dirty: vec![Old::default(); n],
             dirty_far: vec![false; n],
@@ -388,6 +403,7 @@ impl LandscapeMesh {
     pub fn soften(&mut self, soft: bool) {
         if self.soft != soft {
             self.soft = soft;
+            self.seas = if soft { waves::seas(&self.land) } else { Vec::new() };
             self.chunks.iter_mut().for_each(|c| c.mesh = None);
             self.dirty.fill(Old::default());
         }
@@ -502,9 +518,26 @@ impl LandscapeMesh {
         self.chunks.iter().map(|c| overlaps(c.bounds, rect)).collect()
     }
 
+    /// A lake may have become a part of the sea, or the other way round.
+    fn look_at_seas(&mut self) {
+        if !self.dirty.iter().any(|d| d.water) {
+            return;
+        }
+        self.dirty.iter_mut().for_each(|d| d.water = false);
+        if !self.soft {
+            return;
+        }
+        let seas = waves::seas(&self.land);
+        for (i, _) in seas.iter().zip(&self.seas).enumerate().filter(|(_, (now, before))| now != before) {
+            waves_change(&self.land, self.per_row, i as u32, &mut self.dirty);
+        }
+        self.seas = seas;
+    }
+
     /// At most so many of them. Those that are there get only the rows that are out of date: in a town somebody
     /// treads a path or the fog moves in every one of them all the time.
     fn rebuild_these(&mut self, gpu: &Gpu, which: &[bool], most: usize) {
+        self.look_at_seas();
         let wanted = |i: &usize| which[*i];
         // (the missing ones first: others may change all the time)
         let missing = (0..self.chunks.len()).filter(wanted).filter(|&i| self.chunks[i].mesh.is_none());
@@ -512,22 +545,24 @@ impl LandscapeMesh {
         let todo: Vec<usize> = missing.chain(changed).take(most).collect();
         enum Made {
             Whole(Chunk),
-            Rows(Vec<(u32, Vec<Vertex>, [f32; 4])>, Vec<edges::Run<edges::Edge>>, Vec<edges::Run<soft::Soft>>),
+            Rows(Vec<(u32, Vec<Vertex>, [f32; 4])>, Vec<edges::Run<edges::Edge>>, Vec<edges::Run<soft::Soft>>, Vec<edges::Run<waves::Wave>>),
         }
         // (some at a time, so that they need not all be in memory twice)
         for some in todo.chunks(64) {
-            let (land, per_row, chunks, dirty, soft) = (&self.land, self.per_row, &self.chunks, &self.dirty, self.soft);
+            let (land, per_row, chunks, dirty, soft, seas) = (&self.land, self.per_row, &self.chunks, &self.dirty, self.soft, &self.seas);
             let made = pool::map(some.len(), |n| {
                 let (cx, cy) = (some[n] as u32 % per_row, some[n] as u32 / per_row);
                 match chunks[some[n]].mesh.is_some() {
-                    false => Made::Whole(chunk_mesh(&gpu.device, land, cx, cy, soft)),
+                    false => Made::Whole(chunk_mesh(&gpu.device, land, cx, cy, soft, seas)),
                     true => {
                         let old = dirty[some[n]];
                         let ground = Old::runs(old.rows).into_iter().map(|run| (run.0, rows(land, cx, cy, run))).map(|(y, (v, b))| (y, v, b));
                         let edges = Old::runs(old.edges).into_iter().map(|run| (run.0, edges::rows(land, cx, cy, run, soft))).map(|(y, (v, e))| (y, v, e));
                         // (shares change as far around as edges do)
                         let over = Old::runs(old.edges).into_iter().map(|run| (run.0, soft_rows(land, cx, cy, run, soft))).map(|(y, (v, e))| (y, v, e));
-                        Made::Rows(ground.collect(), edges.collect(), over.collect())
+                        // (light and height change them, too)
+                        let waves = Old::runs(old.rows | old.waves).into_iter().map(|run| (run.0, waves::rows(land, seas, cx, cy, run))).map(|(y, (v, e))| (y, v, e));
+                        Made::Rows(ground.collect(), edges.collect(), over.collect(), waves.collect())
                     }
                 }
             });
@@ -535,7 +570,7 @@ impl LandscapeMesh {
                 let old = std::mem::take(&mut self.dirty[i]);
                 match made {
                     Made::Whole(chunk) => self.chunks[i] = chunk,
-                    Made::Rows(runs, edges, over) => {
+                    Made::Rows(runs, edges, over, waves) => {
                         let chunk = &mut self.chunks[i];
                         let wide = CHUNK.min(self.land.w - 1 - i as u32 % self.per_row * CHUNK);
                         let mut place = if old.moved { chunk.bounds } else { NOWHERE };
@@ -550,6 +585,9 @@ impl LandscapeMesh {
                         }
                         if let Some(m) = chunk.mesh.as_mut().filter(|m| !m.3.take(&gpu.queue, &over)) {
                             m.3 = Edges::new(&gpu.device, soft_rows(&self.land, cx, cy, (0, CHUNK), self.soft));
+                        }
+                        if let Some(m) = chunk.mesh.as_mut().filter(|m| !m.4.take(&gpu.queue, &waves)) {
+                            m.4 = Edges::new(&gpu.device, waves::rows(&self.land, &self.seas, cx, cy, (0, CHUNK)));
                         }
                         if old.edges != old.rows {
                             place = Old::runs(old.edges).into_iter().fold(place, |p, run| both(p, place_of(&self.land, cx, cy, run)));
@@ -597,6 +635,7 @@ fn take_changes(
         if key(&t) != key(old) {
             let moved = t.height != old.height;
             let other = ground_shown(t) != ground_shown(*old) || t.dark_land() != old.dark_land() || t.terrain != old.terrain;
+            let (waves, water) = (waves::differ(t, *old), waves::is_water(t) != waves::is_water(*old));
             *old = t;
             // a chunk reads its cells plus one row/column beyond them
             let (x, y) = (i as u32 % w, i as u32 / w);
@@ -618,6 +657,20 @@ fn take_changes(
                     far[n] = true;
                 }
             }
+            if waves {
+                waves_change(land, per_row, i as u32, dirty);
+                dirty[(y / CHUNK * per_row + x / CHUNK) as usize].water |= water;
+            }
+        }
+    }
+}
+
+/// The waves around a cell are others than before.
+fn waves_change(land: &Landscape, per_row: u32, cell: u32, dirty: &mut [Old]) {
+    let ([top, bottom], across) = (waves::reach(cell / land.w, land.h), waves::reach(cell % land.w, land.w));
+    for row in top..=bottom {
+        for x in across {
+            dirty[(row / CHUNK * per_row + x / CHUNK) as usize].waves |= 1 << (row % CHUNK);
         }
     }
 }
@@ -633,6 +686,8 @@ pub struct LandscapePipeline {
     /// Draws the soft ground over both, and whether somebody wants to see it.
     over: wgpu::RenderPipeline,
     soft: bool,
+    /// Draws the waves over all of it.
+    waves: wgpu::RenderPipeline,
     /// What makes them uneven.
     noise: wgpu::BindGroup,
     globals: wgpu::Buffer,
@@ -685,6 +740,8 @@ struct Pages {
     smooth: bool,
     /// See [`soft::waters`].
     waters: [[f32; 4]; 16],
+    /// See [`Globals::seas`].
+    seas: [[f32; 4]; 2],
 }
 
 /// Parts of a page side by side whose mean colour is known.
@@ -717,6 +774,13 @@ impl Means {
     fn at(&self, page: u8, [u, v]: [f32; 2]) -> [f32; 3] {
         let part = |c: f32| (c.rem_euclid(1.0) * PARTS as f32) as usize % PARTS;
         self.0.get(usize::from(page)).map_or([0.0; 3], |p| p[part(v) * PARTS + part(u)])
+    }
+
+    /// Of a whole page.
+    fn page(&self, page: usize) -> [f32; 4] {
+        let Some(parts) = self.0.get(page) else { return [0.0; 4] };
+        let mean = |c: usize| parts.iter().map(|p| p[c]).sum::<f32>() / parts.len() as f32;
+        [mean(0), mean(1), mean(2), 1.0]
     }
 
     /// Of a triangle on a page.
@@ -854,7 +918,8 @@ impl Pages {
             anisotropy_clamp: if levels > 1 { 2 } else { 1 },
             ..Default::default()
         });
-        Self { view, sampler, means, smooth: levels > 1, waters: soft::waters(size, pages) }
+        let seas = soft::SEAS.map(|page| means.page(page));
+        Self { view, sampler, means, smooth: levels > 1, waters: soft::waters(size, pages), seas }
     }
 
     fn bind(&self, device: &wgpu::Device, layout: &wgpu::BindGroupLayout, globals: &wgpu::Buffer) -> wgpu::BindGroup {
@@ -973,6 +1038,7 @@ impl LandscapePipeline {
         };
         let edges = pipeline("landscape edges", ["vs_edges", "fs_edges"], &[Some(&layout), Some(&noise_layout)], Some(wgpu::BlendState::ALPHA_BLENDING), size_of::<edges::Edge>(), &edges::ATTRIBUTES);
         let over = pipeline("soft ground", ["vs_soft", "fs_soft"], &[Some(&layout), Some(&noise_layout)], Some(wgpu::BlendState::ALPHA_BLENDING), size_of::<soft::Soft>(), &soft::ATTRIBUTES);
+        let waves = pipeline("waves", ["vs_waves", "fs_waves"], &[Some(&layout), Some(&noise_layout)], Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), size_of::<waves::Wave>(), &waves::ATTRIBUTES);
         let ground = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32, 3 => Float32x3, 4 => Float32x3];
         let pipeline = pipeline("landscape", ["vs", "fs"], &[Some(&layout)], None, size_of::<Vertex>(), &ground);
         let pages = Pages::new(device, queue, tex.size, 1, &tex.pages);
@@ -983,6 +1049,7 @@ impl LandscapePipeline {
             pipeline,
             edges,
             over,
+            waves,
             soft: crate::options::on("ground_edges"),
             noise,
             globals,
@@ -1103,6 +1170,11 @@ impl LandscapePipeline {
         self.soft
     }
 
+    /// There are waves, and so no foam of the originals. (Without a graphics card they would cost too much.)
+    pub fn waves(&self) -> bool {
+        self.soft && !crate::simple::on()
+    }
+
     /// The ground of the originals that is shown.
     pub fn shown(&self) -> ground::Look {
         self.shown
@@ -1148,7 +1220,9 @@ impl LandscapePipeline {
         }
     }
 
-    /// `zoom`: the pixels of the screen for one of the land.
+    /// `zoom`: the pixels of the screen for one of the land. `clock`: the time of the waves in milliseconds; `None`: it
+    /// is a land without them.
+    #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &self,
         queue: &wgpu::Queue,
@@ -1157,9 +1231,19 @@ impl LandscapePipeline {
         view: [[f32; 4]; 4],
         visible: [f32; 4],
         zoom: f32,
+        clock: Option<f64>,
     ) {
         let (pages, bind) = self.fine.as_ref().unwrap_or(&self.plain);
-        let globals = Globals { view, smooth: f32::from(u8::from(pages.smooth)), edges: edges::seen(zoom), pad: [0.0; 2], waters: pages.waters };
+        let clock = clock.filter(|_| mesh.soft && self.waves());
+        let globals = Globals {
+            view,
+            smooth: f32::from(u8::from(pages.smooth)),
+            edges: edges::seen(zoom),
+            moment: clock.map_or(0.0, waves::moment),
+            waves: clock.map_or(0.0, |_| waves::seen(zoom)),
+            waters: pages.waters,
+            seas: pages.seas,
+        };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, bind, &[]);
@@ -1178,6 +1262,11 @@ impl LandscapePipeline {
             pass.set_pipeline(&self.over);
             pass.set_bind_group(1, &self.noise, &[]);
             seen().for_each(|m| m.3.draw(pass));
+        }
+        if globals.waves > 0.0 {
+            pass.set_pipeline(&self.waves);
+            pass.set_bind_group(1, &self.noise, &[]);
+            seen().for_each(|m| m.4.draw(pass));
         }
     }
 }

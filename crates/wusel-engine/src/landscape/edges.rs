@@ -39,6 +39,8 @@ pub(super) const ATTRIBUTES: [wgpu::VertexAttribute; 13] = wgpu::vertex_attr_arr
 
 /// The noise is a picture of this many dots, over eight points of the map; then it begins anew.
 const NOISE: u32 = 512;
+/// It is there in so many sizes, each half as large as the one before, for the waves from farther away.
+const SIZES: u32 = 7;
 
 /// Uneven from 0 to 1, in three sizes one over the other, and that twice: one in red, one in green. Made once,
 /// as the card would need long for it at each dot of the screen.
@@ -59,7 +61,18 @@ fn noise_dots() -> Vec<u8> {
         row(y) * (1.0 - fy) + row(y + 1) * fy
     };
     let dot = |x, y, seed| waves(x, y, 34, seed) * 0.55 + waves(x, y, 78, seed + 7) * 0.3 + waves(x, y, 168, seed + 13) * 0.15;
-    (0..NOISE * NOISE).flat_map(|n| [1, 3].map(|seed| (dot(n % NOISE, n / NOISE, seed) * 255.0).round() as u8)).collect()
+    let mut all: Vec<u8> = (0..NOISE * NOISE).flat_map(|n| [1, 3].map(|seed| (dot(n % NOISE, n / NOISE, seed) * 255.0).round() as u8)).collect();
+    let mut last = 0;
+    for wide in (1..SIZES).map(|n| (NOISE >> n) as usize) {
+        let from = all.len();
+        for i in 0..wide * wide * 2 {
+            let at = last + (i / 2 / wide * wide * 4 + i / 2 % wide) * 4 + i % 2;
+            let four = [0, 2, wide * 4, wide * 4 + 2].map(|n| u32::from(all[at + n]));
+            all.push((four.iter().sum::<u32>() / 4) as u8);
+        }
+        last = from;
+    }
+    all
 }
 
 pub(super) fn noise(device: &wgpu::Device, queue: &wgpu::Queue) -> (wgpu::BindGroupLayout, wgpu::BindGroup) {
@@ -69,7 +82,7 @@ pub(super) fn noise(device: &wgpu::Device, queue: &wgpu::Queue) -> (wgpu::BindGr
         &wgpu::TextureDescriptor {
             label: Some("noise of the edges"),
             size: wgpu::Extent3d { width: NOISE, height: NOISE, depth_or_array_layers: 1 },
-            mip_level_count: 1,
+            mip_level_count: SIZES,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rg8Unorm,
@@ -84,6 +97,7 @@ pub(super) fn noise(device: &wgpu::Device, queue: &wgpu::Queue) -> (wgpu::BindGr
         address_mode_v: wgpu::AddressMode::Repeat,
         mag_filter: wgpu::FilterMode::Linear,
         min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
         ..Default::default()
     });
     let entry = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::FRAGMENT, ty, count: None };

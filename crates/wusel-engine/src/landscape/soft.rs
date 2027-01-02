@@ -13,6 +13,8 @@ const KINDS: usize = 2 * LANDS.len();
 /// The page of the open sea; that of dark land is as many pages behind it as all others.
 const SEA: usize = 4;
 const DARK: u8 = 22;
+/// The pages of both seas.
+pub(super) const SEAS: [usize; 2] = [SEA, SEA + DARK as usize];
 /// How many dots of the sea's picture there are on shallow water, which has the colour of its depth.
 const RIPPLES: f32 = 0.9;
 /// Lands in a triangle at most: two at each corner.

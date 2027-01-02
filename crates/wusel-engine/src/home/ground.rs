@@ -152,7 +152,7 @@ impl S4 {
         let (w, h) = doc.size();
         let (w, h) = (i32::from(w), i32::from(h));
         let tick = (now.time * 1000.0 / PACE) as usize;
-        let waves = now.eye.zoom >= WAVES_FROM;
+        let waves = now.eye.zoom >= WAVES_FROM && (self.plain || !self.pipe.waves());
         let (heights, objects, grounds) = (doc.layer(Layer::Height), doc.layer(Layer::Object), doc.layer(Layer::Ground));
         let S4 { sprites, sets, batch, jobs, placed, highest, .. } = self;
         let mut put = |gfx: &GfxFile, image: usize, player: u8, at: [f32; 2]| {
@@ -292,7 +292,8 @@ impl Canvas for S4 {
             ..Default::default()
         });
         if let Some(mesh) = &self.mesh {
-            self.pipe.draw(&gpu.queue, &mut pass, mesh, matrix, seen, camera.zoom);
+            let clock = (!self.plain).then_some(now.time * 1000.0);
+            self.pipe.draw(&gpu.queue, &mut pass, mesh, matrix, seen, camera.zoom, clock);
         }
         self.sprite_pipe.draw(&mut pass, &self.sprites.atlas, &self.batch);
         drop(pass);
