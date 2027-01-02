@@ -69,7 +69,8 @@ impl Parts {
             Mirror::None | Mirror::Short | Mirror::Long | Mirror::Both => return None,
             Mirror::HalfTurn => (3, None, (-1, 1)),
             Mirror::Cross => (3, Some(SIDEWAYS), (4, 3)),
-            Mirror::Aslant => (3, Some(LEANING), (-3, 1)),
+            // (not the part with the pointed corner: blobs are longest toward it, and the coast would be all teeth)
+            Mirror::Aslant => (3, Some(LEANING), (3, 4)),
             Mirror::ThirdTurns => (2, None, (1, 1)),
             Mirror::SixthTurns => (1, None, (1, 1)),
             Mirror::SixthMirrors => (2, Some(SIDEWAYS), (1, 1)),
