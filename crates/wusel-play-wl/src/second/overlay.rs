@@ -9,7 +9,7 @@
 
 use super::seat::Here;
 use crate::ask::{Mode, clock};
-use crate::overlay::{screen, status};
+use crate::overlay::{in_view, is_far, status};
 use crate::seat::{Around, Place};
 use wusel_players::fingers::Key;
 use wusel_ui_s2::Ui;
@@ -17,9 +17,6 @@ use wusel_ui_s2::game::Building;
 use wusel_ui_s2::geom::{Rect, rect};
 use wusel_ui_s2::look::Font;
 use wusel_ui_s2::paint::{Align, Painter, WHITE, YELLOW, ink};
-use wusel_view_wl::view;
-use wusel_wl::Id;
-use wusel_wl::building::Building as House;
 
 /// What the whole window has to show in a seat's view.
 #[derive(Clone, Copy)]
@@ -31,33 +28,21 @@ pub struct Above<'a> {
     pub framed: bool,
 }
 
-/// Everything that stands in view: its place in the interface's own pixels.
-fn in_view<'a>(ui: &Ui, place: &Place, a: Around<'a>) -> Vec<(Id, &'a House, [f32; 2])> {
-    let camera = place.camera();
-    let window = view::window(&camera, place.area.size());
+/// From pixels of the window to the interface's own ones.
+fn own(ui: &Ui, place: &Place, at: [f32; 2]) -> [f32; 2] {
     let scale = ui.scale() as f32;
-    let (left, top) = (place.area.x as f32, place.area.y as f32);
-    let mut all = Vec::new();
-    for y in window.y..window.y + window.rows as i32 {
-        for x in window.x..window.x + window.columns as i32 {
-            let p = a.land.size.wrap(x, y);
-            let Some(id) = a.state.thing_at(p).map(|t| t.0) else { continue };
-            let Some(b) = a.state.as_building(id).filter(|b| b.at == p) else { continue };
-            let at = screen(place, &camera, a.land.place(x, y));
-            all.push((id, b, [(at[0] - left) / scale, (at[1] - top) / scale]));
-        }
-    }
-    all
+    [(at[0] - place.area.x as f32) / scale, (at[1] - place.area.y as f32) / scale]
 }
 
 /// Names and status of the player's buildings, below the windows.
 pub fn buildings(ui: &Ui, place: &Place, h: Here, p: &mut Painter) {
-    if !(place.shown.names || place.shown.status) || place.eye.zoom < 0.5 {
+    if !(place.shown.names || place.shown.status) || is_far(place, h.a, 0.5) {
         return;
     }
     let (a, look) = (h.a, p.look);
-    let zoom = place.camera().zoom / ui.scale() as f32;
-    for (id, b, [x, y]) in in_view(ui, place, a) {
+    for there in in_view(place, a) {
+        let (id, b, [x, y]) = (there.id, there.building, own(ui, place, there.at));
+        let zoom = there.zoom / ui.scale() as f32;
         let owner = a.state.owner(id);
         if place.seat.player.is_some_and(|p| p != owner) {
             continue;
@@ -78,12 +63,13 @@ pub fn buildings(ui: &Ui, place: &Place, h: Here, p: &mut Painter) {
 /// many players apart.
 pub fn numbers(ui: &Ui, place: &Place, h: Here, p: &mut Painter) {
     let a = h.a;
-    if place.eye.zoom < 0.3 || !a.options.numbers.now(a.who.iter().map(|w| w.color)) {
+    if is_far(place, a, 0.3) || !a.options.numbers.now(a.who.iter().map(|w| w.color)) {
         return;
     }
     let high = p.look.height(Font::Small);
-    let zoom = place.camera().zoom / ui.scale() as f32;
-    for (id, b, [x, y]) in in_view(ui, place, a) {
+    for there in in_view(place, a) {
+        let (id, b, [x, y]) = (there.id, there.building, own(ui, place, there.at));
+        let zoom = there.zoom / ui.scale() as f32;
         let sees = h.stand.eyes.owner(a.state, b.at).is_some_and(|known| known.1);
         if !sees || a.state.data.buildings[b.kind.index()].conquers() == 0 {
             continue;

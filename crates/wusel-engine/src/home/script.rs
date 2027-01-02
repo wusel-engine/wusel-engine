@@ -765,7 +765,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let started = Instant::now();
                 let p = played.as_mut().context("no match was played")?;
                 let all = match &p.on {
-                    On::Table(t) => crate::pictures::of_match(&t.session.running().games()),
+                    On::Table(t) => crate::pictures::of_match(t.session.running()),
                     On::Scene(s) => crate::pictures::of_four(&s.scene.session.running().games()),
                 };
                 let all = all.context("the key for it is off")?;
@@ -853,7 +853,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 use crate::look_choice::{self, List};
                 let p = played.as_mut().context("no match was played")?;
                 let list = match (&p.on, what) {
-                    (On::Table(t), "looks") => crate::pictures::of_match(&t.session.running().games()).map(List::of_looks),
+                    (On::Table(t), "looks") => crate::pictures::of_match(t.session.running()).map(List::of_looks),
                     (On::Scene(s), "looks") => crate::pictures::of_four(&s.scene.session.running().games()).map(List::of_looks),
                     (On::Table(t), _) => Some(List::of_sizes(|x| t.size_at(x))),
                     (On::Scene(_), _) => Some(List::of_sizes(|x| crate::panel_size::of_four(size, x))),

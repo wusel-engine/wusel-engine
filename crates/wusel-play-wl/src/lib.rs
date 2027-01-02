@@ -19,6 +19,7 @@
 //! | [`desk`], [`overlay`] | where windows are and how they look; names over buildings |
 //! | [`act`], [`out`] | what controls do; what the client has to do |
 //! | [`second`] | the same windows as in Settlers II, for those who play with its pictures |
+//! | [`solid`] | the land in 3D instead of the flat picture, on maps of Settlers II |
 //! | [`client`] | how things went over the time |
 //! | [`asked`] | what the script of a match asks, and the answers |
 //! | [`keys`], [`options`], [`camera`], [`window`] | as they say |
@@ -56,6 +57,7 @@ pub mod overlay;
 pub mod pages;
 pub mod seat;
 pub mod second;
+pub mod solid;
 pub mod table;
 pub mod told;
 pub mod window;
@@ -66,5 +68,6 @@ pub use client::{Client, Count};
 pub use options::Options;
 pub use out::{Heard, Out};
 pub use seat::Seat;
+pub use solid::{Detail, Find, Solid};
 pub use table::{Beside, Table};
 pub use wusel_view_wl::second::MapLook;

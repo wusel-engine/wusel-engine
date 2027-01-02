@@ -7,11 +7,12 @@ use crate::art::{Art, Pen, Rgb};
 use crate::ask::{Mode, clock, fill};
 use crate::node::{HIGH, LOW, MEDIUM};
 use crate::seat::{Around, Place};
+use crate::solid::Seen;
 use wusel_input::entry;
 use wusel_s2::geometry::Pt;
 use wusel_view_wl::view;
 use wusel_wl::Id;
-use wusel_wl::building::Use;
+use wusel_wl::building::{Building, Use};
 use wusel_wl::site::{BUILD, TAKE_APART};
 
 const PALE: Rgb = [255, 250, 170];
@@ -64,37 +65,76 @@ pub fn status(a: Around, id: Id) -> Option<(String, Rgb)> {
     })
 }
 
-/// Names and status of the buildings in view.
-pub fn buildings(place: &Place, a: Around, pen: &mut Pen) {
-    if !(place.shown.names || place.shown.status) || place.eye.zoom < 0.5 {
-        return;
+/// A building in view.
+pub(crate) struct Stands<'a> {
+    pub id: Id,
+    pub building: &'a Building,
+    /// Where it stands, in pixels of the window.
+    pub at: [f32; 2],
+    /// Pixels there for one of the land.
+    pub zoom: f32,
+}
+
+/// Every building in a seat's view.
+pub(crate) fn in_view<'a>(place: &Place, a: Around<'a>) -> Vec<Stands<'a>> {
+    let there = |p: Pt| {
+        let id = a.state.thing_at(p)?.0;
+        Some((id, a.state.as_building(id).filter(|b| b.at == p)?))
+    };
+    let mut all = Vec::new();
+    if let Some(played) = a.solid {
+        let seen = Seen::new(place, a.land, played);
+        for p in seen.nodes(a.land) {
+            let Some((id, building)) = there(p) else { continue };
+            let spots = seen.spots(p).map(|(at, zoom)| (in_window(place, at), zoom));
+            all.extend(spots.map(|(at, zoom)| Stands { id, building, at, zoom }));
+        }
+        return all;
     }
     let camera = place.camera();
     let window = view::window(&camera, place.area.size());
     for y in window.y..window.y + window.rows as i32 {
         for x in window.x..window.x + window.columns as i32 {
-            let p = a.land.size.wrap(x, y);
-            let Some(id) = a.state.thing_at(p).map(|t| t.0) else { continue };
-            let Some(b) = a.state.as_building(id).filter(|b| b.at == p) else { continue };
-            let owner = a.state.owner(id);
-            if !place.seat.player.is_none_or(|x| x == owner) {
-                continue;
-            }
-            let at = screen(place, &camera, a.land.place(x, y));
-            let height = 48.0 * camera.zoom;
-            let px = 12.0 * place.k;
-            let line = Art::line_height(px);
-            let mut center = |text: &str, y: f32, bold: bool, color: Rgb| {
-                let width = pen.art.width(text, px, bold);
-                pen.text(text, [(at[0] - width / 2.0).round(), y.round()], px, bold, color, true);
-            };
-            let top = at[1] - height;
-            if place.shown.names {
-                center(&a.state.data.buildings[b.meant().index()].object.descname, top - line, true, PALE);
-            }
-            if place.shown.status && let Some((text, color)) = status(a, id) {
-                center(&text, top, false, color);
-            }
+            let Some((id, building)) = there(a.land.size.wrap(x, y)) else { continue };
+            all.push(Stands { id, building, at: screen(place, &camera, a.land.place(x, y)), zoom: camera.zoom });
+        }
+    }
+    all
+}
+
+/// From a seat's view to the window.
+pub(crate) fn in_window(place: &Place, at: [f32; 2]) -> [f32; 2] {
+    [at[0] + place.area.x as f32, at[1] + place.area.y as f32]
+}
+
+/// Is the land too small for words about what stands on it? `least`: the smallest size at which it is not.
+pub(crate) fn is_far(place: &Place, a: Around, least: f32) -> bool {
+    place.eye.zoom < least && !place.walks(a)
+}
+
+/// Names and status of the buildings in view.
+pub fn buildings(place: &Place, a: Around, pen: &mut Pen) {
+    if !(place.shown.names || place.shown.status) || is_far(place, a, 0.5) {
+        return;
+    }
+    for Stands { id, building, at, zoom } in in_view(place, a) {
+        let owner = a.state.owner(id);
+        if !place.seat.player.is_none_or(|x| x == owner) {
+            continue;
+        }
+        let height = 48.0 * zoom;
+        let px = 12.0 * place.k;
+        let line = Art::line_height(px);
+        let mut center = |text: &str, y: f32, bold: bool, color: Rgb| {
+            let width = pen.art.width(text, px, bold);
+            pen.text(text, [(at[0] - width / 2.0).round(), y.round()], px, bold, color, true);
+        };
+        let top = at[1] - height;
+        if place.shown.names {
+            center(&a.state.data.buildings[building.meant().index()].object.descname, top - line, true, PALE);
+        }
+        if place.shown.status && let Some((text, color)) = status(a, id) {
+            center(&text, top, false, color);
         }
     }
 }
@@ -102,32 +142,25 @@ pub fn buildings(place: &Place, a: Around, pen: &mut Pen) {
 /// Everybody's number below what holds their land, as far as it can be seen: colours alone do
 /// not tell many players apart.
 pub fn numbers(place: &Place, a: Around, sees: impl Fn(Pt) -> bool, pen: &mut Pen) {
-    if place.eye.zoom < 0.3 || !a.options.numbers.now(a.who.iter().map(|w| w.color)) {
+    if is_far(place, a, 0.3) || !a.options.numbers.now(a.who.iter().map(|w| w.color)) {
         return;
     }
-    let camera = place.camera();
-    let window = view::window(&camera, place.area.size());
     let px = 12.0 * place.k;
     let high = Art::line_height(px);
-    for y in window.y..window.y + window.rows as i32 {
-        for x in window.x..window.x + window.columns as i32 {
-            let p = a.land.size.wrap(x, y);
-            let Some(id) = a.state.thing_at(p).map(|t| t.0) else { continue };
-            let Some(b) = a.state.as_building(id).filter(|b| b.at == p && sees(p)) else { continue };
-            if a.state.data.buildings[b.kind.index()].conquers() == 0 {
-                continue;
-            }
-            let owner = a.state.owner(id);
-            let Some(who) = usize::from(owner).checked_sub(1).and_then(|n| a.who.get(n)) else { continue };
-            let [x, y] = screen(place, &camera, a.land.place(x, y)).map(f32::round);
-            let (text, y) = (owner.to_string(), y + (8.0 * camera.zoom).round());
-            let wide = (pen.art.width(&text, px, true) + 6.0 * place.k).round();
-            let left = (x - wide / 2.0).round();
-            let ([r, g, b], edge) = (who.color, place.k.round().max(1.0));
-            pen.fill([left - edge, y - edge, wide + 2.0 * edge, high + 2.0 * edge], [0, 0, 0, 200]);
-            pen.fill([left, y, wide, high], [r, g, b, 255]);
-            pen.text(&text, [left + 3.0 * place.k, y], px, true, wusel_players::color::ink(who.color), false);
+    for Stands { id, building, at, zoom } in in_view(place, a) {
+        if !sees(building.at) || a.state.data.buildings[building.kind.index()].conquers() == 0 {
+            continue;
         }
+        let owner = a.state.owner(id);
+        let Some(who) = usize::from(owner).checked_sub(1).and_then(|n| a.who.get(n)) else { continue };
+        let [x, y] = at.map(f32::round);
+        let (text, y) = (owner.to_string(), y + (8.0 * zoom).round());
+        let wide = (pen.art.width(&text, px, true) + 6.0 * place.k).round();
+        let left = (x - wide / 2.0).round();
+        let ([r, g, b], edge) = (who.color, place.k.round().max(1.0));
+        pen.fill([left - edge, y - edge, wide + 2.0 * edge, high + 2.0 * edge], [0, 0, 0, 200]);
+        pen.fill([left, y, wide, high], [r, g, b, 255]);
+        pen.text(&text, [left + 3.0 * place.k, y], px, true, wusel_players::color::ink(who.color), false);
     }
 }
 

@@ -56,6 +56,9 @@ enum Row {
     O(Own),
 }
 
+/// Only where the land is seen in 3D ([`Keys::solid`]).
+const SOLID: [Action; 6] = [Action::TurnMap, Action::TurnLeft, Action::TurnRight, Action::TiltUp, Action::TiltDown, Action::Walk];
+
 /// Keys of the original; more keys; instead of these for a player with only a
 /// keyboard; controller for strategy games; controller as a mouse.
 type Line = (Row, &'static str, &'static str, Option<&'static str>, &'static str, &'static str);
@@ -77,6 +80,12 @@ const TABLE: &[Line] = {
         (A(ZoomIn), "WheelUp, Ctrl+'+', Ctrl+NumpadAdd", "", None, "PadLeftTrigger+PadRightStickUp", "PadRightBumper"),
         (A(ZoomOut), "WheelDown, Ctrl+'-', Ctrl+NumpadSubtract", "", None, "PadLeftTrigger+PadRightStickDown", "PadLeftBumper"),
         (A(ZoomReset), "Ctrl+'0'", "", None, "PadRightStick", "PadRightStick"),
+        (A(TurnMap), "DragMiddle", "", Some(""), "", ""),
+        (A(TurnLeft), "Ctrl+ArrowLeft", "", None, "PadLeftTrigger+PadRightStickLeft", ""),
+        (A(TurnRight), "Ctrl+ArrowRight", "", None, "PadLeftTrigger+PadRightStickRight", ""),
+        (A(TiltUp), "Ctrl+ArrowUp", "", None, "", ""),
+        (A(TiltDown), "Ctrl+ArrowDown", "", None, "", ""),
+        (A(Walk), "'w'", "", Some("Ctrl+KeyW"), "", ""),
         (A(Select), "MouseLeft", "", Some("KeyF"), "PadSouth, PadRightTrigger", "PadSouth, PadRightTrigger"),
         (A(Order), "MouseRight", "", Some("KeyE"), "PadWest", "PadEast, PadLeftTrigger"),
         (A(Cancel), "Escape", "BrowserBack", None, "PadEast", "PadWest"),
@@ -139,6 +148,8 @@ pub struct Keys {
     pub changes: Controls,
     /// Which keys it begins with.
     pub layout: Layout,
+    /// The land is seen in 3D: its view can be turned, and the middle button of the mouse does that.
+    pub solid: bool,
     own: [Action; OWN.len()],
 }
 
@@ -146,7 +157,7 @@ impl Default for Keys {
     fn default() -> Self {
         let mut actions = Actions::new();
         let own = OWN.map(|(_, id, label)| actions.add(Context::Match, "wl", id, label, Use::Press));
-        Self { actions, changes: Controls::default(), layout: Layout::default(), own }
+        Self { actions, changes: Controls::default(), layout: Layout::default(), solid: false, own }
     }
 }
 
@@ -219,7 +230,7 @@ impl Keys {
 
     /// It does something in this game.
     pub fn has(&self, action: Action) -> bool {
-        TABLE.iter().any(|line| match line.0 {
+        (self.solid || !SOLID.contains(&action)) && TABLE.iter().any(|line| match line.0 {
             Row::A(a) => a == action,
             Row::O(own) => self.action(own) == action,
         })
@@ -246,9 +257,12 @@ impl Keys {
                 Row::A(action) => action,
                 Row::O(own) => self.action(own),
             };
+            if !self.has(action) {
+                continue;
+            }
             let pads = if pad == PadStyle::Strategy { strategy } else { mouse };
             let keys = own.filter(|_| alone).unwrap_or(keys);
-            let more = if extras { more } else { "" };
+            let more = if extras && !(self.solid && action == Action::DragMap) { more } else { "" };
             let chords = [keys, more, pads].into_iter().filter(|list| !list.is_empty());
             let chords: Vec<Chord> = chords.flat_map(|l| Chord::parse_list(l).unwrap_or_default()).collect();
             bindings.set(Context::Match, action, &chords);
@@ -276,7 +290,29 @@ mod tests {
     /// With the keys of the original, and with those that every game has.
     fn all() -> impl Iterator<Item = Keys> {
         let layouts = [(false, false), (false, true), (true, false), (true, true)];
-        layouts.into_iter().map(|(same, wasd)| Keys::new(Layout { same, wasd }, Controls::default()))
+        let flat = layouts.map(|(same, wasd)| Keys::new(Layout { same, wasd }, Controls::default()));
+        let solid = flat.clone().map(|k| Keys { solid: true, ..k });
+        flat.into_iter().chain(solid)
+    }
+
+    /// In 3D the middle button turns the view and the right one still drags it; without 3D nothing is there for
+    /// turning, and the middle button drags as ever.
+    #[test]
+    fn the_middle_button_turns_only_in_3d() {
+        use wusel_input::device::MouseButton as Button;
+        use wusel_input::{chord::Input, key::Mods};
+        for keys in all() {
+            let bindings = keys.bindings(PadStyle::Strategy, true, false);
+            let does = |button| {
+                let found = bindings.find(Context::Match, &[Input::Drag(button)], Mods::NONE, &[]);
+                found.iter().map(|f| f.0).collect::<Vec<_>>()
+            };
+            assert_eq!(does(Button::Middle), [if keys.solid { Action::TurnMap } else { Action::DragMap }], "{:?}", keys.layout);
+            assert_eq!(does(Button::Right), [Action::DragMap], "{:?} {}", keys.layout, keys.solid);
+            for action in SOLID {
+                assert_eq!(bindings.chords(Context::Match, action).is_empty(), !keys.solid, "{action:?} {:?}", keys.layout);
+            }
+        }
     }
 
     #[test]
@@ -312,7 +348,8 @@ mod tests {
         use wusel_input::bindings::Slot;
         for keys in all() {
             for (pad, alone) in [(PadStyle::Strategy, false), (PadStyle::Strategy, true), (PadStyle::Mouse, false)] {
-                let (now, before) = (keys.bindings(pad, true, alone), Keys::default().bindings(pad, true, alone));
+                let original = Keys { solid: keys.solid, ..Keys::default() };
+                let (now, before) = (keys.bindings(pad, true, alone), original.bindings(pad, true, alone));
                 for i in keys.actions.list().iter().filter(|i| i.context == Context::Match && !(keys.layout.same && alike::WITHOUT.contains(&&*i.id))) {
                     for slot in [Slot::KeysAndMouse, Slot::Pad] {
                         // (whoever has only the keyboard does without the mouse)
