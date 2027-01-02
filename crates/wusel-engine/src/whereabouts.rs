@@ -229,7 +229,10 @@ fn drop_saves(launcher: &Path) {
         return log::info!("Warpzone's launcher has the game, too: its savegames stay");
     }
     let all = launcher.join("saves");
-    // (`inside`: never through a link)
+    // (a system that does not tell where such things are kept; and never through a link, as `inside`)
+    if !launcher.is_absolute() || all.is_symlink() {
+        return;
+    }
     for account in inside(&all) {
         let ours = account.join(OURS);
         if ours.is_dir() && !ours.is_symlink()
@@ -439,6 +442,15 @@ mod tests {
         drop_saves(&top);
         assert!(!top.join("saves/aa").exists() && !top.join("saves/bb/wusel-engine").exists());
         assert!(files[2..].iter().all(|f| top.join(f).is_file()));
+        #[cfg(unix)]
+        {
+            let (elsewhere, linked) = (made("warpzone-elsewhere", &files), made("warpzone-linked", &files[3..]));
+            std::os::unix::fs::symlink(elsewhere.join("saves"), linked.join("saves")).unwrap();
+            drop_saves(&linked);
+            assert!(files.iter().all(|f| elsewhere.join(f).is_file()), "never through a link");
+            std::fs::remove_dir_all(&linked).unwrap();
+            std::fs::remove_dir_all(&elsewhere).unwrap();
+        }
         std::fs::remove_dir_all(&top).unwrap();
     }
 
