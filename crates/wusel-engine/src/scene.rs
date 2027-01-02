@@ -1949,6 +1949,7 @@ impl Scene {
     /// How fast it should be, and what slows it down. Whoever watches a replay or looks back decides
     /// that alone, and what is still being loaded has a message of its own.
     fn paced(&mut self) -> Option<crate::pulse::Paced> {
+        use crate::pulse::{Brake, By};
         if crate::options::value("clock") == 0 || self.session.is_replay() || self.session.is_back() {
             self.brake = Default::default();
             return None;
@@ -1956,7 +1957,10 @@ impl Scene {
         let net = self.session.standing();
         let reached = self.pace.behind();
         let brake = self.brake.look(std::time::Instant::now(), reached, net);
-        Some(crate::pulse::Paced { wanted: self.game_speed(), brake, net: net.map(|_| self.session.delay()) })
+        let (wanted, slow) = (self.game_speed(), self.session.slow());
+        // (the line stays for as long as somebody is named, also while the match catches up for a moment)
+        let named = slow.as_ref().map(|s| Brake { reached: brake.map_or(wanted, |b| b.reached), by: if s.own { By::Us } else { By::Others } });
+        Some(crate::pulse::Paced { wanted, brake: named.or(brake), slow: slow.map(|s| s.text), net: net.map(|_| self.session.delay()) })
     }
 
     /// + / −: faster or slower (single player with the option `game_speed`; the host of a match with
@@ -3964,7 +3968,9 @@ impl Scene {
                 self.ui_batch.clear();
             }
         }
-        if let Some(msg) = self.session.banner() {
+        // (who is too slow stands in the corner, unless the numbers there are off)
+        let slow = || self.session.slow().filter(|_| !self.ui.tells_brake()).map(|s| s.text);
+        if let Some(msg) = self.session.banner().or_else(slow) {
             // (below that the match pauses)
             self.ui.draw_notice((&gpu.device, &gpu.queue), &mut self.sprites, &mut self.ui_batch, &msg, h as f32 * 0.2 + 44.0);
         }

@@ -23,6 +23,8 @@ pub struct Pulse {
 pub struct Paced {
     pub wanted: f32,
     pub brake: Option<Brake>,
+    /// Whoever is too slow for a network match, in words: it is them.
+    pub slow: Option<String>,
     /// In a network match: how long the way there and back takes, if that is known.
     pub net: Option<Option<u32>>,
 }
@@ -46,6 +48,14 @@ pub enum By {
     Us,
     /// The machine of somebody else.
     Others,
+}
+
+/// What is told of somebody who is too slow for a network match.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Slow {
+    /// It is whoever sits here.
+    pub own: bool,
+    pub text: String,
 }
 
 /// How a machine gets on in a network match.

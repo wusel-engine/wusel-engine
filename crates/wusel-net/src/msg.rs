@@ -23,7 +23,7 @@ use wusel_match::setup::{Setup, Wish};
 use wusel_match::starts::No;
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 29;
+pub const PROTOCOL: u32 = 30;
 /// The oldest protocol whose messages can still be understood, and that understands ours.
 pub const OLDEST: u32 = 19;
 
@@ -67,6 +67,8 @@ pub enum Msg {
     },
     Progress {
         tick: u32,
+        /// It has many more that could run: its computer is what takes so long. (Since 30.)
+        behind: bool,
     },
     // host → guest
     Welcome {
@@ -188,6 +190,12 @@ pub enum Msg {
     /// are called, by player. Whoever comes back has not been in the room where they said so. (An
     /// older release does not read it.)
     Names(Vec<(u8, String)>),
+    /// Host → guests, when it changes: whose computer and whose line the match has to wait for again and
+    /// again, as [`crate::slow::Slow`] has them. (Since 30; an older release does not read it.)
+    Slow {
+        computers: Vec<(u32, String)>,
+        lines: Vec<(u32, String)>,
+    },
     // New kinds go here, and nowhere else: see above.
 }
 
@@ -441,12 +449,12 @@ mod part_tests {
         assert!(f.len() > 1);
         assert!(f.iter().all(|d| d.len() <= MAX_DATAGRAM));
         let mut j = Joiner::default();
-        let small = encode(&Msg::Progress { tick: 5 });
+        let small = encode(&Msg::Progress { tick: 5, behind: false });
         // another peer's message in between does not disturb it
         let mut got = None;
         for (i, d) in f.iter().enumerate() {
             if i == 1 {
-                assert_eq!(j.push(9, &small), Some(Msg::Progress { tick: 5 }));
+                assert_eq!(j.push(9, &small), Some(Msg::Progress { tick: 5, behind: false }));
             }
             let r = j.push(7, d);
             assert_eq!(r.is_some(), i == f.len() - 1);
@@ -460,7 +468,7 @@ mod part_tests {
             got = j.push(7, &d);
         }
         assert_eq!(got, Some(m));
-        assert_eq!(frames(&Msg::Progress { tick: 1 }).len(), 1);
+        assert_eq!(frames(&Msg::Progress { tick: 1, behind: true }).len(), 1);
     }
 
     /// The orders of a hundred players in one tick look much alike.
@@ -499,7 +507,7 @@ mod forms {
             ("hello", Msg::Hello { protocol: 19, game_version: text("0.5.9"), oldest: 19, rules }),
             ("commands", Msg::Commands { cmds: vec![] }),
             ("hash", Msg::Hash { tick: 32, hash: 5, parts: vec![6, 7] }),
-            ("progress", Msg::Progress { tick: 8 }),
+            ("progress", Msg::Progress { tick: 8, behind: true }),
             ("welcome", Msg::Welcome { players: vec![1, 0], texture_set: 2, member: 3 }),
             ("bundle", Msg::Bundle { tick: 9, cmds: vec![] }),
             ("snapshot-begin", Msg::SnapshotBegin { tick: 9, id: 1, parts: 2, size: 1000 }),
@@ -521,6 +529,7 @@ mod forms {
             ("begins", Msg::Begins { ms: 3000 }),
             ("waits", Msg::Waits { players: vec![1, 3], ms: 90_000 }),
             ("names", Msg::Names(vec![(1, text("a")), (3, text("b"))])),
+            ("slow", Msg::Slow { computers: vec![(0, text("a")), (3, text("b"))], lines: vec![(2, text("c"))] }),
         ];
         let wishes = [
             ("wish-join", Wish::Join { local: 1, name: text("n"), device: Device::Touch }),

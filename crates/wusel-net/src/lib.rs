@@ -19,5 +19,6 @@ pub mod msg;
 pub mod reaction;
 pub mod release;
 pub mod show;
+pub mod slow;
 pub mod transport;
 pub mod udp;

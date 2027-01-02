@@ -7,6 +7,7 @@ use crate::msg::{Joiner, Msg, PART, Roster, Stand, TALK, compress, decompress, e
 use crate::reaction::{self, Store, Wait};
 use crate::release::{Other, Release, Why};
 use crate::show;
+use crate::slow::{self, Slow};
 use crate::transport::{NetEvent, PeerId, Transport};
 use wusel_game::game::Game;
 use wusel_game::rules::Rules;
@@ -29,6 +30,8 @@ const HASH_WAIT: u32 = 8;
 const PACK_WAIT: Duration = Duration::from_secs(5);
 /// The host never runs more than this many ticks ahead of the slowest guest.
 pub const MAX_LEAD: u32 = 42;
+/// A guest tells after so many ticks how far it is.
+const TELLS: u32 = 8;
 /// More bytes than any compressed game state has: tens of thousands of settlers take some 10 MB.
 const MAX_STATE: usize = 1 << 30;
 /// A guest holding everybody up this long is detached: the game goes on
@@ -110,6 +113,10 @@ pub(crate) struct Guest {
     resyncs: u32,
     /// When `progress` last moved.
     last_advance: Instant,
+    /// The match has stood still for it since then, in milliseconds.
+    held: f32,
+    /// It had more ticks then than it could run.
+    behind: bool,
     /// Not waited for (it stalled); re-attached when it has caught up.
     detached: bool,
     /// It has the match.
@@ -133,6 +140,8 @@ impl Guest {
             progress: tick,
             resyncs: 0,
             last_advance: Instant::now(),
+            held: 0.0,
+            behind: false,
             detached: false,
             there: false,
             loading: None,
@@ -158,6 +167,7 @@ impl Guest {
         if tick > self.progress {
             self.progress = tick;
             self.last_advance = Instant::now();
+            self.held = 0.0;
             // (whoever plays has loaded)
             self.has_loaded();
         }
@@ -184,6 +194,11 @@ impl Guest {
     fn loads(&self, now: Now) -> Option<Duration> {
         let fetches = !self.there && (now.stands || now.tick >= self.progress + MAX_LEAD);
         self.loading.or(fetches.then_some(self.last_advance)).map(|t| t.elapsed())
+    }
+
+    /// The match cannot go on because this guest has not kept up with it.
+    fn stalls(&self, now: Now) -> bool {
+        !self.detached && self.loads(now).is_none() && now.tick >= self.progress + MAX_LEAD
     }
 
     /// It has the match in front of it, or nobody waits for that any more.
@@ -218,9 +233,13 @@ fn distinct(players: &[u8]) -> Vec<u8> {
     v
 }
 
-/// The names of a [`Msg::Names`]: of one line each, and no longer than a name is, whatever was sent.
+/// A name of one line, and no longer than a name is, whatever was sent.
+pub(crate) fn line(name: &str) -> String {
+    name.chars().filter(|c| !c.is_control()).take(64).collect::<String>().trim().to_string()
+}
+
+/// The names of a [`Msg::Names`].
 fn called(names: &[(u8, String)]) -> BTreeMap<u8, String> {
-    let line = |n: &str| n.chars().filter(|c| !c.is_control()).take(64).collect::<String>().trim().to_string();
     names.iter().map(|(p, n)| (*p, line(n))).filter(|(p, n)| *p > 0 && !n.is_empty()).collect()
 }
 
@@ -312,6 +331,10 @@ pub struct Host<T: Transport> {
     /// Somebody came or went since everybody was told, and when that was.
     news: bool,
     told: Option<Instant>,
+    /// What the match loses because of whom, …
+    losses: slow::Watch,
+    /// … and who is too slow for it, as everybody was told.
+    pub slow: Slow,
 }
 
 /// The match as guests get it. To pack a big one takes a good part of a second, and more on a slow
@@ -424,6 +447,8 @@ impl<T: Transport> Host<T> {
             packing: Vec::new(),
             news: false,
             told: None,
+            losses: slow::Watch::default(),
+            slow: Slow::default(),
         }
     }
 
@@ -822,6 +847,10 @@ impl<T: Transport> Host<T> {
         }
         let names = self.known_names();
         self.send(peer, &names);
+        if !self.slow.is_empty() {
+            let slow = self.slow.message();
+            self.send(peer, &slow);
+        }
         self.send_snapshot(peer);
         self.broadcast_roster();
         if self.waiting_for_seats {
@@ -901,9 +930,68 @@ impl<T: Transport> Host<T> {
         let now = self.now();
         self.guests
             .values()
-            .filter(|g| !g.detached && g.loads(now).is_none() && now.tick >= g.progress + MAX_LEAD)
+            .filter(|g| g.stalls(now))
             .map(|g| (g.player(), g.last_advance.elapsed()))
             .collect()
+    }
+
+    /// The match has stood still for so many milliseconds because guests have not kept up with it. `lines`: a line
+    /// can be too slow for it ([`slow::lines_count`]).
+    fn has_waited(&mut self, ms: f32, lines: bool) {
+        if self.paused != 0 || self.loads().is_some() {
+            return;
+        }
+        let now = self.now();
+        let knows = |g: &Guest| g.protocol >= slow::PROTOCOL;
+        let others = || self.guests.values().filter(|g| !g.detached);
+        // (several who have run all that they got, and nobody hears of the next: that is our line, not theirs. They
+        // do not tell every tick, so one of them may be a step further)
+        let ours = others().count() > 1 && others().all(|g| !g.behind && now.tick + TELLS >= g.progress + MAX_LEAD);
+        // (an older release does not say what it is: then nobody knows whose it is)
+        let lines = lines && (!ours || others().all(knows));
+        let mut lost: f32 = 0.0;
+        for g in self.guests.values_mut().filter(|g| g.stalls(now)) {
+            let counts = ms.min(slow::STANDS - g.held).max(0.0);
+            g.held += ms;
+            lost = lost.max(counts);
+            if knows(g) && g.behind {
+                self.losses.lost(g.member, slow::Why::Computer, counts);
+            } else if knows(g) && lines && !ours {
+                self.losses.lost(g.member, slow::Why::Line, counts);
+            }
+        }
+        if ours && lines {
+            self.losses.lost(0, slow::Why::Line, lost);
+        }
+    }
+
+    /// So many milliseconds have gone by: everybody is told who is too slow now, if that has changed.
+    fn tell_slow(&mut self, ms: f32) {
+        if self.guests.is_empty() {
+            (self.losses, self.slow) = (slow::Watch::default(), Slow::default());
+            return;
+        }
+        // (a match that stands still for another reason says nothing about anybody)
+        if self.paused == 0 && self.loads().is_none() {
+            self.losses.pass(ms);
+        }
+        let mut slow = Slow::default();
+        for (machine, why) in self.losses.told() {
+            let (player, name) = match self.guests.iter().find(|(_, g)| g.member == machine) {
+                Some((peer, g)) => (g.player(), self.name_of(*peer, g.player()).unwrap_or_else(|| format!("player {}", g.player()))),
+                None => (self.player, self.names.get(&self.player).unwrap_or(&self.name).clone()),
+            };
+            let all = match why {
+                slow::Why::Computer => &mut slow.computers,
+                slow::Why::Line => &mut slow.lines,
+            };
+            all.push((machine, line(&self.game.known_as(player, &name))));
+        }
+        if slow != self.slow {
+            log::info!("too slow for the match: {slow:?}");
+            self.broadcast(&slow.message());
+            self.slow = slow;
+        }
     }
 
     /// The match stands still for these guests (the first player of each) because they are still
@@ -999,6 +1087,7 @@ impl<T: Transport> Host<T> {
     fn guest_left(&mut self, peer: PeerId) {
         self.joiner.forget(peer);
         let Some(g) = self.guests.remove(&peer) else { return };
+        self.losses.forget(g.member);
         for p in distinct(&g.players) {
             if self.occupants(p) > 0 {
                 // archon: the seat's other players play on
@@ -1078,10 +1167,13 @@ impl<T: Transport> Host<T> {
                             }
                         }
                         // (nobody can have played ticks that were not sent yet)
-                        Msg::Progress { tick } | Msg::Hash { tick, .. } if tick >= self.next_bundle => {}
-                        Msg::Progress { tick } => {
+                        Msg::Progress { tick, .. } | Msg::Hash { tick, .. } if tick >= self.next_bundle => {}
+                        Msg::Progress { tick, behind } => {
                             if let Some(g) = self.guests.get_mut(&peer) {
                                 g.has_fetched();
+                                if tick >= g.progress {
+                                    g.behind = behind;
+                                }
                                 g.advanced(tick);
                             }
                         }
@@ -1207,6 +1299,30 @@ impl<T: Transport> Host<T> {
         }
     }
 
+    /// Runs the ticks that are due, after [`Host::poll`], as [`GuestSession::run`] does. What `allows` holds up is due
+    /// to this computer; all that is lost is counted ([`slow`]).
+    pub fn run(&mut self, acc: &mut f32, passed: f32, speed: f32, allows: impl Fn(&Live, u32) -> bool, mut on_tick: impl FnMut(&Match, &[(u8, Order)])) {
+        let tick_ms = self.game.beat().length();
+        let mut ran = 0;
+        while *acc >= tick_ms {
+            if !self.can_tick() {
+                self.has_waited((*acc - tick_ms + 1.0) / speed, slow::lines_count(MAX_LEAD as f32 * tick_ms / speed));
+                *acc = tick_ms - 1.0;
+                break;
+            }
+            if !allows(&self.game, ran) {
+                self.losses.lost(0, slow::Why::Computer, (*acc - tick_ms) / speed);
+                *acc = tick_ms;
+                break;
+            }
+            ran += 1;
+            *acc -= tick_ms;
+            self.tick();
+            on_tick(&self.game, &self.last_step);
+        }
+        self.tell_slow(passed / speed);
+    }
+
     /// Run one tick (call as often as [`Match::beat`] says when `can_tick`).
     pub fn tick(&mut self) {
         // what the computer players have thought of since the last tick; it goes to everybody
@@ -1265,6 +1381,12 @@ pub struct GuestSession<T: Transport> {
     pub game: Option<Live>,
     /// When this machine was last so far behind that the host may have had to wait for it.
     pub lagged: Option<Instant>,
+    /// So many ticks are kept on purpose ([`reaction::keep`]), …
+    stay: u32,
+    /// … and the last picture took so long that there is no time for ticks.
+    late: bool,
+    /// Who is too slow for the match, as the host says.
+    pub slow: Slow,
     /// The hashes of this tick, in the making; the host has to get them.
     hashing: Option<(u32, Later<Hashes>)>,
     /// The first player at this machine.
@@ -1384,6 +1506,9 @@ impl<T: Transport> GuestSession<T> {
             host,
             game: None,
             lagged: None,
+            stay: 0,
+            late: false,
+            slow: Slow::default(),
             hashing: None,
             player: 0,
             players: Vec::new(),
@@ -1498,7 +1623,7 @@ impl<T: Transport> GuestSession<T> {
                 self.hashing = None;
                 self.resyncs += 1;
                 // (a match that waits for everybody waits for this)
-                self.send(&Msg::Progress { tick });
+                self.send(&Msg::Progress { tick, behind: false });
             }
             Err(e) => {
                 log::warn!("the host's game state: {e}");
@@ -1647,6 +1772,7 @@ impl<T: Transport> GuestSession<T> {
                     self.host_lost = true;
                     // (what it said last does not hold any more)
                     (self.waits, self.host_loads) = (None, None);
+                    self.slow = Slow::default();
                     continue;
                 }
                 // (re)connected only once the host actually talks to us: a
@@ -1673,6 +1799,7 @@ impl<T: Transport> GuestSession<T> {
                     // a (new) host: only its own bundles count from here on
                     self.bundles.clear();
                     self.store.clear();
+                    self.slow = Slow::default();
                 }
                 Msg::Bundle { tick, cmds } => {
                     self.bundles.insert(tick, cmds);
@@ -1742,6 +1869,7 @@ impl<T: Transport> GuestSession<T> {
                 Msg::Roster(r) => self.roster = Some(r),
                 // (all of them each time)
                 Msg::Names(names) => self.names = called(&names),
+                Msg::Slow { computers, lines } => self.slow = Slow::heard(computers, lines),
                 Msg::Pause { by, .. } => (self.paused, self.begins) = (by, None),
                 Msg::Begins { ms } => self.begins = Some(Instant::now() + Duration::from_millis(ms.into())),
                 Msg::Waits { players, ms } => {
@@ -1791,6 +1919,7 @@ impl<T: Transport> GuestSession<T> {
     /// The match is over.
     pub(crate) fn nobody_loads(&mut self) {
         (self.waits, self.host_loads) = (None, None);
+        self.slow = Slow::default();
     }
 
     pub(crate) fn forget_ticks(&mut self) {
@@ -1823,6 +1952,7 @@ impl<T: Transport> GuestSession<T> {
         let due = (*acc / tick_ms) as u32;
         // catch up quickly when far behind
         let stay = (keep * speed / tick_ms).ceil() as u32;
+        (self.stay, self.late) = (stay, slow::is_late(passed, speed, tick_ms));
         let most = if reaction::is_far(ready, stay) { due.max(ready - stay - 4) } else { due };
         let mut ran = 0;
         while ran < most && self.game.as_ref().is_some_and(|g| allows(g, ran)) && self.try_tick() {
@@ -1860,9 +1990,11 @@ impl<T: Transport> GuestSession<T> {
         if t % HASH_INTERVAL == 0 {
             self.hashing = self.game.as_ref().map(|g| (t, hashes(g)));
         }
-        if t % 8 == 0 {
+        if t % TELLS == 0 {
+            // (of a line that is too slow all come at once, and are gone soon)
+            let behind = self.late || reaction::is_far(self.ready_ticks(), self.stay);
             self.transport
-                .send(self.host, false, &encode(&Msg::Progress { tick: t }));
+                .send(self.host, false, &encode(&Msg::Progress { tick: t, behind }));
         }
         self.look_ahead();
         true

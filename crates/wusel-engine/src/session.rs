@@ -2,7 +2,7 @@
 //! (lockstep over a network link, crates/wusel-net).
 
 use wusel_game::game::Game;
-use crate::pulse::Net;
+use crate::pulse::{Net, Slow};
 use crate::rewind::Turn;
 use crate::savegame::{Desk, Loaded};
 use wusel_match::ai::Crew;
@@ -13,6 +13,7 @@ use wusel_match::{GameId, Match, Order};
 use wusel_net::loading::Loading;
 use wusel_net::lockstep::{GuestSession, Host, Line};
 use wusel_net::show::Present;
+use wusel_net::slow::{self, Why};
 use wusel_net::transport::{DynLink, LinkEvent};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -582,20 +583,8 @@ impl Session {
                         }
                     }
                 }
-                while *acc >= tick_ms {
-                    if !h.can_tick() {
-                        *acc = tick_ms - 1.0;
-                        break;
-                    }
-                    if !pace.allows(&h.game, ran) {
-                        *acc = tick_ms;
-                        break;
-                    }
-                    ran += 1;
-                    *acc -= tick_ms;
-                    h.tick();
-                    on_tick(&h.game, &h.last_step);
-                }
+                let (speed, passed) = (crate::options::match_speed().max(0.1), ms.min(1000.0));
+                h.run(acc, passed, speed, |game, ran| pace.allows(game, ran), on_tick);
             }
             Session::Guest(g) => {
                 // (the line has its own time, however fast the match runs)
@@ -690,6 +679,17 @@ impl Session {
             Session::Guest(g) if g.store.is_dry() => Net::Waits,
             Session::Host(_) | Session::Guest(_) => Net::Runs,
         })
+    }
+
+    /// Somebody's computer or line is too slow for the match again and again. Everybody reads whose it is, and whoever
+    /// sits there what helps. (A connection that is lost has the [`Session::banner`].)
+    pub fn slow(&self) -> Option<Slow> {
+        let (slow, me) = match self {
+            Session::Host(h) => (&h.slow, 0),
+            Session::Guest(g) => (&g.slow, g.member),
+            Session::Local { .. } | Session::Replay(_) => return None,
+        };
+        who_is_slow(slow, me, crate::options::match_speed())
     }
 
     /// One-line network status for the window title.
@@ -1216,8 +1216,10 @@ impl Session {
             Session::Replay(v) => v.banner(),
             Session::Host(h) => {
                 let w = h.waiting_for();
-                // short hiccups are normal; only say something after a second
-                let w: Vec<_> = w.into_iter().filter(|(_, d)| d.as_secs() >= 1).collect();
+                // short hiccups are normal; only say something after a second (and later where [`Session::slow`]
+                // has said already why the match stands still now and then)
+                let after = if h.slow.is_empty() { 1 } else { 5 };
+                let w: Vec<_> = w.into_iter().filter(|(_, d)| d.as_secs() >= after).collect();
                 if w.is_empty() {
                     return crate::savegame::trouble();
                 }
@@ -1235,6 +1237,26 @@ impl Session {
             Session::Guest(_) => None,
         }
     }
+}
+
+/// What the machine `me` tells of those who are too slow for a match of this speed.
+fn who_is_slow(slow: &slow::Slow, me: u32, speed: f32) -> Option<Slow> {
+    let own = slow.why(me).map(|why| match (why, crate::touch::is_phone()) {
+        (Why::Line, _) => tr!("net-slow-own-line"),
+        (Why::Computer, false) if speed > 1.0 => tr!("net-slow-pc-speed"),
+        (Why::Computer, true) if speed > 1.0 => tr!("net-slow-device-speed"),
+        (Why::Computer, false) => tr!("net-slow-pc"),
+        (Why::Computer, true) => tr!("net-slow-device"),
+    });
+    if let Some(text) = own {
+        return Some(Slow { own: true, text });
+    }
+    let names = |all: &[(u32, String)]| all.iter().map(|m| m.1.as_str()).collect::<Vec<_>>().join(", ");
+    let (computers, lines) = (names(&slow.computers), names(&slow.lines));
+    let computers = (!computers.is_empty()).then(|| tr!("net-slow-computer", players = computers.as_str(), count = slow.computers.len()));
+    let lines = (!lines.is_empty()).then(|| tr!("net-slow-line", players = lines.as_str(), count = slow.lines.len()));
+    let text = computers.into_iter().chain(lines).collect::<Vec<_>>().join(" · ");
+    (!text.is_empty()).then_some(Slow { own: false, text })
 }
 
 /// What everybody shares, with another speed. `None`: nothing changes.
@@ -1271,6 +1293,20 @@ mod tests {
     use std::path::Path;
     use wusel_match::setup::{MapData, Setup};
     use wusel_match::{GameId, Rulebook, files};
+
+    #[test]
+    fn who_is_too_slow_is_told_by_name() {
+        let slow = slow::Slow { computers: vec![(0, "Alma".into()), (2, "Bernd".into())], lines: vec![(1, "Clara".into())] };
+        let told = |me, speed| who_is_slow(&slow, me, speed).unwrap();
+        // whoever it is reads what helps, …
+        assert!([0, 1, 2].iter().all(|me| told(*me, 1.0).own));
+        assert_ne!(told(0, 1.0), told(0, 2.0), "a slower speed helps only in a fast match");
+        assert_eq!(told(1, 1.0), told(1, 2.0));
+        // … the others who it is
+        let others = told(3, 1.0);
+        assert!(!others.own && ["Alma", "Bernd", "Clara"].iter().all(|name| others.text.contains(name)), "{}", others.text);
+        assert_eq!(who_is_slow(&slow::Slow::default(), 3, 1.0), None);
+    }
 
     #[test]
     fn the_host_changes_the_speed_in_steps() {

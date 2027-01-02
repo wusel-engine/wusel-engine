@@ -106,6 +106,19 @@ net-left = { $name } ist nicht mehr dabei. Der Computer spielt weiter.
 net-back = { $name } ist wieder dabei.
 net-player = Spieler { $player }
 net-waiting-for = Warte auf { $players } — weiter ohne sie in { $seconds } s
+net-slow-computer = { $count ->
+    [one] Der Computer von { $players } ist zu langsam
+   *[other] Die Computer von { $players } sind zu langsam
+}
+net-slow-line = { $count ->
+    [one] Die Verbindung zu { $players } ist zu langsam
+   *[other] Die Verbindungen zu { $players } sind zu langsam
+}
+net-slow-pc = Dein PC ist zu langsam für diese Partie: Stell die Grafik niedriger
+net-slow-device = Dein Gerät ist zu langsam für diese Partie: Stell die Grafik niedriger
+net-slow-pc-speed = Dein PC ist zu langsam für dieses Tempo: Ein langsameres hilft
+net-slow-device-speed = Dein Gerät ist zu langsam für dieses Tempo: Ein langsameres hilft
+net-slow-own-line = Deine Verbindung zu den anderen ist zu langsam: Näher am Router oder mit Kabel geht es oft besser
 net-host-lost = Verbindung zum Host verloren — verbinde neu…
 net-disconnected = Getrennt: { $reason }
 net-loading-host = Warte auf den Host, der die Partie noch lädt

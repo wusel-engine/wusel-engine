@@ -106,6 +106,19 @@ net-left = { $name } has left. The computer plays on in their place.
 net-back = { $name } is back.
 net-player = player { $player }
 net-waiting-for = Waiting for { $players } — continuing without them in { $seconds } s
+net-slow-computer = { $count ->
+    [one] { $players }’s computer is too slow
+   *[other] The computers of { $players } are too slow
+}
+net-slow-line = { $count ->
+    [one] The connection to { $players } is too slow
+   *[other] The connections to { $players } are too slow
+}
+net-slow-pc = Your PC is too slow for this match: lower graphics help
+net-slow-device = Your device is too slow for this match: lower graphics help
+net-slow-pc-speed = Your PC is too slow for this speed: a slower one helps
+net-slow-device-speed = Your device is too slow for this speed: a slower one helps
+net-slow-own-line = Your connection to the others is too slow: nearer to the router or with a cable it is often better
 net-host-lost = Connection to the host lost — reconnecting…
 net-disconnected = Disconnected: { $reason }
 net-loading-host = Waiting for the host, who is still loading the match
