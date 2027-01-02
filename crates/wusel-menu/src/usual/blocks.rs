@@ -173,7 +173,12 @@ impl<'a> Blocks<'a> {
         if let (Halves::Names, Some(n)) = (how, last.last_mut()) {
             n.kids.retain(|k| !matches!(k.kind, Kind::Sign(..)));
         }
-        let more = more.into_iter().map(|i| self.button(i).least(MORE, self.high));
+        // (the room is for its name: that it is locked can be seen without a sign)
+        let more = more.into_iter().map(|i| {
+            let mut n = self.button(i).least(MORE, self.high);
+            n.kids.retain(|k| !i.locked || !matches!(k.kind, Kind::Sign(..)));
+            n
+        });
         if how == Halves::None {
             kids.extend(more.map(Node::wide));
             kids.extend(last);
@@ -462,6 +467,7 @@ impl<'a> Blocks<'a> {
         let mut others: Vec<(f32, Node)> = Vec::new();
         // (what the fields with a long name would like to have more, and which they are)
         let mut long: Vec<(usize, f32)> = Vec::new();
+        let mut typed = 0.0;
         const SLOTS: [&str; 12] = ["tabs", "game", "packs", "group", "kind", "folders", "device", "filter", "search", "code", "join", "host"];
         let button = |i: &Item| (front::wide(&i.name, Role::Label, self.theme) + 70.0 + BESIDE_IT, self.button(i));
         for p in parts.take_if(|p| SLOTS.contains(&p.slot)) {
@@ -475,7 +481,10 @@ impl<'a> Blocks<'a> {
                     long.extend((name + 64.0 > 250.0).then_some((others.len(), (name + 64.0 - 250.0).min(90.0))));
                     self.drop(k).width(Len::Units(250.0))
                 }
-                Body::Search { id, text, hint } => self.search(text, hint, *id).least(240.0, 0.0).wide(),
+                Body::Search { id, text, hint } => {
+                    typed = 240.0;
+                    self.search(text, hint, *id).least(240.0, 0.0).wide()
+                }
                 b => opens(p.slot, b).least(250.0, self.high),
             };
             others.push((250.0 + BESIDE_IT, n));
@@ -486,10 +495,10 @@ impl<'a> Blocks<'a> {
                 others.extend(l.items.iter().map(button));
             }
         }
-        // (they get it where that needs no line more)
+        // (they get it where that needs no line more, and a field to type in likes to be about twice as wide as it has to be)
         let sum = |all: &[(f32, Node)]| all.iter().map(|n| n.0).sum::<f32>();
         let (own, all, more) = (sum(&others), sum(&others) + sum(&first), long.iter().map(|n| n.1).sum::<f32>());
-        if (if all <= self.room.w { all } else { own }) + more <= self.room.w {
+        if (if all <= self.room.w { all } else { own }) + more + typed <= self.room.w {
             for (at, w) in long {
                 let n = &mut others[at];
                 *n = (n.0 + w, n.1.clone().width(Len::Units(250.0 + w)));
