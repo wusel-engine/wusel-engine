@@ -971,7 +971,7 @@ impl EcoAi {
             _ => 1,
         };
         let mut list: Vec<((i32, i32), u32)> = Vec::new();
-        for &(sx, sy) in &self.own_squares(g, player) {
+        for &(sx, sy) in self.own_squares(g, player) {
             let a = sq_amount(g, sx, sy, code);
             if a == 0 {
                 continue;
@@ -1346,16 +1346,7 @@ impl EcoAi {
     }
 
     /// Own squares of the eco-sector (owner count > 0).
-    pub(super) fn own_squares(&self, g: &Game, player: u8) -> Vec<(i32, i32)> {
-        let n = g.ai.res.w;
-        let mut v = Vec::new();
-        for sy in 0..g.ai.res.h {
-            for sx in 0..n {
-                if g.ai.res.sq[(sy * n + sx) as usize].owned_by(player) > 0 {
-                    v.push((sx, sy));
-                }
-            }
-        }
-        v
+    pub(super) fn own_squares<'a>(&self, g: &'a Game, player: u8) -> &'a [(i32, i32)] {
+        g.ai.res.owned(player)
     }
 }

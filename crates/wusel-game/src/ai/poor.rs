@@ -75,9 +75,7 @@ impl EcoAi {
         if !self.is_poor(g, player, pa) {
             return self.lacks_a_pickaxe(g, player, pa).then_some(good::PICKAXE);
         }
-        let res = &g.ai.res;
-        let ours = |x: i32, y: i32| self.border.contains(&(x, y)) || res.get(x, y).is_some_and(|s| s.owned_by(player) > 0);
-        let fish = (0..res.h).flat_map(|y| (0..res.w).map(move |x| (x, y))).any(|(x, y)| ours(x, y) && sq_amount(g, x, y, FISH) > 0);
+        let fish = self.border.iter().chain(self.own_squares(g, player)).any(|q| sq_amount(g, q.0, q.1, FISH) > 0);
         let fish = fish && !self.no_place.iter().any(|x| x.0 == b::FISHER);
         Some(if fish { super::eco::gd::ROD } else { super::eco::gd::SCYTHE })
     }

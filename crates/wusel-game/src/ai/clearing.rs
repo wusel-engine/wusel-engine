@@ -82,8 +82,7 @@ impl EcoAi {
             return None;
         }
         let res = &g.ai.res;
-        let squares = (0..res.h).flat_map(|y| (0..res.w).map(move |x| (x, y)));
-        let woods = squares.filter(|q| res.get(q.0, q.1).is_some_and(|s| s.res[7] >= WOOD && s.owned_by(player) >= OWN)).map(|q| sq_center(q.0, q.1));
+        let woods = res.owned(player).iter().filter(|q| res.get(q.0, q.1).is_some_and(|s| s.res[7] >= WOOD && s.owned_by(player) >= OWN)).map(|q| sq_center(q.0, q.1));
         let free = woods.filter(|at| at.dist(middle) <= TOWN && cutters.iter().all(|c| c.dist(*at) > BESIDE));
         free.min_by_key(|at| (at.dist(middle), at.y, at.x))
     }

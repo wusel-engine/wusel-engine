@@ -1551,3 +1551,23 @@ fn nothing_changes_at_a_border_while_no_tower_changes() {
     g.rebuild_border();
     assert!(stones == g.mil.border.to_vec(), "border stones out of place");
 }
+
+/// What the computer players ask for instead of going through the whole map themselves is what they would find there.
+#[test]
+fn the_list_of_everybodys_squares_is_right() {
+    let Some(mut g) = game("Map/Multiplayer/Issos Brawl.map") else { return };
+    let orders: Vec<_> = (1..=4).map(|player| (0, Command::SetAi { player, level: 2 })).collect();
+    g.step(&orders);
+    let mut most = 0;
+    for _ in 0..5 * 60 {
+        (0..14).for_each(|_| g.step(&[]));
+        let res = &g.ai.res;
+        for p in 0..=5u8 {
+            let all = (0..res.h).flat_map(|y| (0..res.w).map(move |x| (x, y)));
+            let found: Vec<_> = all.filter(|q| res.get(q.0, q.1).is_some_and(|s| s.owned_by(p) > 0)).collect();
+            assert_eq!(res.owned(p), found, "player {p} at tick {}", g.tick);
+            most = if p > 0 { found.len().max(most) } else { most };
+        }
+    }
+    assert!(most > 9, "nobody has won any land");
+}

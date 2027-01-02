@@ -360,13 +360,7 @@ impl Game {
     /// own land, and as far as military buildings and soldiers look.
     pub(crate) fn ai_squares_in_sight(&self, player: u8, mut f: impl FnMut(i32, i32)) {
         let (w, h) = (self.ai.res.w, self.ai.res.h);
-        for y in 0..h {
-            for x in 0..w {
-                if self.ai.res.sq[(y * w + x) as usize].owned_by(player) > 0 {
-                    f(x, y);
-                }
-            }
-        }
+        self.ai.res.owned(player).iter().for_each(|q| f(q.0, q.1));
         for e in self.entities.of(player).filter(|e| e.alive && e.owner == player) {
             let sight = match &e.kind {
                 Kind::Settler(s) if !matches!(warrior_type(s.stype), 0 | crate::military::wt::DOOR) && self.on_map(e.id) => 15,

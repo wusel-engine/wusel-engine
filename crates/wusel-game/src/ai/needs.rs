@@ -245,8 +245,8 @@ impl EcoAi {
     /// (Whoever has no bed is on strike and does nothing until there is one.)
     fn idle(g: &Game, player: u8, pa: &PlayerAi, most: usize) -> usize {
         let coming = Self::to_come(g, pa);
-        let idle = |e: &Entity| e.alive && e.owner == player && matches!(&e.kind, Kind::Settler(s) if s.stype == settler::CARRIER && s.is_idle() && !s.strike);
-        coming + g.entities.iter().filter(|e| idle(e)).take(most.saturating_sub(coming)).count()
+        let idle = |e: &Entity| e.alive && matches!(&e.kind, Kind::Settler(s) if s.stype == settler::CARRIER && s.is_idle() && !s.strike);
+        coming + g.entities.of(player).filter(|e| idle(e)).take(most.saturating_sub(coming)).count()
     }
 
     /// So many carriers its town keeps busy: about as many as it has buildings. They do not become

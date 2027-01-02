@@ -170,9 +170,9 @@ impl EcoAi {
     /// So many of a good lie in its heaps, also those somebody is on the way to: he is no builder yet, either.
     fn lying(g: &Game, player: u8, good: u8) -> i32 {
         let pile = |e: &crate::entity::Entity| match &e.kind {
-            Kind::Pile(p) if e.alive && e.owner == player && p.good == good && super::Census::counts(p.role) => i32::from(p.amount),
+            Kind::Pile(p) if e.alive && p.good == good && super::Census::counts(p.role) => i32::from(p.amount),
             _ => 0,
         };
-        g.entities.iter().map(pile).sum()
+        g.entities.of(player).map(pile).sum()
     }
 }

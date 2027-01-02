@@ -111,8 +111,8 @@ impl MilAi {
         if g.peace() {
             return 0;
         }
-        let comes = |p: Pos, owner: u8| g.enemies(player, owner) && p.dist(at) <= AROUND && g.world.owner_at(p) != owner;
-        Self::units(g).iter().filter(|u| comes(u.0, u.1)).map(|u| super::mil::weight(u.3)).sum()
+        let comes = |p: Pos, owner: u8| g.enemies(player, owner) && g.world.owner_at(p) != owner;
+        Self::units(g).near(at, AROUND).filter(|u| comes(u.0, u.1)).map(|u| super::mil::weight(u.3)).sum()
     }
 
     /// Enemies are in its land: so many groups go where they are strongest that they can stop them together, the

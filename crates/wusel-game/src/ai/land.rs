@@ -102,13 +102,13 @@ impl EcoAi {
     /// by every one stays.
     pub(super) fn tear_down(&self, g: &mut Desk, player: u8, pa: &PlayerAi) {
         let reach = g.numbers().territory_reach(b::SMALLTOWER);
-        let manned = g.mil.towers.iter().filter(|(_, t)| t.occupied);
         // (a claim is round, not six-sided: so far it goes in every direction)
-        let holds = |(&id, t): (&Id, &crate::military::Tower)| {
-            let e = g.entities.get(id).filter(|e| e.alive && e.uid == t.uid && e.owner == player)?;
+        let holds = |&id: &Id| {
+            let t = g.mil.towers.get(&id).filter(|t| t.occupied)?;
+            let e = g.entities.get(id).filter(|e| e.uid == t.uid)?;
             Some((id, e.pos, g.numbers().territory_reach(g.entities.building(id)?.btype) * 8 / 10))
         };
-        let mut towers: Vec<(Id, Pos, i32)> = manned.filter_map(holds).collect();
+        let mut towers: Vec<(Id, Pos, i32)> = g.ai_towers(player).iter().filter_map(holds).collect();
         let around = |at: Pos, r: i32| {
             let cells = Spiral::get().up_to(r as usize).iter().step_by(STEP).map(move |e| at.offset(e.dx.into(), e.dy.into()));
             cells.filter(|c| g.world.inside(*c))
@@ -288,7 +288,7 @@ impl EcoAi {
         let known = |c: Pos| mountain(c) && !w.blocked(c) && w.owner_at(c) == player && !signed(c);
         // (the middle of a square, and those of its quarters: a mountain may only touch it)
         let points = |q: (i32, i32)| [(0, 0), (-4, -4), (4, -4), (-4, 4), (4, 4)].map(|d| sq_center(q.0, q.1).offset(d.0, d.1));
-        let squares = || self.own_squares(g, player).into_iter().filter_map(|q| points(q).into_iter().find(|c| known(*c)));
+        let squares = || self.own_squares(g, player).iter().filter_map(|&q| points(q).into_iter().find(|c| known(*c)));
         let mut orders = Vec::new();
         let mut taken: Vec<Pos> = Vec::new();
         let there = pa.census.settlers(GEOLOGIST);

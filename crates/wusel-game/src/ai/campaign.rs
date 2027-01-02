@@ -41,7 +41,7 @@ impl MilAi {
     fn defenders(g: &Game, player: u8, pa: &PlayerAi, at: Pos) -> i64 {
         let near = |p: Pos| p.dist(at) <= AROUND;
         let one = |owner: u8, stype: u16| i64::from(super::mil::weight(stype)) * Self::abroad_and_at_home(g, player, pa, owner)[1];
-        let outside: i64 = Self::units(g).iter().filter(|u| near(u.0) && g.enemies(player, u.1)).map(|u| one(u.1, u.3)).sum();
+        let outside: i64 = Self::units(g).near(at, AROUND).filter(|u| g.enemies(player, u.1)).map(|u| one(u.1, u.3)).sum();
         let towers = g.mil.towers.iter().filter_map(|(&id, t)| g.entities.get(id).filter(|e| e.alive && e.uid == t.uid && near(e.pos) && g.enemies(player, e.owner)).map(|e| (e.owner, t)));
         let inside: i64 = towers.flat_map(|(owner, t)| t.slots.iter().filter_map(move |&u| g.entities.settler(u).map(|s| one(owner, s.stype)))).sum();
         outside + inside

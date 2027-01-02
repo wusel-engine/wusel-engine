@@ -40,6 +40,7 @@ mod skill;
 pub mod steer;
 mod store;
 mod supply;
+mod there;
 pub mod tribe;
 
 use crate::entity::{Entity, Id, Kind, PileRole, Settler};
@@ -236,6 +237,9 @@ pub struct ResMap {
     pub h: i32,
     pub sq: Vec<SqStat>,
     pub cursor: u32,
+    /// See [`ResMap::owned`]; made from `sq` when somebody asks, and thrown away when an owner changes in it.
+    #[serde(skip)]
+    owned: std::sync::OnceLock<Vec<Vec<(i32, i32)>>>,
 }
 
 impl ResMap {
@@ -244,6 +248,33 @@ impl ResMap {
             return None;
         }
         self.sq.get((sy * self.w + sx) as usize)
+    }
+
+    /// The squares in which some of the land is a player's (0: nobody's), row by row. (Every computer player asks
+    /// for its own several times in a tick: nobody goes through the squares of all the others for that.)
+    pub fn owned(&self, player: impl Into<usize>) -> &[(i32, i32)] {
+        let all = self.owned.get_or_init(|| {
+            let mut all: Vec<Vec<(i32, i32)>> = Vec::new();
+            for (i, s) in (0..).zip(&self.sq) {
+                for o in s.owners.iter().filter(|o| o.1 > 0) {
+                    let owner = usize::from(o.0);
+                    if all.len() <= owner {
+                        all.resize_with(owner + 1, Vec::new);
+                    }
+                    all[owner].push((i % self.w, i / self.w));
+                }
+            }
+            all
+        });
+        all.get(player.into()).map(Vec::as_slice).unwrap_or_default()
+    }
+
+    /// What a square is like now.
+    fn set(&mut self, at: usize, now: SqStat) {
+        if self.sq[at].owners != now.owners {
+            self.owned.take();
+        }
+        self.sq[at] = now;
     }
 
     /// Resource `kind` (0..7) in the square and its 8 neighbours.
@@ -343,7 +374,10 @@ pub struct Ai {
     pub script: script_squads::ScriptSquads,
     /// See [`mil::MilAi::units`].
     #[serde(skip)]
-    units: std::sync::OnceLock<std::sync::Arc<Vec<mil::UnitThere>>>,
+    units: std::sync::OnceLock<std::sync::Arc<there::UnitsThere>>,
+    /// Everybody's towers by owner, as long as the computer players think; see [`Game::ai_towers`].
+    #[serde(skip)]
+    towers: Option<Vec<Vec<Id>>>,
     /// See [`Game::set_guest_army`]; index = player − 1.
     #[serde(skip)]
     pub(crate) guest_armies: Vec<(i32, i32)>,
@@ -853,7 +887,7 @@ impl Game {
                 sq.push(self.ai_square_stat(sx, sy));
             }
         }
-        self.ai.res = ResMap { w, h, sq, cursor: 0 };
+        self.ai.res = ResMap { w, h, sq, ..ResMap::default() };
     }
 
     /// `ceil(squares/48)` squares per tick.
@@ -866,7 +900,7 @@ impl Game {
         for _ in 0..total.div_ceil(48) {
             let c = self.ai.res.cursor % total;
             let st = self.ai_square_stat(c as i32 % n, c as i32 / n);
-            self.ai.res.sq[c as usize] = st;
+            self.ai.res.set(c as usize, st);
             self.ai.res.cursor = (c + 1) % total;
         }
     }
