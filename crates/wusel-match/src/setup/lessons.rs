@@ -122,8 +122,9 @@ pub const LESSONS: [&[Task]; 8] = {
             task(Site(B::Quarry), 28, 29),
             task(Road(B::Quarry), 28, 29),
             task(House(B::Quarry), 28, 29),
-            task(Flags(4), 30, 31),
             task(Ways(2), X, Y),
+            // (one road alone has no room for them)
+            task(Flags(2), 30, 31),
         ],
         &[
             task(House(B::Fishery), 30, 36),
