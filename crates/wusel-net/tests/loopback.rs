@@ -279,6 +279,8 @@ fn stalled_guest_detaches_and_reconnects_to_its_seat() {
     host.stall_detach = std::time::Duration::ZERO;
     hub.borrow_mut().join_as(1, 2, "alice");
     hub.borrow_mut().join_as(1, 3, "bob");
+    hub.borrow_mut().names = [(2, "Alice".to_string()), (3, "Bob".to_string())].into();
+    host.name = "Hanna".into();
     let mk = |id| {
         GuestSession::new(
             Endpoint {
@@ -328,9 +330,11 @@ fn stalled_guest_detaches_and_reconnects_to_its_seat() {
     assert!(guests[1].host_lost);
     assert_eq!(host.game.ai_level(bob), 2, "the computer plays for bob");
     hub.borrow_mut().cut.clear();
-    guests[1].transport.id = 7;
+    // (his program was started again, and the new connection does not say what he is called)
+    guests[1] = mk(7);
     hub.borrow_mut().join_as(1, 7, "bob");
     // a newcomer gets a fresh seat, not bob's
+    hub.borrow_mut().names.insert(8, "Carol".into());
     hub.borrow_mut().join_as(1, 8, "carol");
     guests.push(mk(8));
     step(&mut host, &mut guests, 5_000);
@@ -339,6 +343,14 @@ fn stalled_guest_detaches_and_reconnects_to_its_seat() {
     assert_eq!(host.game.ai_level(bob), 0, "bob plays again");
     assert_ne!(guests[2].player, bob);
     assert!(host.lagging().is_empty());
+    // everybody knows everybody's name, also who has just come back
+    assert_eq!(host.name_of(7, bob).as_deref(), Some("Bob"));
+    for g in &guests {
+        let names = g.names();
+        let of = |p: u8| names.get(&p).map(String::as_str);
+        assert_eq!((of(1), of(guests[0].player)), (Some("Hanna"), Some("Alice")));
+        assert_eq!((of(bob), of(guests[2].player)), (Some("Bob"), Some("Carol")));
+    }
     // settle and compare
     for _ in 0..200 {
         hub.borrow_mut().advance(10);

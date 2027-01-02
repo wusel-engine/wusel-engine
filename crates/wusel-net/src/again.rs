@@ -161,7 +161,8 @@ impl<T: Transport> Host<T> {
         }
         for peer in self.guests.keys() {
             if !here.contains_key(peer) {
-                let name = self.transport.peer_name(*peer).unwrap_or_else(|| format!("player {peer}"));
+                let known = self.guests.get(peer).and_then(|g| self.names.get(&g.player())).cloned();
+                let name = self.transport.peer_name(*peer).or(known).unwrap_or_else(|| format!("player {peer}"));
                 setup.add_machine(next_machine, &name);
                 setup.apply(next_machine, Wish::Join { local: 0, name, device: Device::default() });
                 here.insert(*peer, next_machine);
@@ -189,6 +190,7 @@ impl<T: Transport> GuestSession<T> {
     pub fn back_to_replay(&mut self) {
         (self.over, self.game, self.roster, self.options) = (false, None, None, None);
         (self.member, self.paused, self.begins) = (0, 0, None);
+        self.names.clear();
         self.nobody_loads();
         self.forget_ticks();
         if let Some(show) = &mut self.show {

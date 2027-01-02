@@ -718,7 +718,7 @@ impl Session {
     }
 
     /// The other humans' display names by player number: the host asks its transport about each connected guest, a
-    /// guest about the host and the lobby's slots for everybody else.
+    /// guest about the host, and that one and the lobby's slots about everybody else.
     pub fn player_names(&self) -> std::collections::HashMap<u8, String> {
         use wusel_net::transport::Transport;
         let mut out = std::collections::HashMap::new();
@@ -726,17 +726,13 @@ impl Session {
             Session::Local { .. } | Session::Replay(_) => {}
             Session::Host(h) => {
                 for (peer, p) in h.guest_players() {
-                    if let Some(n) = h.transport.peer_name(peer) {
+                    if let Some(n) = h.name_of(peer, p) {
                         out.insert(p, n);
                     }
                 }
             }
             Session::Guest(g) => {
-                for p in g.lobby.iter().flat_map(|s| &s.people) {
-                    if let Some(at) = p.place {
-                        out.entry(at).or_insert_with(|| p.name.clone());
-                    }
-                }
+                out.extend(g.names());
                 if let (Some(r), Some(n)) = (g.roster.as_ref(), g.transport.peer_name(g.host)) {
                     out.insert(r.host, n);
                 }

@@ -177,6 +177,8 @@ pub mod loopback {
         identities: std::collections::BTreeMap<PeerId, String>,
         /// When the accounts of the endpoints were made ([`Transport::since`]).
         pub since: std::collections::BTreeMap<PeerId, i64>,
+        /// What they are called ([`Transport::peer_name`]).
+        pub names: std::collections::BTreeMap<PeerId, String>,
         /// Endpoints whose traffic is dropped (simulated outage).
         pub cut: std::collections::BTreeSet<PeerId>,
         /// Simulate a public room (no chat).
@@ -263,6 +265,10 @@ pub mod loopback {
                 h.events.drain(..).partition(|(to, _)| *to == self.id);
             h.events = rest;
             mine.into_iter().map(|(_, e)| e).collect()
+        }
+
+        fn peer_name(&self, peer: PeerId) -> Option<String> {
+            self.hub.borrow().names.get(&peer).cloned()
         }
 
         fn rtt_ms(&self, _peer: PeerId) -> Option<u32> {

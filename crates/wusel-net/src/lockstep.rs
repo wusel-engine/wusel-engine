@@ -149,7 +149,7 @@ impl Guest {
     }
 
     /// The first player (0: everybody there watches).
-    fn player(&self) -> u8 {
+    pub(crate) fn player(&self) -> u8 {
         first(&self.players)
     }
 
@@ -233,6 +233,8 @@ pub struct Host<T: Transport> {
     /// Player numbers of every identity that has played, so that whoever
     /// reconnects gets their own settlements back.
     seats: BTreeMap<String, Vec<u8>>,
+    /// What everybody who has played is called, by player, also while they are away.
+    pub(crate) names: BTreeMap<u8, String>,
     pending: Bundle,
     /// Where in `pending` the orders belong that the computer players are thinking about.
     thinking: usize,
@@ -376,6 +378,7 @@ impl<T: Transport> Host<T> {
             guests: BTreeMap::new(),
             free_slots: slots.into_iter().rev().collect(),
             seats: BTreeMap::new(),
+            names: BTreeMap::new(),
             pending: Vec::new(),
             thinking: 0,
             bundles: BTreeMap::new(),
@@ -421,6 +424,7 @@ impl<T: Transport> Host<T> {
     /// seats from the last roster reserved for the other players. Commands
     /// already scheduled by the old host are kept.
     pub fn from_guest(g: GuestSession<T>) -> Option<Self> {
+        let names = g.names();
         let roster = g.roster?;
         let game = g.game?.into_match();
         let room = Room::of_guest(g.show, g.lobby, g.machine);
@@ -443,6 +447,7 @@ impl<T: Transport> Host<T> {
         let mut h = Host::with_players(g.transport, game, g.players, Vec::new());
         h.player = g.player;
         h.free_slots = free;
+        h.names = names;
         h.seats = seats_of(&roster);
         match &mine {
             Some(id) => {
@@ -572,6 +577,8 @@ impl<T: Transport> Host<T> {
             (self.news, self.told) = (false, Some(Instant::now()));
             let r = Msg::Roster(self.roster());
             self.broadcast(&r);
+            let names = self.known_names();
+            self.broadcast(&names);
         }
     }
 
@@ -785,6 +792,12 @@ impl<T: Transport> Host<T> {
         let member = self.next_member;
         self.next_member += 1;
         let identity = self.transport.peer_identity(peer);
+        if let Some(name) = self.transport.peer_name(peer).filter(|n| !n.trim().is_empty()) {
+            // (whoever comes back keeps the name; of several at one machine each may have their own)
+            for p in distinct(&players) {
+                self.names.entry(p).or_insert_with(|| name.clone());
+            }
+        }
         self.guests
             .insert(peer, Guest::new(players.clone(), member, identity, self.game.tick()));
         let texture_set = self.texture_set;
@@ -800,6 +813,8 @@ impl<T: Transport> Host<T> {
         if let Some(values) = self.options.clone() {
             self.send(peer, &Msg::Options { values });
         }
+        let names = self.known_names();
+        self.send(peer, &names);
         self.send_snapshot(peer);
         self.broadcast_roster();
         if self.waiting_for_seats {
@@ -846,6 +861,8 @@ impl<T: Transport> Host<T> {
             // a free seat the computer may have played until now
             Some(p) => {
                 self.pending.push((0, Match::people_take(p)));
+                // (somebody else may have played there before)
+                self.names.remove(&p);
                 p
             }
             // archon mode: join the seat with the fewest players
@@ -932,6 +949,22 @@ impl<T: Transport> Host<T> {
         self.guests.keys().filter_map(|p| self.transport.rtt_ms(*p)).max()
     }
 
+    /// What somebody who plays at `peer` is called: what the connection says, else as they were
+    /// called when they played before.
+    pub fn name_of(&self, peer: PeerId, player: u8) -> Option<String> {
+        let now = self.transport.peer_name(peer).filter(|n| !n.trim().is_empty());
+        now.or_else(|| self.names.get(&player).cloned())
+    }
+
+    /// [`Msg::Names`], with our own.
+    fn known_names(&self) -> Msg {
+        let mut names = self.names.clone();
+        if self.player > 0 {
+            names.entry(self.player).or_insert_with(|| self.name.clone());
+        }
+        Msg::Names(names.into_iter().collect())
+    }
+
     /// Players currently detached for lagging behind.
     pub fn lagging(&self) -> Vec<u8> {
         self.guests
@@ -1016,16 +1049,13 @@ impl<T: Transport> Host<T> {
                             self.pending.extend(cmds.into_iter().filter(|c| c.0 > 0 && players.contains(&c.0)))
                         }
                         Msg::Chat { text, .. } if self.transport.chat_allowed() => {
-                            let from = self
-                                .transport
-                                .peer_name(peer)
-                                .unwrap_or_else(|| format!("player {player}"));
+                            let from = self.name_of(peer, player).unwrap_or_else(|| format!("player {player}"));
                             let from = self.game.known_as(player, &from);
                             self.chat.push(Line::for_all(from.clone(), text.clone()));
                             self.broadcast(&Msg::Chat { from, text });
                         }
                         Msg::Talk { by, to, text, .. } if self.transport.chat_allowed() && by > 0 && players.contains(&by) => {
-                            let from = self.transport.peer_name(peer).unwrap_or_else(|| format!("player {by}"));
+                            let from = self.name_of(peer, by).unwrap_or_else(|| format!("player {by}"));
                             let from = self.game.known_as(by, &from);
                             self.hand_on(Line { from, by, text, to: distinct(&to) });
                         }
@@ -1273,6 +1303,8 @@ pub struct GuestSession<T: Transport> {
     pub host_lost: bool,
     /// Seats as last told by the host (for a host migration).
     pub roster: Option<Roster>,
+    /// What the host says the people are called, see [`GuestSession::names`].
+    pub(crate) names: BTreeMap<u8, String>,
     /// Paused by this player (0 = running).
     pub paused: u8,
     /// The commands of the tick that ran last (replays record them).
@@ -1294,6 +1326,18 @@ pub struct GuestSession<T: Transport> {
 impl<T: Transport> GuestSession<T> {
     pub fn new(transport: T, host: PeerId, game_version: &str, rules: impl Into<Rulebook>) -> Self {
         GuestSession::with_release(transport, host, Release { version: game_version.into(), ..Release::own() }, rules)
+    }
+
+    /// What the people of the match are called, by player: as the host says, else as it was in the
+    /// room before the match.
+    pub fn names(&self) -> BTreeMap<u8, String> {
+        let mut names = self.names.clone();
+        for p in self.lobby.iter().flat_map(|s| &s.people) {
+            if let Some(at) = p.place {
+                names.entry(at).or_insert_with(|| p.name.clone());
+            }
+        }
+        names
     }
 
     /// How long the way to the host and back takes, in milliseconds.
@@ -1349,6 +1393,7 @@ impl<T: Transport> GuestSession<T> {
             chat: Vec::new(),
             host_lost: false,
             roster: None,
+            names: BTreeMap::new(),
             paused: 0,
             last_step: Vec::new(),
             options: None,
@@ -1667,6 +1712,7 @@ impl<T: Transport> GuestSession<T> {
                 Msg::NoStart { local, why } => self.refused.push((local, why)),
                 Msg::Stands { chooses, stands } => (self.host_chooses, self.stands) = (chooses, stands),
                 Msg::Roster(r) => self.roster = Some(r),
+                Msg::Names(names) => self.names.extend(names.into_iter().filter(|(p, n)| *p > 0 && !n.trim().is_empty())),
                 Msg::Pause { by, .. } => (self.paused, self.begins) = (by, None),
                 Msg::Begins { ms } => self.begins = Some(Instant::now() + Duration::from_millis(ms.into())),
                 Msg::Waits { players, ms } => {
