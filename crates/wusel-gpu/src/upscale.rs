@@ -31,10 +31,8 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
     return textureSample(tex, samp, i.uv);
 }
 
-// How much sharper: 1 is as much again as a pixel differs from its neighbours.
-override strength: f32 = 0.0;
-
-// How far away the neighbours are, in pixels: as far as one dot of the pictures is large.
+// x: how far away the neighbours are, in pixels: as far as one dot of the pictures is large.
+// y: how much sharper: 1 is as much again as a pixel differs from its neighbours.
 @group(0) @binding(2) var<uniform> reach: vec4<f32>;
 
 fn beside(uv: vec2<f32>, step: vec2<f32>) -> vec3<f32> {
@@ -50,6 +48,7 @@ fn seen(c: vec4<f32>) -> vec3<f32> {
 // the brightest of them: edges get steeper and have no bright or dark rim.
 @fragment
 fn sharper(i: Out) -> @location(0) vec4<f32> {
+    let strength = reach.y;
     let middle = textureLoad(tex, vec2<i32>(i.uv * vec2<f32>(textureDimensions(tex))), 0);
     let c = seen(middle);
     let n = beside(i.uv, vec2<f32>(0.0, -1.0));
@@ -87,7 +86,7 @@ pub type Colours = [[f32; 3]; 3];
 #[derive(Clone, Copy)]
 enum Way {
     Stretched,
-    Sharper(f32),
+    Sharper,
     Coloured(Colours),
     /// Over what is there, more or less of it.
     Over,
@@ -97,7 +96,7 @@ impl Way {
     fn entry(self) -> &'static str {
         match self {
             Way::Stretched | Way::Over => "fs",
-            Way::Sharper(_) => "sharper",
+            Way::Sharper => "sharper",
             Way::Coloured(_) => "colours",
         }
     }
@@ -105,8 +104,7 @@ impl Way {
     fn constants(self, format: wgpu::TextureFormat) -> Vec<(&'static str, f64)> {
         const NAMES: [&str; 9] = ["rr", "rg", "rb", "gr", "gg", "gb", "br", "bg", "bb"];
         match self {
-            Way::Stretched | Way::Over => Vec::new(),
-            Way::Sharper(strength) => vec![("strength", strength.into())],
+            Way::Stretched | Way::Over | Way::Sharper => Vec::new(),
             Way::Coloured(m) => {
                 let parts = NAMES.into_iter().zip(m.into_iter().flatten().map(f64::from));
                 parts.chain([("root", if format.is_srgb() { 1.0 } else { 2.2 })]).collect()
@@ -146,10 +144,9 @@ impl Upscale {
     }
 
     /// Not to stretch a picture but to make it sharper: `target` gets the land, `draw` puts it
-    /// where the interface comes upon it. `strength`: 1 is as much again as a pixel differs from
-    /// its neighbours.
-    pub fn sharper(gpu: &Gpu, format: wgpu::TextureFormat, strength: f32) -> Self {
-        Self::with(gpu, format, Way::Sharper(strength))
+    /// where the interface comes upon it. How much sharper, says [`Self::reach`].
+    pub fn sharper(gpu: &Gpu, format: wgpu::TextureFormat) -> Self {
+        Self::with(gpu, format, Way::Sharper)
     }
 
     /// The same size, in other colours.
@@ -168,7 +165,7 @@ impl Upscale {
             label: Some("upscale"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
         });
-        let reach = matches!(way, Way::Sharper(_)).then(|| {
+        let reach = matches!(way, Way::Sharper).then(|| {
             dev.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("sharpen"),
                 size: 16,
@@ -259,10 +256,11 @@ impl Upscale {
         }
     }
 
-    /// How far away the neighbours are that a pixel is compared with, in pixels.
-    pub fn reach(&self, gpu: &Gpu, pixels: f32) {
+    /// How far away the neighbours are that a pixel is compared with, in pixels, and how much sharper it gets:
+    /// 1 is as much again as it differs from them.
+    pub fn reach(&self, gpu: &Gpu, pixels: f32, strength: f32) {
         if let Some(buffer) = &self.reach {
-            let bytes: Vec<u8> = [pixels, 0.0, 0.0, 0.0].iter().flat_map(|v: &f32| v.to_le_bytes()).collect();
+            let bytes: Vec<u8> = [pixels, strength, 0.0, 0.0].iter().flat_map(|v: &f32| v.to_le_bytes()).collect();
             gpu.queue.write_buffer(buffer, 0, &bytes);
         }
     }

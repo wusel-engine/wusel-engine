@@ -123,7 +123,12 @@ fn finer(i: VsOut, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
     let wide = (abs(dx) + abs(dy)) * vec2<f32>(textureDimensions(colours));
     let far = clamp((max(wide.x, wide.y) - 2.1) * 2.5, 0.0, 1.0);
     let weak = PLACES < 2.5;
-    let near = select(0.5, 0.5 + 0.5 * far, weak);
+    // A large picture that has just taken the place of the small one begins as soft as that, from its
+    // second size on (`Fine::softer`).
+    let layer = i.layer & 0xffffu;
+    let softer = f32(i.layer >> 16u) / 255.0;
+    let least = select(0.0, exp2(softer) / max(max(wide.x, wide.y), 0.0001), softer > 0.0);
+    let near = max(select(0.5, 0.5 + 0.5 * far, weak), least);
     let apart = select(0.25 * far, 0.0, weak);
     let places = select(1i, 4i, apart > 0.0);
     // The values are those shown on the screen, not linear light: mixed like that, as the
@@ -132,10 +137,10 @@ fn finer(i: VsOut, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
     var team = 0.0;
     for (var n = 0; n < places; n++) {
         let uv = i.uv + select(vec2<f32>(0.0), (dx * f32((n & 1) * 2 - 1) + dy * f32((n & 2) - 1)) * apart, places > 1);
-        let one = textureSampleGrad(colours, smooth_samp, uv, i.layer, dx * near, dy * near);
+        let one = textureSampleGrad(colours, smooth_samp, uv, layer, dx * near, dy * near);
         sum += vec4<f32>(one.rgb * one.a, one.a);
         if (i.team.a > 0.0) {
-            team += textureSampleGrad(masks, smooth_samp, uv, i.layer, dx * near, dy * near).r * one.a;
+            team += textureSampleGrad(masks, smooth_samp, uv, layer, dx * near, dy * near).r * one.a;
         }
     }
     let c = vec4<f32>(sum.rgb / max(sum.a, 0.0001), sum.a / f32(places));

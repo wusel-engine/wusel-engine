@@ -249,7 +249,6 @@ fn shared_or_personal() {
         "national_catapults",
         "smooth_pixels",
         "soft_pictures",
-        "even_sails",
         "sharpen",
         "free_zoom",
         "zoom_to_pointer",

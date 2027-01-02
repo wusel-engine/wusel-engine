@@ -6,28 +6,31 @@ use crate::upscale::Upscale;
 
 #[derive(Default)]
 pub struct Sharpen {
-    /// How much, in percent, and with what.
-    pass: Option<(i32, Upscale)>,
+    /// How much, in percent.
+    percent: f32,
+    /// With what. It stays while the land is too far away to be made sharper: to build it again takes long enough to
+    /// be seen as a jerk.
+    pass: Option<Upscale>,
 }
 
 impl Sharpen {
     /// Where the land of a picture is drawn: into `frame` itself, or into a picture of the same
-    /// size that `put` makes sharper. `percent`: 0 is off.
-    pub fn land(&mut self, gpu: &Gpu, frame: &wgpu::TextureView, percent: i32) -> wgpu::TextureView {
-        if percent <= 0 {
+    /// size that `put` makes sharper. `percent`: how much, in this picture; `None`: never.
+    pub fn land(&mut self, gpu: &Gpu, frame: &wgpu::TextureView, percent: Option<f32>) -> wgpu::TextureView {
+        self.percent = percent.unwrap_or(0.0).max(0.0);
+        if percent.is_none() {
             self.pass = None;
             return frame.clone();
         }
         let whole = frame.texture();
-        if self.pass.as_ref().is_none_or(|p| p.0 != percent) {
-            self.pass = Some((percent, Upscale::sharper(gpu, whole.format(), percent as f32 / 100.0)));
-        }
-        let (_, pass) = self.pass.as_mut().unwrap();
-        pass.target(gpu, (whole.width(), whole.height()))
+        let pass = self.pass.get_or_insert_with(|| Upscale::sharper(gpu, whole.format()));
+        let land = pass.target(gpu, (whole.width(), whole.height()));
+        if self.percent > 0.0 { land } else { frame.clone() }
     }
 
+    /// The picture just begun is one for `put`.
     pub fn is_on(&self) -> bool {
-        self.pass.is_some()
+        self.pass.is_some() && self.percent > 0.0
     }
 
     /// These parts (x, y, width, height) of the land, sharper, into `frame`. `dot`: how large one
@@ -41,8 +44,8 @@ impl Sharpen {
         parts: impl IntoIterator<Item = [u32; 4]>,
         dot: f32,
     ) {
-        let Some((_, sharper)) = &self.pass else { return };
-        sharper.reach(gpu, dot.max(1.0));
+        let Some(sharper) = self.pass.as_ref().filter(|_| self.is_on()) else { return };
+        sharper.reach(gpu, dot.max(1.0), self.percent / 100.0);
         let (w, h) = (frame.texture().width(), frame.texture().height());
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         {
@@ -84,7 +87,7 @@ mod tests {
         let shades = [60u8, 60, 60, 60, 100, 180, 220, 220, 220, 220];
         crate::shot::render_to_png(&gpu, format, (10 * dot, 4), &path, |frame, w, h| {
             let mut sharpen = Sharpen::default();
-            let land = sharpen.land(&gpu, frame, percent);
+            let land = sharpen.land(&gpu, frame, Some(percent as f32));
             let pass = |enc: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, load, draw: &dyn Fn(&mut wgpu::RenderPass)| {
                 draw(&mut enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: None,

@@ -24,6 +24,7 @@ use wusel_match::{GameId, Match};
 use wusel_players::sites::{self, Palette};
 
 mod along;
+mod ahead_of_need;
 mod area;
 mod back;
 mod castle;
@@ -419,7 +420,7 @@ fn building_overlays(
             }
         } else {
             let mut frames = |job: i32| layer(job).map_or(1, |l| l.1);
-            let evenly = b.btype == wusel_game::ids::building::MILL && crate::options::on("even_sails");
+            let evenly = b.btype == wusel_game::ids::building::MILL;
             let parts = if evenly {
                 moving.evenly(e, b, &info, set, g.tick, &mut frames)
             } else {
@@ -1058,6 +1059,8 @@ pub struct Scene {
     pub uid: u64,
     /// The land in 3D.
     solid: solid::Solid,
+    /// Waits for what is missing, and looks around for what will be needed.
+    need: ahead_of_need::Need,
 }
 
 /// The world of a scene, to be drawn in one pass with things of another game.
@@ -1372,6 +1375,7 @@ impl Scene {
             reach: [0.0; 2],
             jumped: false,
             solid: Default::default(),
+            need: Default::default(),
             uid: NEXT_SCENE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         };
         if s.session.is_replay() {
@@ -2696,8 +2700,7 @@ impl Scene {
         let whose = Whose::of(self.session.running(), &mut self.sprites);
         let g = self.session.game();
         let Some(gfx) = self.sets.get(5) else { return };
-        // animation job 533 = OBJECT_BOUNDARY_OBJECT
-        let job = 533;
+        let job = objects::BORDER_JOB;
         let frames = gfx.frame_count(job, 0).max(1);
         let w = &g.world;
         for y in rows.0..rows.1 {
@@ -3343,14 +3346,19 @@ impl Scene {
         self.solid.comes() || self.sprites.loading() || self.land_pipe.loading() || self.guests.as_ref().is_some_and(|g| g.is_loading())
     }
 
+    /// Everything is as large as it has to be in a part of the window of this size; the pixels of the interface there.
+    fn fit(&mut self, part: (u32, u32)) -> (u32, u32) {
+        // (a picture for `Upscale` has the right size)
+        self.screen = crate::upscale::game_size(part, crate::upscale::factor(part.1).min(1.0));
+        self.enlarge(if self.bare { 1.0 } else { crate::panel_size::times(self.screen) });
+        crate::upscale::game_size(self.screen, self.enlarged)
+    }
+
     /// Draw into `rect` (x, y, w, h) of the target: one view of a split
     /// screen; `clear`: the first view clears the whole target.
     pub fn render_in(&mut self, gpu: &Gpu, target: &wgpu::TextureView, rect: [u32; 4], clear: bool) {
         let part = (rect[2].max(1), rect[3].max(1));
-        // (a picture for `Upscale` has the right size)
-        self.screen = crate::upscale::game_size(part, crate::upscale::factor(part.1).min(1.0));
-        self.enlarge(if self.bare { 1.0 } else { crate::panel_size::times(self.screen) });
-        let (gw, gh) = crate::upscale::game_size(self.screen, self.enlarged);
+        let (gw, gh) = self.fit(part);
         let simple = crate::simple::on();
         // (twice as large is even by itself)
         if self.ui_pipe.is_even() != (self.enlarged != 1.0 && !(simple && self.enlarged.fract() == 0.0)) {
@@ -3379,7 +3387,9 @@ impl Scene {
             false => self.stays = None,
         }
         let load = if clear { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load };
-        let land = self.sharpen.land(gpu, target, if self.solid.on { 0 } else { crate::options::sharpen(crate::hd::on()) });
+        let seen_at = self.zoom() * part.0 as f32 / self.screen.0 as f32;
+        let sharper = crate::options::graphics().filter(|_| !self.solid.on && crate::hd::on()).map(|g| g.sharper(seen_at));
+        let land = self.sharpen.land(gpu, target, sharper);
         let into_part = |pass: &mut wgpu::RenderPass| {
             let (w, h) = part;
             pass.set_viewport(rect[0] as f32, rect[1] as f32, w as f32, h as f32, 0.0, 1.0);
@@ -3400,8 +3410,7 @@ impl Scene {
         if self.sharpen.is_on() {
             gpu.queue.submit([enc.finish()]);
             // (the HD graphics have two dots for each of the original's)
-            let dot = self.zoom() * part.0 as f32 / self.screen.0 as f32 / if crate::hd::on() { 2.0 } else { 1.0 };
-            self.sharpen.put(gpu, target, load, [rect], dot);
+            self.sharpen.put(gpu, target, load, [rect], seen_at / 2.0);
             enc = gpu.device.create_command_encoder(&Default::default());
             let mut pass = pass(&mut enc, target, wgpu::LoadOp::Load, None);
             into_part(&mut pass);
@@ -3663,18 +3672,7 @@ impl Scene {
         let (camera, screen) = self.on_screen(w, h);
         let view = camera.matrix(screen.0, screen.1);
         self.sprites.finer = true;
-        let mut draws = self.dynamic(gpu);
-        crate::fps::lap(1);
-        let (rows, xmin, cols) = self.visible_cells(w, h);
-        self.spots.follow(self.session.game());
-        let whose = Whose::of(self.session.running(), &mut self.sprites);
-        self.from_afar = self.far_away(gpu, &whose, rows, view);
-        if !self.from_afar {
-            self.standing(gpu, &whose, rows, &xmin, cols, &mut draws);
-            self.border_stones(gpu, rows, &xmin, cols, &mut draws);
-        }
-        self.effects(gpu, &mut draws);
-        self.draw_pearls(gpu, &mut draws);
+        let draws = self.gather_in_time(gpu, (w, h), view);
         crate::fps::lap(2);
         // one sweep over the cells: rows top to bottom, cells left to
         // right, per cell deco/pile/border stone under the entity;
@@ -3703,6 +3701,23 @@ impl Scene {
         self.sprites.finer = false;
         self.sprite_pipe
             .prepare(&gpu.device, &gpu.queue, &self.batch, view);
+    }
+
+    /// All that is on the land in the view.
+    fn gather(&mut self, gpu: &Gpu, (w, h): (u32, u32), view: [[f32; 4]; 4]) -> Vec<Draw> {
+        let mut draws = self.dynamic(gpu);
+        crate::fps::lap(1);
+        let (rows, xmin, cols) = self.visible_cells(w, h);
+        self.spots.follow(self.session.game());
+        let whose = Whose::of(self.session.running(), &mut self.sprites);
+        self.from_afar = self.far_away(gpu, &whose, rows, view);
+        if !self.from_afar {
+            self.standing(gpu, &whose, rows, &xmin, cols, &mut draws);
+            self.border_stones(gpu, rows, &xmin, cols, &mut draws);
+        }
+        self.effects(gpu, &mut draws);
+        self.draw_pearls(gpu, &mut draws);
+        draws
     }
 
     /// Everybody on the land in the colour that the player wants to see. (The sprites are lent from

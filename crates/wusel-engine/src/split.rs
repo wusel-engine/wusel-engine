@@ -478,6 +478,19 @@ pub fn look_along(primary: &mut Scene, views: &mut [View], rects: &[[u32; 4]], r
     }
 }
 
+/// Before the first picture of a match in a window of this size: everything for it is to be there.
+pub fn ready(gpu: &crate::gpu::Gpu, (w, h): (u32, u32), primary: &mut Scene, views: &mut [View], beside: Option<&Beside>) {
+    let rects = layout(views.len() + 1, beside, w, h).views;
+    let begun = std::time::Instant::now();
+    primary.make_ready(gpu, (rects[0][2], rects[0][3]), true);
+    for (v, r) in views.iter_mut().zip(&rects[1..]) {
+        primary.lend_sprites(&mut v.scene);
+        with_session(primary, &mut v.scene, |s| s.make_ready(gpu, (r[2], r[3]), false));
+        primary.lend_sprites(&mut v.scene);
+    }
+    log::info!("everything for the first picture was there after {:?}", begun.elapsed());
+}
+
 /// Draw every view into its part of the target.
 pub fn render(
     gpu: &crate::gpu::Gpu,
