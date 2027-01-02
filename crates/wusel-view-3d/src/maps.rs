@@ -758,7 +758,8 @@ pub fn third_lying(name: &str, which: u8) -> Option<What> {
 fn third(map: &wusel_formats_s3::map::MapFile) -> Result<Known> {
     use wusel_formats_s3::map::types::{MapObject, map_object};
     let area = map.area()?;
-    let scale = THIRD;
+    // (a file counts heights in half the steps of a match)
+    let scale = Scale { step: THIRD.step / 2.0, ..THIRD };
     let shape = Shape { columns: area.size as i32, rows: area.height as i32, field: scale.field, round: None };
     let mut things = Vec::new();
     for (i, tile) in area.tiles.iter().enumerate() {
