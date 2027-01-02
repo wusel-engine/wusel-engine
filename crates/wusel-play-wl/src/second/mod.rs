@@ -11,16 +11,20 @@
 //! | [`pictures`] | what of Settlers II stands for the things of Widelands |
 //! | [`answers`] | what the windows get to know of the match |
 //! | [`pages`] | what the windows show that only Widelands has |
+//! | [`market`] | offers to other players and what was agreed on |
+//! | [`questions`] | what they ask before something that cannot be taken back |
 //! | [`orders`] | from what somebody does in them to an order for the rules |
 //! | [`seat`] | the windows of one seat: its input, what comes of it |
 //! | [`overlay`] | what is written over the land |
 
 pub mod answers;
+pub mod market;
 pub mod names;
 pub mod orders;
 pub mod overlay;
 pub mod pages;
 pub mod pictures;
+pub mod questions;
 pub mod seat;
 
 use crate::seat::Around;
@@ -102,7 +106,7 @@ impl Second {
         look.texts.others = others(data, &likes, language);
         let nations = state.players.iter().map(|p| data.tribes.get(usize::from(p.tribe)).map_or(Nation::Romans, |t| equals::nation(&t.name))).collect();
         let kinds = (0..state.players.len()).map(|n| kinds(state, n as u8, language)).collect();
-        let groups = likes.goods.iter().map(|l| answers::group(l.like)).collect();
+        let groups = data.wares.iter().map(|w| answers::group(&w.object.name)).collect();
         let book = Book { look: Arc::new(look), language: language.into(), kinds, nations, groups };
         Ok(Second { book, renderer: Renderer::new(device, format, Box::new(Mixed { art, likes })) })
     }
@@ -206,6 +210,19 @@ pub struct Memo {
     pub target: Option<wusel_s2::geometry::Pt>,
     /// Rather burn the house than take it.
     pub destroy: bool,
+    /// The house whose wares shall not be saved when it is taken down or rebuilt.
+    pub lose: Option<wusel_s2::geometry::Pt>,
+    /// The trade that is about to be offered.
+    pub draft: crate::act::Draft,
+    /// Whether to load the match saved last: the question, what it is about, and the keys.
+    pub load: Option<[String; 3]>,
+}
+
+impl Memo {
+    /// Whether the wares in a house are saved.
+    pub fn keeps(&self, at: wusel_s2::geometry::Pt) -> bool {
+        self.lose != Some(at)
+    }
 }
 
 /// Where Settlers II is, if the windows of a match can come from it.

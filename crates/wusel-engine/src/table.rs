@@ -280,8 +280,9 @@ pub trait Table {
     /// A line from the client: chat, somebody has left.
     fn message(&mut self, text: &str);
     /// Asks whether to load this savegame: the question, what it is about, and the keys for the
-    /// answer. Yes is [`Out::Load`]. False: it cannot ask.
-    fn ask_to_load(&mut self, _words: [String; 3]) -> bool {
+    /// answer. Yes is [`Out::Load`]. `kept`: the match that runs writes itself down. False: it does
+    /// not ask.
+    fn ask_to_load(&mut self, _words: [String; 3], _kept: bool) -> bool {
         false
     }
     /// It is no longer true.
@@ -1342,11 +1343,13 @@ impl Play {
                 }
                 Out::Speed(_) | Out::Skip(_) => {}
                 Out::QuickLoad(path) => {
+                    let saved = self.saved();
+                    let kept = saved.written;
                     let words = match self.session.is_multiplayer() {
                         true => None,
-                        false => savegame::question(&path, self.session.live(), self.saved()),
+                        false => savegame::question(&path, self.session.live(), saved),
                     };
-                    if !words.is_some_and(|w| self.table.ask_to_load(w)) {
+                    if !words.is_some_and(|w| self.table.ask_to_load(w, kept)) {
                         left.push(Out::Load(path));
                     }
                 }

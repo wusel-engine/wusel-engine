@@ -431,8 +431,8 @@ impl Table for Screen {
         self.table.message(text);
     }
 
-    fn ask_to_load(&mut self, words: [String; 3]) -> bool {
-        self.table.ask_to_load(words)
+    fn ask_to_load(&mut self, words: [String; 3], kept: bool) -> bool {
+        self.table.ask_to_load(words, kept)
     }
 
     fn take_back(&mut self, text: &str) {

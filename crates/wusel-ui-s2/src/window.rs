@@ -144,6 +144,7 @@ impl Window {
             Economy => 31,
             Thoughts => 32,
             Asked => 33,
+            Extra(e) if e.is_question() => 35,
             Extra(_) => 34,
             Lesson => 35,
         }
@@ -177,6 +178,11 @@ impl Window {
             Self::Map if cx.look.first.is_some() => s.flags = 1 << 1,
             Self::Map => s.flags = 7,
             Self::Statistics if cx.look.first.is_some() => {}
+            // What can be written over.
+            Self::Extra(e) if e.is_question() => {
+                let line = cx.game.extra(e).and_then(|p| p.lines.into_iter().find(|l| l.write.is_some()));
+                s.text = line.map_or(String::new(), |l| l.words);
+            }
             // An hour.
             Self::Statistics | Self::Merchandise => s.sub = 1,
             _ => {}

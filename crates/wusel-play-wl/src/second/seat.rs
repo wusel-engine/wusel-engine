@@ -4,7 +4,7 @@
 //! them and on the land, and what comes of it.
 
 use super::answers::{Answers, Minis, Own as Mine, Stand};
-use super::{Memo, Windows, orders, overlay, pages, pt};
+use super::{Memo, Windows, orders, overlay, pages, pt, questions};
 use crate::act::Topic;
 use crate::keys::Own;
 use crate::options::{Drag, Options, PadStyle};
@@ -232,7 +232,11 @@ impl Panel {
         let pad = matches!(place.hints, Hints::Pad(_));
         // (fingers and a controller have letters on the screen, or the keyboard of the system)
         let keys = !pad && !place.touch || self.ui.is_writing();
-        let naming = matches!(self.ui.windows().last(), Some(Window::Save | Window::Letters)) && keys;
+        let naming = match self.ui.windows().last() {
+            Some(Window::Save | Window::Letters) => keys,
+            Some(Window::Extra(e)) => questions::is_written(e.kind) && keys,
+            _ => false,
+        };
         if place.typing.is_some() || naming {
             return vec![Context::Text, Context::Pointing, Context::Global];
         }
@@ -449,6 +453,11 @@ impl Panel {
                     place.zoom(a, 1.15f32.powf(way * input.amount.abs()));
                 }
             }
+            // (the key that has asked is a yes, too; but nobody gives up who only wanted to write)
+            Do::Chat | Do::TeamChat if down && self.asked_for(None) && !self.asked_for(Some(questions::RESIGN)) => {
+                _ = self.feed(place, h, Event::Key(Key::Confirm));
+            }
+            Do::QuickLoad if down && self.asked_for(Some(questions::LOAD)) => _ = self.feed(place, h, Event::Key(Key::Confirm)),
             Do::Chat | Do::TeamChat if down && a.mode.chat => place.write(input.action == Do::TeamChat),
             Do::Draw if down => place.draws = true,
             Do::Draw if up => {
@@ -460,6 +469,17 @@ impl Panel {
             action if down => self.key(place, h, action),
             _ => {}
         }
+    }
+
+    /// A question waits for an answer: this one, or any.
+    fn asked_for(&self, kind: Option<u16>) -> bool {
+        matches!(self.ui.windows().last(), Some(Window::Extra(e)) if e.is_question() && kind.is_none_or(|k| k == e.kind))
+    }
+
+    /// Asks whether to load the match saved last: the question, what it is about, and the keys.
+    pub fn ask_to_load(&mut self, place: &Place, h: Here, words: [String; 3]) {
+        self.memo.load = Some(words);
+        self.open(place, h, Window::Extra(Extra { kind: questions::LOAD, ..Extra::default() }));
     }
 
     /// Nothing can be done on the land while the time stands still, as in the original.
@@ -742,6 +762,7 @@ impl Panel {
             return self.order(place, h, action);
         }
         match action {
+            Action::Note(o) if o.kind == orders::LOAD => place.out.push(Out::LoadNow),
             Action::Note(o) => {
                 if let Some(player) = place.rules(a.state) {
                     orders::remember(a.state, player, &mut self.memo, &o);
@@ -842,15 +863,30 @@ impl Panel {
     fn order(&mut self, place: &mut Place, h: Here, action: Action) {
         let state = h.a.state;
         let Some(player) = place.rules(state) else { return };
+        if let Action::ShipCancel { ship } = action {
+            if let Some(id) = orders::ships(state, player).get(ship) {
+                let (number, at) = orders::about(*id);
+                self.open(place, h, Window::Extra(Extra { kind: questions::HOME, number, at }));
+            }
+            return;
+        }
         let Some(order) = orders::order(state, player, &self.memo, &action) else { return };
+        orders::before(state, player, &action).into_iter().for_each(|o| place.order(o));
         place.order(order);
         let mut flag = None;
         match &action {
+            // the goods are asked for once more, the player and the number stay
+            Action::Other(o) if o.kind == orders::OFFER => {
+                self.memo.draft.gives.clear();
+                self.memo.draft.wants.clear();
+            }
             Action::Build(at, kind) => {
                 place.placed = kind.other().map(BuildingId);
                 flag = Some(state.ground.next(pt(*at), Dir::SE));
             }
             Action::SetFlag(at) => flag = Some(pt(*at)),
+            // (there is another building now)
+            Action::Other(o) if matches!(o.kind, orders::ENHANCE | orders::DISMANTLE) => self.ui.shut(Window::House(o.at)),
             // Flags all along it.
             Action::BuildRoad(road) if place.ctrl || place.shift => {
                 let step = if place.shift { 1 } else { 2 };
