@@ -8,6 +8,7 @@ use crate::scene::Scene;
 use crate::ui::lesson_window::Way;
 use crate::launch::GameResult;
 use wusel_game::entity::{Activity, Id, Kind, Settler};
+use wusel_game::game::Command;
 use wusel_game::grid::Pos;
 use wusel_game::screen::News;
 use wusel_game::script::ScriptOutput;
@@ -543,8 +544,22 @@ pub(crate) fn becomes_specialist(s: &Settler) -> bool {
     matches!(s.activity, Activity::Convert { profession, then: 0, .. } if wusel_game::specialists::is_specialist(profession))
 }
 
-/// Who is selected when these are done: with those of their trade who were `called` before them, if
-/// nobody else is. None: the player has selected somebody, and that stays.
+/// Whom an order sends somewhere: from then on they are at work, and whoever is done later does not
+/// join them.
+pub(crate) fn sent_off(c: &Command) -> Option<&[Id]> {
+    match c {
+        Command::MoveUnits { ids, .. }
+        | Command::MoveSpecialists { ids, .. }
+        | Command::PioneerWay { ids, .. }
+        | Command::Probe { ids, .. }
+        | Command::BoardFerry { ids, .. }
+        | Command::DismissSpecialists { ids, .. } => Some(ids),
+        _ => None,
+    }
+}
+
+/// Who is selected when these are done: with those of their trade who were `called` before them and
+/// have no order yet, if nobody else is. None: the player has selected somebody, and that stays.
 fn joined(selected: &[Id], called: &[Id], done: &[Id], trade: impl Fn(Id) -> u16) -> Option<Vec<Id>> {
     let of = trade(*done.first()?);
     if !selected.iter().all(|id| called.contains(id) && trade(*id) == of) {
@@ -577,5 +592,19 @@ mod tests {
         assert_eq!(joined(&[1, 2], &[1, 2], &[10], trade), None);
         assert_eq!(joined(&[], &[], &[1, 10], trade), Some(vec![1]));
         assert_eq!(joined(&[], &[], &[], trade), None);
+        // those who were selected have been sent off (`called` is empty then): nobody joins them
+        assert_eq!(joined(&[1, 2], &[], &[3], trade), None);
+    }
+
+    /// Orders that send somebody off name them; the others leave the selection as it is.
+    #[test]
+    fn orders_that_send_somebody_off() {
+        let to = Pos::new(5, 5);
+        let ids = vec![1, 2];
+        assert_eq!(sent_off(&Command::MoveSpecialists { player: 1, ids: ids.clone(), to }), Some(&ids[..]));
+        assert_eq!(sent_off(&Command::MoveUnits { player: 1, ids: ids.clone(), to, flags: 0 }), Some(&ids[..]));
+        assert_eq!(sent_off(&Command::PioneerWay { player: 1, ids: ids.clone(), to }), Some(&ids[..]));
+        assert_eq!(sent_off(&Command::Demolish { id: 1 }), None);
+        assert_eq!(sent_off(&Command::SetGroup { player: 1, group: 1, ids }), None);
     }
 }
