@@ -29,6 +29,7 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -876,7 +877,7 @@ impl Hd {
 
     fn read(&self, sets: Vec<(u32, Lists)>) {
         let (gfx, most, all) = (self.shared.gfx.clone(), most_at_once(self.shared.form), sets.clone());
-        let read = move || sets.into_iter().for_each(|(set, known)| _ = known.get_or_init(|| Known::read(&gfx, set, most)));
+        let read = move || sets.into_iter().for_each(|(set, known)| _ = known.get_or_init(|| guarded(|| Known::read(&gfx, set, most)).flatten()));
         if let Err(e) = std::thread::Builder::new().name("hd-set".into()).spawn(read) {
             log::warn!("HD graphics: {e}");
             all.iter().for_each(|(_, known)| _ = known.set(None));
@@ -1484,6 +1485,11 @@ fn place_all(store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue, 
     Ok(Going { key, pictures: pictures.into_iter().flatten().collect(), spots, sent: 0, ready })
 }
 
+/// A file nobody can read costs its own pictures, not the thread that reads all the others. (The panic is reported.)
+fn guarded<T>(read: impl FnOnce() -> T) -> Option<T> {
+    catch_unwind(AssertUnwindSafe(read)).ok()
+}
+
 impl Shared {
     /// The threads end, and the opened files with them.
     fn stop(&self) {
@@ -1517,13 +1523,15 @@ impl Shared {
                 }
                 self.page.store(page + 1, Relaxed);
                 drop(q);
-                if !self.set(folder, SLOW_SET).get().and_then(|s| s.as_ref()).is_some_and(|(s, _)| s.prepare(page)) {
+                let more = || self.set(folder, SLOW_SET).get().and_then(|s| s.as_ref()).is_some_and(|(s, _)| s.prepare(page));
+                if !guarded(more).unwrap_or_default() {
                     self.page.store(usize::MAX, Relaxed);
                 }
                 q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
             };
             drop(q);
-            let pictures = self.load(folder, &job);
+            // (without an answer it would count as on its way for ever, and every picture would wait for it)
+            let pictures = guarded(|| self.load(folder, &job)).unwrap_or_default();
             if send.send(Done { key: job.key, why: job.why, pictures }).is_err() {
                 return;
             }
@@ -1572,7 +1580,7 @@ impl Shared {
             let mut sets = self.sets.lock().unwrap_or_else(|e| e.into_inner());
             sets.entry(set).or_default().clone()
         };
-        cell.get_or_init(|| self.open(folder, set));
+        cell.get_or_init(|| guarded(|| self.open(folder, set)).flatten());
         cell
     }
 
@@ -1691,6 +1699,13 @@ mod tests {
         assert_eq!((g.limit, g.full), (Some(63), [false, true, true]));
         g.look(100, [20, 0, 0]);
         assert_eq!((g.limit, g.full), (None, [true; 3]));
+    }
+
+    #[test]
+    fn a_broken_file_does_not_end_the_thread() {
+        assert_eq!(guarded(|| 7), Some(7));
+        let none: [u8; 0] = [];
+        assert_eq!(guarded(|| none[std::hint::black_box(3)]), None);
     }
 
     /// Waiting takes a quarter of the time at most, however often somebody jumps about.
