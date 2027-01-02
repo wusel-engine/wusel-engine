@@ -1135,6 +1135,8 @@ pub struct Running {
     pub(crate) of_asides: Vec<home::Act>,
     /// Something for the match that is loaded while it goes on.
     pub(crate) fetch: Option<home::into_3d::Fetch>,
+    /// Our own pictures for it, if it mixes games.
+    pub(crate) drawings: home::drawings::Drawings,
     /// The choice of graphics over it.
     pub(crate) choice: look_choice::Choice,
     /// The match has ended for the people here.
@@ -1455,6 +1457,7 @@ impl App {
             asides: Default::default(),
             of_asides: Vec::new(),
             fetch: None,
+            drawings: Default::default(),
             choice: Default::default(),
             after: Default::default(),
             part: home::over::WHOLE,
@@ -3218,10 +3221,14 @@ fn run_all() -> Result<()> {
     }
     console::open();
     home::beside::move_along();
+    let pages = std::env::var_os("WUSEL_PAGES").is_some_and(|s| !s.is_empty());
+    let unseen = pages || args.shot.is_some() || args.headless.is_some() || args.play.is_some();
+    if !unseen {
+        home::tree::begin();
+    }
     home::window::use_folders();
     home::minds::install();
-    let pages = std::env::var_os("WUSEL_PAGES").is_some_and(|s| !s.is_empty());
-    if pages || args.shot.is_some() || args.headless.is_some() || args.play.is_some() {
+    if unseen {
         return without_window(args);
     }
     // a downloaded update is installed now (this process then ends)

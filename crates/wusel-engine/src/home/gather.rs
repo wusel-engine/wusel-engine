@@ -166,11 +166,13 @@ pub fn games() -> Vec<GameFiles> {
     let of = |tag: &str| {
         let folder = game_of(tag).and_then(files::folder);
         let problem = (tag == "s4" && super::folders::lacks_exe()).then(|| tr!("game-lacks-exe"));
+        let damaged = folder.as_ref().and_then(|f| super::genuine::problem(game_of(tag)?, f));
+        let made = folder.as_ref().is_some_and(|f| wusel_files::carry::origin(f).is_some_and(|o| o.made));
         let intro = game_of(tag).is_some_and(|g| crate::video::intro(g).is_some());
         let manual = folder.is_some() && game_of(tag).is_some_and(crate::outside::has_manual);
         let edition = |f: &PathBuf| super::sources::edition(copies::look(game_of(tag)?, f.clone()).edition).into();
-        let incomplete = game_of(tag).filter(|_| problem.is_none()).and_then(incomplete);
-        GameFiles { tag: tag.into(), edition: folder.as_ref().and_then(edition).unwrap_or_default(), folder, problem, incomplete, intro, manual }
+        let incomplete = game_of(tag).filter(|_| problem.is_none() && damaged.is_none()).and_then(incomplete);
+        GameFiles { tag: tag.into(), edition: folder.as_ref().and_then(edition).unwrap_or_default(), broken: damaged.is_some(), made, problem: damaged.or(problem), folder, incomplete, intro, manual }
     };
     TAGS.map(of).into()
 }
@@ -182,11 +184,13 @@ pub fn originals() -> Vec<GameId> {
     all
 }
 
-/// Where downloaded maps and data of free games are.
+/// Where downloaded maps and data of free games are, and the games that some of it belongs to.
 pub fn library_folders() -> wusel_library::store::Folders {
     wusel_library::store::Folders {
         maps: crate::platform::get().save_dir().join("library"),
         data: crate::paths::user_dir().join("data"),
+        // (a phone has one place for everything, and no copies of ours)
+        games: (!cfg!(target_os = "android")).then(wusel_formats::home::copies),
     }
 }
 
@@ -286,6 +290,10 @@ pub fn options() -> Vec<Opt> {
         row: row(o),
     };
     let mut all: Vec<Opt> = options::OPTIONS.iter().filter(|o| options::offered(o) || lacks(o).is_some()).map(one).collect();
+    // (an add-on of Settlers II: nobody begins with it without that. Whoever has it on already keeps it, and can turn it off.)
+    if files::folder(GameId::S2).is_none() {
+        all.iter_mut().filter(|o| o.key == "widelands" && o.value == 0).for_each(|o| o.off = Some(tr!("widelands-needs-s2")));
+    }
     // over a match: whose signals are to be seen
     if let Some(n) = all.iter().position(|o| o.key == "signals") {
         let of = |(i, name): (usize, String)| {

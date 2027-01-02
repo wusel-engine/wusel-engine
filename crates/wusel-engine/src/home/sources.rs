@@ -4,7 +4,7 @@
 //! taking in what the player hands over. What something is, `wusel-library`
 //! finds out; here are the words for it.
 
-use super::{Home, gather, into_3d, library::why, waiting};
+use super::{Home, drawings, gather, into_3d, library::why, waiting};
 use crate::{hd, options, outside, paths, records, settings, solid};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -324,11 +324,13 @@ pub(super) fn know_packs(library: &Library) {
     records::use_own(library.music(GameId::S2));
     records::use_instruments(library.instruments());
     hd::use_folders(library.graphics(Graphics::Hd), library.is_on(HD));
+    drawings::know(library);
     solid::use_folders(library.graphics(Graphics::Tenth), library.is_on(solid::MODELS), library.graphics(Graphics::Nature));
     // (when the program starts nothing is shown yet; what is loaded later stays beside the old one until then)
     static FIRST: AtomicBool = AtomicBool::new(true);
     if library.status().ready && FIRST.swap(false, Ordering::Relaxed) {
         into_3d::tidy(library);
+        drawings::tidy(library);
     }
 }
 

@@ -2,7 +2,8 @@
 
 //! Many small pictures in one file: a row for each direction, a column for each frame.
 
-use crate::{Pixels, decode};
+use crate::Pixels;
+use crate::pack::File;
 use std::sync::OnceLock;
 
 /// One picture and the pixel (from its top left corner) that lies on the point of the thing.
@@ -35,7 +36,7 @@ pub struct Frame {
 
 /// The pictures of one move, of one kind of pile, of one effect.
 pub struct Sheet {
-    file: &'static [u8],
+    file: File,
     cells: [u8; 2],
     origin: [i32; 2],
     sheet: OnceLock<Pixels>,
@@ -43,6 +44,10 @@ pub struct Sheet {
 
 impl Sheet {
     pub(crate) const fn new(file: &'static [u8], cells: [u8; 2], origin: [i32; 2]) -> Self {
+        Self::packed(File::Here(file), cells, origin)
+    }
+
+    pub(crate) const fn packed(file: File, cells: [u8; 2], origin: [i32; 2]) -> Self {
         Self { file, cells, origin, sheet: OnceLock::new() }
     }
 
@@ -70,9 +75,7 @@ impl Sheet {
     }
 
     fn cut(&self, row: usize, frame: usize, wanted: fn(u8) -> bool, solid: bool) -> Cut {
-        let sheet = self
-            .sheet
-            .get_or_init(|| decode(self.file).unwrap_or(Pixels { width: 0, height: 0, rgba: Vec::new() }));
+        let sheet = self.file.once(&self.sheet);
         let (w, h) = (sheet.width as usize / self.frames(), sheet.height as usize / self.rows());
         let (x0, y0) = (frame % self.frames() * w, row % self.rows() * h);
         let pixel = |x: usize, y: usize| -> [u8; 4] {

@@ -172,9 +172,7 @@ impl Homes {
                 Ok(())
             }
             Order::Clear => {
-                for folder in crate::whereabouts::CACHES {
-                    _ = std::fs::remove_dir_all(self.own.join(folder)).inspect_err(|e| log::debug!("{folder}: {e}"));
-                }
+                crate::whereabouts::clear_cache(&wusel_formats::home::cache());
                 Ok(())
             }
             Order::Back(name) => self.bring_back(name, when).map(|()| log::info!("{name} is back")),

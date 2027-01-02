@@ -4,6 +4,7 @@
 
 use super::pictures::{Picture, own_figure};
 use crate::equals::{Tribe, people_s4};
+use wusel_drawings::pack::there;
 use wusel_drawings::people::{self, Job, Move, Person};
 
 /// Pictures one after the other: a movement seen from one side.
@@ -42,9 +43,9 @@ impl Figure {
         Some(Self { number, person })
     }
 
-    /// `direction`: from the east, clockwise.
+    /// `direction`: from the east, clockwise. `None` also while the pictures are missing.
     pub fn strip(&self, what: Move, direction: u32) -> Option<Strip> {
-        let act = self.person.acts.iter().position(|a| a.what == what)?;
+        let act = self.person.acts.iter().position(|a| a.what == what).filter(|_| there())?;
         let count = self.person.acts[act].frames() as u32;
         Some(Strip { first: own_figure(self.number, act, direction, 0), count })
     }

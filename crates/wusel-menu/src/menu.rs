@@ -77,11 +77,11 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 63] = [
+pub const KINDS: [&str; 64] = [
     "start", "extras", "games", "campaigns", "campaign", "briefing", "free", "match-rules", "starts", "repeat", "modes", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "saving", "replays",
     "options", "topic", "first-day", "places", "cleanup", "preset", "presets", "numbers", "compare", "balance", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
     "news", "welcome", "loading", "result", "minds", "mind", "duel", "help", "plans", "my-starts", "sources", "own-copies", "edition", "setup", "players", "report", "book", "update",
-    "landscape", "account", "profile", "bought", "commands", "vote",
+    "landscape", "account", "profile", "bought", "commands", "vote", "anew",
 ];
 
 /// Nobody comes back to these.
@@ -187,6 +187,8 @@ pub(crate) enum Then {
     /// It belongs to the client.
     Client,
     Nothing,
+    /// The folder for the program is too long: this shorter one, or choose another.
+    Shorter(String),
     /// About odd files (`World::odd`): choose another copy, or go on with them.
     Odd,
     /// About maps that are missing: that is all, or tell the makers of the program.
@@ -205,8 +207,6 @@ pub(crate) enum Then {
     Desktop,
     /// Back from the page `free`: the first answer keeps the place in the room.
     Leave,
-    /// Take the program off the computer: with everything of the player's, or without it.
-    Remove,
     /// About the build for matches over the internet: never again, or its page.
     Offer,
     /// Leave the room, and then do these.
@@ -562,6 +562,7 @@ impl Menu {
             "setup" => return self.out(Out::Quit),
             "update" => return self.play_old(),
             // (everything has a good answer already)
+            "landscape" if self.awaits_copy() => return,
             "landscape" => return self.settled(ui),
             "bought" => return self.put_off(ui),
             _ => {}
@@ -688,6 +689,7 @@ impl Menu {
             "news" => self.news(),
             "welcome" => self.welcome(),
             "own-copies" => self.own_copies(),
+            "anew" => self.anew(),
             "edition" => self.edition(),
             "places" => self.places(),
             "cleanup" => self.cleanup(),
@@ -721,7 +723,7 @@ impl Menu {
         let first = if p.first.is_none() { beginning(&p) } else { p.first };
         // (what has the same parts as the page of the first start looks like it, in every skin)
         let looks = match kind {
-            "setup" | "own-copies" | "edition" | "update" => "welcome",
+            "setup" | "own-copies" | "anew" | "edition" | "update" => "welcome",
             "places" | "cleanup" | "account" | "bought" => "first-day",
             // (a few lines to turn on and off)
             "my-starts" | ALL_RULES => "topic",
@@ -1189,6 +1191,7 @@ impl Menu {
             "games" => self.on_games(ui, e, name),
             "landscape" => self.on_landscape(ui, e, name),
             "bought" => self.on_bought(ui, e, name),
+            "anew" => self.on_anew(ui, e, name),
             "campaigns" | "campaign" => self.on_campaigns(ui, e, name),
             "briefing" => self.on_briefing(ui, e, name),
             "free" | ALL_RULES => self.on_free(ui, e, name, seat),

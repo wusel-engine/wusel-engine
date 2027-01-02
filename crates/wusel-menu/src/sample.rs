@@ -958,6 +958,7 @@ pub fn full() -> World {
             on_desktop: Some(false),
             ..Installing::default()
         }),
+        anew: Anew { games: vec!["s3".into(), "s4".into()], ..Anew::default() },
         own_copies: Some(OwnCopies {
             folder: "/home/anna/Wusel Engine/games".into(),
             free: Some(48 << 30),
@@ -1269,9 +1270,7 @@ pub fn first(name: &str) -> World {
         edition: "History Edition".into(),
         folder: Some(format!("/storage/emulated/0/WuselEngine/{folder}").into()),
         problem: problem.map(String::from),
-        incomplete: None,
-        intro: false,
-        manual: false,
+        ..GameFiles::default()
     };
     let why = "The file S4_Main.exe is missing. The names of buttons and texts are read from it. Copy it from the folder of the game into this one.";
     let state = match name {

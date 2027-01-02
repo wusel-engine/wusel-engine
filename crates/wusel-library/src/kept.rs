@@ -123,6 +123,8 @@ pub const INSTRUMENTS: &str = "instruments";
 pub const MODELS: &str = "models";
 /// Trees, stones and ground for the view in 3D.
 pub const NATURE: &str = "nature";
+/// Our own pictures for mixed games.
+pub const DRAWINGS: &str = "drawings";
 
 /// Folders of a pack that stay out: in it, or in the one folder it consists of.
 fn left_out(known: &Known, folder: &Path) -> Vec<PathBuf> {
@@ -141,7 +143,7 @@ mod tests {
     fn it_is_kept_with_what_a_later_version_added() {
         let dir = std::env::temp_dir().join(format!("wusel-kept-{}", std::process::id()));
         _ = std::fs::remove_dir_all(&dir);
-        let folders = Folders { maps: dir.join("library"), data: dir.join("data") };
+        let folders = Folders { maps: dir.join("library"), data: dir.join("data"), games: None };
         assert_eq!(Kept::read(&folders), Kept::default());
         let mut kept = Kept { off: ["su-s4".to_string()].into(), ..Kept::default() };
         let pack = dir.join("RttR_Campaigns");

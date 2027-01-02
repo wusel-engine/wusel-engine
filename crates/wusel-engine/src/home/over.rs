@@ -7,7 +7,7 @@
 
 use super::look::Under;
 use super::lookup::{self, Question};
-use super::{Act, Home, Prepared, after, cheating, into_3d, reporting, saving, window};
+use super::{Act, Home, Prepared, after, cheating, drawings, into_3d, reporting, saving, window};
 use crate::report::Parts;
 use crate::table::Seat;
 use crate::{Args, Running, options, session::Session, shot, signals};
@@ -380,6 +380,7 @@ pub(crate) fn look(r: &mut Running) {
         reporting::tell_match(r);
     }
     into_3d::look(r);
+    drawings::look(r);
     if r.table.is_none() && r.scene.is_none() {
         r.over = None;
         r.asides.clear();
