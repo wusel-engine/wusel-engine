@@ -288,10 +288,24 @@ fn renew(game: GameId, copy: &Path, from: &[PathBuf], wrong: &[PathBuf], watch: 
     // (a copy that somebody has changed gives nothing to the new one)
     lent.retain(|l| wrong.is_empty() || !l.from.starts_with(copy));
     let plan = edition::game_plan(game, &from, &lent);
+    keep_lost(game, copy, &from)?;
     log::info!("{} is made anew from {}: {} files changed or gone", copy.display(), from.display(), wrong.len());
     anew(&plan, copy, copy, watch, tell)?;
     after_copy(game, copy, watch);
     Ok(true)
+}
+
+/// Maps of the player that came from the game once and are not in it any more: nothing but our copy has them. They are theirs
+/// there, so they come along when it is made anew.
+fn keep_lost(game: GameId, copy: &Path, from: &Path) -> Result<()> {
+    let lost = |p: &PathBuf| lends::is_own_map(game, p) && !from.join(copies::as_written(from, p)).is_file();
+    let all: Vec<PathBuf> = carry::sums(copy).into_keys().filter(lost).collect();
+    if all.is_empty() {
+        return Ok(());
+    }
+    carry::let_go(copy, &all)?;
+    all.iter().for_each(|p| carry::unlock(&copy.join(p)));
+    Ok(())
 }
 
 /// `copy`: the game that `place` belongs to, or the same.
@@ -490,7 +504,7 @@ fn modern(game: GameId, copy: &Path, may: bool, watch: &Watch, tell: &dyn Fn(u64
     if maps.is_empty() {
         return Ok(false);
     }
-    missing_plan(&maps).bring(copy, false, watch).map(|()| true)
+    carry::fill(copy, &missing_plan(&maps), watch).map(|()| true)
 }
 
 /// A copy with this name is still to be made anew, and somebody may have begun with that.
@@ -1155,6 +1169,12 @@ mod tests {
         // a second time, and the same file is not kept twice
         edition::game_plan(GameId::S2, &from, &[]).anew(&copies, "II", &copy, &watch).unwrap();
         assert!(copy.join("Worlds/a (2).swd").is_file() && !copy.join("Worlds/a (3).swd").exists() && !copy.join("Worlds/a (2) (2).swd").exists());
+        // the game has lost one since: nothing but the copy has it
+        std::fs::remove_file(from.join("Worlds/b.swd")).unwrap();
+        keep_lost(GameId::S2, &copy, &from).unwrap();
+        edition::game_plan(GameId::S2, &from, &[]).anew(&copies, "II", &copy, &watch).unwrap();
+        assert_eq!(read(&copy, "Worlds/b.swd").unwrap(), "Worlds/b.swd");
+        assert!(!carry::is_locked(&copy.join("Worlds/b.swd")) && carry::is_locked(&copy.join("Worlds/a.swd")));
         carry::unlock_all(&top);
         std::fs::remove_dir_all(&top).unwrap();
     }
