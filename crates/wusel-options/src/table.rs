@@ -74,6 +74,9 @@ pub const SETTLED: [&str; 4] = ["river_mouths", "priests_apart", "replays", "uni
 pub const BESIDE: [&str; 10] =
     ["start_kind", "start_choose", "start_time", "start_apart", "start_secret", "repeat_map", "peace_time", "same_tribes", "more_tribes", "dark_tribe"];
 
+/// Off in every new match, whatever a preset says: the host allows it for that one match.
+pub const ANEW: [&str; 1] = ["dark_tribe"];
+
 /// What is decided for every new match of a game, in "Original" as in "Wusel": nobody is asked for it and nobody finds it
 /// there. Presets, files and codes still carry a value, other games have the option as before, and a match that has begun
 /// keeps what it began with. Only whoever plays exactly as the original has none of it. See [`crate::decided`].
@@ -752,8 +755,8 @@ pub const OPTIONS: &[Opt] = &[
         Kind::Choice(&[ORIGINAL, ("computers", "opt-paths-planted-computers"), ("all", "opt-paths-planted-all")]),
         [0, 1, 1],
     ),
-    // (whom people can play: the host can leave the Dark Tribe out)
-    rule("dark_tribe", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    // (a tribe more to choose, if the host allows it: see [`ANEW`])
+    rule("dark_tribe", C::Gameplay, &[S4], Kind::Switch, [0; 3]),
     rule("archers_retreat", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     // (before there was a third way, 0 and 1 were off and on)
     rule(

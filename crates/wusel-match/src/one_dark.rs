@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Each team can have one Dark Tribe, whoever plays it: people, computer players, and those whom chance gives a tribe.
-//! Whoever is in no team is a team of their own. What a map itself says stays, and so do campaigns and the settlements of a
-//! replay.
+//! Each team can have one Dark Tribe, whoever plays it: people or computer players. It is chosen, chance never gives it, and
+//! the host has to allow it for the match (option `dark_tribe`). Whoever is in no team is a team of their own. What a map
+//! itself says stays, and so do campaigns and the settlements of a replay.
 //!
 //! Nobody can choose it where the map has no place for its temple, as far as that is known before; else whoever has it there
 //! plays another tribe.
@@ -38,21 +38,29 @@ impl Setup {
         wusel_options::value_in(&self.options, "dark_full") != 0
     }
 
-    /// Host: notes which places of a map of Settlers IV have no room for the temple, if anybody can have the tribe here at all.
-    /// It begins the match once to see it, which takes a moment. Belongs to [`Setup::for_map`], after the options.
-    pub fn know_temples(&mut self, map: &MapData, book: impl FnOnce() -> Result<Rulebook, String>) -> Result<(), String> {
-        let MapData::S4(land) = map else { return Ok(()) };
-        // (there the moment would be a long one)
-        let (w, h) = map.sides();
-        let large = u32::from(w) * u32::from(h) > MOST_NODES;
-        if large || self.campaign || !self.wants_temples() || !self.offered().contains(&DARK_TRIBE) {
-            return Ok(());
-        }
-        let rules = book()?.s4_with(self.changes_for(GameId::S4))?;
-        let without = wusel_game::dark::full::without_temple(land, &rules).map_err(|e| e.to_string())?;
+    /// Whether somebody can have the tribe here, so that the host has to know which places of the map have no room for the
+    /// temple ([`Setup::know_temples`]).
+    pub fn asks_for_temples(&self) -> bool {
+        let (w, h) = self.repeat.size;
+        let small = (1..=MOST_NODES).contains(&(u32::from(w) * u32::from(h)));
+        small && self.wants_temples() && self.show.is_none() && self.offered().contains(&DARK_TRIBE)
+    }
+
+    /// Host: those places of the map, by the numbers of its players ([`Setup::look_for_temples`]).
+    pub fn know_temples(&mut self, without: &[u8]) {
         self.repeat.places.iter_mut().zip(1..).for_each(|(p, n)| p.no_temple = without.contains(&n));
         self.one_in_each_team();
-        Ok(())
+    }
+
+    pub fn knows_temples(&self, without: &[u8]) -> bool {
+        self.repeat.places.iter().zip(1..).all(|(p, n)| p.no_temple == without.contains(&n))
+    }
+
+    /// Which places of the map have no room for the temple. It begins the match once to see it, which takes a moment.
+    pub fn look_for_temples(&self, map: &MapData, book: &Rulebook) -> Result<Vec<u8>, String> {
+        let MapData::S4(land) = map else { return Ok(Vec::new()) };
+        let rules = book.s4_with(self.changes_for(GameId::S4))?;
+        wusel_game::dark::full::without_temple(land, &rules).map_err(|e| e.to_string())
     }
 
     pub(crate) fn may_have(&self, player: u8, tribe: Tribe) -> bool {
@@ -164,31 +172,19 @@ mod tests {
     }
 
     #[test]
-    fn chance_gives_it_once_to_a_team() {
-        for how in [0, EACH, MIRRORED] {
-            let mut teams = [0; 3];
-            for seed in 0..60 {
-                let mut s = setup(8, how);
-                let choices = s.offered();
-                s.draw_tribes(&choices, seed);
-                let there = dark(&s);
-                assert!((1..=2).all(|team| there.iter().filter(|n| s.place(**n).unwrap().team == team).count() <= 1), "{how}: {there:?}");
-                assert!(s.places.iter().all(|p| p.tribe.is_some()));
-                if how == MIRRORED {
-                    assert!(there.is_empty() || there.len() == 2, "{there:?}");
-                }
-                teams[there.len()] += 1;
-            }
-            // (where each team has every tribe of the map these are the other four)
-            assert_eq!(teams[0] == 60, how == EACH, "{how}: {teams:?}");
-        }
-        // somebody has chosen it: nobody of their team gets it by chance
-        for seed in 0..20 {
-            let mut s = setup(8, 0);
-            assert!(takes(&mut s, 0, DARK_TRIBE));
+    fn chance_never_gives_it() {
+        for (how, seed) in [0, EACH, MIRRORED].into_iter().flat_map(|how| (0..20).map(move |seed| (how, seed))) {
+            let mut s = setup(8, how);
             let choices = s.offered();
+            assert!(choices.contains(&DARK_TRIBE));
+            let mut with = s.clone();
             s.draw_tribes(&choices, seed);
-            assert_eq!(dark(&s).iter().filter(|n| **n % 2 == 1).count(), 1);
+            assert!(dark(&s).is_empty() && s.places.iter().all(|p| p.tribe.is_some()), "{how}: {:?}", dark(&s));
+            // somebody has chosen it: nobody gets it beside them but whoever has to be like them on the other side
+            assert!(takes(&mut with, 0, DARK_TRIBE));
+            with.draw_tribes(&choices, seed);
+            let there = dark(&with);
+            assert!(there.contains(&1) && there.len() == if how == MIRRORED { 2 } else { 1 }, "{how}: {there:?}");
         }
     }
 

@@ -337,7 +337,7 @@ fn the_same_rules_in_settlers_iv() {
     assert_eq!([&original, &wusel].map(|r| ["transport_order", "transport_limit_grows", "trade_first"].map(|key| value_in(r, key))), [[0, 1, 0], [1, 0, 1]]);
     for rules in [&original, &wusel] {
         let all = ["make_way", "coop_campaign", "shared_tribes", "host_speed", "dark_tribe", "settler_limit", "paths_planted", "same_tribes", "start_choose", "handicap", "goods_early"];
-        assert_eq!(all.map(|key| value_in(rules, key)), [1, 1, 1, 1, 1, 3, 0, 0, 0, 0, 0]);
+        assert_eq!(all.map(|key| value_in(rules, key)), [1, 1, 1, 1, 0, 3, 0, 0, 0, 0, 0]);
     }
     for (key, v) in of(0, Game::S4) {
         let o = find(&key).unwrap();
@@ -374,6 +374,22 @@ fn what_an_own_preset_says_about_it() {
     assert_eq!(other.len(), 1);
     settle(&mut other, Game::S4);
     assert_eq!(value_in(&other, "trade_first"), 1);
+}
+
+/// Presets of older releases allow the Dark Tribe. A new match never does by itself: its host switches it on.
+#[test]
+fn the_dark_tribe_is_allowed_anew() {
+    let mut p = Preset::own("Mine", RECOMMENDED);
+    set(&mut p, "dark_tribe", 1);
+    let (same, _) = from_text(&p.to_text("1")).unwrap();
+    assert_eq!((value(&same, "dark_tribe"), value_in(&same.rules(&[Game::S4]), "dark_tribe")), (1, 0));
+    for base in 0..BUILTIN.len() {
+        assert_eq!(value_in(&Preset::builtin(base).rules(&[Game::S4]), "dark_tribe"), 0);
+    }
+    // and the match where it is on has the rules of its preset
+    let mut rules = Preset::builtin(RECOMMENDED).rules(&[Game::S4]);
+    rules.iter_mut().filter(|r| r.0 == "dark_tribe").for_each(|r| r.1 = 1);
+    assert_eq!(most_like(&rules, Game::S4), (RECOMMENDED, 0));
 }
 
 /// A match of an older release, as its savegame has it, is still called by the preset it began with.

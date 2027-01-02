@@ -4420,7 +4420,7 @@ fn experimental_things() {
     let more = world.options.iter().find(|o| o.rule).cloned().unwrap();
     let of = |key: &str, games: &[GameId], presets| Opt { key: key.into(), kind: OptKind::Switch, games: games.to_vec(), presets, value: 0, off: None, lacks: None, rule: presets.is_some(), ..more.clone() };
     world.options.extend([
-        of("dark_tribe", &[GameId::S4], Some([0, 1, 1])),
+        of("dark_tribe", &[GameId::S4], Some([0; 3])),
         of("more_tribes", &[GameId::S3, GameId::S4], Some([0, 0, 1])),
         of("experimental", &[], None),
     ]);
@@ -4445,10 +4445,10 @@ fn experimental_things() {
         }
         all.join("|")
     };
-    // (the Dark Tribe is a tribe like the others)
-    assert_eq!(rules(&d), [1, 0]);
+    // (the Dark Tribe is none of them: the host allows it or does not)
+    assert_eq!(rules(&d), [0, 0]);
     let all = tribes(&mut d);
-    assert!(all.contains("Show experimental things") && all.contains("Dark Tribe") && !all.contains("By the rules of the map"), "{all}");
+    assert!(all.contains("Show experimental things") && !all.contains("Dark Tribe") && !all.contains("By the rules of the map"), "{all}");
     // whoever looks for it by its name finds it, on or off, with the sign that says what it is
     let shows = |value: i32| {
         let mut d = desk(sample::full());
@@ -4465,23 +4465,25 @@ fn experimental_things() {
     d.click("experiments");
     assert!(d.ui.is_open("message") && !d.ui.is_open(id("choose").at(0)));
     d.click("answer:0");
-    assert_eq!((rules(&d), d.asked(|o| matches!(o, Out::Set { .. }))), ([1, 0], 0));
+    assert_eq!((rules(&d), d.asked(|o| matches!(o, Out::Set { .. }))), ([0, 0], 0));
     tribes(&mut d);
     d.click("experiments");
     d.click("answer:1");
     assert_eq!(d.asked(|o| *o == Out::Set { key: "experimental".into(), value: 1 }), 1);
-    assert_eq!(rules(&d), [1, 1]);
+    assert_eq!(rules(&d), [0, 1]);
     let all = tribes(&mut d);
-    assert!(all.contains("Dark Tribe") && all.contains("By the rules of the map") && !all.contains("Show experimental things"), "{all}");
+    assert!(!all.contains("Dark Tribe") && all.contains("By the rules of the map") && !all.contains("Show experimental things"), "{all}");
 }
 
-/// Each team can have one Dark Tribe: for the others it stands there with the reason, and the host can leave it out.
+/// Once the host allows it for a match, each team can have one Dark Tribe: for the others it stands there with the reason.
 #[test]
 fn one_dark_tribe_in_each_team() {
     use wusel_match::setup::{DARK_TRIBE, Setup};
     let mut world = sample::full();
     let more = world.options.iter().find(|o| o.rule).cloned().unwrap();
-    world.options.push(Opt { key: "dark_tribe".into(), kind: OptKind::Switch, games: vec![GameId::S4], presets: Some([0, 1, 1]), value: 1, off: None, lacks: None, rule: true, ..more });
+    world.options.push(Opt { key: "dark_tribe".into(), kind: OptKind::Switch, games: vec![GameId::S4], presets: Some([0; 3]), value: 0, off: None, lacks: None, rule: true, ..more });
+    // (an older release had it on in every match, and so does somebody's preset)
+    world.presets.iter_mut().for_each(|p| _ = p.values.insert("dark_tribe".into(), 1));
     let mut d = desk(world);
     let m = d.menu.world.maps.iter().find(|m| m.players >= 3 && m.game == GameId::S4 && !m.single_player && m.needs.is_none()).cloned().unwrap();
     let path = m.path().unwrap().display().to_string();
@@ -4507,7 +4509,9 @@ fn one_dark_tribe_in_each_team() {
         d.wait(0.3);
         found
     };
+    assert_eq!((it(&mut d, own), it(&mut d, other)), (None, None));
     change(&mut d, &|s| {
+        s.set_options(vec![("dark_tribe".into(), 1)]);
         let computer = s.usual_computer(other);
         assert!(computer.is_some() && s.set_computer(other, computer));
         s.share_teams(1);
@@ -4522,12 +4526,21 @@ fn one_dark_tribe_in_each_team() {
     change(&mut d, &|s| {
         s.set_options(vec![("dark_tribe".into(), 1), ("dark_full".into(), 1)]);
         s.know_size((256, 256));
-        s.repeat.places[usize::from(other) - 1].no_temple = true;
     });
+    assert!(d.menu.world.setup.as_ref().unwrap().asks_for_temples());
+    d.menu.temples_known(&mut d.ui, &[other]);
+    d.wait(0.3);
     let (locked, why) = it(&mut d, other).expect("it stands there");
     assert!(locked && why.contains("no room here"), "{why}");
     let (locked, help) = it(&mut d, own).expect("it stands there");
     assert!(!locked && help.contains("needs a lot of room"), "{help}");
+    // nor here: whoever has it already is told
+    let has = |d: &Desk| d.menu.world.setup.as_ref().unwrap().place(own).unwrap().tribe;
+    assert_eq!(has(&d), Some(DARK_TRIBE));
+    d.menu.temples_known(&mut d.ui, &[own, other]);
+    d.wait(0.3);
+    let told = d.ui.floating().iter().map(|t| t.text.replace('\n', " ")).collect::<Vec<_>>().join(" ");
+    assert!(has(&d).is_none() && told.contains("no room here"), "{:?}: {told}", has(&d));
     change(&mut d, &|s| s.set_options(vec![("dark_tribe".into(), 0)]));
     assert_eq!((it(&mut d, own), it(&mut d, other)), (None, None));
 }

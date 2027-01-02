@@ -282,7 +282,7 @@ impl Setup {
             let there: Vec<Tribe> = self.players().into_iter().filter(|n| *n != player && of(*n) == of(player)).filter_map(|n| self.tribe_of(n)).collect();
             let often = |t: &Tribe| there.iter().filter(|o| *o == t).count();
             // (those of other games are only drawn where no other will do)
-            let own = |t: &Tribe| t.game == rules && !t.is_adopted();
+            let own = |t: &Tribe| t.game == rules && !t.is_adopted() && *t != DARK_TRIBE;
             if let Some(least) = choices.iter().filter(|t| own(*t)).map(often).min() {
                 choices.retain(|t| !own(t) || often(t) == least);
             }
@@ -292,10 +292,6 @@ impl Setup {
         let there: Vec<Tribe> = team.iter().filter(|n| **n != player && self.has_people(**n)).filter_map(|n| self.tribe_of(*n)).collect();
         if choices.iter().any(|t| !there.contains(t)) {
             choices.retain(|t| !there.contains(t));
-        }
-        // (every tribe: those that each team can have)
-        if choices.iter().any(|t| *t != DARK_TRIBE) {
-            choices.retain(|t| *t != DARK_TRIBE);
         }
     }
 }

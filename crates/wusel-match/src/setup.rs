@@ -98,8 +98,8 @@ pub struct Tribe {
 
 /// The Dark Tribe of Settlers IV. The original has it as the enemy of its
 /// campaigns only; the option `dark_tribe` makes it a tribe to choose
-/// ([`Setup::offered`]), by people, for computer players and by chance. Each team can have one
-/// ([`Setup::stands_against`]).
+/// ([`Setup::offered`]), by people and for computer players. Chance never draws it. Each team can have
+/// one ([`Setup::stands_against`]).
 pub const DARK_TRIBE: Tribe = Tribe { game: GameId::S4, number: 3 };
 
 impl GameId {
@@ -1678,6 +1678,10 @@ impl Setup {
             if choices.is_empty() && computer {
                 choices = own;
             }
+            // (this one has to be chosen; only a computer player that knows no other gets it)
+            if choices.iter().any(|t| *t != DARK_TRIBE) {
+                choices.retain(|t| *t != DARK_TRIBE);
+            }
             // (and nobody one whose games somebody lacks)
             if choices.iter().any(|t| self.everybody_has(*t)) {
                 choices.retain(|t| self.everybody_has(*t));
@@ -2486,15 +2490,13 @@ mod tests {
         s.set_options(on(1));
         assert!(s.tribes(1).contains(&DARK_TRIBE) && s.all_tribes(2).contains(&DARK_TRIBE));
         assert!(choose(&mut s) && s.give_tribe(2, Some(DARK_TRIBE)));
-        // chance knows it like every other
-        let drawn = |seed| {
+        // only whoever wants it gets it
+        for seed in 0..40 {
             let mut drawn = s.clone();
             drawn.draw_tribes(&s.tribes(1), seed);
             assert_eq!([0, 1].map(|p: usize| drawn.places[p].tribe), [Some(DARK_TRIBE); 2]);
-            drawn.places[2].tribe.unwrap()
-        };
-        let all: std::collections::BTreeSet<Tribe> = (0..60).map(drawn).collect();
-        assert!(all.len() == 5 && all.contains(&DARK_TRIBE), "{all:?}");
+            assert!(drawn.places[2].tribe.is_some_and(|t| t != DARK_TRIBE));
+        }
         // another map of the game keeps it, another game or the option turned off does not
         s.set_map(s.map.clone(), vec![None; 3]);
         assert_eq!(s.places[0].tribe, Some(DARK_TRIBE));

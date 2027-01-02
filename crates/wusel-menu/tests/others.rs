@@ -573,6 +573,20 @@ fn guests_read_the_rules() {
     assert!(!names(&d).contains(&"opt:quiet_rule".to_owned()), "{:?}", names(&d));
 }
 
+/// Nobody has the Dark Tribe in a match until its host switches it on, also in the menu of Settlers IV, which shows only few of
+/// the rules.
+#[test]
+fn the_host_allows_the_dark_tribe() {
+    let mut d = rules_of_a_match(GameId::S4, false);
+    d.menu.world.options.push(Opt { rule: true, lobby: true, ..option("dark_tribe", &[GameId::S4], OptKind::Switch, Some([0; 3]), 0) });
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    let is_on = |d: &Desk| wusel_options::value_in(&d.menu.world.setup.as_ref().unwrap().options, "dark_tribe") != 0;
+    assert!(!line(&d, "opt:dark_tribe").off && !is_on(&d));
+    d.say("opt:dark_tribe", What::Switch(true));
+    assert!(is_on(&d));
+}
+
 /// In our menus nothing says that what is being tried out is hidden: the economy of Widelands stands among the rules of a match
 /// of Settlers II, and that several people lead one side is there for each of the older games as soon as somebody joins.
 #[test]

@@ -1547,5 +1547,6 @@
  "Settlers IV: with \"Wusel\", too, you are asked before any building of yours is destroyed, also before \"Tear down and build again\" and when your last towers are among several chosen buildings. The settings of the game say when, and Shift+Delete switches it during a match.": "The Settlers IV: и с «Wusel» игра спрашивает перед сносом любого твоего здания, а также перед «Снести и построить заново» и когда среди выбранных зданий твои последние башни. Когда спрашивать, выбирается в настройках игры, а Shift+Delete переключает это во время партии.",
  "The menu of one game no longer tells you to remove a filter when nothing of this game is saved yet.": "Меню одной игры больше не советует убрать фильтр, если из этой игры ещё ничего не сохранено.",
  "In a small window all buttons of a recording's bar are on the bar, and its labels are no longer cut off.": "В маленьком окне все кнопки панели повтора помещаются на ней, а их надписи больше не обрезаются.",
- "Long names of players above the table of the statistics are no longer cut.": "Длинные имена игроков над таблицей статистики больше не обрезаются."
+ "Long names of players above the table of the statistics are no longer cut.": "Длинные имена игроков над таблицей статистики больше не обрезаются.",
+ "Settlers IV: each team can have one Dark Tribe if whoever opens the match switches it on; it has to be chosen, chance never gives it.": "The Settlers IV: в каждой команде может быть один Тёмный народ, если хост включит его для партии; его нужно выбрать самому, жребий его никогда не даёт."
 }
