@@ -341,10 +341,11 @@ pub fn tidy(copies: &Path, goes_on: &dyn Fn(&str) -> bool) {
             _ = std::fs::remove_file(&path).or_else(|_| std::fs::remove_dir(&path));
             continue;
         }
-        // (an earlier version may have ended before it had moved these)
-        let theirs = if name.starts_with(GONE) { theirs(&path) } else { Vec::new() };
-        let to = kept(copies, Path::new("Game"));
-        if theirs.iter().try_for_each(|f| move_in(f, &to.join(f.strip_prefix(&path).unwrap_or(f)))).is_ok() {
+        // (an earlier version may have ended before it had moved these, or the word about it is lost)
+        let game = name.strip_suffix(OLD).filter(|n| !n.starts_with(GONE)).unwrap_or("Game");
+        let to = kept(copies, Path::new(game));
+        let mut theirs = theirs(&path).into_iter().chain(added(&path).into_iter().map(|a| path.join(a)));
+        if theirs.try_for_each(|f| move_in(&f, &to.join(f.strip_prefix(&path).unwrap_or(&f)))).is_ok() {
             _ = delete(&path);
         }
     }
@@ -560,6 +561,26 @@ mod tests {
         assert!(only_added(&place) && p.read("games/IV (your files)/Map/mine").is_some());
         let left: Vec<_> = std::fs::read_dir(copies.join(UNFINISHED)).unwrap().flatten().map(|e| e.file_name()).collect();
         assert_eq!(left, ["hd.zip.part"]);
+    }
+
+    /// The word about an old copy is lost: nobody knows where it was, and what is the player's stays all the same.
+    #[test]
+    fn a_copy_without_its_word() {
+        let p = Place::new("word");
+        let (copies, place) = (p.copies(), p.old_copy());
+        let way = Way::new(&copies, "IV");
+        for word in [None, Some("half/../a word")] {
+            _ = std::fs::create_dir_all(copies.join(UNFINISHED));
+            if place.exists() {
+                crate::rename(&place, &way.old).unwrap();
+            }
+            word.iter().for_each(|w| std::fs::write(&way.word, w).unwrap());
+            tidy(&copies, &|_| false);
+            assert!(!copies.join(UNFINISHED).exists());
+            let text = |f: &str| p.read(&format!("games/IV (your files)/{f}"));
+            assert_eq!((text("Map/mine").as_deref(), text("Map/b").as_deref(), text("Plugins/HDPatch/paks/1").as_deref()), (Some("mine"), Some("my own b"), Some("fine")));
+            assert!(text("Gfx/1").is_none());
+        }
     }
 
     /// A folder that somebody has put there themselves.
