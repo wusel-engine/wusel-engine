@@ -1070,10 +1070,20 @@ opt-peaceful = Pokojowa gra
 opt-peaceful-desc = Nikt nie może nikogo zaatakować, a katapulty nie strzelają. W The Settlers I i II granice nadal się przesuwają, gdy ktoś stawia budynki wojskowe; w III i IV nowa wieża zajmuje tylko wolną ziemię.
 opt-peace-time = Czas pokoju
 opt-peace-time-desc = Do tej minuty nikt nie może drugiej strony ranić, okradać ani zabierać jej ziemi. Zegar pokazuje, ile jeszcze potrwa.
-opt-peace-time-more = Dotyczy to też zaklęć, okrętów i machin wojennych. Nowa wieża zajmuje tylko wolną ziemię, a żołnierze mogą chodzić i stać wszędzie. Trzymają się tego także gracze komputerowi i Mroczne Plemię. Nie w misjach kampanii.
+opt-peace-time-more = Dotyczy to też zaklęć, okrętów i machin wojennych. Nowa wieża zajmuje tylko wolną ziemię, a bez muru pokoju żołnierze mogą chodzić i stać wszędzie. Trzymają się tego także gracze komputerowi i Mroczne Plemię. Nie w misjach kampanii.
 opt-peace-time-10 = 10 minut
 opt-peace-time-20 = 20 minut
 opt-peace-time-45 = 45 minut
+opt-peace-wall = Mur pokoju
+opt-peace-wall-desc = Póki trwa pokój, widoczny mur dzieli ziemię. Przechodzą przez niego tylko złodzieje: żaden inny osadnik, statek, zaklęcie ani granica. Upada wraz z końcem pokoju.
+opt-peace-wall-more = Każde miejsce należy do drużyny, która zaczęła najbliżej. Przy „Własnym obszarze” liczy się osobno każde miejsce startu, także puste: tak zostajesz na swojej części mapy również sam albo w pokojowej grze. Złodzieje po drugiej stronie tylko się rozglądają, kraść mogą dopiero po pokoju. Nie w misjach kampanii.
+opt-peace-wall-teams = Między drużynami
+opt-peace-wall-own = Własny obszar
+opt-peace-machines = Machiny wojenne i sabotażyści
+opt-peace-machines-desc = Jak długo po czasie pokoju czekają jeszcze machiny wojenne, okręty wojenne i sabotażyści. Budować, ładować i wysyłać można je wcześniej, można je też atakować.
+opt-peace-machines-at-once = Od razu
+opt-peace-machines-15 = 15 minut później
+opt-peace-machines-30 = 30 minut później
 opt-random-peace = Najpierw pokój
 opt-random-peace-desc = Nowa rozgrywka proponuje czas pokoju: 60 minut, a przy małej ilości towarów na początku 90. Możesz to zmienić przed startem.
 opt-usual-goods = Towary na start
@@ -1668,6 +1678,16 @@ ui-give-up-about = Inni grają dalej bez ciebie, a ty możesz patrzeć.
 peace-left = Pokój: { $time }
 peace-ends = Jeszcze minuta pokoju!
 peace-over = Koniec pokoju!
+peace-soon = Jeszcze pięć minut pokoju!
+peace-wall = Tu stoi mur pokoju. Upadnie za { $minutes ->
+    [one] minutę
+    [few] { $minutes } minuty
+    [many] { $minutes } minut
+   *[other] { $minutes } minuty
+}.
+peace-wall-stays = Tu stoi mur pokoju.
+peace-arms = Machiny wojenne za { $time }
+peace-arms-free = Machiny wojenne i sabotażyści mogą już atakować!
 no-animals = Myśliwy nie znajduje zwierzyny.
 # while a match goes some minutes ahead: how many are left
 minutes-ahead = +{ $n } min

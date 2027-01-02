@@ -116,6 +116,8 @@ const OWN: [u8; 3] = [255, 255, 255];
 const ALLY: [u8; 3] = [255, 255, 0];
 const FOE: [u8; 3] = [255, 47, 47];
 const OTHER: [u8; 3] = [100, 190, 255];
+/// The wall of peace: no player has this colour.
+const WALL: [u8; 3] = [255, 236, 150];
 
 /// Built-in base colour per ground type.
 fn ground_color(g: u8) -> [u8; 3] {
@@ -198,7 +200,7 @@ impl Mark {
     }
 }
 
-/// What covers a pixel's land: a border, and above it somebody or a house.
+/// What covers a pixel's land: a border or the wall of peace, and above it somebody or a house.
 type Marks = [Mark; 2];
 
 /// The colour of a pixel that something covers.
@@ -251,13 +253,14 @@ impl Shown<'_> {
     }
 
     /// What there is on a cell besides the land, only where currently visible: its colour,
-    /// and whether it is somebody or a house (not a border).
+    /// and whether it is somebody or a house (not a border). Where the wall of peace stands everybody knows.
     pub(crate) fn on(&self, p: Pos) -> Option<([u8; 3], bool)> {
-        if self.fog_at(p) >= 3 {
-            return None;
-        }
         let g = self.game;
         let k = g.world.idx(p);
+        let wall = (g.world.side.get(k) == Some(&0)).then(|| (q565(WALL.map(i32::from)), false));
+        if self.fog_at(p) >= 3 {
+            return wall;
+        }
         let thing = Some(g.world.map_obj[k]).filter(|id| *id != 0);
         let thing = thing.and_then(|id| g.entities.get(id)).filter(|e| e.alive && e.owner > 0);
         let thing = thing.and_then(|e| {
@@ -269,7 +272,7 @@ impl Shown<'_> {
         }
         let owner = g.world.owner[k];
         let border = owner > 0 && (self.mask & 8 != 0 || g.border_stone(p));
-        border.then(|| (q565(self.worn.rgb(owner - 1).map(i32::from)), false))
+        wall.or_else(|| border.then(|| (q565(self.worn.rgb(owner - 1).map(i32::from)), false)))
     }
 
     /// The same for the cells of a row that have something. Of the million cells of a large map most have nothing:
@@ -285,12 +288,14 @@ impl Shown<'_> {
                 true => &[],
                 false => self.game.mil.border.rest(row + x as usize),
             };
+            let sides: &[u8] = if land.side.is_empty() { &[] } else { land.side.rest(row + x as usize) };
             let long = things.len().min(owners.len()).min((land.w - x) as usize);
+            let long = if sides.is_empty() { long } else { long.min(sides.len()) };
             let (things, owners) = (&things[..long], &owners[..long]);
             for (i, (thing, owner)) in things.iter().zip(owners).enumerate() {
                 // (without any stones there are none to look for)
                 let owned = *owner != 0 && (self.mask & 8 != 0 || stones.get(i) == Some(&true));
-                if *thing == 0 && !owned {
+                if *thing == 0 && !owned && sides.get(i) != Some(&0) {
                     continue;
                 }
                 let p = Pos::new(x + i as i32, y);
@@ -438,7 +443,7 @@ impl Minimap {
             let part = (self.parts.wrapping_mul(NEXT) % PARTS) as i32;
             for y in (part..world.h).step_by(PARTS as usize) {
                 shown.on_row(y, |p, color, object| self.set((world.w, world.h), p, color, object));
-                changed |= self.show_row(world.h, y);
+                changed |= self.show_row(world.h, y, !world.side.is_empty());
             }
             for j in (part..n).step_by(PARTS as usize) {
                 for i in 0..n {
@@ -496,9 +501,17 @@ impl Minimap {
     }
 
     /// Shows what was marked in a row of a land this high. Only once all of it is marked: until then those who
-    /// have not been looked at again would seem to be gone, and the picture another one.
-    fn show_row(&mut self, h: i32, y: i32) -> bool {
-        self.show(0..self.shape.n, self.pixels(y, h))
+    /// have not been looked at again would seem to be gone, and the picture another one. `wall`: there is one, and it
+    /// is broader than a cell.
+    fn show_row(&mut self, h: i32, y: i32, wall: bool) -> bool {
+        let rows = self.pixels(y, h);
+        self.show(0..self.shape.n, if wall { self.broad(rows) } else { rows })
+    }
+
+    /// These pixels and as many beside them as the wall has, to be seen on a small map.
+    fn broad(&self, pixels: std::ops::Range<i32>) -> std::ops::Range<i32> {
+        let n = self.shape.n;
+        pixels.start..(pixels.end + (n / SMALL.n).max(1)).min(n)
     }
 
     /// Shows what was marked just now on these pixels; whether the picture is another one.
@@ -516,9 +529,14 @@ impl Minimap {
     /// Marks somebody, a house (`object`) or a border on a cell of a land of this size.
     fn set(&mut self, (w, h): (i32, i32), p: Pos, color: [u8; 3], object: bool) {
         let n = self.shape.n;
-        let harmless = object && color == q565(OTHER.map(i32::from));
-        let new = Mark { seen: self.parts, order: u32::from(harmless) << 31 | (p.y * w + p.x) as u32, color };
-        let (columns, rows) = (self.pixels(p.x, w), self.pixels(p.y, h));
+        let wall = !object && color == q565(WALL.map(i32::from));
+        // (the wall comes before all borders)
+        let last = if object { color == q565(OTHER.map(i32::from)) } else { !wall };
+        let new = Mark { seen: self.parts, order: u32::from(last) << 31 | (p.y * w + p.x) as u32, color };
+        let (mut columns, mut rows) = (self.pixels(p.x, w), self.pixels(p.y, h));
+        if wall {
+            (columns, rows) = (self.broad(columns), self.broad(rows));
+        }
         for (i, j) in rows.flat_map(|j| columns.clone().map(move |i| (i, j))) {
             let mark = &mut self.marks[(j * n + i) as usize][usize::from(object)];
             if !(mark.fresh(new.seen) && mark.order < new.order) {
@@ -651,6 +669,27 @@ mod tests {
         map.parts += PARTS;
         map.mark(land, b, blue, false);
         assert_eq!(shown(&map), blue);
+    }
+
+    /// The wall of peace covers the borders beside it, and is broader than they are.
+    #[test]
+    fn the_wall_comes_before_borders() {
+        let (land, wall) = ((512, 512), q565(WALL.map(i32::from)));
+        let mut map = Minimap::default();
+        let (i, j) = (map.pixels(300, 512).start, map.pixels(200, 512).start);
+        let color = |map: &Minimap, i: i32, j: i32| {
+            let (x, y) = SMALL.screen(i, j);
+            map.picture[((y * SMALL.w as i32 + x) * 4) as usize..][..3].to_vec()
+        };
+        map.mark(land, Pos::new(300, 200), wall, false);
+        map.mark(land, Pos::new(299, 200), [248, 0, 0], false);
+        assert_eq!(color(&map, i, j), wall);
+        map.set(land, Pos::new(300, 200), wall, false);
+        map.show_row(512, 200, true);
+        assert_eq!([(1, 0), (0, 1), (1, 1)].map(|(x, y)| color(&map, i + x, j + y)), [wall; 3].map(|c| c.to_vec()));
+        // somebody on it is seen
+        map.mark(land, Pos::new(300, 200), OWN, true);
+        assert_eq!(color(&map, i, j), OWN);
     }
 
     /// The map of a match in which nothing happens does not change once it is drawn.

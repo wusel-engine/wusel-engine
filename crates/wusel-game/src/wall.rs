@@ -19,7 +19,7 @@ use crate::world::Edge;
 
 /// No wall.
 pub const OFF: u8 = 0;
-/// Between the teams.
+/// Between the teams, if the peace ends one day.
 pub const TEAMS: u8 = 1;
 /// Around what belongs to each place where somebody can begin, whoever is there or not.
 pub const OWN: u8 = 2;
@@ -137,7 +137,9 @@ impl Game {
             }
             return;
         }
-        if self.tick != 1 || self.tweaks.agreed.wall == OFF || !self.peace() {
+        let agreed = &self.tweaks.agreed;
+        // (between teams it is part of a peace that ends)
+        if self.tick != 1 || agreed.wall == OFF || !self.peace() || agreed.wall != OWN && agreed.peace == u16::MAX {
             return;
         }
         let starts = self.starts_of_sides();
