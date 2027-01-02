@@ -58,6 +58,11 @@ impl Pace {
             _ => self.begun.elapsed() < LIMIT,
         }
     }
+
+    /// A tick that is to run now and has not been worked out yet rather waits for the next picture.
+    fn spares(&self) -> bool {
+        self.watched && self.calm
+    }
 }
 
 /// A match as it was at one moment, see [`Session::kept`].
@@ -471,6 +476,7 @@ impl Session {
         running.set_local_player(me);
         let tick_ms = running.beat().length();
         let (pace, mut ran) = (Pace::new(ms, tick_ms), 0);
+        let late = *acc >= tick_ms;
         // (whoever watches has a speed of their own, and so has what was)
         if !matches!(self, Session::Replay(_)) && !self.is_back() {
             *acc += ms.min(1000.0);
@@ -483,6 +489,13 @@ impl Session {
                     *acc = turn.past.advance(live, ms.min(1000.0), LIMIT, |m| on_tick(m, &[]));
                     return;
                 }
+                // what people have ordered since the next tick was begun is in it, too (but one that is
+                // late already does not wait for more and more orders)
+                let again = !late && begun.is_some_and(|n| n < pending.len());
+                if again {
+                    game.begin_again(pending);
+                    *begun = Some(pending.len());
+                }
                 let until = Instant::now() + LIMIT;
                 loop {
                     let due = *acc >= tick_ms;
@@ -492,7 +505,7 @@ impl Session {
                     if !due && (ahead.is_none() || Instant::now() >= until) {
                         break;
                     }
-                    if !pace.allows(game, ran) {
+                    if !pace.allows(game, ran) || again && ran == 0 && pace.spares() {
                         *acc = acc.min(tick_ms);
                         break;
                     }
@@ -521,13 +534,10 @@ impl Session {
                     }
                 }
                 // Long ticks are begun before their time, so that the picture does not wait for
-                // them, but as late as possible: an order that comes after that, in time for the tick,
-                // has it begun again. (Faster than one tick for each picture, there is no time in between.)
+                // them, but as late as possible: an order that comes after that has it begun again.
+                // (Faster than one tick for each picture, there is no time in between.)
                 let left = tick_ms - *acc;
-                if left > 0.0 && begun.is_some_and(|n| n < pending.len()) {
-                    game.begin_again(pending);
-                    *begun = Some(pending.len());
-                } else if begun.is_none() && game.is_slow() && left > ms && left <= 2.0 * ms + game.lead().as_secs_f32() * 1000.0 && game.has_thought() {
+                if begun.is_none() && game.is_slow() && left > ms && left <= 2.0 * ms + game.lead().as_secs_f32() * 1000.0 && game.has_thought() {
                     *pending = with_thoughts(game, pending);
                     game.begin(pending);
                     *begun = Some(pending.len());
@@ -641,7 +651,7 @@ impl Session {
         }
     }
 
-    /// An order of this machine has happened after less ticks than these, or it was refused. `None`: in the
+    /// An order of this machine has happened after fewer ticks than these, or it was refused. `None`: in the
     /// next one, nobody else is there.
     pub fn ticks_to_wait(&self) -> Option<u32> {
         // (twice as long as it should take)
@@ -1263,5 +1273,43 @@ mod tests {
             std::thread::yield_now();
         }
         assert!(pace(true, true, 0).allows(&game, 0));
+    }
+    /// Long ticks are begun in the background, before their time. An order that came after that waited for
+    /// a whole tick more, for no reason, and a recording may not have it in another one than the match.
+    #[test]
+    fn alone_an_order_is_in_the_very_next_tick() {
+        let land = MapData::open(GameId::S1, Path::new("8667715887436237-4.s1world")).unwrap();
+        let setup = Setup::for_map(&land, "Small", "Host", files::installed()).unwrap();
+        let start = setup.begin(&land, None, &Rulebook::default(), 1).unwrap();
+        for long in [false, true] {
+            let mut session = Session::local(start.clone(), 1);
+            let mut again = alone(start.clone(), Crew::default());
+            let tick_ms = session.running().beat().length();
+            let (mut acc, mut given, mut early) = (0.0, Vec::new(), 0);
+            wusel_threads::pool::with(2, || {
+                for picture in 0..400u16 {
+                    if long && let Some(m) = session.live_mut() {
+                        m.suppose_long(Duration::from_millis(20));
+                    }
+                    // (every seventh picture: sometimes before the next tick was begun, sometimes after that)
+                    if picture % 7 < 2 {
+                        let order = Order::Draw { points: vec![[picture % 50, 9]], goes_on: false };
+                        given.push((1, order.clone()));
+                        session.command(1, order);
+                        early += u32::from(session.live_mut().is_some_and(|m| m.has_begun()));
+                    }
+                    session.advance_with(tick_ms * 0.3, &mut acc, |m, orders| {
+                        // (others may be from computer players)
+                        let drawn: Vec<_> = orders.iter().filter(|o| matches!(o.1, Order::Draw { .. })).cloned().collect();
+                        assert_eq!(drawn, std::mem::take(&mut given), "tick {}", m.tick());
+                        again.step(orders);
+                        assert_eq!(again.tick(), m.tick());
+                    });
+                }
+            });
+            assert!(early > 20 || !long, "{early}");
+            assert!(session.running().tick() > 100);
+            assert_eq!(again.state_hash(), session.running().state_hash());
+        }
     }
 }
