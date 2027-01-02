@@ -178,6 +178,41 @@ impl History {
 pub struct Graph {
     pub curves: Vec<([u8; 3], Vec<(i32, i32)>)>,
     pub cursor: Option<i32>,
+    /// Which of them is the player's own.
+    pub own: Option<usize>,
+}
+
+/// So large is the chart, and so thick a curve in our own interface.
+const SIZE: (f32, f32) = (300.0, 180.0);
+const THICK: f32 = 2.0;
+/// A dot on a curve: how wide each of its lines is.
+const DOT: [f32; 7] = [3.0, 5.0, 7.0, 7.0, 7.0, 5.0, 3.0];
+
+/// A curve as upright pieces, each a pixel wide: together they have no steps and no gaps, however steep it is. What
+/// is above the chart is cut off.
+fn pieces(pts: &[(i32, i32)], thick: f32) -> Vec<[f32; 4]> {
+    let mut all = Vec::new();
+    for w in pts.windows(2) {
+        let [(x0, y0), (x1, y1)] = [w[0], w[1]].map(|p| (p.0 as f32, p.1 as f32));
+        let each = (y1 - y0) / (x1 - x0).max(1.0);
+        for n in 0..(w[1].0 - w[0].0).max(0) {
+            let (a, b) = (y0 + each * n as f32, y0 + each * (n + 1) as f32);
+            let top = (a.min(b) - thick / 2.0).max(0.0);
+            let end = (a.max(b) + thick / 2.0).min(SIZE.1);
+            if end > top {
+                all.push([x0 + n as f32, top, 1.0, end - top]);
+            }
+        }
+    }
+    all
+}
+
+/// The colour of a player as it can be seen on a dark ground.
+fn bright(c: [u8; 3]) -> [u8; 3] {
+    const LEAST: u32 = 96;
+    let light = (2126 * u32::from(c[0]) + 7152 * u32::from(c[1]) + 722 * u32::from(c[2])) / 10_000;
+    let lack = LEAST.saturating_sub(light);
+    c.map(|v| (u32::from(v) + (255 - u32::from(v)) * lack / (255 - light).max(1)) as u8)
 }
 
 impl Ui {
@@ -285,13 +320,13 @@ impl Ui {
         }
     }
 
-    /// The chart of page `c`/`mode` for the shown players (index, colour):
-    /// the curves, the values at the cursor and the largest drawn value.
+    /// The chart of page `c`/`mode` for those that are shown (the indexes of a player, or of all
+    /// in a team, and the colour): the curves, the values at the cursor and the largest drawn value.
     pub(super) fn graph(
         &self,
         c: usize,
         mode: u8,
-        players: &[(usize, [u8; 3])],
+        players: &[(Vec<usize>, [u8; 3])],
         max: f32,
         cursor: usize,
     ) -> Option<(Graph, Vec<i32>, u32)> {
@@ -300,13 +335,19 @@ impl Ui {
         let mut g = Graph::default();
         let mut at_cursor = vec![0i32; players.len()];
         let mut biggest = 0u32;
+        let ours = crate::flat::is_ours();
+        let own = usize::from(self.player).checked_sub(1);
+        g.own = players.iter().position(|(p, _)| own.is_some_and(|own| p[..] == [own]));
         for (pi, (p, col)) in players.iter().enumerate() {
             let mut pts = Vec::with_capacity(SLOTS);
             for k in 0..SLOTS {
-                let v = ring
-                    .at(k)
-                    .and_then(|s| s.get(*p))
-                    .map_or(0, |s| self.sample_value(s, c, mode));
+                let known = ring.at(k).filter(|s| p.iter().any(|p| s.get(*p).is_some()));
+                // (in our own interface a curve begins where something is known)
+                if ours && known.is_none() {
+                    continue;
+                }
+                let of = |s: &Vec<PlayerSample>| p.iter().filter_map(|p| s.get(*p)).map(|s| self.sample_value(s, c, mode)).sum::<u32>();
+                let v: u32 = known.map_or(0, of);
                 biggest = biggest.max(v);
                 if k == cursor {
                     at_cursor[pi] = v as i32;
@@ -323,8 +364,58 @@ impl Ui {
         Some((g, at_cursor, biggest))
     }
 
+    /// The same in the look of our menus: a dark ground, few lines behind the curves, and a dot on each where the
+    /// numbers beside them are read. The player's own lies over the others, with its colour below it.
+    fn draw_our_graph(graph: &Graph, r: [f32; 4], white: &SpriteRef, batch: &mut Batch) {
+        let coat = crate::flat::of(Some(wusel_match::GameId::S4));
+        let mut fill = |[x, y, w, h]: [f32; 4], c: [u8; 4]| batch.push_rect(white, [r[0] + x, r[1] + y, w, h], c);
+        let solid = |c: [u8; 3], a: u8| [c[0], c[1], c[2], a];
+        let ground = [coat.ground[0], coat.ground[1], coat.ground[2]];
+        fill([0.0, 0.0, SIZE.0, SIZE.1], solid(ground, 255));
+        for part in 1..4 {
+            fill([0.0, SIZE.1 * part as f32 / 4.0, SIZE.0, 1.0], solid(coat.quiet, 40));
+        }
+        // (below it stands which time that is)
+        fill([SIZE.0 / 2.0, 0.0, 1.0, SIZE.1], solid(coat.quiet, 40));
+        fill([0.0, SIZE.1 - 1.0, SIZE.0, 1.0], solid(coat.quiet, 110));
+        if let Some(x) = graph.cursor {
+            fill([x as f32, 0.0, 1.0, SIZE.1], solid(coat.ink, 150));
+        }
+        let own = graph.own.filter(|n| *n < graph.curves.len());
+        for n in (0..graph.curves.len()).filter(|n| Some(*n) != own).chain(own) {
+            let (color, pts) = &graph.curves[n];
+            let color = bright(*color);
+            let line = pieces(pts, THICK);
+            if Some(n) == own {
+                for [x, y, w, h] in &line {
+                    fill([*x, y + h, *w, SIZE.1 - y - h], solid(color, 44));
+                }
+            }
+            // (where two cross one sees which is above the other)
+            pieces(pts, THICK + 2.0).into_iter().for_each(|p| fill(p, solid(ground, 150)));
+            line.into_iter().for_each(|p| fill(p, solid(color, 255)));
+        }
+        for n in (0..graph.curves.len()).filter(|n| Some(*n) != own).chain(own) {
+            let (color, pts) = &graph.curves[n];
+            let Some((x, y)) = pts.iter().find(|p| Some(p.0) == graph.cursor && p.1 >= 0) else { continue };
+            for (more, c) in [(1.0, solid(ground, 255)), (0.0, solid(bright(*color), 255))] {
+                for (i, wide) in DOT.iter().enumerate() {
+                    let (w, top) = (wide + 2.0 * more, *y as f32 - 3.0 + i as f32 - more);
+                    let (left, right) = ((*x as f32 + 0.5 - w / 2.0).max(0.0), (*x as f32 + 0.5 + w / 2.0).min(SIZE.0));
+                    let (top, end) = (top.max(0.0), (top + 1.0 + 2.0 * more).min(SIZE.1));
+                    if end > top {
+                        fill([left, top, right - left, end - top], c);
+                    }
+                }
+            }
+        }
+    }
+
     /// Grid, curves (2 px, cut off at the top) and cursor in the control.
     pub(super) fn draw_graph(graph: &Graph, r: [f32; 4], white: &SpriteRef, batch: &mut Batch) {
+        if crate::flat::is_ours() {
+            return Self::draw_our_graph(graph, r, white, batch);
+        }
         let grid = [50, 100, 50, 255];
         for x in (20..=280).step_by(20) {
             batch.push_rect(white, [r[0] + x as f32, r[1], 1.0, 180.0], grid);
@@ -362,6 +453,29 @@ mod tests {
 
     fn minute(n: u32) -> Vec<PlayerSample> {
         vec![PlayerSample { land: n, goods: vec![n, 2 * n], ..PlayerSample::default() }]
+    }
+
+    /// Without steps, without gaps, and nothing of it is outside of the chart.
+    #[test]
+    fn a_curve_is_one_line() {
+        let all = pieces(&[(0, 100), (19, 100), (39, 20), (59, -60)], THICK);
+        assert_eq!(all[0], [0.0, 99.0, 1.0, 2.0]);
+        for w in all.windows(2) {
+            assert_eq!(w[0][0] + 1.0, w[1][0]);
+            assert!(w[1][1] <= w[0][1] + w[0][3] && w[0][1] <= w[1][1] + w[1][3], "a gap at {}", w[1][0]);
+        }
+        assert!(all.iter().all(|p| p[1] >= 0.0 && p[3] > 0.0 && p[1] + p[3] <= SIZE.1));
+        assert!(all.last().unwrap()[0] < 59.0, "above the chart there is nothing");
+        assert!(pieces(&[(0, 5)], THICK).is_empty() && pieces(&[], THICK).is_empty());
+    }
+
+    #[test]
+    fn dark_colours_can_be_seen() {
+        let light = |c: [u8; 3]| (2126 * u32::from(c[0]) + 7152 * u32::from(c[1]) + 722 * u32::from(c[2])) / 10_000;
+        for c in super::super::tables::PLAYER_COLORS {
+            assert!(light(bright(c)) >= 94, "{c:?}");
+        }
+        assert_eq!(bright([255, 255, 0]), [255, 255, 0], "what is light enough stays");
     }
 
     #[test]

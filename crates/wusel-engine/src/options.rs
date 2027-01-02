@@ -214,9 +214,12 @@ pub fn as_it_comes<T>(own: bool, what: impl FnOnce() -> T) -> T {
     what()
 }
 
+/// Whose look the tribes of The Settlers IV have.
+const TRIBES: [&str; 4] = ["look_romans_s4", "look_vikings_s4", "look_mayans_s4", "look_trojans_s4"];
+
 /// An option that gives a game other pictures than its own.
 fn is_guise(key: &str) -> bool {
-    is_land(key) || PEOPLES.contains(&key) || matches!(key, "look_tribes" | "graphics_packs" | "ground_set")
+    is_land(key) || PEOPLES.contains(&key) || TRIBES.contains(&key) || matches!(key, "look_tribes" | "graphics_packs" | "ground_set")
 }
 
 /// Raised when values may have changed, see [`version`].
@@ -914,6 +917,12 @@ pub fn may_ask_for_help() -> bool {
     players_own("help_button")
 }
 
+/// The same in a match of Settlers IV: with our interface it has none, and what somebody needs there stands beside
+/// what it is about.
+pub fn four_has_help() -> bool {
+    may_ask_for_help() && !crate::flat::is_ours()
+}
+
 /// What the map says of itself is in the news when the match begins.
 pub fn may_say_map_words() -> bool {
     players_own("map_words")
@@ -1258,7 +1267,7 @@ mod tests {
     #[test]
     fn as_it_comes_a_game_has_its_own_pictures_whatever_is_chosen() {
         EVERY.set(Some(1));
-        let guises: Vec<&str> = Pictures::Lands.keys().chain(["look_tribes", "graphics_packs", "ground_set"]).collect();
+        let guises: Vec<&str> = Pictures::Lands.keys().chain(TRIBES).chain(["look_tribes", "graphics_packs", "ground_set"]).collect();
         let chosen = || guises.iter().filter(|key| value(key) != 0).count();
         assert_eq!(chosen(), guises.len());
         as_it_comes(true, || {

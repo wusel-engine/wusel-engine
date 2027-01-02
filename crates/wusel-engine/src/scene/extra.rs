@@ -109,12 +109,16 @@ impl Scene {
     /// The next building like the one whose panel is open that is in the same state: a site or not,
     /// at work or not, with priority or not. False if there is no panel.
     pub(super) fn next_same(&mut self, back: bool) -> bool {
+        self.next_same_but(back, &[])
+    }
+
+    fn next_same_but(&mut self, back: bool, not: &[Id]) -> bool {
         let g = self.session.game();
         let state = |id: Id| g.entities.building(id).map(|b| (b.site.is_some(), b.working, b.priority));
         let Some(here) = self.ui.building_shown() else { return false };
         let Some((uid, btype)) = g.entities.get(here).zip(g.entities.building(here)).map(|(e, b)| (e.uid, b.btype)) else { return false };
         let mut all = alike(g, self.player, btype);
-        all.retain(|e| state(e.1) == state(here));
+        all.retain(|e| state(e.1) == state(here) && !not.contains(&e.1));
         self.go_on_from(uid, btype, all, back)
     }
 
@@ -132,10 +136,12 @@ impl Scene {
         true
     }
 
-    /// A button on the panel of a building, and then the next building that is as this one was before.
+    /// A button on the panel of a building, and then the next building that is as this one was before. All that are
+    /// chosen with it get the order, so it is none of them.
     pub(super) fn press_and_go_on(&mut self, button: &str) -> Option<UiEvent> {
+        let chosen = self.chosen_houses();
         let event = self.ui.press_on_panel(&[button])?;
-        self.next_same(false);
+        self.next_same_but(false, &chosen);
         Some(event)
     }
 

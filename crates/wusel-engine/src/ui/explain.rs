@@ -163,10 +163,10 @@ impl Ui {
         };
         self.draw_label(gpu, cache, batch, [x, y, size[0], size[1]]);
         let (x, y) = (x + pad[0], y + pad[1]);
-        self.say(gpu, cache, batch, &title, flat::TITLE, flat::NAME, [x, y, flat::LINE]);
+        self.say(gpu, cache, batch, &title, flat::TITLE, flat::coat().name, [x, y, flat::LINE]);
         let y = y + flat::LINE + 4.0;
         if members.is_empty() {
-            self.say(gpu, cache, batch, &nobody, flat::TEXT, flat::INK, [x, y, flat::LINE]);
+            self.say(gpu, cache, batch, &nobody, flat::TEXT, flat::coat().ink, [x, y, flat::LINE]);
         } else {
             self.draw_members(gpu, cache, sets, batch, [x, y], &members);
         }
@@ -227,7 +227,7 @@ impl Ui {
                 self.draw_members((device, queue), cache, sets, batch, [x + pad[0], at], &members);
                 at += rows * FIGURE[1];
             }
-            let colour = if *font == flat::TITLE { flat::NAME } else { flat::INK };
+            let colour = if *font == flat::TITLE { flat::coat().name } else { flat::coat().ink };
             self.say((device, queue), cache, batch, line, *font, colour, [x + pad[0], at, flat::LINE]);
             at += flat::LINE;
         }

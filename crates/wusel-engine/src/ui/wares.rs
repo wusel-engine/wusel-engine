@@ -265,7 +265,7 @@ impl Ui {
         let place = |k: usize, v: u32| ((k as i32 * 299) / 15, (178.0 - v as f32 * 178.0 / max).trunc() as i32);
         // (what lies in stock above the others)
         let curve = |i: usize| (CURVES[i].1, points.iter().enumerate().map(|(k, p)| place(k, p[i])).collect());
-        let graph = Graph { curves: [3, 2, 1, 0].map(curve).to_vec(), cursor: Some(place(cursor, 0).0) };
+        let graph = Graph { curves: [3, 2, 1, 0].map(curve).to_vec(), cursor: Some(place(cursor, 0).0), own: None };
         let Some(page) = self.container(HISTORY) else { return };
         let Some(chart) = page.controls.iter().find(|k| k.kind == 9).cloned() else { return };
         let (x, y) = (f32::from(page.x + chart.x) + 5.0, f32::from(page.y + chart.y) + 3.0);

@@ -222,6 +222,8 @@ pub(super) enum Local {
     Saves { load: bool },
     Options,
     HelpLine,
+    /// All production chains, for whoever has no key for them.
+    Chains,
     AskToLeave,
 }
 
@@ -533,6 +535,8 @@ pub struct Ui {
     audio_cur: crate::audio::Settings,
     /// Somebody plays with fingers.
     pub touch: bool,
+    /// Somebody has played with a controller.
+    pub pad: bool,
     /// The keys held down with the button or the wheel that is used now.
     pub mods: crate::scene::hand::Mods,
     /// The buttons they have, and our own pictures on them in the sizes so far.
@@ -546,12 +550,16 @@ pub struct Ui {
     pub watches: bool,
     /// The numbers of the others are no secret for him ([`wusel_match::Match::tells_all_numbers`]).
     pub numbers_open: bool,
+    /// The players of all people at this screen: each of them can read the panels of the others.
+    pub at_screen: Vec<u8>,
     /// Somebody wants the large window with the statistics, see [`Self::take_standing`].
     standing: bool,
     /// What whoever leaves now has not saved.
     pub(crate) leaving: crate::home::saving::Question,
     /// What can be done with this match.
     pub(crate) ways: crate::home::saving::Ways,
+    /// The match in the network goes on without the people here: no order reaches it.
+    pub(crate) cut_off: bool,
     /// Nobody loses anything if they leave: they are not asked.
     pub(crate) free: bool,
     /// It is over for the people here, and the window that tells how it went is where they leave.
@@ -573,6 +581,8 @@ pub struct Ui {
     players: usize,
     /// The places (from 0) where somebody plays, and what the match knows of each place.
     seated: Vec<usize>,
+    /// The lines of the pages with statistics.
+    compared: Vec<panels::Compared>,
     pub seats: Vec<people::Seat>,
     signs: signs::Signs,
     /// Output size in pixels (for the tooltip box).
@@ -825,9 +835,11 @@ impl Ui {
             economy: false,
             watches: false,
             numbers_open: false,
+            at_screen: Vec::new(),
             standing: false,
             leaving: Default::default(),
             ways: Default::default(),
+            cut_off: false,
             free: false,
             ended: false,
             saved: None,
@@ -852,6 +864,7 @@ impl Ui {
             audio: None,
             audio_cur: crate::audio::Settings::default(),
             touch: false,
+            pad: false,
             fingers: Vec::new(),
             help_at: None,
             finger_pictures: Vec::new(),
@@ -860,6 +873,7 @@ impl Ui {
             player: 1,
             players: 0,
             seated: Vec::new(),
+            compared: Vec::new(),
             seats: Vec::new(),
             signs: Default::default(),
             screen: (1600, 900),
@@ -1095,10 +1109,10 @@ impl Ui {
         std::mem::take(&mut self.standing)
     }
 
-    /// The tab with the statistics leads to the large window alone, and the panel stays as it is: always in the
-    /// modern interface, else for whoever wants it so. (A lesson speaks of the pages of the original.)
+    /// The tab with the statistics leads to the large window alone, and the panel stays as it is: for whoever wants it
+    /// so. (A lesson speaks of the pages of the original.)
     pub(super) fn has_only_large_statistics(&self) -> bool {
-        crate::options::may_compare() && !self.script.tutorial_game && (army::is_modern() || crate::settings::get().statistics_large)
+        crate::options::may_compare() && !self.script.tutorial_game && crate::settings::get().statistics_large
     }
 
     /// Open a container, replacing whatever uses its surface slot.
@@ -1501,6 +1515,7 @@ impl Ui {
                     return Some(UiEvent::Standing);
                 }
                 Some(Local::Help | Local::HelpLine) => return Some(UiEvent::Help),
+                Some(Local::Chains) => return Some(UiEvent::Chains(None)),
                 None => {}
             }
             return Some(match e.goto {
@@ -2079,7 +2094,7 @@ impl Ui {
                 let y = self.view_in_land().map_or(below, |view| below.min(view[1])) - h - EDGE;
                 self.draw_label((device, queue), cache, batch, [x, y, w, h]);
                 for (i, l) in lines.iter().enumerate() {
-                    self.say((device, queue), cache, batch, l, flat::TEXT, flat::INK, [x + flat::PAD[0], y + flat::PAD[1] + i as f32 * flat::LINE, flat::LINE]);
+                    self.say((device, queue), cache, batch, l, flat::TEXT, flat::coat().ink, [x + flat::PAD[0], y + flat::PAD[1] + i as f32 * flat::LINE, flat::LINE]);
                 }
             }
         }

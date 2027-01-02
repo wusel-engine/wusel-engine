@@ -400,6 +400,10 @@ pub const OPTIONS: &[Opt] = &[
     local("look_frisians", C::Display, &[Widelands], PEOPLE, [0, 0, 0]),
     local("look_amazons", C::Display, &[Widelands], PEOPLE, [0, 0, 0]),
     local("look_tribes", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("s3", "opt-look-s3")]), [0, 0, 0]),
+    local("look_romans_s4", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("vikings", "opt-look-s4-vikings"), ("mayans", "opt-look-s4-mayans"), ("trojans", "opt-look-s4-trojans")]), [0, 0, 0]),
+    local("look_vikings_s4", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("romans", "opt-look-s4-romans"), ("mayans", "opt-look-s4-mayans"), ("trojans", "opt-look-s4-trojans")]), [0, 0, 0]),
+    local("look_mayans_s4", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("romans", "opt-look-s4-romans"), ("vikings", "opt-look-s4-vikings"), ("trojans", "opt-look-s4-trojans")]), [0, 0, 0]),
+    local("look_trojans_s4", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("romans", "opt-look-s4-romans"), ("vikings", "opt-look-s4-vikings"), ("mayans", "opt-look-s4-mayans")]), [0, 0, 0]),
     local("look_switch", C::Display, &[S1, S2, S3, S4, Widelands], Kind::Switch, [0, 1, 1]),
     personal("view_3d", C::Display, &[S1, S2, S3, S4], Kind::Switch, [0, 0, 0]),
     personal(

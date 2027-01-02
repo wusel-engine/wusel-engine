@@ -127,7 +127,7 @@ impl Ui {
                 let lines: Vec<_> = courses.iter().filter_map(line).collect();
                 if !lines.is_empty() {
                     let key = KEYS[usize::from(good)][what].as_str();
-                    all.push(Figure { key, name, part: what != STOCK, counts: what >= MADE, percent: false, lines });
+                    all.push(Figure { key, name, part: what != STOCK, counts: what >= MADE, percent: false, lines, teams: Vec::new() });
                 }
             };
             tell(STOCK, name.clone(), &|all| changes(all.iter().map(|t| (t.second, t.stock))));

@@ -819,11 +819,10 @@ impl Asides {
     }
 }
 
-/// Where the player has left the window with the statistics. Only Settlers IV has a small one of its own, which
-/// the modern interface does not open.
+/// Where the player has left the window with the statistics. Only Settlers IV has a small one of its own.
 fn window_now(game: Option<GameId>) -> Window {
     let s = crate::settings::get();
-    Window { spot: s.statistics_spot, small: s.statistics_small, small_spot: s.statistics_small_spot, clear: 0.0, always: (game == Some(GameId::S4) && crate::options::value("overview") == 0).then_some(s.statistics_large) }
+    Window { spot: s.statistics_spot, small: s.statistics_small, small_spot: s.statistics_small_spot, clear: 0.0, always: (game == Some(GameId::S4)).then_some(s.statistics_large) }
 }
 
 /// Somebody wants to see how the match stands; when it has ended for the people here, how it went.

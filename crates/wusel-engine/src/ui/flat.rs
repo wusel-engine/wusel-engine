@@ -4,11 +4,11 @@
 //! original: signs that stay there, and labels.
 
 use super::Ui;
-pub(super) use crate::flat::{ALL, CHEATS, INK, NAME, NOTICE, QUIET, Sides};
-use crate::flat::{BUTTON, CHOSEN, OVER, SIGN, TIP};
+pub(super) use crate::flat::{ALL, CHEATS, Coat, Sides};
 use crate::objects::SpriteCache;
 use crate::sprite::Batch;
 use crate::text::TextRenderer;
+use wusel_match::GameId;
 
 /// Letters: how high their line is, and whether they are bold.
 pub(super) type Letters = (f32, bool);
@@ -26,20 +26,25 @@ pub(super) const LINE: f32 = 20.0;
 /// What is free in a label: at the sides, and above and below.
 pub(super) const PAD: [f32; 2] = [12.0, 8.0];
 
+/// The colours of all of it: those of our menus, or with the interface of the original the same as in other games.
+pub(super) fn coat() -> &'static Coat {
+    crate::flat::of(Some(GameId::S4))
+}
+
 impl Ui {
     /// The ground of a sign that is always there.
     pub(super) fn draw_sign(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, batch: &mut Batch, at: [f32; 4], sides: Sides) {
-        self.boxes.draw(gpu, &mut cache.atlas, batch, SIGN, at, sides);
+        self.boxes.draw(gpu, &mut cache.atlas, batch, coat().sign, at, sides);
     }
 
     /// The ground of a label that comes and goes.
     pub(super) fn draw_label(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, batch: &mut Batch, at: [f32; 4]) {
-        self.boxes.draw(gpu, &mut cache.atlas, batch, TIP, at, ALL);
+        self.boxes.draw(gpu, &mut cache.atlas, batch, coat().tip, at, ALL);
     }
 
     /// A button with a word or a picture on it.
     pub(super) fn draw_flat(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, batch: &mut Batch, at: [f32; 4], on: bool, hover: bool) {
-        let look = if on { CHOSEN } else if hover { OVER } else { BUTTON };
+        let look = if on { coat().chosen } else if hover { coat().over } else { coat().button };
         self.boxes.draw(gpu, &mut cache.atlas, batch, look, at, ALL);
     }
 
@@ -59,7 +64,7 @@ impl Ui {
         let at = [((self.screen.0 as f32 - wide) / 2.0).round(), top.round(), wide, high];
         self.draw_sign(gpu, cache, batch, at, ALL);
         for (n, line) in all.iter().enumerate() {
-            self.say_amid(gpu, cache, batch, line, NOTE, INK, [at[0], at[1] + 6.0 + n as f32 * NOTE_LINE, wide, NOTE_LINE]);
+            self.say_amid(gpu, cache, batch, line, NOTE, coat().ink, [at[0], at[1] + 6.0 + n as f32 * NOTE_LINE, wide, NOTE_LINE]);
         }
     }
 
@@ -77,7 +82,7 @@ impl Ui {
     pub(crate) fn draw_name(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, batch: &mut Batch, name: &str, [x, y]: [f32; 2]) {
         let [w, h] = self.name_size(name);
         self.draw_label(gpu, cache, batch, [x, y, w, h]);
-        self.say(gpu, cache, batch, name, TITLE, NAME, [x + PAD[0], y, h]);
+        self.say(gpu, cache, batch, name, TITLE, coat().name, [x + PAD[0], y, h]);
     }
 }
 

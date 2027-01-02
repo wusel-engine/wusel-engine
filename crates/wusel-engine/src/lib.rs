@@ -1684,6 +1684,9 @@ impl App {
         }
         let id = r.window.id();
         r.mode.pad_input(r.pad.family());
+        if let Some(sc) = &mut r.scene {
+            sc.ui.pad = true;
+        }
         // an overlay of the platform takes the buttons themselves, not
         // their mouse clicks
         let overlay = platform::get().overlay_open(r);
@@ -1785,6 +1788,7 @@ impl App {
             return;
         }
         r.mode.pad_input(r.pad.family());
+        r.scene.iter_mut().chain(r.views.iter_mut().map(|v| &mut v.scene)).for_each(|s| s.ui.pad = true);
         for (slot, a) in actions {
             let Some(r) = self.run.as_deref_mut() else { return };
             if r.scene.is_none() {

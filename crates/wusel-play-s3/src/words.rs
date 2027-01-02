@@ -120,7 +120,7 @@ impl Word {
             WorkThere => "Dort arbeiten|Work there|Lavora lì|Travailler là|Pracuj tam|Trabajar allí|거기서 작업|そこで働く",
             PressToPlay => {
                 "Zum Mitspielen eine Taste drücken|Press a button to play|Premi un tasto per giocare|\
-                 Appuyez sur un bouton|Naciśnij przycisk, by zagrać|Pulsa un botón para jugar|\
+                 Appuie sur un bouton|Naciśnij przycisk, by zagrać|Pulsa un botón para jugar|\
                  버튼을 눌러 참가|ボタンを押して参加"
             }
             LostDevice => {
@@ -137,7 +137,7 @@ impl Word {
                 "Euer Fischer findet in seinem Arbeitsgebiet keine Fische.|\
                  Your fisherman cannot find any fish in his working area.|\
                  Il pescatore non trova pesci nella sua area di lavoro.|\
-                 Votre pêcheur ne trouve pas de poisson dans sa zone de travail.|\
+                 Ton pêcheur ne trouve pas de poisson dans sa zone de travail.|\
                  Rybak nie znajduje ryb w swoim obszarze pracy.|\
                  Tu pescador no encuentra peces en su zona de trabajo.|\
                  어부가 작업 구역에서 물고기를 찾지 못합니다.|漁師の作業範囲に魚がいません。"
@@ -162,19 +162,19 @@ impl Word {
             }
             AllianceOffered => {
                 "{} bietet Euch ein Bündnis an.|{} offers you an alliance.|\
-                 {} vi offre un'alleanza.|{} vous propose une alliance.|\
+                 {} vi offre un'alleanza.|{} te propose une alliance.|\
                  {} proponuje sojusz.|{} te ofrece una alianza.|\
                  {} 님이 동맹을 제안합니다.|{}が同盟を申し出ています。"
             }
             AllianceMade => {
                 "Ihr seid jetzt mit {} verbündet.|You are now allied with {}.|\
-                 Ora siete alleati con {}.|Vous êtes maintenant alliés avec {}.|\
+                 Ora siete alleati con {}.|{} et toi êtes maintenant alliés.|\
                  Jesteście teraz w sojuszu z {}.|Ahora sois aliados de {}.|\
                  이제 {} 님과 동맹입니다.|{}と同盟を結びました。"
             }
             AllianceEnded => {
                 "{} hat das Bündnis mit Euch beendet.|{} has ended the alliance with you.|\
-                 {} ha rotto l'alleanza con voi.|{} a rompu l'alliance avec vous.|\
+                 {} ha rotto l'alleanza con voi.|{} a rompu l'alliance avec toi.|\
                  {} zrywa sojusz z wami.|{} ha roto la alianza contigo.|\
                  {} 님이 동맹을 끝냈습니다.|{}が同盟を破棄しました。"
             }
@@ -220,7 +220,7 @@ pub fn refused(why: CommandError, language: Language) -> &'static str {
     let all = match why {
         E::NoPlayer => {
             "Ihr könnt nichts mehr tun.|You cannot do anything any more.|Non puoi fare più nulla.|\
-             Vous ne pouvez plus rien faire.|Nic już nie możesz zrobić.|Ya no puedes hacer nada.|\
+             Tu ne peux plus rien faire.|Nic już nie możesz zrobić.|Ya no puedes hacer nada.|\
              더 이상 아무것도 할 수 없습니다.|もう何もできません。"
         }
         E::CannotBuild => return Word::NoRoomHere.get(language),

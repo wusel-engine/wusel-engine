@@ -151,6 +151,7 @@ impl Scene {
         self.ui.script.briefing = briefing;
         self.ui.script.tutorial_game = info.tutorial.is_some();
         self.flow.info = info;
+        self.say_goal();
         self.recall_lesson();
         let a = self.audio.settings;
         self.audio.set_settings(crate::settings::get().audio(a));
@@ -167,7 +168,17 @@ impl Scene {
     pub(crate) fn set_map_words(&mut self, words: &str) {
         if self.map_words().is_empty() && self.flow.info.campaign.is_none() && self.flow.info.tutorial.is_none() && !words.is_empty() {
             self.ui.script.briefing = Some((self.flow.info.title.clone(), words.to_owned()));
+            self.say_goal();
         }
+    }
+
+    /// How this match is won, beside what the map says. (Missions and lessons say it themselves, and a contest in
+    /// economy has a page with its goods.)
+    fn say_goal(&mut self) {
+        let info = &self.flow.info;
+        let told = info.campaign.is_some() || info.tutorial.is_some() || self.game().script.setup.mode == 3;
+        let said = self.ui.script.briefing.as_ref();
+        self.ui.script.to_win = (!told).then(|| crate::home::lookup::to_win(&self.session, said, &info.title)).flatten();
     }
 
     /// Where somebody wants to go from the lesson, once it is won: the script has to say that first.
