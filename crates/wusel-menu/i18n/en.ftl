@@ -22,6 +22,7 @@ page-new-name = New name
 page-delete = Delete
 page-ask-delete = Delete “{ $name }”?
 page-ask-delete-build = Delete “{ $name }”? It belongs to another build ({ $build }) and is gone there, too.
+page-ask-delete-courses = The earlier courses of this match are deleted, too.
 page-reset = Reset
 page-copied = Copied
 page-copy-text = Copy as text

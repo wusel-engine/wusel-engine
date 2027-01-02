@@ -22,6 +22,7 @@ page-new-name = Nowa nazwa
 page-delete = Usuń
 page-ask-delete = Usunąć „{ $name }”?
 page-ask-delete-build = Usunąć „{ $name }”? Należy to do innej wersji ({ $build }) i tam też zniknie.
+page-ask-delete-courses = Wcześniejsze przebiegi tej partii też zostaną usunięte.
 page-reset = Przywróć
 page-copied = Skopiowano
 page-copy-text = Kopiuj jako tekst

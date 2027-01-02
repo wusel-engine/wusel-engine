@@ -22,6 +22,7 @@ page-new-name = Новое имя
 page-delete = Удалить
 page-ask-delete = Удалить «{ $name }»?
 page-ask-delete-build = Удалить «{ $name }»? Это сохранение другой версии ({ $build }), и там оно тоже исчезнет.
+page-ask-delete-courses = Прежние варианты хода этой партии тоже будут удалены.
 page-reset = Сбросить
 page-copied = Скопировано
 page-copy-text = Копировать

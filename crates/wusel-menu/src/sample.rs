@@ -779,6 +779,7 @@ pub fn full() -> World {
         players: (n % 5) as u8,
         unsaved: n == 6,
         whole: false,
+        courses: 0,
         written: 1_760_000_000 - 7200 * n as u64,
     };
     let replay = |n: usize| Replay {

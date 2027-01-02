@@ -22,6 +22,7 @@ page-new-name = 新名字
 page-delete = 删除
 page-ask-delete = 删除“{ $name }”？
 page-ask-delete-build = 删除“{ $name }”？它属于另一个版本（{ $build }），在那里也会消失。
+page-ask-delete-courses = 该对局先前的进程也会一并删除。
 page-reset = 重置
 page-copied = 已复制
 page-copy-text = 复制为文本

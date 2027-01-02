@@ -22,6 +22,7 @@ page-new-name = Nombre nuevo
 page-delete = Borrar
 page-ask-delete = ¿Borrar «{ $name }»?
 page-ask-delete-build = ¿Borrar «{ $name }»? Es de otra versión ({ $build }) y también desaparece allí.
+page-ask-delete-courses = También se borran los desarrollos anteriores de esta partida.
 page-reset = Restablecer
 page-copied = Copiado
 page-copy-text = Copiar texto

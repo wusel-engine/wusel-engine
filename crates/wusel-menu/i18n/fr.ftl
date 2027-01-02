@@ -22,6 +22,7 @@ page-new-name = Nouveau nom
 page-delete = Supprimer
 page-ask-delete = Supprimer « { $name } » ?
 page-ask-delete-build = Supprimer « { $name } » ? Elle vient d’une autre version ({ $build }) et disparaît là-bas aussi.
+page-ask-delete-courses = Les déroulements antérieurs de cette partie sont supprimés aussi.
 page-reset = Rétablir
 page-copied = Copié
 page-copy-text = Copier le texte

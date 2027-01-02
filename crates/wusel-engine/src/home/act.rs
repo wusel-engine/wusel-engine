@@ -761,6 +761,8 @@ impl Home {
         }
         self.menu.world.replays = gather::replays();
         self.saves_changed();
+        // (what was old may be gone now)
+        crate::replay::space::look_ahead();
     }
 
     /// Other games are here, or the texts have another language.

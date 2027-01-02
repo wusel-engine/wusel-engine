@@ -939,7 +939,10 @@ impl Home {
 
     /// The window is to be seen: with sound and controllers from now on.
     pub fn wake(&mut self) {
-        self.awake = true;
+        if !std::mem::replace(&mut self.awake, true) {
+            // (before the next match somebody may be asked about the old ones)
+            crate::replay::space::look_ahead();
+        }
         self.input.devices.set_pads(settings::get().controller);
         self.sound_like_the_look();
     }

@@ -21,6 +21,7 @@ page-new-name = Neuer Name
 page-delete = Löschen
 page-ask-delete = „{ $name }“ löschen?
 page-ask-delete-build = „{ $name }“ löschen? Er gehört zu einer anderen Version ({ $build }) und ist dann auch dort weg.
+page-ask-delete-courses = Auch die früheren Verläufe dieser Partie werden gelöscht.
 page-reset = Zurücksetzen
 page-copied = Kopiert
 page-copy-text = Text kopieren

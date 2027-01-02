@@ -588,12 +588,13 @@ fn saves_in(folder: &Path) -> Vec<Save> {
             all.push(Save { network: true, ..one(&path, savegame::display_name(&path), dates::moment(seconds(at) as i64), at, head) });
         }
     }
-    let matches: Vec<Listed> = matches::list_in(&folder.join("matches")).into_iter().filter(|l| !l.older).collect();
+    let (before, matches): (Vec<Listed>, Vec<Listed>) = matches::list_in(&folder.join("matches")).into_iter().partition(|l| l.older);
     all.retain(|s| !matches.iter().any(|m| has_as_well(m, s)));
     for l in matches {
+        let courses = before.iter().filter(|b| b.of() == l.of()).count();
         let (at, network) = (l.played().1, l.about.chapter.header.multiplayer);
         let at_that = std::time::UNIX_EPOCH + std::time::Duration::from_secs(at.max(0) as u64);
-        all.push(Save { network, whole: true, auto: false, ..one(&l.path, l.name, dates::moment(at), at_that, l.about.note.head) });
+        all.push(Save { network, whole: true, courses, auto: false, ..one(&l.path, l.name, dates::moment(at), at_that, l.about.note.head) });
     }
     all
 }
@@ -891,6 +892,12 @@ mod tests {
         let whole = all.iter().find(|s| s.whole).unwrap();
         assert_eq!((Path::new(&whole.id), &*whole.map, whole.seconds, whole.network), (&*path, "Meadow", then.seconds(), false));
         assert_eq!(whole.games, [GameId::S2]);
+        // somebody has gone back in it: still one line, which knows of how it went before
+        assert_eq!(whole.courses, 0);
+        let before = path.with_file_name("before.wuselmatch");
+        std::fs::copy(&path, &before).unwrap();
+        assert_eq!(saves_in(&folder.0).iter().filter(|s| s.whole).map(|s| s.courses).collect::<Vec<_>>(), [1]);
+        std::fs::remove_file(&before).unwrap();
         // as long as somebody plays it, all of them are there
         let m = &matches::list_in(&folder.0.join("matches"))[0];
         let save = |written: i64| Save { auto: true, written: written as u64, network: false, ..whole.clone() };

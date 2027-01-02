@@ -592,11 +592,16 @@ impl Menu {
         self.over(ui, None, Place::Center, Over::Ask(q, Then::Rename(kind, id.into())));
     }
 
-    /// That of another build is gone there, too: the question says so.
+    /// That of another build is gone there, too, and a match goes with all that was played of it: the question says so.
     pub(crate) fn delete_save(&mut self, ui: &mut Ui, s: &Save) {
         let then = Then::Do(vec![Out::DeleteSave(s.id.clone())]);
-        let Some(build) = &s.build else { return self.ask_delete(ui, &s.name, then) };
-        let text = self.tw("ask-delete-build", &[("name", &s.name), ("build", build)]);
+        let mut text = match &s.build {
+            Some(build) => self.tw("ask-delete-build", &[("name", &s.name), ("build", build)]),
+            None => self.tw("ask-delete", &[("name", &s.name)]),
+        };
+        if s.courses > 0 {
+            text = format!("{text} {}", self.t("ask-delete-courses"));
+        }
         let q = Question { text, ..self.question("delete", "", &["no", "delete"]) };
         self.over(ui, None, Place::Center, Over::Ask(q, then));
     }

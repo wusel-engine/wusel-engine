@@ -70,6 +70,8 @@ pub struct Note {
     pub debug: Vec<u8>,
     /// As whom the service of a match with others knew its host.
     pub host: Option<String>,
+    /// The number that a match with others has for all who play in it, and keeps when it is hosted again.
+    pub token: Option<u64>,
 }
 
 /// A match at one moment, with all that belongs to it.
@@ -102,6 +104,11 @@ impl Whole {
         file::sections(&all)
     }
 
+    /// (Zero is none.)
+    fn token(&self) -> Option<u64> {
+        self.roster.as_ref().map(|r| r.token).filter(|t| *t != 0)
+    }
+
     fn note(&self) -> Note {
         let m = &self.kept.game;
         Note {
@@ -110,6 +117,7 @@ impl Whole {
             written: now(),
             debug: marks(m).split_off(1),
             host: self.roster.as_ref().and_then(|r| r.host_identity.clone()),
+            token: self.token(),
         }
     }
 }
@@ -250,45 +258,85 @@ pub(super) fn next(tick: u32) -> Option<PathBuf> {
 /// Begins to write a match down: in the file it was loaded from, else in a new one in `folder`.
 pub(super) fn begin(folder: &Path, from: Option<PathBuf>, header: Header, whole: Whole) -> Result<MatchWriter> {
     std::fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
-    let from = from.inspect(|p| settled(p)).filter(|p| glance(p).is_some()).and_then(|p| among_ours(folder, p));
-    let again = from.and_then(|p| Some((Open::of(&p)?, p)));
-    if let Some((open, path)) = again {
+    let loaded = from.inspect(|p| settled(p)).filter(|p| glance(p).is_some());
+    // (whoever is a guest has loaded nothing: the host has sent it)
+    let known = if loaded.is_some() { None } else { known(folder, &whole) };
+    if let Some(theirs) = loaded.as_ref().filter(|p| !is_among(folder, p)) {
+        match place_for(folder, theirs) {
+            Ok(place) => return copied(place, theirs.clone(), header, whole),
+            Err(e) => log::warn!("{}: {e:#}; the match goes on in a new file", theirs.display()),
+        }
+    }
+    let sent = loaded.is_none();
+    let fits = |k: &&Listed| k.about.note.tick == whole.kept.game.tick() && !header.rules.is_empty() && k.about.chapter.header.rules == header.rules;
+    let again = loaded.filter(|p| is_among(folder, p)).or_else(|| known.as_ref().filter(fits).map(|k| k.path.clone()));
+    if let Some((open, path)) = again.and_then(|p| Some((Open::of(&p)?, p))) {
         // (whether anybody may write there is found out here)
         match File::options().read(true).write(true).open(&path) {
             Ok(file) => {
                 let own = path.clone();
-                let behind = Behind::by_hand(move || MatchPack::go_on(own, file, header, whole))?;
+                let behind = Behind::by_hand(move || MatchPack::go_on(own, file, header, whole, sent))?;
                 return Ok(MatchWriter { behind, path, _open: open });
             }
             Err(e) => log::warn!("{}: {e}; the match goes on in another file", path.display()),
         }
     }
     let kind = if header.multiplayer { "mp" } else { "sp" };
-    let name = savegame::clean(&header.map).unwrap_or_else(|| "game".into());
+    let name = known.as_ref().map_or(&header.map, |k| &k.name);
+    let name = savegame::clean(name).unwrap_or_else(|| "game".into());
     let (file, path) = new_file(&folder.join(format!("{}-{kind}{}-{name}.{EXTENSION}", header.started, header.texture_set)))?;
     let open = Open::of(&path).context("somebody else writes this match")?;
-    let own = path.clone();
-    let behind = Behind::by_hand(move || MatchPack::begin(own, file, header, whole))?;
+    let (own, id) = (path.clone(), known.map(|k| k.of()));
+    let behind = Behind::by_hand(move || MatchPack::begin(own, file, header, whole, id))?;
     Ok(MatchWriter { behind, path, _open: open })
 }
 
-/// The file that a match goes on in: the one it was loaded from, or if that lies somewhere else (another build's, one
-/// that a friend has sent) a copy of it among ours. Nobody writes to those of others.
-fn among_ours(folder: &Path, path: PathBuf) -> Option<PathBuf> {
+/// The match that the host has sent, if it was played here before: by its number, which everybody in it has. Its last
+/// file, unless somebody plays that now.
+fn known(folder: &Path, whole: &Whole) -> Option<Listed> {
+    // (nobody has played one that has just begun)
+    let token = whole.token().filter(|_| whole.kept.game.seconds() > 0)?;
+    all_in(folder).into_iter().find(|l| l.about.note.token == Some(token) && !is_open(&l.path))
+}
+
+/// Whether the file is one of ours. Nobody writes to those of others (another build's, one that a friend has sent).
+fn is_among(folder: &Path, path: &Path) -> bool {
     let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.into());
-    if path.parent().is_some_and(|p| real(p) == real(folder)) {
-        return Some(path);
-    }
-    let name = format!("{}.{EXTENSION}", path.file_stem()?.to_string_lossy());
-    let copied = copy(&path, &folder.join(name));
-    copied.map_err(|e| log::warn!("{}: {e:#}; the match goes on in a new file", path.display())).ok()
+    path.parent().is_some_and(|p| real(p) == real(folder))
+}
+
+/// An empty file among ours that is called like this one.
+fn place_for(folder: &Path, theirs: &Path) -> Result<(File, PathBuf, Open)> {
+    let stem = theirs.file_stem().context("it has no name")?.to_string_lossy();
+    let (file, path) = new_file(&folder.join(format!("{stem}.{EXTENSION}")))?;
+    let open = Open::of(&path).context("somebody else writes this match")?;
+    Ok((file, path, open))
+}
+
+/// The match goes on in a copy of such a file. That may be a large one: nobody waits for it.
+fn copied((mut file, path, open): (File, PathBuf, Open), theirs: PathBuf, header: Header, whole: Whole) -> Result<MatchWriter> {
+    let own = path.clone();
+    let begin = move || match fill(&mut file, &theirs) {
+        Ok(()) => MatchPack::go_on(own, file, header, whole, false),
+        Err(e) => {
+            log::warn!("{}: {e}; what was played before stays there", theirs.display());
+            file.set_len(0)?;
+            file.seek(SeekFrom::Start(0))?;
+            MatchPack::begin(own, file, header, whole, None)
+        }
+    };
+    Ok(MatchWriter { behind: Behind::by_hand(begin)?, path, _open: open })
+}
+
+fn fill(to: &mut File, from: &Path) -> std::io::Result<()> {
+    std::io::copy(&mut File::open(from)?, to)?;
+    to.sync_data()
 }
 
 /// Copies the file of a match. The new one is called like this, or has a number behind its name.
 fn copy(from: &Path, to: &Path) -> Result<PathBuf> {
     let (mut copy, path) = new_file(to)?;
-    let all = File::open(from).and_then(|mut f| std::io::copy(&mut f, &mut copy)).and_then(|_| copy.sync_data());
-    if let Err(e) = all {
+    if let Err(e) = fill(&mut copy, from) {
         _ = std::fs::remove_file(&path);
         return Err(e).with_context(|| path.display().to_string());
     }
@@ -389,19 +437,20 @@ impl MatchPack {
         MatchPack { path, file, rules: header.rules.clone(), states, since, small, small_from: tick, begun: tick, last: tick, before: None, chain: 0, note: whole.note() }
     }
 
-    fn begin(path: PathBuf, file: File, header: Header, whole: Whole) -> Result<MatchPack> {
+    /// `id`: of the match, if there is a file of it already.
+    fn begin(path: PathBuf, file: File, header: Header, whole: Whole, id: Option<String>) -> Result<MatchPack> {
         let mut pack = Self::new(path, file, &header, &whole);
         pack.file.write_all(file::MAGIC)?;
         // (what is played on from a moment of a match still is that match)
         let of = header.parent.as_ref().map(|p| p.id.clone()).filter(|id| is_id(id));
-        let id = of.unwrap_or_else(|| new_id(header.started));
+        let id = id.or(of).unwrap_or_else(|| new_id(header.started));
         pack.chapter(&Chapter { header, id, joined: false })?;
         pack.state(&whole, whole.sections()?)?;
         Ok(pack)
     }
 
-    /// Another chapter of a match that was loaded from this file.
-    fn go_on(path: PathBuf, file: File, header: Header, whole: Whole) -> Result<MatchPack> {
+    /// Another chapter of a match that was loaded from this file, or that the host has sent (`sent`).
+    fn go_on(path: PathBuf, file: File, header: Header, whole: Whole, sent: bool) -> Result<MatchPack> {
         let Found { chapter, mut states, first, damaged, .. } = Found::read(&path, false)?;
         let mut pack = Self::new(path, file, &header, &whole);
         let end = states.last_readable()?;
@@ -415,6 +464,9 @@ impl MatchPack {
         if behind.iter().any(|s| s.tick > 0) || pack.file.metadata()?.len() > end.at.after + longest + MUCH {
             let all = pack.set_aside()?;
             log::warn!("{}: what came after tick {} cannot be read; it stays in {}", pack.path.display(), end.at.tick, all.display());
+        } else if sent && !joined {
+            // (the others have gone back meanwhile, and came to this tick another way)
+            _ = pack.set_aside()?;
         }
         pack.cut(end.at.after)?;
         // (when the match began, and where it came from, is still so)
@@ -899,7 +951,7 @@ impl Listed {
     }
 
     /// The same for all files of a match.
-    pub(super) fn of(&self) -> String {
+    pub(crate) fn of(&self) -> String {
         let id = &self.about.chapter.id;
         if id.is_empty() { self.path.display().to_string() } else { id.clone() }
     }
@@ -1393,5 +1445,43 @@ pub(crate) mod tests {
         assert_eq!(savegame::network_host(&path).unwrap().as_deref(), Some("ann"));
         assert_eq!(savegame::load_network(&path, wusel_match::Rulebook::default()).unwrap().1, roster);
         assert_eq!(savegame::head_at(&path).unwrap().map, "Meadow");
+    }
+    /// A guest has loaded nothing, and the host sends the match: it is the one of last time all the same.
+    #[test]
+    fn a_guest_goes_on_with_the_match_of_last_time() {
+        let folder = Folder::new("guest");
+        let of_it = |game: &Match, token: u64| Whole { roster: Some(Roster { token, ..Roster::default() }), ..whole(game) };
+        let begin = |game: &Match, token: u64| Recorder::in_folder(&folder.0, None, Header::of(game, true, 0, "Meadow", &[]), of_it(game, token)).unwrap();
+        let id = |path: &Path| glance(path).unwrap().chapter.id;
+        let mut game = meadow();
+        let started = game.tick();
+        let mut rec = begin(&game, 77);
+        play(&mut rec, &mut game, 400);
+        rec.whole(of_it(&game, 77));
+        let path = rec.path.clone();
+        // as long as it is played, a second program here takes it for another one
+        let second = begin(&game, 77);
+        let theirs = second.path.clone();
+        drop((rec, second));
+        assert_ne!(id(&theirs), id(&path));
+        std::fs::remove_file(&theirs).unwrap();
+        // from where it ended: one file, and one film
+        let mut rec = begin(&game, 77);
+        assert_eq!(rec.path, path);
+        play(&mut rec, &mut game, 50);
+        drop(rec);
+        assert_eq!((open(&path).unwrap().film.start, open(&path).unwrap().film.end), (started, game.tick()));
+        // the others have played on meanwhile: nothing of the film is lost, and the match is listed once
+        (0..300).for_each(|_| game.step(&[]));
+        let rec = begin(&game, 77);
+        let later = rec.path.clone();
+        drop(rec);
+        assert!(later != path && id(&later) == id(&path));
+        assert_eq!(list_in(&folder.0).iter().filter(|l| !l.older).count(), 1);
+        // another match with others is another one
+        let rec = begin(&game, 78);
+        let other = rec.path.clone();
+        drop(rec);
+        assert_ne!(id(&other), id(&path));
     }
 }

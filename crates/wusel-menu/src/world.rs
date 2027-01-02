@@ -987,6 +987,8 @@ pub struct Save {
     /// The match itself with all that was played of it, and not what somebody has saved of it once. What can be
     /// watched of it is the [`Replay`] with the same id.
     pub whole: bool,
+    /// So many files has it besides, with how it went before somebody went back. They go with it.
+    pub courses: usize,
     /// Seconds since 1970, to compare them.
     pub written: u64,
     /// What the rules of the match are called. (Older ones do not say it.)
