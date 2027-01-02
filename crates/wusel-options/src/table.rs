@@ -140,6 +140,8 @@ pub(crate) const WAS: &[(Game, &[(&str, [i32; 3])])] = &[(
         ("dark_full", [0; 3]),
         ("dark_tribe", [0, 0, 1]),
         ("stone_mine", [0, 0, 1]),
+        ("transport_order", [0, 2, 1]),
+        ("transport_limit_grows", [0; 3]),
     ],
 )];
 
@@ -403,6 +405,10 @@ pub const OPTIONS: &[Opt] = &[
     local("look_frisians", C::Display, &[Widelands], PEOPLE, [0, 0, 0]),
     local("look_amazons", C::Display, &[Widelands], PEOPLE, [0, 0, 0]),
     local("look_tribes", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("s3", "opt-look-s3")]), [0, 0, 0]),
+    local("look_romans_s4", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("vikings", "opt-look-s4-vikings"), ("mayans", "opt-look-s4-mayans"), ("trojans", "opt-look-s4-trojans")]), [0, 0, 0]),
+    local("look_vikings_s4", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("romans", "opt-look-s4-romans"), ("mayans", "opt-look-s4-mayans"), ("trojans", "opt-look-s4-trojans")]), [0, 0, 0]),
+    local("look_mayans_s4", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("romans", "opt-look-s4-romans"), ("vikings", "opt-look-s4-vikings"), ("trojans", "opt-look-s4-trojans")]), [0, 0, 0]),
+    local("look_trojans_s4", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("romans", "opt-look-s4-romans"), ("vikings", "opt-look-s4-vikings"), ("mayans", "opt-look-s4-mayans")]), [0, 0, 0]),
     local("look_switch", C::Display, &[S1, S2, S3, S4, Widelands], Kind::Switch, [0, 1, 1]),
     personal("view_3d", C::Display, &[S1, S2, S3, S4], Kind::Switch, [0, 0, 0]),
     personal(
@@ -416,6 +422,7 @@ pub const OPTIONS: &[Opt] = &[
             ("high", "opt-view-3d-detail-high"),
             ("low", "opt-view-3d-detail-low"),
             ("lowest", "opt-view-3d-detail-lowest"),
+            ("plain", "opt-view-3d-detail-plain"),
         ]),
         [0, 0, 0],
     ),
@@ -712,10 +719,10 @@ pub const OPTIONS: &[Opt] = &[
             ("balanced", "opt-transport-order-balanced"),
             ("plus", "opt-transport-order-plus"),
         ]),
-        [0, 2, 1],
+        [0, 0, 1],
     ),
-    // (off everywhere: only the original's order of transports has a limit that could grow)
-    rule("transport_limit_grows", C::Gameplay, &[S4], Kind::Switch, [0, 0, 0]),
+    // (only the original's order of transports has a limit that could grow, and Wusel has another one)
+    rule("transport_limit_grows", C::Gameplay, &[S4], Kind::Switch, [0, 1, 0]),
     // (where the original's memory ended; nobody has met such an end in the others)
     rule(
         "settler_limit",

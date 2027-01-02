@@ -274,6 +274,45 @@ fn spread(vals: &[u8], i: usize, v: u8) -> Vec<u8> {
     out
 }
 
+/// A line of the statistics: a player, or a team whose players keep their numbers to themselves.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Compared {
+    /// The player, or the first one of the team, from 0.
+    at: usize,
+    /// Its number, as in the large window.
+    team: Option<u8>,
+    players: Vec<usize>,
+}
+
+/// Everybody has a line of their own. Only of a team of which nobody's numbers may be seen (`seen`) there is one for
+/// all of them together, and only as long as two of them still play: the numbers of one alone would be theirs.
+/// `is_out`: who does not count for that. `team`: `None` where there is nothing of that.
+fn compared(all: &[usize], team: impl Fn(usize) -> Option<u8>, seen: impl Fn(usize) -> bool, is_out: impl Fn(usize) -> bool) -> Vec<Compared> {
+    let mut teams: Vec<(u8, Vec<usize>)> = Vec::new();
+    for at in all {
+        let Some(t) = team(*at) else { continue };
+        match teams.iter_mut().find(|x| x.0 == t) {
+            Some(x) => x.1.push(*at),
+            None => teams.push((t, vec![*at])),
+        }
+    }
+    teams.retain(|t| t.1.len() > 1);
+    let mut lines = Vec::new();
+    for at in all {
+        let of = team(*at).and_then(|t| teams.iter().position(|x| x.0 == t));
+        let whole = of.filter(|n| {
+            let players = &teams[*n].1;
+            !players.iter().any(|p| seen(*p)) && players.iter().filter(|p| !is_out(**p)).count() > 1
+        });
+        match whole {
+            Some(n) if teams[n].1[0] == *at => lines.push(Compared { at: *at, team: Some(n as u8 + 1), players: teams[n].1.clone() }),
+            Some(_) => {}
+            None => lines.push(Compared { at: *at, team: None, players: vec![*at] }),
+        }
+    }
+    lines
+}
+
 /// Control ids of a statistics page (see `Ui::stat_ids`).
 struct StatIds {
     range: [u16; 3],
@@ -429,6 +468,7 @@ impl Ui {
         // (the view of a new match has the first tower in its middle, and that is on no part of the land)
         self.view_center = self.view_center.map(|p| g.ground_meant(player, p));
         self.seated = self.seated(g);
+        self.compared = self.compared(g);
         self.mission_level = Some(&g.script.setup).filter(|s| s.campaign).map(|s| s.difficulty);
         self.messages_frame();
         self.news_frame(g);
@@ -612,13 +652,13 @@ impl Ui {
                             }
                         }
                         None if ours => {
-                            let gives_up = !self.watches && !crate::options::campaign() && !g.defeated(player) && g.mil.winner.is_none();
+                            let gives_up = !self.watches && !self.cut_off && !crate::options::campaign() && !g.defeated(player) && g.mil.winner.is_none();
                             self.fill_answers(gives_up);
                         }
                         None => {
                             // (below its question whether to leave; each button has one place: those that
                             // have nothing to do with leaving are on the pages of the settings)
-                            let gives_up = !self.watches && !crate::options::campaign() && !g.defeated(player) && g.mil.winner.is_none();
+                            let gives_up = !self.watches && !self.cut_off && !crate::options::campaign() && !g.defeated(player) && g.mil.winner.is_none();
                             let all = [
                                 (three, tr!("ui-play-on")),
                                 (three, tr!("ui-leave")),
@@ -2306,6 +2346,15 @@ impl Ui {
         self.watches || self.numbers_open || g.shows_statistics(self.player, at as u8 + 1)
     }
 
+    /// The lines of the statistics. In our own interface the opponents can always be seen as a team.
+    fn compared(&self, g: &Game) -> Vec<Compared> {
+        // (a guest from another game has next to nothing in these numbers, so the sum would be the others')
+        let is_out = |at: usize| g.defeated(at as u8 + 1) || g.is_guest(at as u8 + 1);
+        let team = |at: usize| crate::flat::is_ours().then(|| g.alliance(at as u8 + 1));
+        let known = |at: usize| self.may_see(g, at) || self.at_screen.contains(&(at as u8 + 1));
+        compared(&self.seated, team, known, is_out)
+    }
+
     /// Statistics pages 28/75/76: the history chart.
     fn fill_statistics(&mut self, c: usize, g: &Game, s: &Stats) {
         let Some((ids, rows)) = Self::stat_ids(c) else {
@@ -2333,27 +2382,33 @@ impl Ui {
             }
         }
         // listed players: 1..N, row = id − 1 (goods page: the local player)
-        let first = rows.map_or(0, |rows| self.leaf(c, self.seated.len(), &rows));
-        let players: Vec<usize> = self.seated.iter().skip(first).take(8).copied().collect();
-        let listed = self.worn.listed(players.iter().map(|p| *p as u8));
-        let shown: Vec<(usize, [u8; 3])> = if rows.is_some() {
-            (players.iter().copied())
-                .zip(&listed)
-                .filter(|(p, _)| !self.sel.stat_hidden.contains(*p) && self.may_see(g, *p))
-                .map(|(p, color)| (p, tables::PLAYER_COLORS[*color]))
-                .collect()
+        let first = rows.map_or(0, |rows| self.leaf(c, self.compared.len(), &rows));
+        let players: Vec<Compared> = self.compared.iter().skip(first).take(8).cloned().collect();
+        let listed = self.worn.listed(players.iter().map(|p| p.at as u8));
+        let sees = |p: &Compared| p.team.is_some() || self.may_see(g, p.at);
+        // (the row, and whose numbers are in it)
+        let (in_rows, shown): (Vec<u16>, Vec<(Vec<usize>, [u8; 3])>) = if rows.is_some() {
+            (0u16..)
+                .zip(players.iter().zip(&listed))
+                .filter(|(_, (p, _))| !self.sel.stat_hidden.contains(p.at) && sees(p))
+                .map(|(row, (p, color))| (row, (p.players.clone(), tables::PLAYER_COLORS[*color])))
+                .unzip()
         } else {
             let p = self.player.saturating_sub(1) as usize;
-            vec![(p, tables::PLAYER_COLORS[self.worn.drawn(p as u8)])]
+            (vec![0], vec![(vec![p], tables::PLAYER_COLORS[self.worn.drawn(p as u8)])])
         };
         if let Some([name0, toggle0, value0]) = rows {
             for i in 0..8u16 {
-                let at = players.get(usize::from(i)).copied();
+                let one = players.get(usize::from(i));
                 for id in [name0 + i, toggle0 + i, value0 + i] {
-                    self.set_hidden(c, id, at.is_none());
+                    self.set_hidden(c, id, one.is_none());
                 }
-                let Some(at) = at else { continue };
-                let name = self.player_name(g, at as u8 + 1);
+                let Some(one) = one else { continue };
+                let at = one.at;
+                let name = match one.team {
+                    Some(n) => tr!("lobby-team", team = u32::from(n)),
+                    None => self.player_name(g, at as u8 + 1),
+                };
                 // (its number stands beside it)
                 let (font, room) = self.container(c).and_then(|k| k.controls.iter().find(|k| k.id == name0 + i)).map_or((7, 120.0), |k| (k.font, f32::from(k.width)));
                 let name = self.shortened(&name, font as u8, room);
@@ -2363,7 +2418,13 @@ impl Ui {
                 if let Some(k) = self.ctl(c, toggle0 + i) {
                     k.image = Some(imgs[listed.get(usize::from(i)).copied().unwrap_or(0)]);
                 }
-                let seen = self.may_see(g, at);
+                // (who is in that team; also taken away again when the interface changes in the match)
+                let names = || one.players.iter().map(|p| self.player_name(g, *p as u8 + 1)).collect::<Vec<_>>().join(", ");
+                let tip = one.team.map(|_| names());
+                if let Some(k) = self.ctl(c, toggle0 + i) {
+                    k.tip = tip;
+                }
+                let seen = one.team.is_some() || self.may_see(g, at);
                 self.set_pressed(c, toggle0 + i, seen && !self.sel.stat_hidden.contains(at));
                 if !seen {
                     self.set_text(c, value0 + i, "?".into());
@@ -2398,9 +2459,8 @@ impl Ui {
             }
             match rows {
                 Some([_, _, value0]) => {
-                    for ((p, _), v) in shown.iter().zip(&at) {
-                        let row = players.iter().position(|at| at == p).unwrap_or(0);
-                        self.set_text(c, value0 + row as u16, v.to_string());
+                    for (row, v) in in_rows.iter().zip(&at) {
+                        self.set_text(c, value0 + row, v.to_string());
                     }
                 }
                 None => {
@@ -2433,6 +2493,10 @@ impl Ui {
         self.sel.stat_cursor = 15;
         self.sel.stat_hidden = Default::default();
         self.first_leaf();
+        let own = usize::from(self.player.saturating_sub(1));
+        if let Some(row) = self.compared.iter().position(|l| l.players.contains(&own)) {
+            self.sel.leaf = row / 8;
+        }
         match c {
             28 => self.sel.war_mode = 0,
             75 => self.sel.land_mode = 0,
@@ -2482,8 +2546,8 @@ impl Ui {
                 } else if let Some([_, toggle0, _]) = rows {
                     if (toggle0..toggle0 + 8).contains(&k.id) {
                         let row = self.sel.leaf * 8 + usize::from(k.id - toggle0);
-                        if let Some(at) = self.seated.get(row) {
-                            self.sel.stat_hidden.toggle(*at);
+                        if let Some(one) = self.compared.get(row) {
+                            self.sel.stat_hidden.toggle(one.at);
                         }
                         self.sel.stat_rescale = true;
                     }
@@ -2890,7 +2954,32 @@ impl Ui {
 
 #[cfg(test)]
 mod tests {
-    use super::{free_now, spare, spread};
+    use super::{Compared, compared, free_now, spare, spread};
+
+    /// Six players, three against three, in our own interface: what can be seen of the others, and that it never
+    /// tells of one alone.
+    #[test]
+    fn opponents_as_a_team() {
+        let all: Vec<usize> = (0..6).collect();
+        let team = |at: usize| Some((at % 2) as u8 + 1);
+        let one = |at: usize| Compared { at, team: None, players: vec![at] };
+        let whole = Compared { at: 1, team: Some(2), players: vec![1, 3, 5] };
+        let ours = |at: usize| at % 2 == 0;
+        assert_eq!(compared(&all, team, ours, |_| false), [one(0), whole.clone(), one(2), one(4)]);
+        // without our interface, and where the numbers may be seen, everybody has a line
+        let each: Vec<Compared> = all.iter().map(|at| one(*at)).collect();
+        assert_eq!(compared(&all, |_| None, ours, |_| false), each);
+        assert_eq!(compared(&all, team, |_| true, |_| false), each);
+        // whoever knows one of them could take it from the sum
+        assert_eq!(compared(&all, team, |at| at == 0, |_| false), [one(0), whole.clone(), one(2), one(4)]);
+        assert_eq!(compared(&all, team, |at| at < 2, |_| false), each);
+        // one is out of it, then two
+        assert_eq!(compared(&all, team, ours, |at| at == 1).len(), 4);
+        assert_eq!(compared(&all, team, ours, |at| at == 1 || at == 5), each);
+        // a team of one is that player, and so is everybody who plays alone
+        assert_eq!(compared(&[0, 1, 2], team, ours, |_| false), [one(0), one(1), one(2)]);
+        assert_eq!(compared(&all, |at| Some(at as u8), |at| at == 0, |_| false), each);
+    }
 
     /// Carriers, and what the original showed for them in the first minutes of a match; while
     /// it showed them, some carried building material and up to ten went for their tools.

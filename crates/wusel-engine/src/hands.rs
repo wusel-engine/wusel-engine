@@ -553,11 +553,15 @@ pub(crate) fn act(r: &mut Running, el: &ActiveEventLoop, action: Action) {
         Action::TiltUp => sc.turn_steps([0.0, 1.0], there),
         Action::TiltDown => sc.turn_steps([0.0, -1.0], there),
         Action::Walk => sc.stand(),
-        _ if known.own(action) == Some(crate::keys::Own::Manual) && options::may_open_help() => {
+        _ if known.own(action) == Some(crate::keys::Own::Manual) && options::four_has_help() => {
             ui_event(r, Some(crate::ui::UiEvent::Help));
         }
         _ if known.own(action) == Some(crate::keys::Own::Manual) => {
             _ = outside::manual(wusel_match::GameId::S4);
+        }
+        _ if known.own(action) == Some(crate::keys::Own::Report) => {
+            let player = sc.player;
+            crate::home::reporting::from_match(r, Some(player), r.part);
         }
         _ if known.own(action) == Some(crate::keys::Own::DebugBuild) => {
             let next = r.building.map_or(0, |i| (i + 1) % DEBUG_BUILDINGS.len());

@@ -652,13 +652,13 @@ mod tests {
         assert!(found > 0);
     }
 
-    /// One help in all games has one name.
+    /// One help in all games has one name. (With our interface IV has none in a match.)
     #[test]
     fn the_help_has_one_name() {
         let help = |c: &&Control| c.id.split_once(':').and_then(|(_, id)| alike::of(id)).is_some_and(|f| f.id == "match.help");
         let k = keys();
         let names: Vec<String> = list(&k).iter().filter(help).map(|c| c.name.clone()).collect();
-        assert!(names.len() >= 4 && names.iter().all(|n| *n == tr!("keys-help")), "{names:?}");
+        assert!(names.len() >= 3 + usize::from(!crate::flat::is_ours()) && names.iter().all(|n| *n == tr!("keys-help")), "{names:?}");
     }
 
     #[test]
@@ -892,6 +892,8 @@ mod tests {
                 };
                 for (key, names) in named {
                     for (mods, name) in [Mods::NONE, Mods::SHIFT, Mods::CTRL].into_iter().zip(names) {
+                        // (with our interface IV has no help in a match)
+                        let name = if (name, s.tag) == ("help", "s4") && crate::flat::is_ours() { "s4_report" } else { name };
                         let wanted: Vec<String> = if name.is_empty() { Vec::new() } else { vec![name.into()] };
                         assert_eq!(exact(key, mods), wanted, "{} {key:?} {mods:?}", s.tag);
                     }
@@ -955,7 +957,7 @@ mod tests {
             // (with the keys of every option)
             let rules = crate::keys::Rules {
                 more, same, wasd, strategy: true, speed: more, fullscreen: true, look: true, chains: true,
-                standing: true, settings: true, debug: true, houses: true, back: true, solid: true,
+                standing: true, settings: true, debug: true, houses: true, back: true, solid: true, ours: more,
             };
             let s4 = crate::keys::Keys::new(rules, &none());
             let sets = [

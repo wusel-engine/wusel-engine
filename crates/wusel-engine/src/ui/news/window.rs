@@ -6,33 +6,19 @@
 //! two presses on that line do the same. Its upper edge and its right one can be pulled: it gets larger or smaller. Whoever has written sees the answer: it stays until its cross is pressed.
 
 use super::*;
-use crate::flat::{self, AROUND, BUTTON, CHOSEN, GROUND, INK, Look, NAME, OVER, QUIET};
+use crate::flat::{self, Look};
+use crate::ui::flat::coat;
 
-/// What one writes in, and the rail (as in `statistics.theme` of `wusel-menu`; a test compares them).
-const DEEP: [u8; 4] = [0x0b, 0x0e, 0x09, 0xb0];
-/// What somebody says, and what the game tells: something is missing, and all else. An attack has a ground of its own.
-const SAID: [u8; 3] = [0xe6, 0xe2, 0xd4];
-const TOLD: [u8; 3] = [0xd8, 0xd1, 0xb4];
-const PLAIN: [u8; 3] = [0xb9, 0xbd, 0xb8];
+/// The ground of an attack, and behind how much is new in a list if one is among it. (All other colours are those of
+/// what lies over a match, [`flat::Coat`].)
 const FIGHTS: [u8; 4] = [0x5a, 0x1c, 0x1c, 0x99];
-/// The time.
-const WHEN: [u8; 3] = [0xa5, 0xa0, 0x8b];
-/// Behind how much is new in a list, and if an attack is among it.
-const NEW: [u8; 4] = [0x2d, 0x4a, 0x34, 0xff];
 const ALARM: [u8; 4] = [0x8f, 0x24, 0x24, 0xff];
-/// The open list, and the rail.
-const OPEN: [u8; 4] = [0x3a, 0x38, 0x20, 0xff];
-const GRIP: [u8; 4] = [0x5f, 0x56, 0x36, 0xff];
 /// The sign and the word of each sort of message ([`sort_of`]).
 const SORTS: [[u8; 3]; KINDS] = [[0xe9, 0xa7, 0x9c], [0xbf, 0xa4, 0x7a], [0x98, 0xa6, 0xad]];
-/// Whom a line is for: everybody, the allies, only some.
-const TO_ALL: [u8; 3] = [0xa9, 0xa2, 0x84];
+/// Whom a line is for: the allies, only some.
 const TO_ALLIES: [u8; 3] = [0x8f, 0xcf, 0x7a];
 const TO_SOME: [u8; 3] = [0xe8, 0xb4, 0x5a];
 const WHITE: [u8; 3] = [255; 3];
-/// What stands in the field until somebody writes, and the line in front of whom it is for.
-const WAITS: [u8; 3] = [0x8f, 0x90, 0x88];
-const RULE: [u8; 4] = [0x5f, 0x56, 0x36, 0xff];
 
 /// On a screen of this height all is as large as it says here.
 const USUAL: f32 = 1080.0;
@@ -548,7 +534,7 @@ impl Ui {
         let (pointer, touch) = (self.pointer, self.touch);
         let over = |at: [f32; 4]| !touch && inside(at, pointer);
         let docked = self.news.spot.is_none() && self.news.drawn_to.is_none();
-        pen.boxed(&mut kept, (px(12.0) as u32, px(2.0).max(1.0) as u32, GROUND, AROUND), laid.all);
+        pen.boxed(&mut kept, (px(12.0) as u32, px(coat().sign.1 as f32).max(1.0) as u32, coat().ground, coat().around), laid.all);
         self.news.area = Some(laid.all);
         // (whoever does not see that it can be drawn larger finds a handle in the middle of the edge)
         let edges: &[Edge] = if self.has_boxes() { &[Edge::Top, Edge::Right] } else { &[] };
@@ -559,7 +545,7 @@ impl Ui {
                 Edge::Right => [x + wide - px(5.0), y + ((high - px(44.0)) / 2.0).round(), px(3.0), px(44.0)],
             };
             let held = self.news.held == Some(Holds::Edge(edge));
-            let colour = if held || over(place) { AROUND } else { GRIP };
+            let colour = if held || over(place) { coat().lit } else { coat().grip };
             pen.boxed(&mut kept, (1, 0, colour, colour), handle);
             self.news.drawn.push((place, Press::Edge(edge), Some(tr!("window-pull"))));
         }
@@ -581,14 +567,14 @@ impl Ui {
             }
             let open = list == tab;
             if open || over(at) {
-                pen.boxed(&mut kept, (px(6.0) as u32, 0, if open { OPEN } else { BUTTON.2 }, [0; 4]), at);
+                pen.boxed(&mut kept, (px(6.0) as u32, 0, if open { coat().open } else { coat().button.2 }, [0; 4]), at);
             }
-            let end = pen.say(&mut self.text, &name, letters, if open { NAME } else { INK }, [at[0] + px(18.0), at[1], high]);
+            let end = pen.say(&mut self.text, &name, letters, if open { coat().name } else { coat().ink }, [at[0] + px(18.0), at[1], high]);
             if new > 0 {
                 let number = if new > 99 { "99".to_string() } else { new.to_string() };
                 let side = px(23.0);
                 let round = [end + px(8.0), (at[1] + (high - side) / 2.0).round(), side, side];
-                let ground = if red { ALARM } else { NEW };
+                let ground = if red { ALARM } else { coat().new };
                 pen.boxed(&mut kept, ((side / 2.0) as u32, 0, ground, ground), round);
                 let wide = self.text.wide(&number, px(15.0), true);
                 pen.say(&mut self.text, &number, (px(15.0), true), WHITE, [(round[0] + (side - wide) / 2.0).round(), round[1], side]);
@@ -603,9 +589,9 @@ impl Ui {
                 continue;
             }
             let look = match over(at) {
-                true => (OVER.2, BUTTON.3, WHITE),
-                false if press == Press::PutBack => (CHOSEN.2, AROUND, NAME),
-                false => (BUTTON.2, BUTTON.3, INK),
+                true => (coat().over.2, coat().button.3, WHITE),
+                false if press == Press::PutBack => (coat().chosen.2, coat().around, coat().name),
+                false => (coat().button.2, coat().button.3, coat().ink),
             };
             pen.boxed(&mut kept, (px(6.0) as u32, 1, look.0, look.1), at);
             pen.sign(&mut kept, sign, look.2, at, px(20.0));
@@ -645,7 +631,7 @@ impl Ui {
             pen.say(&mut self.text, &match tab {
                 Tab::Chat => tr!("messages-none-said"),
                 _ => tr!("messages-none"),
-            }, (px(LETTERS), false), QUIET, [left + px(12.0), top, laid.line]);
+            }, (px(LETTERS), false), coat().quiet, [left + px(12.0), top, laid.line]);
         }
         let seen = window(rows.len(), self.news.back, laid.lines);
         self.news.stood = rows[..seen.end].last().filter(|_| self.news.back > 0).map(|lowest| {
@@ -673,9 +659,9 @@ impl Ui {
         let long = (h * laid.lines as f32 / all).max(w * 3.0).min(h);
         let most = self.news.rows.saturating_sub(laid.lines);
         if most > 0 {
-            pen.boxed(kept, (round, 0, DEEP, DEEP), laid.rail);
+            pen.boxed(kept, (round, 0, coat().deep, coat().deep), laid.rail);
             let down = 1.0 - self.news.back as f32 / most as f32;
-            pen.boxed(kept, (round, 0, GRIP, GRIP), [x, (y + (h - long) * down).round(), w, long.round()]);
+            pen.boxed(kept, (round, 0, coat().grip, coat().grip), [x, (y + (h - long) * down).round(), w, long.round()]);
             // (nobody hits so thin a line)
             self.news.drawn.push(([x - w, y, 3.0 * w, h], Press::Rail, None));
         }
@@ -693,7 +679,7 @@ impl Ui {
             Entry::Note(n) => self.script.messages[n].tick,
             Entry::Talk(n) => self.news.chat[n].tick,
         };
-        let when = |pen: &mut Pen, text: &mut TextRenderer| pen.say(text, &hms(game_seconds(tick)), (px(SMALLER), false), WHEN, [x + columns.when(), y, line]);
+        let when = |pen: &mut Pen, text: &mut TextRenderer| pen.say(text, &hms(game_seconds(tick)), (px(SMALLER), false), coat().when, [x + columns.when(), y, line]);
         let name = self.heading(row.entry);
         let name = self.short_of(&name, (letters, false), columns.names);
         let Entry::Note(n) = row.entry else {
@@ -704,9 +690,9 @@ impl Ui {
                 self.draw_who(pen, kept, by, &name, [x, y, line], columns);
             }
             if !row.lead.is_empty() {
-                pen.say(&mut self.text, &row.lead, (letters, false), colour_of(to).unwrap_or(TO_ALL), [from, y, line]);
+                pen.say(&mut self.text, &row.lead, (letters, false), colour_of(to).unwrap_or(coat().to_all), [from, y, line]);
             }
-            pen.say(&mut self.text, &row.text, (letters, false), SAID, [from + row.begins, y, line]);
+            pen.say(&mut self.text, &row.text, (letters, false), coat().said, [from + row.begins, y, line]);
             const SHOWN: Duration = Duration::from_secs(3);
             let copied = self.news.copied.is_some_and(|(c, when)| c == n && when.elapsed() < SHOWN);
             let told = if copied { tr!("messages-copied") } else { tr!("messages-copy") };
@@ -722,15 +708,15 @@ impl Ui {
         let look = [x + w - 2.0 * line, y, line, line];
         let (on, on_away, on_eye) = (inside(at, self.pointer), inside(away, self.pointer), eye > 0.0 && inside(look, self.pointer));
         let colour = match () {
-            () if place && on && !on_away && !on_eye => signs::BRIGHT,
-            () if done => QUIET,
-            () if fights => SAID,
-            () if sort == 1 => TOLD,
-            () => PLAIN,
+            () if place && on && !on_away && !on_eye => coat().sign_lit,
+            () if done => coat().quiet,
+            () if fights => coat().said,
+            () if sort == 1 => coat().told,
+            () => coat().plain,
         };
         if row.first {
             when(pen, &mut self.text);
-            let own = if done { QUIET } else { SORTS[sort] };
+            let own = if done { coat().quiet } else { SORTS[sort] };
             pen.sign(kept, [Flat::Swords, Flat::Hammer, Flat::Told][sort], own, badge, px(20.0));
             pen.say(&mut self.text, &name, (letters, false), own, [named, y, line]);
         }
@@ -742,11 +728,11 @@ impl Ui {
         if eye > 0.0 {
             let side = (line - 4.0).min(px(24.0));
             let place = [look[0] + ((line - side) / 2.0).floor(), y + ((line - side) / 2.0).floor(), side, side];
-            self.news.signs.draw(pen.gpu, pen.cache, pen.batch, Sign::Eye, if on_eye { signs::BRIGHT } else { signs::GOLD }, place);
+            self.news.signs.draw(pen.gpu, pen.cache, pen.batch, Sign::Eye, if on_eye { coat().sign_lit } else { coat().sign_ink }, place);
             self.news.drawn.push((look, Press::Look(n), Some(tr!("ui-view-look"))));
         }
         if self.touch || on {
-            pen.sign(kept, Flat::Cross, if on_away { signs::BRIGHT } else { QUIET }, away, px(16.0));
+            pen.sign(kept, Flat::Cross, if on_away { coat().sign_lit } else { coat().quiet }, away, px(16.0));
             self.news.drawn.push((away, Press::Away(n), Some(if done { tr!("messages-drop") } else { tr!("messages-away") })));
         }
     }
@@ -777,12 +763,12 @@ impl Ui {
         let own = to.as_ref().and_then(|t| colour_of(t.1));
         let edge = match own {
             Some([r, g, b]) => [r, g, b, 255],
-            None if writes => AROUND,
-            None => [AROUND[0], AROUND[1], AROUND[2], 110],
+            None if writes => coat().lit,
+            None => [coat().around[0], coat().around[1], coat().around[2], 110],
         };
-        pen.boxed(kept, (px(6.0) as u32, 1, DEEP, edge), at);
+        pen.boxed(kept, (px(6.0) as u32, 1, coat().deep, edge), at);
         let letters = px(LETTERS);
-        pen.say(&mut self.text, &hms(game_seconds(self.script.tick)), (px(SMALLER), false), WHEN, [x + columns.when(), y, h]);
+        pen.say(&mut self.text, &hms(game_seconds(self.script.tick)), (px(SMALLER), false), coat().when, [x + columns.when(), y, h]);
         let name = self.news.writer.clone().unwrap_or_default();
         let name = self.short_of(&name, (letters, false), columns.names);
         self.draw_who(pen, kept, Some(self.player).filter(|p| *p > 0), &name, [x, y, h], columns);
@@ -795,8 +781,8 @@ impl Ui {
             let wide = self.text.wide(&name, size.0, false);
             let from = (ends - px(18.0) - wide - px(14.0)).round();
             let place = [from, y, x + w - from, h];
-            let colour = if !self.touch && inside(place, self.pointer) { NAME } else { own.unwrap_or(TO_ALL) };
-            pen.boxed(kept, (0, 0, RULE, RULE), [from, y + px(9.0), 1.0, h - 2.0 * px(9.0)]);
+            let colour = if !self.touch && inside(place, self.pointer) { coat().mark } else { own.unwrap_or(coat().to_all) };
+            pen.boxed(kept, (0, 0, coat().grip, coat().grip), [from, y + px(9.0), 1.0, h - 2.0 * px(9.0)]);
             let end = pen.say(&mut self.text, &name, size, colour, [from + px(14.0), y, h]);
             pen.sign(kept, Flat::Choice, colour, [end + px(4.0), y, px(14.0), h], px(14.0));
             self.news.drawn.push((place, Press::Hearers, Some(tr!("chat-to-hint"))));
@@ -814,11 +800,11 @@ impl Ui {
                     cut += c.len_utf8();
                 }
                 let end = pen.say(&mut self.text, &typed[cut..], (letters, false), WHITE, [begins, y, h]);
-                pen.boxed(kept, (1, 0, [TOLD[0], TOLD[1], TOLD[2], 255], [0; 4]), [end + 2.0, y + ((h - px(22.0)) / 2.0).round(), 2.0, px(22.0)]);
+                pen.boxed(kept, (1, 0, [coat().told[0], coat().told[1], coat().told[2], 255], [0; 4]), [end + 2.0, y + ((h - px(22.0)) / 2.0).round(), 2.0, px(22.0)]);
             }
             None => {
                 let words = self.short_of(&tr!("messages-write"), (letters, false), room);
-                pen.say(&mut self.text, &words, (letters, false), WAITS, [begins, y, h]);
+                pen.say(&mut self.text, &words, (letters, false), coat().waits, [begins, y, h]);
             }
         }
         let key = self.news.key.clone().filter(|_| !self.touch && !writes);
@@ -853,11 +839,11 @@ impl Ui {
         let mut kept = std::mem::take(&mut self.news.pictures);
         let mut pen = Pen { gpu, cache, batch };
         // (nobody misses an attack because the window is closed)
-        pen.boxed(&mut kept, (px(8.0) as u32, 1, if fight { ALARM } else { GROUND }, AROUND), at);
+        pen.boxed(&mut kept, (px(8.0) as u32, 1, if fight { ALARM } else { coat().ground }, coat().around), at);
         let sign = px(26.0);
         let place = [at[0] + ((side - sign) / 2.0).round(), at[1] + ((side - sign) / 2.0).round(), sign, sign];
-        self.news.signs.draw(pen.gpu, pen.cache, pen.batch, Sign::Talk, if lit { signs::BRIGHT } else { signs::GOLD }, place);
-        pen.say(&mut self.text, &count, (px(19.0), true), INK, [at[0] + side, at[1], side]);
+        self.news.signs.draw(pen.gpu, pen.cache, pen.batch, Sign::Talk, if lit { coat().sign_lit } else { coat().sign_ink }, place);
+        pen.say(&mut self.text, &count, (px(19.0), true), coat().ink, [at[0] + side, at[1], side]);
         self.news.pictures = kept;
         self.news.area = Some(at);
         let size = if self.news.is_folded() { Size::Open } else { self.news.size };
@@ -1080,7 +1066,7 @@ mod tests {
     #[test]
     fn it_looks_like_the_statistics() {
         let theme = include_str!("../../../../wusel-menu/src/statistics.theme");
-        let deep = DEEP.map(|v| format!("{v:02x}")).concat();
+        let deep = flat::USUAL.deep.map(|v| format!("{v:02x}")).concat();
         assert!(theme.lines().any(|l| l.starts_with("strip.fill ") && l.ends_with(&deep)));
     }
 

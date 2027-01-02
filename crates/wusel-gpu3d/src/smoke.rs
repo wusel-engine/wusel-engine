@@ -10,7 +10,7 @@ use wusel_gpu::gpu::Gpu;
 use wusel_land::Shape;
 use wusel_model::{Effect, Picture, effect};
 
-use crate::draw::{self, Renderer};
+use crate::draw::{self, Count, Renderer};
 use crate::load::{Texture, Use};
 use crate::math::{Vec3, add, dot, times};
 use crate::span::Span;
@@ -240,13 +240,17 @@ impl Smoke {
         draw::write(gpu, &mut self.buffer, "3d smoke", bytemuck::cast_slice(&self.drawn));
     }
 
-    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        let Some(buffer) = self.buffer.as_ref().filter(|_| !self.runs.is_empty()) else { return };
+    /// Tells how much that is.
+    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>) -> Count {
+        let mut count = Count::default();
+        let Some(buffer) = self.buffer.as_ref().filter(|_| !self.runs.is_empty()) else { return count };
         pass.set_bind_group(1, &self.bind, &[]);
         pass.set_vertex_buffer(0, buffer.slice(..));
         for (many, clouds) in &self.runs {
             pass.draw(0..many * 6, clouds.clone());
+            count.one(many * 6, clouds.len() as u32);
         }
+        count
     }
 
     /// How many clouds are in the last picture.

@@ -245,6 +245,10 @@ fn shared_or_personal() {
         "look_frisians",
         "look_amazons",
         "look_tribes",
+        "look_romans_s4",
+        "look_vikings_s4",
+        "look_mayans_s4",
+        "look_trojans_s4",
         "look_switch",
         "view_3d",
         "view_3d_detail",
@@ -368,7 +372,7 @@ fn shared_or_personal() {
 #[test]
 fn nothing_released_changes() {
     let released = "resizable_window 0 1 1|fullscreen_key 1 1 1|hd_graphics 0 2 2 off small full|hd_ground 0 1 1\
-        |ground_set 0 0 0 map first new-world snow|touch_buttons 0 1 1|replays 0 0 1|repeat_build 0 1 1 off shift always|map_search 0 1 1|transport_order 0 2 1 original balanced plus\
+        |ground_set 0 0 0 map first new-world snow|touch_buttons 0 1 1|replays 0 0 1|repeat_build 0 1 1 off shift always|map_search 0 1 1|transport_order 0 0 1 original balanced plus\
         |settler_limit 0 3 3 original double quadruple none|big_selection 0 1 1|game_speed 0 1 1|split_screen 0 0 0|shared_tribes 0 0 1\
         |coop_campaign 0 0 1|frame_log 0 1 1 off auto on|hd_memory 0 0 0 auto 128 256 512 1024|debug_build_key 0 0 0";
     for line in released.split('|') {
@@ -536,10 +540,11 @@ fn choices_of_one_game() {
     assert_eq!([o.step(0, 1), o.step(2, 1), o.step(1, 1), o.step(0, -1)], [2, 1, 0, 1]);
     assert_eq!([Game::S3, Game::S4].map(|g| o.in_games(2, &[g])), [0, 2]);
     let plus = Preset::builtin(1);
-    assert_eq!([Game::S3, Game::S4].map(|g| value_in(&plus.rules(&[g]), o.key)), [0, 2]);
-    // as Classic in III, which knows no difference there
+    assert_eq!([Game::S3, Game::S4].map(|g| value_in(&plus.rules(&[g]), o.key)), [0, 0]);
+    // as Original in III, which knows no difference there
     let mut p = Preset::own("Mine", 1);
-    p.set(o, 0);
+    p.set(o, 2);
+    assert_eq!([Game::S3, Game::S4].map(|g| value_in(&p.rules(&[g]), o.key)), [0, 2]);
     assert_eq!([Game::S3, Game::S4].map(|g| p.has_rules_of(&plus, &[g])), [true, false]);
     // every other choice: its values as they are
     let other = find("settler_limit").unwrap();

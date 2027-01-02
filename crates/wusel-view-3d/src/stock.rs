@@ -10,7 +10,7 @@ use anyhow::Result;
 use wusel_gpu::gpu::Gpu;
 use wusel_gpu3d::crowd::{Kind, Level};
 use wusel_gpu3d::{Loaded, Place, Renderer};
-use wusel_model::{Model, coarser};
+use wusel_model::{Mesh, Model, coarser};
 
 use crate::many::many;
 use wusel_gpu3d::quick::Table;
@@ -30,6 +30,10 @@ const CORNERS: f32 = 0.7;
 /// The same for what lies about only here and there: it can stay finer for longer. (Of thin things that
 /// belong to it, a handle for example, a coarser level leaves only splinters.)
 const RARE: f32 = CORNERS / 3.0;
+
+/// So many pixels has the radius of a house at most when a coarser look will do, where things are made coarser at all
+/// ([`wusel_gpu3d::Care::coarse`]). Its shadow has that look already from three times as near.
+const FAR: f32 = 16.0;
 
 /// Models and the kinds of things they are, before the crowd gets them.
 #[derive(Default)]
@@ -61,6 +65,13 @@ fn level(name: &str) -> (f32, u8) {
     }
 }
 
+/// The next coarser look of a mesh, with a third of its triangles; none if that is not worth it.
+fn less(mesh: &Mesh) -> Option<Mesh> {
+    let count = |m: &Mesh| m.indices.len() / 3;
+    let next = (count(mesh) >= 48).then(|| coarser(mesh, count(mesh) / 3))?;
+    (count(&next) * 2 <= count(mesh)).then_some(next)
+}
+
 /// A model on the card and the kinds of things it has, before they have numbers.
 struct Ready {
     loaded: Loaded,
@@ -71,15 +82,10 @@ impl Ready {
     /// One thing, whatever its meshes are. `corners`: [`CORNERS`] or [`RARE`]; `stamps`: see [`Kind`].
     fn one(gpu: &Gpu, renderer: &Renderer, mut model: Model, corners: f32, stamps: f32) -> Ready {
         model.join();
-        let count = |m: &wusel_model::Mesh| m.indices.len() / 3;
         let mut levels = vec![Level { leaves: 0, solid: 0, most: f32::MAX, away: 0 }];
-        while let Some(last) = model.meshes.last().filter(|m| count(m) >= 48) {
-            let next = coarser(last, count(last) / 3);
-            if count(&next) * 2 > count(last) {
-                break;
-            }
+        while let Some(next) = model.meshes.last().and_then(less) {
             let mesh = model.meshes.len();
-            levels.push(Level { leaves: mesh, solid: mesh, most: corners * count(&next) as f32, away: 0 });
+            levels.push(Level { leaves: mesh, solid: mesh, most: corners * (next.indices.len() / 3) as f32, away: 0 });
             model.meshes.push(next);
         }
         let kind = Kind { model: 0, levels, painted: 0, radius: radius(&model), least: 1.0, stamps };
@@ -119,15 +125,25 @@ impl Ready {
         Ready { kinds: kinds.collect(), loaded: renderer.load(gpu, &model) }
     }
 
-    /// All of a house moves when it rises and when it falls in, so it hangs on a bone.
+    /// All of a house moves when it rises and when it falls in, so it hangs on a bone. A card with little time gets a
+    /// coarser look of it for far away; one with enough shows every house as it is until it is a small picture.
     fn house(gpu: &Gpu, renderer: &Renderer, home: &mut Home, alive: bool) -> Ready {
         home.model.stiff();
         let mesh = usize::from(!alive);
-        let levels = vec![Level { leaves: mesh, solid: mesh, most: f32::MAX, away: 0 }];
+        let mut levels = vec![Level { leaves: mesh, solid: mesh, most: f32::MAX, away: 0 }];
+        // (behind all others: whoever knows its meshes knows them by their numbers)
+        let all = home.model.meshes.len();
+        if renderer.care.coarse > 1.0
+            && let Some(next) = home.model.meshes.get(mesh).and_then(less)
+        {
+            levels.push(Level { leaves: all, solid: all, most: FAR.min(CORNERS * (next.indices.len() / 3) as f32), away: 0 });
+            home.model.meshes.push(next);
+        }
         let kind = Kind { model: 0, levels, painted: 1, radius: radius(&home.model), least: 1.0, stamps: HOUSES };
         let loaded = renderer.load(gpu, &home.model);
         // (the card has them now, and they are large)
         home.model.pictures = Vec::new();
+        home.model.meshes.truncate(all);
         Ready { loaded, kinds: vec![kind] }
     }
 }

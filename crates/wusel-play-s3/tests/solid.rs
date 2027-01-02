@@ -166,7 +166,7 @@ fn the_flat_picture_stays_until_it_is_there() {
 fn it_shows_more_or_less() {
     let Some(mut desk) = solid(&[Some(0)], WINDOW) else { return };
     for (wanted, known) in [(Some(3), None), (None, Some(1)), (Some(0), None)] {
-        desk.table.set_solid_detail(Detail { wanted, known });
+        desk.table.set_solid_detail(Detail { wanted, known, memory: 0 });
         desk.frame();
         assert_eq!(desk.table.solid(), Solid::On, "{wanted:?} {known:?}");
         desk.table.finish_solid(&desk.gpu, &desk.state);

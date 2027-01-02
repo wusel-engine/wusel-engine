@@ -1685,6 +1685,9 @@ impl App {
         }
         let id = r.window.id();
         r.mode.pad_input(r.pad.family());
+        if let Some(sc) = &mut r.scene {
+            sc.ui.pad = true;
+        }
         // an overlay of the platform takes the buttons themselves, not
         // their mouse clicks
         let overlay = platform::get().overlay_open(r);
@@ -1786,6 +1789,7 @@ impl App {
             return;
         }
         r.mode.pad_input(r.pad.family());
+        r.scene.iter_mut().chain(r.views.iter_mut().map(|v| &mut v.scene)).for_each(|s| s.ui.pad = true);
         for (slot, a) in actions {
             let Some(r) = self.run.as_deref_mut() else { return };
             if r.scene.is_none() {
@@ -2611,7 +2615,7 @@ impl ApplicationHandler for App {
                 draw_match(r, &view);
                 draw_debug(r, &view);
                 show(r, frame);
-                let land = r.scene.as_ref().and_then(Scene::solid_size);
+                let land = r.scene.as_ref().and_then(Scene::solid_drawn);
                 tell_solid(r, now.elapsed(), land);
                 r.fps.frame(interval, now.elapsed(), sim);
                 r.debug.frame(interval, now.elapsed());
@@ -2957,7 +2961,7 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
             draw_debug(r, &view);
             show(r, frame);
             r.turn = ahead::Turn::of(began);
-            let land = r.table.as_ref().and_then(|t| t.solid_size());
+            let land = r.table.as_ref().and_then(|t| t.solid_drawn());
             tell_solid(r, now.elapsed(), land);
             r.fps.frame(interval, now.elapsed(), sim);
             r.debug.frame(interval, now.elapsed());
@@ -2968,7 +2972,7 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
 }
 
 /// After a picture that has taken the processor so long: how the land in 3D was drawn, if it was.
-fn tell_solid(r: &mut Running, work: std::time::Duration, land: Option<(f32, f32)>) {
+fn tell_solid(r: &mut Running, work: std::time::Duration, land: Option<wusel_gpu3d::Drawn>) {
     r.fps.land = land;
     hurry::told(work, land.is_some());
     // A phone's processor and card are both busy for most of a picture's time, and not equally long for

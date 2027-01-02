@@ -5,7 +5,7 @@
 use super::{drawn, gather, matching, seen};
 use crate::{options, settings};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use wusel_match::{GameId, files, lends};
 use wusel_menu::{usual::Usual, world::tag};
@@ -46,6 +46,8 @@ pub(super) struct Asked {
     game: Option<String>,
     language: &'static str,
     guests: bool,
+    /// See [`has_ours`].
+    ours: bool,
     under: Under,
     /// Games have come or gone since then.
     stale: bool,
@@ -77,6 +79,11 @@ pub(super) fn host() -> Option<GameId> {
     Which::now(Under::default()).only(Under::default()).filter(|_| options::on("guests"))
 }
 
+/// It is a part of a match of Settlers IV with our own interface.
+fn has_ours(under: Under) -> bool {
+    under.part && crate::flat::of(under.game).ours
+}
+
 impl Asked {
     /// Cheap enough for every picture.
     pub fn now(under: Under) -> Asked {
@@ -85,6 +92,7 @@ impl Asked {
             game: settings::get().original,
             language: language_of(&crate::tr::language()),
             guests: options::on("guests"),
+            ours: has_ours(under),
             under,
             stale: false,
         }
@@ -143,10 +151,18 @@ impl Which {
     }
 
     pub fn skin(self) -> Rc<dyn Skin> {
+        self.over(false)
+    }
+
+    /// `ours`: over a match whose statistics have the colours of its menu, too.
+    fn over(self, ours: bool) -> Rc<dyn Skin> {
         match self {
             Which::Village => Rc::new(Village::new()),
             Which::Glass(g, language) => match with_name(g, language) {
-                Some(f) => Rc::new(Glass::new(g, &f, language).keeping(seen::name_or_make)),
+                Some(f) => {
+                    let look = Glass::new(g, &f, language).keeping(seen::name_or_make);
+                    Rc::new(if ours { look.worn() } else { look })
+                }
                 // (its files are gone since then)
                 None => Which::Plain.skin(),
             },
@@ -168,6 +184,8 @@ pub(super) struct Look {
     asked: Asked,
     /// It is that of a match, whatever the menu looks like.
     fixed: bool,
+    /// The interface was ours when it was made ([`crate::flat::is_ours`]).
+    ours: bool,
 }
 
 impl Look {
@@ -184,17 +202,21 @@ impl Look {
     }
 
     pub fn of(which: Which, unit: f32, under: Under) -> Self {
-        let skin = Rc::new(Usual(which.skin(), Some(Box::new(move || drawn::all(which, unit)))));
-        Self { which, unit, skin, asked: Asked::now(under), fixed: false }
+        let skin = which.over(has_ours(under));
+        let skin = Rc::new(Usual(skin, Some(Box::new(move || drawn::all(which, unit)))));
+        Self { which, unit, skin, asked: Asked::now(under), fixed: false, ours: crate::flat::is_ours() }
     }
 
     /// That of the game below, for what lies over its match, or that of the menu where its pictures
     /// are missing.
     pub fn over(game: GameId, unit: f32) -> Self {
-        match matching::skin(game) {
+        // (with our own interface IV has the colours of our menus, and nothing has to be read or drawn for them)
+        let ours = || Rc::new(Usual(Rc::new(Glass::new(game, Path::new(""), "en").worn()), Some(Box::new(Vec::new)))) as Rc<dyn Skin>;
+        let skin = if crate::flat::of(Some(game)).ours { Some(ours()) } else { matching::skin(game) };
+        match skin {
             Some(skin) => {
                 let under = Under::default();
-                Self { which: Which::now(under), unit, skin, asked: Asked::now(under), fixed: true }
+                Self { which: Which::now(under), unit, skin, asked: Asked::now(under), fixed: true, ours: crate::flat::is_ours() }
             }
             None => Self::new(unit, Under::default()),
         }
@@ -203,12 +225,15 @@ impl Look {
     /// Another one is wanted, or its pictures are too coarse or too fine now.
     pub fn next(&mut self, unit: f32, under: Under) -> Option<Which> {
         if self.fixed {
-            return None;
+            // (the interface can be changed while the match runs)
+            let changed = self.ours != crate::flat::is_ours();
+            return changed.then_some(self.which);
         }
         let asked = Asked::now(under);
         let which = if asked == self.asked { self.which } else { asked.which() };
+        let worn = self.asked.ours;
         self.asked = asked;
-        let other = which != self.which || !(0.8..1.25).contains(&(which.unit(unit) / which.unit(self.unit)));
+        let other = which != self.which || worn != self.asked.ours || !(0.8..1.25).contains(&(which.unit(unit) / which.unit(self.unit)));
         other.then_some(which)
     }
 

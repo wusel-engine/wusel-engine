@@ -8,6 +8,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
+use wusel_gpu3d::Drawn;
 
 const WINDOW: Duration = Duration::from_secs(10);
 
@@ -96,8 +97,8 @@ pub struct FrameStats {
     work_us: u64,
     sim_us: u64,
     sim_worst_us: u64,
-    /// The land in 3D: the part of the window's size it is drawn in, and the card's milliseconds for it.
-    pub land: Option<(f32, f32)>,
+    /// The land in 3D: how its last picture was drawn, and what it took.
+    pub land: Option<Drawn>,
 }
 
 impl FrameStats {
@@ -181,7 +182,7 @@ impl FrameStats {
             .map(|(name, us)| format!("{name} {:.1}", ms(us) / n as f64))
             .collect();
         let phases = if phases.is_empty() { String::new() } else { format!("; draw: {}", phases.join(", ")) };
-        let land = self.land.map(|(part, ms)| format!("; land in 3D: {:.0} %, {ms:.1} ms", part * 100.0));
+        let land = self.land.map(|land| format!("; land in 3D: {land}"));
         Some(format!(
             "frames: {} in {:.1} s, {:.1} fps, mean {:.1} ms, worst {:.1} ms, dropped at 60 Hz {}, cpu {:.1} ms/frame (sim {:.1}, worst {:.1}){}{}",
             n,

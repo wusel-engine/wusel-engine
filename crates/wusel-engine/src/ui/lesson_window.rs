@@ -537,12 +537,17 @@ impl Ui {
         let room = fold[0] - left - gap;
         let over = |at: [f32; 4], ui: &Ui| !ui.touch && inside(at, ui.pointer);
         let sign = if folded { Sign::Down } else { Sign::Up };
-        let colour = if over(fold, self) { signs::BRIGHT } else { signs::GOLD };
+        let coat = super::flat::coat();
+        let colour = if over(fold, self) { coat.sign_lit } else { coat.sign_ink };
         self.signs.draw(gpu, cache, batch, sign, colour, [fold[0] + (fold[2] - side) / 2.0, top + (line - side) / 2.0, side, side]);
+        // (what is to be done is yellow in the original's letters)
+        let task_colour = coat.ours.then_some(coat.mark);
         if folded {
             let all = if ended { tr!("lesson-done") } else { step.task().unwrap_or(&step.texts[0]).to_string() };
             let short = self.shortened(&all, TASK, room / k);
+            self.text.instead = task_colour;
             self.text.draw_scaled(gpu.0, gpu.1, &mut cache.atlas, batch, &short, TASK, [left, top, room, line], Align::Left, true, k);
+            self.text.instead = None;
             self.lesson.drawn.push(([x, y, wide, high], Press::Fold));
             return;
         }
@@ -556,7 +561,7 @@ impl Ui {
         }
         self.text.draw_scaled(gpu.0, gpu.1, &mut cache.atlas, batch, &head, HEAD, at, Align::Left, true, k);
         top += line;
-        batch.push_rect(white, [left, top - 2.0, inner, 1.0], [0x8d, 0x73, 0x37, 0xd0]);
+        batch.push_rect(white, [left, top - 2.0, inner, 1.0], coat.around);
         top += gap / 2.0;
 
         let mut write = |ui: &mut Ui, rows: &[String], each: f32, font: u8, k: f32, top: &mut f32| {
@@ -566,7 +571,9 @@ impl Ui {
             }
             *top += if rows.is_empty() { 0.0 } else { gap };
         };
+        self.text.instead = task_colour;
         write(self, &task, task_line, TASK, large, &mut top);
+        self.text.instead = None;
         write(self, &text, text_line, TEXT, k, &mut top);
         top += reads.saturating_sub(text.len()) as f32 * text_line;
 

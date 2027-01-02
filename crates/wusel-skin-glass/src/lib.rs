@@ -39,6 +39,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use wusel_input::draw::Image;
 use wusel_match::GameId;
+use wusel_menu::usual;
 use wusel_ui::{
     node::Node,
     page::Page,
@@ -69,6 +70,8 @@ pub struct Glass {
     named: bool,
     /// See [`Glass::keeping`].
     keep: Keep,
+    /// See [`Glass::worn`].
+    worn: Option<Box<[Theme; 2]>>,
 }
 
 impl Glass {
@@ -86,12 +89,18 @@ impl Glass {
             GameId::S1 => s1::is_there(folder),
             GameId::Wl => wl::is_there(folder),
         };
-        Glass { game, folder: folder.into(), language: language.into(), theme, named, keep: |_, make| make() }
+        Glass { game, folder: folder.into(), language: language.into(), theme, named, keep: |_, make| make(), worn: None }
     }
 
     /// Where the large name of the game is kept.
     pub fn keeping(self, keep: Keep) -> Glass {
         Glass { keep, ..self }
+    }
+
+    /// The statistics and the bar of the time over a match have its colours, too, and not those they have over every game.
+    pub fn worn(self) -> Glass {
+        let worn = Some(Box::new(usual::worn(&format!("{}row.line = 0\n", coat::theme(self.game)))));
+        Glass { worn, ..self }
     }
 }
 
@@ -159,6 +168,15 @@ pub fn pointer(game: GameId, folder: &Path) -> Option<Pointer> {
 impl Skin for Glass {
     fn theme(&self) -> &Theme {
         &self.theme
+    }
+
+    fn theme_of(&self, kind: &str) -> Option<&Theme> {
+        let [standing, timeline] = &**self.worn.as_ref()?;
+        match kind {
+            "standing" => Some(standing),
+            usual::TIMELINE => Some(timeline),
+            _ => None,
+        }
     }
 
     fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {

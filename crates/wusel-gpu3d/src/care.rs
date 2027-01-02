@@ -9,6 +9,8 @@ use wusel_gpu::gpu::Gpu;
 pub struct Care {
     /// Samples of a pixel for smooth edges: 4 or 1
     pub samples: u32,
+    /// Does anything throw shadows? Otherwise nothing of what follows about them matters
+    pub shadows: bool,
     /// Side of a picture of the sun, in pixels
     pub shade: u32,
     /// Have shadows soft edges?
@@ -65,6 +67,7 @@ pub struct Care {
 impl Care {
     pub const FULL: Care = Care {
         samples: 4,
+        shadows: true,
         shade: 2048,
         soft: true,
         wide: true,
@@ -110,6 +113,7 @@ impl Care {
     /// For the card of a phone, which has a twentieth of the time.
     pub const LEAN: Care = Care {
         samples: 1,
+        shadows: true,
         shade: 1024,
         soft: false,
         wide: true,
@@ -147,14 +151,23 @@ impl Care {
         ..Care::LEAN
     };
 
-    /// From the finest to the fastest.
-    pub const LEVELS: [Care; 4] = [Care::FULL, Care::FAIR, Care::LEAN, Care::BARE];
+    /// The same without shadows: everything that throws one is drawn once and not twice.
+    pub const PLAIN: Care = Care { shadows: false, shade: 16, ..Care::BARE };
+
+    /// From the finest to the fastest. (Players choose them by their number, which is remembered as well: new ones
+    /// come last.)
+    pub const LEVELS: [Care; 5] = [Care::FULL, Care::FAIR, Care::LEAN, Care::BARE, Care::PLAIN];
 
     /// The one of [`Care::LEVELS`] to begin with on a card that nobody has tried yet.
     pub fn level(gpu: &Gpu) -> usize {
         // (a processor that plays a card is no faster than a phone)
         let slow = cfg!(target_os = "android") || gpu.adapter.get_info().device_type == wgpu::DeviceType::Cpu;
         if slow { 2 } else { 0 }
+    }
+
+    /// Its number in [`Care::LEVELS`], however large the pictures of its models are.
+    pub(crate) fn number(&self) -> Option<usize> {
+        Care::LEVELS.iter().position(|care| Care { paint: self.paint, ..*care } == *self)
     }
 
     /// What this card has time for.
@@ -187,8 +200,9 @@ impl Care {
         text
     }
 
-    fn told(&self) -> [(&'static str, String); 6] {
+    fn told(&self) -> [(&'static str, String); 7] {
         [
+            ("SHADES", self.shadows.to_string()),
             ("WIDE", self.wide.to_string()),
             ("SOFT", self.soft.to_string()),
             ("WAVES", self.waves.to_string()),
@@ -211,16 +225,23 @@ mod tests {
         }
         assert!(!Care::FAIR.covers(&Care::FULL) && !Care::LEAN.covers(&Care::FAIR));
         // (these differ only in what is not loaded)
-        assert!(Care::BARE.covers(&Care::LEAN));
+        assert!(Care::BARE.covers(&Care::LEAN) && Care::PLAIN.covers(&Care::LEAN));
+    }
+
+    #[test]
+    fn each_has_its_number() {
+        assert!(Care::LEVELS.iter().enumerate().all(|(i, care)| care.number() == Some(i)));
+        assert_eq!(Care { paint: 256, ..Care::LEAN }.number(), Some(2));
+        assert_eq!(Care { samples: 2, ..Care::LEAN }.number(), None);
     }
 
     #[test]
     fn shaders_know_all_of_it() {
         let all = concat!(include_str!("common.wgsl"), include_str!("smoke.wgsl"));
         assert_eq!(Care::FULL.shader(all), all);
-        let bare = Care::BARE.shader(all);
-        for (name, is) in Care::BARE.told() {
-            assert!(bare.contains(&format!("const {name} = {is};")), "{name}");
+        let plain = Care::PLAIN.shader(all);
+        for (name, is) in Care::PLAIN.told() {
+            assert!(plain.contains(&format!("const {name} = {is};")), "{name}");
             assert!(!all.contains(&format!("const {name} = {is};")), "{name}");
         }
     }

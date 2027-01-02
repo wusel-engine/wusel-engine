@@ -1217,14 +1217,15 @@ impl Ui {
         let (area, pic) = ([x - back, y, wide + back, high], sizes.pic);
         let sides = flat::Sides { left: true, top: area[1] > 0, right: right < w, bottom: true };
         self.draw_sign(gpu, cache, batch, rect(area), sides);
+        let [r, g, b, _] = flat::coat().around;
         for line in places::sign(sign) {
-            batch.push_rect(white, rect(line), [0x8d, 0x73, 0x37, 0xff]);
+            batch.push_rect(white, rect(line), [r, g, b, 0xff]);
         }
         let to_panel = [x - back, y, back, high];
         let [px, py, pw, ph] = rect(to_panel);
         let plate = [px + 2.0, py + 2.0, pw - 4.0, ph - 4.0];
         self.draw_flat(gpu, cache, batch, plate, false, on(&to_panel, self.pointer));
-        self.glance.signs.draw(gpu, cache, batch, Sign::Back, signs::GOLD, [px + 5.0, py + 5.0, pw - 10.0, ph - 10.0]);
+        self.glance.signs.draw(gpu, cache, batch, Sign::Back, flat::coat().sign_ink, [px + 5.0, py + 5.0, pw - 10.0, ph - 10.0]);
         let pull = self.glance.pull.filter(|p| p.pulled);
         let hover = self.pointer;
         for (i, (&cell, count)) in cells.iter().zip(&shown).enumerate() {
@@ -1237,7 +1238,7 @@ impl Ui {
             self.draw_count(gpu, cache, sets, batch, rect(cell), pic as f32, count, font);
         }
         if let (Some(at), Some(clock)) = (at_time, clock) {
-            self.say_amid((device, queue), cache, batch, &clock, (clock_px, true), flat::INK, rect(at));
+            self.say_amid((device, queue), cache, batch, &clock, (clock_px, true), flat::coat().ink, rect(at));
         }
         let mut drawn = Drawn { area, cells, clock: true, back: Some(to_panel), ..Drawn::default() };
         if self.glance.open {
@@ -1313,7 +1314,7 @@ impl Ui {
         let left = list.area[0] + GAP;
         drawn.buttons = rows.into_iter().map(|([x, y, w, h], p)| (moved([left - dx + x, end + y, w, h]), p)).collect();
         self.draw_sign(gpu, cache, batch, rect(list.area), flat::ALL);
-        self.say_amid(gpu, cache, batch, &tr!("counters-choose"), flat::TITLE, flat::NAME, rect(list.head));
+        self.say_amid(gpu, cache, batch, &tr!("counters-choose"), flat::TITLE, flat::coat().name, rect(list.head));
         for (&cell, count) in list.cells.iter().zip(&all) {
             let [x, y, w, h] = rect(cell);
             let frame = [x + 1.0, y + 1.0, w - 2.0, h - 2.0];
@@ -1329,7 +1330,7 @@ impl Ui {
         for (at, press) in &drawn.buttons {
             let chosen = matches!(press, Press::Stand(v) if *v == glance::view());
             self.draw_flat(gpu, cache, batch, rect(*at), chosen, on(at, self.pointer));
-            self.say_amid(gpu, cache, batch, &label(press), (14.0, true), if chosen { flat::NAME } else { flat::INK }, rect(*at));
+            self.say_amid(gpu, cache, batch, &label(press), (14.0, true), if chosen { flat::coat().name } else { flat::coat().ink }, rect(*at));
         }
         drawn.list = Some(list);
     }

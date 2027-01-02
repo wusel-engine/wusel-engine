@@ -4,6 +4,7 @@
 //! whatever else it can show is loaded before it is needed. Where something is missing all the same
 //! the picture waits a moment for it (`crate::hd::Wait`).
 
+use super::alike::Alike;
 use super::{Draw, Scene, Whose, vehicle_set};
 use crate::gpu::Gpu;
 use crate::hd::Wait;
@@ -118,7 +119,10 @@ impl Scene {
         let heaps = objects.iter().any(|&o| nature::stone_size(o).is_some());
         objects.extend((0..1024).filter(|&o| heaps && nature::stone_size(o).is_some() || objects::is_plant(o)));
         let roomy = !(1..ROOMY).contains(&wusel_map::memory::here());
-        let sets = sets_of(own, tribes.into_iter().filter(|_| roomy));
+        // (and of those they look like)
+        let alike = Alike::now();
+        let with = |tribe: u8| [tribe, alike.tribe(tribe)];
+        let sets = sets_of(own, with(own).into_iter().skip(1).chain(tribes.into_iter().filter(|_| roomy).flat_map(with)));
         let read: Vec<u32> = sets.iter().copied().chain([OBJECTS_SET]).collect();
         self.sets.open_all(&read);
         let images = self.sets.get(OBJECTS_SET).map(|gfx| objects::pictures_of(gfx, objects)).unwrap_or_default();

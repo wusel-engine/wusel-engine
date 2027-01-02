@@ -5,7 +5,7 @@
 //! letters while something slows the match down, and whoever points at them reads more about that.
 
 use super::Ui;
-use super::flat::{self, INK, Letters, NOTICE, QUIET, Sides};
+use super::flat::{self, Letters, Sides, coat};
 use crate::objects::SpriteCache;
 use crate::pulse::{Brake, By, times};
 use crate::sprite::Batch;
@@ -68,7 +68,7 @@ fn first_goes(wide: &[f32], left: f32, right: f32) -> bool {
 
 /// The line below: what it is about, how fast, and why.
 fn below(b: Brake) -> ([u8; 3], String, String, String) {
-    let (colour, whose) = if b.by == By::Machine { (QUIET, tr!("pulse-now")) } else { (NOTICE, tr!("pulse-for-all")) };
+    let (colour, whose) = if b.by == By::Machine { (coat().quiet, tr!("pulse-now")) } else { (coat().notice, tr!("pulse-for-all")) };
     let why = match b.by {
         By::Machine if crate::touch::is_phone() => tr!("pulse-by-device"),
         By::Machine => tr!("pulse-by-machine"),
@@ -187,7 +187,7 @@ impl Ui {
         for (of, end) in parts.iter().zip(ends) {
             let mut end = end;
             for (text, w) in of.iter().rev() {
-                let colour = if time.as_ref() == Some(text) { INK } else { QUIET };
+                let colour = if time.as_ref() == Some(text) { coat().ink } else { coat().quiet };
                 let long = self.text.wide(text, LETTERS.0, LETTERS.1);
                 self.say(gpu, cache, batch, text, LETTERS, colour, [end - long, y, HIGH]);
                 end -= w + NEAR;
@@ -198,7 +198,7 @@ impl Ui {
             let ends = x + whose.1 + NEAR + speed.1 - self.text.wide(&speed.0, px, true);
             self.say(gpu, cache, batch, &whose.0, (px, true), colour, [x, y, LOW]);
             self.say(gpu, cache, batch, &speed.0, (px, true), colour, [ends, y, LOW]);
-            self.say(gpu, cache, batch, &why.0, (px, false), INK, [right - SIDE - why.1, y, LOW]);
+            self.say(gpu, cache, batch, &why.0, (px, false), coat().ink, [right - SIDE - why.1, y, LOW]);
         }
     }
 
@@ -210,7 +210,7 @@ impl Ui {
         let right = self.corner_right();
         let w = BOX.min(right - 2.0 * SIDE);
         let inner = w - 2.0 * flat::PAD[0];
-        let mut rows = vec![(tr!("pulse-set"), times(pace.wanted), INK)];
+        let mut rows = vec![(tr!("pulse-set"), times(pace.wanted), coat().ink)];
         if let Some(b) = pace.brake {
             let (colour, whose, speed, _) = below(b);
             rows.push((whose, speed, colour));
@@ -230,7 +230,7 @@ impl Ui {
         let gpu = (device, queue);
         self.draw_label(gpu, cache, batch, [x, y, w, h]);
         let (x, mut y) = (x + flat::PAD[0], y + flat::PAD[1]);
-        self.say(gpu, cache, batch, &tr!("pulse-title"), flat::TITLE, flat::NAME, [x, y, flat::LINE]);
+        self.say(gpu, cache, batch, &tr!("pulse-title"), flat::TITLE, coat().name, [x, y, flat::LINE]);
         for (name, speed, colour) in &rows {
             y += flat::LINE;
             let long = self.text.wide(speed, flat::TEXT.0, flat::TEXT.1);
@@ -239,7 +239,7 @@ impl Ui {
         }
         y += flat::LINE + between;
         for line in &last {
-            self.say(gpu, cache, batch, line, flat::TEXT, QUIET, [x, y, flat::LINE]);
+            self.say(gpu, cache, batch, line, flat::TEXT, coat().quiet, [x, y, flat::LINE]);
             y += flat::LINE;
         }
     }

@@ -7,6 +7,7 @@ use super::{MAGIC, MAGIC_V1, is_named, load_s4, save_s4};
 use anyhow::{Context, Result, ensure};
 use std::fs;
 use std::io::Read;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use wusel_game::rules::Rules;
@@ -45,7 +46,13 @@ pub fn serve(files: &[PathBuf], wish: Wish, rules: Option<&Arc<Rules>>) -> usize
         (Wish::Renew, None) => Err(anyhow::anyhow!("the files of Settlers IV are missing")),
         (Wish::PutAside, _) => put_aside(path),
     };
-    let done = |path: &&PathBuf| one(*path).inspect_err(|e| log::warn!("{} stays as it is: {e:#}", path.display())).is_ok();
+    each(files, one)
+}
+
+/// A damaged file may make a mistake of ours out of what it says: that one stays as it is, and the others go on.
+fn each(files: &[PathBuf], one: impl Fn(&PathBuf) -> Result<()>) -> usize {
+    let try_one = |path: &PathBuf| catch_unwind(AssertUnwindSafe(|| one(path))).unwrap_or_else(|_| Err(anyhow::anyhow!("the file is damaged")));
+    let done = |path: &&PathBuf| try_one(*path).inspect_err(|e| log::warn!("{} stays as it is: {e:#}", path.display())).is_ok();
     files.iter().filter(done).count()
 }
 
@@ -134,6 +141,16 @@ mod tests {
         assert_eq!(fs::read(folder.join("older/old 2.wuselsave")).unwrap(), begun(3));
         assert!(folder.join("new.wuselsave").is_file() && folder.join("newer.wuselsave").is_file());
         fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn one_that_breaks_us_does_not_stop_the_others() {
+        let files = ["a", "damaged", "b"].map(PathBuf::from);
+        let one = |path: &PathBuf| {
+            assert!(!path.ends_with("damaged"), "this is what the test is for");
+            Ok(())
+        };
+        assert_eq!(each(&files, one), 2);
     }
 
     /// States of older releases (see `old_releases_load`), written anew: the same match, the old file beside it, and the date

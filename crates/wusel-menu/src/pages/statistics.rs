@@ -140,6 +140,8 @@ struct Who {
     name: Rc<str>,
     team: u8,
     players: Vec<u8>,
+    /// Its players keep their numbers secret: only what they have together is known.
+    whole: bool,
     here: bool,
     won: bool,
     /// When they were out of it.
@@ -147,10 +149,15 @@ struct Who {
 }
 
 impl Who {
+    /// The courses that its numbers are made of.
+    fn lines<'a>(&self, f: &'a Figure) -> Vec<&'a [(u32, u32)]> {
+        let find = |all: &'a [(u8, Vec<(u32, u32)>)], n: u8| all.iter().find(|l| l.0 == n).map(|l| &l.1[..]);
+        if self.whole { find(&f.teams, self.team).into_iter().collect() } else { self.players.iter().filter_map(|p| find(&f.lines, *p)).collect() }
+    }
+
     /// `None`: it is a secret, or was not counted yet.
     fn value(&self, f: &Figure, second: u32) -> Option<u32> {
-        let of = |p: &u8| value_at(&f.lines.iter().find(|l| l.0 == *p)?.1, second).map(u64::from);
-        let all: Vec<u64> = self.players.iter().filter_map(of).collect();
+        let all: Vec<u64> = self.lines(f).into_iter().filter_map(|l| value_at(l, second).map(u64::from)).collect();
         let sum: u64 = all.iter().sum();
         let n = if f.percent { all.len() as u64 } else { 1 };
         (!all.is_empty()).then(|| ((sum + n / 2) / n).min(u32::MAX.into()) as u32)
@@ -162,7 +169,7 @@ impl Who {
         let (from, before) = match second.checked_sub(RATE).and_then(|s| Some((s, self.value(f, s)?))) {
             Some(b) => b,
             None => {
-                let first = self.players.iter().filter_map(|p| Some(f.lines.iter().find(|l| l.0 == *p)?.1.first()?.0)).min()?;
+                let first = self.lines(f).into_iter().filter_map(|l| Some(l.first()?.0)).min()?;
                 (first, self.value(f, first)?)
             }
         };
@@ -607,7 +614,8 @@ impl Menu {
             }
             if r.secret && !small {
                 p = p.with("secret", Body::Own({
-                    let text = self.t("numbers-secret");
+                    let whole = r.players.iter().any(|p| Self::is_whole(r, p.team));
+                    let text = self.t(if whole { "numbers-of-each" } else { "numbers-secret" });
                     Rc::new(move |_: &Room| note(&text).lines(2).right().wide())
                 }));
             }
@@ -649,7 +657,7 @@ impl Menu {
         p = p.with("tabs", Body::Pick(Pick { tabs: true, ..groups }));
         let figures: Vec<&Figure> = r.groups[group].all.iter().filter(|f| !f.part).collect();
         // (a team has no column here: everybody has a line)
-        let team = |w: &Who| if w.team > 0 && Self::has_teams(r) { self.tw("team", &[("n", &w.team.to_string())]) } else { String::new() };
+        let team = |w: &Who| if w.team > 0 && !w.whole && Self::has_teams(r) { self.tw("team", &[("n", &w.team.to_string())]) } else { String::new() };
         let end = r.seconds as u32;
         let everybody = self.players_of(r).into_iter().map(|w| {
             let values = figures.iter().map(|f| written(f, w.value(f, end))).collect();
@@ -802,12 +810,21 @@ impl Menu {
 
     /// There are teams, and all of them may be seen.
     fn has_teams(r: &Outcome) -> bool {
-        r.players.iter().any(|p| p.team > 0) && !r.secret
+        r.players.iter().any(|p| p.team > 0) && (!r.secret || r.players.iter().all(|p| Self::is_known(r, p) || Self::is_whole(r, p.team)))
     }
 
-    /// Everybody whose numbers are known.
+    /// The numbers of this player are known.
+    fn is_known(r: &Outcome, p: &Contender) -> bool {
+        r.groups.iter().flat_map(|g| &g.all).any(|f| f.lines.iter().any(|l| l.0 == p.number))
+    }
+
+    /// Only those of this team as a whole are.
+    fn is_whole(r: &Outcome, team: u8) -> bool {
+        r.groups.iter().flat_map(|g| &g.all).any(|f| f.teams.iter().any(|l| l.0 == team))
+    }
+
+    /// Everybody whose numbers are known, and in place of those who keep them secret their team, if that is.
     fn players_of(&self, r: &Outcome) -> Vec<Who> {
-        let known = |p: &&Contender| r.groups.iter().flat_map(|g| &g.all).any(|f| f.lines.iter().any(|l| l.0 == p.number));
         let one = |p: &Contender| Who {
             number: p.number,
             text: p.number,
@@ -815,11 +832,24 @@ impl Menu {
             name: brief(&p.name),
             team: p.team,
             players: vec![p.number],
+            whole: false,
             here: p.here && r.players.len() > 1,
             won: p.won,
             out: p.out,
         };
-        r.players.iter().filter(known).map(one).collect()
+        let mut all: Vec<Who> = Vec::new();
+        for p in &r.players {
+            if Self::is_known(r, p) {
+                all.push(one(p));
+            } else if Self::is_whole(r, p.team) {
+                match all.iter_mut().find(|w| w.whole && w.team == p.team) {
+                    Some(w) => w.players.push(p.number),
+                    // (a team with a column still plays)
+                    None => all.push(Who { text: p.team, name: self.tw("team", &[("n", &p.team.to_string())]).into(), whole: true, here: false, out: None, ..one(p) }),
+                }
+            }
+        }
+        all
     }
 
     /// Everybody with a column. (Who keeps all numbers secret has none.)
@@ -1101,7 +1131,7 @@ mod tests {
     fn what_somebody_had_then() {
         let lines = vec![(1, vec![(60, 5), (120, 9), (300, 11)]), (2, vec![(0, 1), (240, 20)])];
         let mut f = Figure { lines, ..Figure::default() };
-        let who = |players: &[u8]| Who { number: 1, text: 1, color: [0; 4], name: "".into(), team: 0, players: players.to_vec(), here: false, won: false, out: None };
+        let who = |players: &[u8]| Who { number: 1, text: 1, color: [0; 4], name: "".into(), team: 0, players: players.to_vec(), whole: false, here: false, won: false, out: None };
         let (one, team) = (who(&[1]), who(&[1, 2]));
         assert_eq!([0, 60, 119, 120, 500].map(|s| one.value(&f, s)), [None, Some(5), Some(5), Some(9), Some(11)]);
         assert_eq!([0, 60, 240].map(|s| team.value(&f, s)), [Some(1), Some(6), Some(29)]);
@@ -1109,5 +1139,11 @@ mod tests {
         assert_eq!((one.rate(&f, 120), one.rate(&f, 300), one.rate(&f, 0)), (Some(4.0), Some(2.0 / 3.0), None));
         f.percent = true;
         assert_eq!(team.value(&f, 240), Some(15));
+        // of this team only the whole is known
+        f.teams = vec![(2, vec![(0, 30), (300, 42)])];
+        let whole = Who { team: 2, whole: true, ..who(&[3, 4]) };
+        assert_eq!([60, 300].map(|s| whole.value(&f, s)), [Some(30), Some(42)]);
+        assert_eq!(whole.rate(&f, 300), Some(4.0));
+        assert_eq!(Who { team: 3, ..whole }.value(&f, 60), None);
     }
 }

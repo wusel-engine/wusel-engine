@@ -62,6 +62,8 @@ impl Goal {
             Goal::Statistics | Goal::Commands(_) | Goal::Vote(_) => Under { game, part: true, ..Under::default() },
             // (IV has them like its statistics, beside its panel)
             Goal::Saves { .. } if game == Some(GameId::S4) => Under { game, part: true, ..Under::default() },
+            // (… and with our interface all its windows look like our menus)
+            Goal::Leave { .. } if crate::flat::of(game).ours => Under { game, part: true, ..Under::default() },
             Goal::Saves { .. } | Goal::Leave { .. } => Under { game, dressed: true, ..Under::default() },
             Goal::Chains { all, .. } => under(all, game),
             Goal::Help(h) => under(&h.all, game),
@@ -201,7 +203,8 @@ fn may_give_up(r: &mut Running) -> Vec<(u8, String)> {
 
 /// Who at this screen can give up in this match, by name.
 pub(super) fn givers(session: &Session, seats: &[Seat]) -> Vec<(u8, String)> {
-    if session.is_replay() || options::campaign() {
+    // (without a connection the order reaches nobody)
+    if session.is_replay() || session.is_cut_off() || options::campaign() {
         return Vec::new();
     }
     let mut names = crate::table::names(session, seats);

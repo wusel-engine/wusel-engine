@@ -32,6 +32,7 @@ use wusel_formats_s3::contents::{Building, People as Shown};
 use wusel_gpu::ahead::Patience;
 use wusel_gpu::fine::Maker;
 use wusel_gpu::{Gpu, Other, WorldView};
+use wusel_gpu3d::Drawn;
 use wusel_input::action::Context;
 use wusel_input::cover::Cover;
 use wusel_input::device::{KEYBOARD, MOUSE};
@@ -291,12 +292,10 @@ impl Table {
         self.solid.state(&self.shared)
     }
 
-    /// The part of the window's size the land in 3D is drawn in, each way, and the milliseconds the card took
-    /// for the last picture it has told of.
-    pub fn solid_size(&self) -> Option<(f32, f32)> {
+    /// How the last picture of the land in 3D was drawn, and what it took.
+    pub fn solid_drawn(&self) -> Option<Drawn> {
         let shown = self.places.iter().find_map(|p| self.shared.solid(p.me.viewer))?;
-        let pace = &shown.show.renderer.pace;
-        Some((pace.part(), pace.last))
+        Some(shown.show.renderer.drawn())
     }
 
     /// Waits until it can be shown in 3D, if it shall be: for pictures and tests.
