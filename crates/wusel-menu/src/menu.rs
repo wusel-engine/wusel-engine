@@ -552,6 +552,8 @@ impl Menu {
             "map-key" => self.start_key(),
             "editor" => self.come_to_editor(),
             "start" => self.leave_test_match(),
+            // (a game may have come there)
+            "bought" => self.look_at_copies(),
             _ => {}
         }
     }

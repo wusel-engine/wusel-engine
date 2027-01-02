@@ -130,6 +130,12 @@ impl Menu {
             match t {
                 // (not one of the games that are played: it lies among the other things that somebody can add)
                 TENTH => self.show_source(ui, TENTH),
+                // (nothing of it can be seen before the system allows that: there is the button for it)
+                _ if self.world.no_access => {
+                    self.open(ui, "files");
+                    self.at.files = format!("folder:{t}");
+                    self.refresh(ui);
+                }
                 _ if self.world.can.folders => self.out(Out::ChooseFolder(t.into())),
                 _ => self.type_folder(ui, t),
             }
