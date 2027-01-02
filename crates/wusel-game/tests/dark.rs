@@ -549,29 +549,54 @@ fn manakopter_transports_and_bowmen_shoot_it() {
     assert!(hit, "bowmen did not hit the manakopter");
 }
 
-/// With the rule `seats_count` only as many go to a manakopter as it has room for, the same ones
-/// when they are sent again, and all of them get in, also those who found others in their way. In matches
-/// from before everybody goes, and whoever had to stop in the crowd stays outside.
-#[test]
-fn a_manakopter_calls_as_many_as_it_has_seats() {
-    let Some(mut g) = game("Map/Campaign/dark03.map") else {
-        return;
-    };
+/// Dark03 with a manakopter of the Dark Tribe's beside its temple. Its computer player rests: it would
+/// take soldiers who are on their way to the manakopter along for squads of its own.
+fn kopter_waits() -> Option<(Game, Id, Pos)> {
+    let mut g = game("Map/Campaign/dark03.map")?;
+    g.rest_computer(2, true);
     let tp = pos(&g, temple(&g, 2));
     let at = free_cells(&g, tp, 6, 8)[0];
     let k = g.create_kopter(2, at, 0).unwrap();
-    let crew: Vec<Id> = free_cells(&g, at, 4, 14)
-        .into_iter()
-        .take(30)
-        .map(|c| {
-            let id = g.spawn_settler(2, 29, c).unwrap();
-            g.make_unit(id);
-            id
-        })
-        .collect();
+    Some((g, k, at))
+}
+
+/// Swordsmen of the Dark Tribe on the first `n` of these cells.
+fn dark_swordsmen(g: &mut Game, cells: Vec<Pos>, n: usize) -> Vec<Id> {
+    let mut all = Vec::new();
+    for c in cells.into_iter().take(n) {
+        let id = g.spawn_settler(2, 29, c).unwrap();
+        g.make_unit(id);
+        all.push(id);
+    }
+    all
+}
+
+/// Who of `ids` is not in the manakopter once all are in or 2000 ticks are over: where he is, where he
+/// goes, what he does.
+fn left_outside(g: &mut Game, k: Id, ids: &[Id]) -> Vec<String> {
+    for _ in 0..2000 {
+        g.step(&[]);
+        if ids.iter().all(|id| g.kopter_passengers(k).contains(id)) {
+            break;
+        }
+    }
+    let inside = g.kopter_passengers(k);
+    let tell = |id: &Id| format!("{:?} {:?}", pos(g, *id), g.unit(*id).map(|u| (u.dest, u.mode, u.building)));
+    ids.iter().filter(|id| !inside.contains(id)).map(tell).collect()
+}
+
+/// With the rule `seats_count` only as many go to a manakopter as it has room for, the same ones
+/// when they are sent again, and all of them get in. In matches from before everybody goes.
+#[test]
+fn a_manakopter_calls_as_many_as_it_has_seats() {
+    let Some((mut g, k, at)) = kopter_waits() else {
+        return;
+    };
+    let cells = free_cells(&g, at, 4, 14);
+    let crew = dark_swordsmen(&mut g, cells, 30);
     let board = Command::DarkBoard { player: 2, kopter: k, ids: crew.clone() };
     let sent = |g: &Game| crew.iter().copied().filter(|&id| g.unit(id).is_some_and(|u| u.dest.is_some() || u.inside)).collect::<Vec<Id>>();
-    let (mut old, mut crowd) = (g.clone(), g.clone());
+    let mut old = g.clone();
     old.step(&[(2, board.clone())]);
     assert_eq!(sent(&old).len(), 30, "as it was");
 
@@ -594,26 +619,36 @@ fn a_manakopter_calls_as_many_as_it_has_seats() {
     let to = free_cells(&g, at, 7, 7).into_iter().max_by_key(|c| c.dist(pos(&g, gone))).unwrap();
     other.step(&[(2, Command::MoveUnits { player: 2, ids: vec![gone], to, flags: 0 })]);
     assert_eq!(other.ride(2, k, &rest).unwrap().free, 1);
-    let inside = |g: &Game| {
-        let mut all = g.kopter_passengers(k);
-        all.sort_by_key(|id| crew.iter().position(|c| c == id));
-        all
-    };
     for (g, all) in [(&mut g, &who[..]), (&mut other, &who[1..])] {
-        let full = (0..2000).any(|_| {
-            g.step(&[]);
-            g.kopter_passengers(k).len() == all.len()
-        });
-        assert!(full, "{} of {} are in", g.kopter_passengers(k).len(), all.len());
+        assert_eq!(left_outside(g, k, all), Vec::<String>::new());
         run(g, 200);
-        assert_eq!(inside(g), all);
+        assert_eq!(g.kopter_passengers(k).len(), all.len());
     }
-    // as it was: the first ones are in the way of the others, and those stay where they had to stop
-    crowd.step(&[(2, Command::DarkBoard { player: 2, kopter: k, ids: ride.who.clone() })]);
-    run(&mut crowd, 2000);
-    let outside: Vec<Id> = who.iter().copied().filter(|&id| crowd.on_map(id)).collect();
-    let stopped = |id: &Id| crowd.unit(*id).is_some_and(|u| u.dest.is_none()) && pos(&crowd, *id).dist(at) > 2;
-    assert!(!outside.is_empty() && outside.iter().all(stopped), "{} are in", crowd.kopter_passengers(k).len());
+}
+
+/// All who are called get in, also if they come in one crowd from the same side and stand in each
+/// other's way. In matches from before some of them stop in the crowd and stay outside.
+#[test]
+fn a_crowd_from_one_side_gets_into_a_manakopter() {
+    let Some((g, k, at)) = kopter_waits() else {
+        return;
+    };
+    let land = |c: Pos| g.tiling().sector(&g.world, c);
+    let near: Vec<Pos> = free_cells(&g, at, 4, 14).into_iter().filter(|&c| land(c) == land(at)).collect();
+    let (mut now, mut before) = (Vec::new(), Vec::new());
+    for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        let mut g = g.clone();
+        let side = near.iter().copied().filter(|c| (c.x - at.x) * dx + (c.y - at.y) * dy > 2).collect();
+        let crew = dark_swordsmen(&mut g, side, 20);
+        for (rule, outside) in [(true, &mut now), (false, &mut before)] {
+            let mut g = g.clone();
+            g.tweaks.seats_count = rule;
+            g.step(&[(2, Command::DarkBoard { player: 2, kopter: k, ids: crew.clone() })]);
+            outside.push((crew.len(), left_outside(&mut g, k, &crew)));
+        }
+    }
+    assert!(now.iter().all(|x| x.0 == 20 && x.1.is_empty()), "manakopter at {at:?}: {now:#?}");
+    assert!(before.iter().any(|x| !x.1.is_empty()), "everybody got in before, too");
 }
 
 #[test]
