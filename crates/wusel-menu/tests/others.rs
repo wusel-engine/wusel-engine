@@ -431,9 +431,11 @@ fn loading_in_our_menus() {
         let page = d.menu.shown();
         assert!(page.part("tabs").is_none() && page.part("folders").is_none(), "{game:?}");
         assert!(page.part("list").is_some() && page.item("replays".into()).is_some(), "{game:?}");
-        d.menu.world.options.iter_mut().filter(|o| o.key == "save_folders").for_each(|o| o.value = 0);
         let own = d.menu.world.saves.iter().find(|s| s.games.contains(&game) && s.build.is_none() && !s.elsewhere);
-        let row = format!("save:{}", own.expect("a savegame").id);
+        let (map, row) = own.map(|s| (format!("folder:{}", s.map), format!("save:{}", s.id))).expect("a savegame");
+        // (they are shown map by map)
+        d.say(&map, What::Press);
+        d.wait(0.3);
         d.say(&row, What::Press);
         seldom_needed(&mut d, "save-rest");
         d.show("replays");
