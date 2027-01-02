@@ -2775,7 +2775,7 @@ impl Ui {
             return None;
         }
         if c == tables::WINDOW {
-            if let Some(&(_, zoom)) = tables::WINDOW_ZOOMS.iter().chain([&tables::WINDOW_FARTHER]).find(|z| z.0 == k.id) {
+            if let Some(&(_, zoom)) = tables::WINDOW_ZOOMS.iter().find(|z| z.0 == k.id) {
                 self.window.zoom = zoom;
             } else if k.id == tables::CROSSHAIR {
                 self.cancel_selection();

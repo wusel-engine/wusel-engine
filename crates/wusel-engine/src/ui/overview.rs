@@ -4,11 +4,12 @@
 //! the modern one, higher by a third, also says what of the goods, beds, diggers and builders is free
 //! or missing, and how many soldiers of each level there are. It
 //! has places for ten numbers of the player's choice, too, once there are any. The option
-//! also decides about the boxes below it (`army.rs`). Everything here is only shown.
+//! also decides about the boxes below it (`army.rs`). Everything here is only shown, but a click on
+//! units in it selects them, and the right button one after the other.
 
 use super::army::{HEAD, STRIP};
 use super::below::{Part, VIEW_LEAST};
-use super::glance::{FOOD, WEAPONS, What};
+use super::glance::{FOOD, WEAPONS, What, is_soldier};
 use super::guise::SWORDSMAN;
 use super::panels::Stats;
 use super::plate::Look;
@@ -20,7 +21,9 @@ use crate::sprite::{Batch, SpriteRef};
 use crate::text::{self, Align};
 use std::time::{Duration, Instant};
 use wusel_formats::guidat::Container;
+use wusel_game::entity::{Id, Kind};
 use wusel_game::game::Game;
+use wusel_game::grid::Pos;
 use wusel_game::ids::{good, settler};
 use wusel_game::military;
 
@@ -50,6 +53,14 @@ const OF_BEDS: u16 = 627;
 const OF_SOLDIERS: u16 = 628;
 const OF_STRENGTH: [u16; 3] = [634, 635, 636];
 const CAPTAIN: u16 = 44;
+
+/// Of [`places`]: priests, the first of the three levels of soldiers, captains, and all soldiers.
+const PRIESTS: usize = 9;
+const LEVELS: usize = 13;
+const CAPTAINS: usize = 16;
+const ALL_SOLDIERS: usize = 17;
+/// In place of a group's number ([`Local::Squad`]), with the place added: everybody it counts.
+const KINDS: u8 = 100;
 
 /// So many minutes ago is what the goods are compared with.
 const MINUTES: usize = 5;
@@ -108,7 +119,7 @@ impl Numbers {
         let now = s.goods.get(pi).map_or(&[][..], |all| all);
         let [spare, free, kept] = s.carriers(ps.min_carriers);
         let mut levels = [0; 3];
-        for stype in (29..=43).chain(61..=63) {
+        for stype in (29..=43).chain(61..=63).chain(71..=82) {
             levels[usize::from(military::level(stype).clamp(1, 3)) - 1] += of(stype);
         }
         Self {
@@ -309,6 +320,27 @@ fn places() -> Vec<Rect> {
     row(COLUMNS, 10.0, 56.0).into_iter().chain(row(COLUMNS, 72.0, 62.0)).chain(narrow).chain(row(SOLDIERS, 164.0, 50.0)).collect()
 }
 
+/// Whether the number at this place counts this kind of settler.
+fn counts(place: usize, stype: u16) -> bool {
+    match place {
+        PRIESTS => stype == settler::PRIEST,
+        LEVELS..CAPTAINS => is_soldier(stype) && usize::from(military::level(stype)) == place - LEVELS + 1,
+        CAPTAINS => stype == CAPTAIN,
+        ALL_SOLDIERS => is_soldier(stype),
+        _ => false,
+    }
+}
+
+/// What stands in place of a group's number for a place with units.
+fn kind_at(place: usize) -> Option<u8> {
+    matches!(place, PRIESTS | LEVELS..=ALL_SOLDIERS).then_some(KINDS + place as u8)
+}
+
+/// The place that such a number means.
+fn place_of(n: u8) -> Option<usize> {
+    n.checked_sub(KINDS).map(usize::from).filter(|place| kind_at(*place) == Some(n))
+}
+
 /// The part of a picture of the interface in which there is something: left, top, right, bottom.
 fn filled(gfx: &wusel_formats::gfx::GfxFile, image: u16) -> Option<Rect> {
     let i = gfx.image(image.into()).ok()?;
@@ -398,9 +430,10 @@ impl Ui {
             let (then, since) = then(|ago| self.history.goods(ago, pi), is_young(g.tick));
             let numbers = Numbers::of(g, s, player, left, then, since);
             let hints = self.overview_hints(&numbers, g, player);
-            for ([x, y, w, h], (tip, about)) in places().into_iter().zip(hints) {
+            for (place, ([x, y, w, h], (tip, about))) in places().into_iter().zip(hints).enumerate() {
                 let rect = [at[0] + x, at[1] + y, w, h];
-                self.extras.push(Extra { clear: true, tip: Some(tip), about, ..Extra::label(rect, "") });
+                let local = kind_at(place).map(Local::Squad);
+                self.extras.push(Extra { clear: true, tip: Some(tip), about, local, ..Extra::label(rect, "") });
             }
             self.overview.shown = Some((numbers, at));
             self.follow_hint();
@@ -436,13 +469,44 @@ impl Ui {
             return;
         }
         // (the one that the pointer was asked for, too)
-        let there = self.extras.iter().find(|e| e.tip.is_some() && e.contains(x, y)).filter(|e| e.clear && !e.clickable());
+        let there = self.extras.iter().find(|e| e.tip.is_some() && e.contains(x, y)).filter(|e| e.clear && (!e.clickable() || Self::kind_of_extra(e).is_some()));
         if let (Some(e), Some((_, _, Some(tip)))) = (there, &mut self.tip) {
             if let Some(new) = &e.tip {
                 tip.clone_from(new);
             }
             self.about.clone_from(&e.about);
         }
+    }
+
+    /// What stands in place of a group's number in this part of the overview.
+    fn kind_of_extra(e: &Extra) -> Option<u8> {
+        match e.local {
+            Some(Local::Squad(n)) => place_of(n).map(|_| n),
+            _ => None,
+        }
+    }
+
+    /// Of a number that stands for a place of the overview instead of a group: everybody it counts who
+    /// can be given orders, the newest first. `None`: it is a group's, or [`super::army::ALL`].
+    pub(crate) fn of_kind(g: &Game, player: u8, n: u8) -> Option<Vec<Id>> {
+        let place = place_of(n)?;
+        let mine = |e: &&wusel_game::entity::Entity| e.alive && matches!(&e.kind, Kind::Settler(s) if counts(place, s.stype));
+        let mut all: Vec<(u32, Id)> = g.entities.of(player).filter(mine).map(|e| (e.uid, e.id)).filter(|e| crate::mil_view::selectable(g, player, e.1)).collect();
+        all.sort_unstable_by(|a, b| b.cmp(a));
+        Some(all.into_iter().map(|e| e.1).collect())
+    }
+
+    /// The right button on units in the overview means one of them, the next time the one after him.
+    /// `None`: there are no units; while the list of numbers is open it chooses one for that.
+    pub(super) fn one_of_kind(&self, g: &Game, x: f32, y: f32) -> Option<Option<(Id, Pos)>> {
+        if self.glance.is_open() {
+            return None;
+        }
+        let n = self.extras.iter().find(|e| e.clickable() && e.contains(x, y)).and_then(Self::kind_of_extra)?;
+        let all = Self::of_kind(g, self.player, n)?;
+        let last = if let [one] = self.units[..] { Some(one) } else { None };
+        let next = super::finder::after(&all, last);
+        Some(next.and_then(|id| Some((id, g.entities.get(id)?.pos))))
     }
 
     /// Only its name is left of the overview, or it is as it was.
@@ -541,17 +605,18 @@ impl Ui {
         out.push((tip, Some(about)));
         out.push((tr!("ui-overview-diggers", all = &many(n.diggers[0]), free = &many(n.diggers[1])), None));
         out.push((tr!("ui-overview-builders", all = &many(n.builders[0]), free = &many(n.builders[1])), None));
-        out.push((tr!("ui-overview-priests", all = &many(n.priests)), None));
+        out.push((tr!("ui-overview-priests", all = &many(n.priests)), Some(tr!("ui-overview-pick"))));
         let [abroad, home] = self.strength_made_of(g, player);
         let with = |made: Option<String>, most: String| Some(made.map_or(most.clone(), |made| format!("{}. {most}", made.trim_end_matches(['.', '。']))));
         out.push((tr!("ui-overview-abroad", all = n.strength[0]), with(abroad, tr!("ui-overview-most"))));
         out.push((tr!("ui-overview-home", all = n.strength[1]), with(home, tr!("ui-overview-home-most"))));
         out.push((tr!("ui-overview-mana", all = &many(n.mana)), Some(tr!("ui-overview-mana-about"))));
         for (i, count) in n.levels.into_iter().enumerate() {
-            out.push((tr!("ui-overview-level", level = i as u32 + 1, all = &many(count)), None));
+            out.push((tr!("ui-overview-level", level = i as u32 + 1, all = &many(count)), Some(tr!("ui-overview-pick"))));
         }
-        out.push((tr!("ui-overview-captains", all = &many(n.captains)), None));
-        out.push((tr!("ui-overview-soldiers", all = &many(n.soldiers())), Some(tr!("ui-overview-soldiers-about"))));
+        out.push((tr!("ui-overview-captains", all = &many(n.captains)), Some(tr!("ui-overview-pick"))));
+        let about = format!("{} {}", tr!("ui-overview-soldiers-about"), tr!("ui-overview-pick"));
+        out.push((tr!("ui-overview-soldiers", all = &many(n.soldiers())), Some(about)));
         out
     }
 
@@ -795,6 +860,79 @@ mod tests {
         assert_eq!(n.soldiers(), 243);
         assert_eq!(n.stock(4), (96, -2));
         assert_eq!(n.stock(0), (0, 0));
+    }
+
+    /// Every kind of soldier is in the number of one level, or is a captain; nobody is in two of them.
+    #[test]
+    fn every_soldier_is_counted_once() {
+        for stype in 0..=100 {
+            let places = (LEVELS..=CAPTAINS).filter(|place| counts(*place, stype)).count();
+            assert_eq!(places, usize::from(is_soldier(stype)), "settler {stype}");
+            assert_eq!(counts(ALL_SOLDIERS, stype), is_soldier(stype), "settler {stype}");
+        }
+        // (and what stands for them is no group's number)
+        let ours: Vec<usize> = (0..=u8::MAX).filter_map(place_of).collect();
+        assert_eq!(ours, [PRIESTS, LEVELS, LEVELS + 1, LEVELS + 2, CAPTAINS, ALL_SOLDIERS]);
+        assert!((0..10).chain([super::super::army::ALL]).all(|n| place_of(n).is_none()));
+    }
+
+    /// With the installed game: a click on a number of soldiers chooses all of them, the right button
+    /// one after the other, the newest first as in the list "Find". A number of goods does neither, and
+    /// where nobody is there is nobody to choose.
+    #[test]
+    fn soldiers_are_chosen_here() {
+        use super::super::{UiEvent, keys::Jump};
+        let Some((mut ui, mut g, lowest)) = super::super::finder::tests::some() else { return };
+        let at = g.players[0].start.offset(3, 3);
+        let best: Vec<Id> = (0..3)
+            .filter_map(|_| {
+                let p = g.free_cell_near(at)?;
+                g.spawn_settler(1, 31, p)
+            })
+            .collect();
+        best.iter().for_each(|id| g.make_unit(*id));
+        crate::options::EVERY.set(Some(0));
+        (ui.player, ui.screen, ui.overview.tried) = (1, (1920, 1080), 1);
+        ui.fit_window();
+        ui.update(&g, 1, &crate::audio::Settings::default());
+        let (_, [left, top]) = ui.overview.shown.clone().expect("the modern one");
+        let middle = |place: usize| {
+            let [x, y, w, h] = places()[place];
+            (left + x + w / 2.0, top + y + h / 2.0)
+        };
+        let clicked = |ui: &mut Ui, place: usize| {
+            let (x, y) = middle(place);
+            match ui.click(x, y) {
+                Some(UiEvent::SelectGroup(n)) => Ui::of_kind(&g, 1, n),
+                _ => None,
+            }
+        };
+        let newest_first = |ids: &[Id]| {
+            let mut ids = ids.to_vec();
+            ids.sort_by_key(|id| std::cmp::Reverse(g.entities.get(*id).unwrap().uid));
+            ids
+        };
+        let third = clicked(&mut ui, LEVELS + 2).expect("the third level");
+        assert!(best.len() == 3 && third.starts_with(&newest_first(&best)), "{third:?}");
+        let first = clicked(&mut ui, LEVELS).expect("the first level");
+        assert!(lowest.iter().all(|id| first.contains(id)) && !best.iter().any(|id| first.contains(id)));
+        let all = clicked(&mut ui, ALL_SOLDIERS).expect("all soldiers");
+        assert!(lowest.iter().chain(&best).all(|id| all.contains(id)));
+        assert_eq!(clicked(&mut ui, 0), None, "boards");
+        // the right button: each once, then the first again
+        let (x, y) = middle(LEVELS + 2);
+        ui.units.clear();
+        let mut seen = Vec::new();
+        for _ in 0..=third.len() {
+            let Some(Jump::Unit(id, pos)) = ui.right_click(&g, x, y, false) else { panic!("nobody after {seen:?}") };
+            assert_eq!(Some(pos), g.entities.get(id).map(|e| e.pos));
+            ui.units = vec![id];
+            seen.push(id);
+        }
+        assert_eq!((&seen[..third.len()], seen.last()), (&third[..], third.first()));
+        // nobody is there
+        assert_eq!(Ui::of_kind(&g, 8, KINDS + PRIESTS as u8), Some(Vec::new()));
+        crate::options::EVERY.set(None);
     }
 
     /// The numbers of the draft, from a small match to more than there will ever be.
