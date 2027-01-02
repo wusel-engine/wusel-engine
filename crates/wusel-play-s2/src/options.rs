@@ -61,8 +61,6 @@ pub struct Options {
     pub smooth: bool,
     /// The land in 3D, seen from wherever one likes ([`crate::solid`]).
     pub solid: bool,
-    /// How much sharper the land is drawn, in percent.
-    pub sharpen: i32,
     /// The land fades out where nobody has been, instead of ending there.
     pub soft_fog: bool,
 
@@ -130,7 +128,6 @@ impl Options {
             national_catapults: false,
             smooth: false,
             solid: false,
-            sharpen: 0,
             soft_fog: false,
             zoom: (1.0, 2.0),
             free_zoom: false,

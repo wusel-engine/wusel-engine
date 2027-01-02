@@ -159,7 +159,6 @@ pub struct Table {
     places: Vec<Place>,
     pub input: Input,
     renderer: Renderer,
-    sharpen: wusel_gpu::sharpen::Sharpen,
     /// To draw the picture of a seat again when something under its pointer is
     /// looked for.
     device: wgpu::Device,
@@ -228,7 +227,6 @@ impl Table {
             places: Vec::new(),
             input,
             renderer,
-            sharpen: Default::default(),
             device: gpu.device.clone(),
             queue: gpu.queue.clone(),
             banner: None,
@@ -1431,8 +1429,6 @@ impl Table {
         let mut waiting: Vec<usize> = (0..self.places.len()).collect();
         // (what is around the own part belongs to others)
         let mut load = if self.area.is_some() { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::BLACK) };
-        let first = load;
-        let land = self.sharpen.land(gpu, target, self.shared.options.sharpen);
         while !waiting.is_empty() {
             let mut busy = vec![false; self.shared.viewers.len()];
             let (round, later): (Vec<_>, Vec<_>) =
@@ -1440,19 +1436,19 @@ impl Table {
             for &i in &round {
                 self.world(state, i);
             }
-            let goes_on = later.is_empty() && !self.shared.bare && !self.sharpen.is_on();
+            let goes_on = later.is_empty() && !self.shared.bare;
             if goes_on {
                 self.interfaces(gpu, state);
             }
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             {
-                let mut pass = pass(&mut encoder, &land, load);
+                let mut pass = pass(&mut encoder, target, load);
                 for &i in round.iter().filter(|_| !self.shared.blind) {
                     let place = &self.places[i];
                     paint(&mut pass, &self.shared.viewers[place.me.viewer].view, place.area, self.size, others.get(i).copied());
                 }
                 if goes_on {
-                    whole(&mut pass, &land);
+                    whole(&mut pass, target);
                     self.renderer.draw(&mut pass);
                 }
             }
@@ -1463,9 +1459,6 @@ impl Table {
             load = wgpu::LoadOp::Load;
             waiting = later;
         }
-        let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
-        let zoom = self.places.iter().map(|p| p.me.eye.zoom).fold(1.0, f32::max);
-        self.sharpen.put(gpu, target, first, parts, zoom);
         false
     }
 

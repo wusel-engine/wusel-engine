@@ -108,7 +108,6 @@ pub struct Table {
     pub(crate) places: Vec<Place>,
     pub input: Input,
     renderer: Renderer,
-    sharpen: wusel_gpu::sharpen::Sharpen,
     banner: Option<String>,
     /// [`Table::keep_below`].
     below: f32,
@@ -287,7 +286,6 @@ impl Table {
             places: Vec::new(),
             input,
             renderer: Renderer::new(&gpu.device, format, art),
-            sharpen: Default::default(),
             banner: None,
             below: 0.0,
             sign: None,
@@ -1601,16 +1599,12 @@ impl Table {
             Some(_) => wgpu::LoadOp::Load,
             None => wgpu::LoadOp::Clear(wgpu::Color::BLACK),
         };
-        let first = load;
-        // (that is for enlarged pictures, and there are none in 3D)
-        let flat = self.places.iter().all(|p| self.shared.solid(p.viewer).is_none());
         let solids = self.places.iter().filter(|p| self.shared.solid(p.viewer).is_some()).count();
-        let land = self.sharpen.land(gpu, target, if flat { self.shared.options.sharpen } else { 0 });
         loop {
             let mut busy = vec![false; self.shared.viewers.len()];
             let (round, later): (Vec<_>, Vec<_>) =
                 waiting.into_iter().partition(|&i| !std::mem::replace(&mut busy[self.places[i].viewer], true));
-            let goes_on = later.is_empty() && !self.shared.bare && !self.sharpen.is_on();
+            let goes_on = later.is_empty() && !self.shared.bare;
             // (then the size of the land in 3D goes by all that is drawn, the interface as well)
             let alone = round.first().filter(|_| goes_on && round.len() == 1).map(|&i| self.places[i].viewer);
             for &i in &round {
@@ -1627,7 +1621,7 @@ impl Table {
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             {
                 let watch = alone.and_then(|v| self.shared.solid(v)?.show.renderer.last());
-                let mut pass = watched(&mut encoder, &land, load, watch);
+                let mut pass = watched(&mut encoder, target, load, watch);
                 for &i in round.iter().filter(|_| !self.shared.blind) {
                     let place = &self.places[i];
                     let crate::layout::Area { x, y, w, h } = place.area;
@@ -1637,7 +1631,7 @@ impl Table {
                     paint(&mut pass, viewer, solid, [x, y, w, h], self.size, other);
                 }
                 if goes_on {
-                    whole(&mut pass, &land);
+                    whole(&mut pass, target);
                     self.renderer.draw(&mut pass, 0);
                 }
             }
@@ -1660,9 +1654,6 @@ impl Table {
                 break;
             }
         }
-        let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
-        let zoom = self.places.iter().map(|p| p.eye.zoom * p.near as f32).fold(1.0, f32::max);
-        self.sharpen.put(gpu, target, first, parts, zoom);
         false
     }
 

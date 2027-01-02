@@ -108,7 +108,6 @@ pub struct Table {
     view: View,
     closet: Closet,
     art: Art,
-    sharpen: wusel_gpu::sharpen::Sharpen,
     batch: Batch,
     cuts: Vec<Cut>,
     banner: Option<String>,
@@ -171,7 +170,6 @@ impl Table {
             places: Vec::new(),
             input,
             art: Art::new(gpu, format, files, state.data.clone()),
-            sharpen: Default::default(),
             view,
             closet,
             batch: Batch::default(),
@@ -961,11 +959,9 @@ impl Table {
         if self.listen {
             self.listened = self.clock;
         }
-        let first = load;
-        let land = self.sharpen.land(gpu, target, self.options.sharpen);
         // On phones and tablets each pass over the whole screen takes milliseconds: the last one of
         // the worlds goes on with the interface.
-        let goes_on = !self.bare && !self.sharpen.is_on();
+        let goes_on = !self.bare;
         let mut from = 0;
         for i in 0..self.places.len() {
             let Area { x, y, w, h } = self.places[i].area;
@@ -978,27 +974,21 @@ impl Table {
             }
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             {
-                let mut pass = pass(&mut encoder, &land, load);
+                let mut pass = pass(&mut encoder, target, load);
                 if ready {
                     self.paint_world(&mut pass, i, area);
                 }
                 if from > 0 {
-                    pass.set_viewport(0.0, 0.0, land.texture().width() as f32, land.texture().height() as f32, 0.0, 1.0);
-                    pass.set_scissor_rect(0, 0, land.texture().width(), land.texture().height());
+                    pass.set_viewport(0.0, 0.0, target.texture().width() as f32, target.texture().height() as f32, 0.0, 1.0);
+                    pass.set_scissor_rect(0, 0, target.texture().width(), target.texture().height());
                     self.art.draw(&mut pass, &self.batch, 0..from);
                 }
             }
             gpu.queue.submit([encoder.finish()]);
             load = wgpu::LoadOp::Load;
         }
-        let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
-        let zoom = self.places.iter().map(|p| p.eye.zoom * p.near).fold(1.0, f32::max);
-        self.sharpen.put(gpu, target, first, parts, zoom);
         if self.bare {
             return self.go_on_dressing(gpu, state);
-        }
-        if !goes_on {
-            self.interfaces(gpu, state);
         }
         let cuts = std::mem::take(&mut self.cuts);
         for cut in &cuts {
