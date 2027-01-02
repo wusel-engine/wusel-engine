@@ -93,6 +93,15 @@ pub(crate) fn is_larger(key: &MapKey) -> bool {
     matches!(key, MapKey::S4(k) if k.is_larger())
 }
 
+/// The original does not take this key. Why, for the page of a game and for that of the keys.
+pub(crate) fn only_ours(key: &MapKey) -> Option<[&'static str; 2]> {
+    match key {
+        _ if is_larger(key) => Some(["key-larger", "map-key-text-larger"]),
+        MapKey::S4(k) if k.only_ours() => Some(["key-parts", "map-key-text-parts"]),
+        _ => None,
+    }
+}
+
 /// What a page of the original begins with, but for the seed.
 fn usual(key: &MapKey) -> MapKey {
     match key {
@@ -108,6 +117,14 @@ fn with_seed(key: &MapKey, seed: u32) -> MapKey {
     }
 }
 
+/// The equal parts a map of this game can have.
+fn mirrors(key: &MapKey) -> &'static [Mirror] {
+    match key {
+        MapKey::S3(_) => &Mirror::ALL,
+        MapKey::S4(_) => &Mirror::EVERY,
+    }
+}
+
 fn seats(k: &s3::Key) -> Vec<u8> {
     s3::Key::seats(k.size, k.mirror).collect()
 }
@@ -117,17 +134,20 @@ fn place(key: &MapKey, list: &str) -> (usize, usize) {
     match (key, list) {
         (MapKey::S3(k), "size") => (s3::Key::SIZES.iter().position(|s| *s == k.size).unwrap_or(0), s3::Key::SIZES.len()),
         (MapKey::S4(k), "size") => (sizes().iter().position(|s| *s == k.size).unwrap_or(0), sizes().len()),
-        (MapKey::S3(s3::Key { mirror, .. }) | MapKey::S4(Key { mirror, .. }), "mirror") => (*mirror as usize, 4),
+        (MapKey::S3(s3::Key { mirror, .. }) | MapKey::S4(Key { mirror, .. }), "mirror") => (*mirror as usize, mirrors(key).len()),
         (MapKey::S4(k), "land") => (usize::from(k.land / 10 - 1), 9),
         // (the fourth only comes from keys that somebody made up)
         (MapKey::S4(k), "minerals") => (usize::from(k.minerals / 5 - 1), if k.minerals > 15 { 4 } else { 3 }),
         (MapKey::S3(k), _) => (seats(k).iter().position(|p| *p == k.players).unwrap_or(0), seats(k).len()),
-        (MapKey::S4(k), _) => (usize::from(k.players - 1), 8),
+        (MapKey::S4(k), _) => {
+            let seats = Key::seats(k.mirror);
+            (seats.iter().position(|p| *p == k.players).unwrap_or(0), seats.len())
+        }
     }
 }
 
 fn choose(key: &MapKey, list: &str, n: usize) -> MapKey {
-    let mirror = Mirror::ALL[n.min(3)];
+    let mirror = mirrors(key).get(n).copied().unwrap_or_default();
     match *key {
         // (not every number of players goes with every size and mirror)
         MapKey::S3(k) => match list {
@@ -140,8 +160,8 @@ fn choose(key: &MapKey, list: &str, n: usize) -> MapKey {
             "size" => Key { size: sizes().get(n).copied().unwrap_or(k.size), ..k },
             "land" => Key { land: (n.min(8) as u8 + 1) * 10, ..k },
             "minerals" => Key { minerals: (n.min(3) as u8 + 1) * 5, ..k },
-            "mirror" => Key { mirror, ..k },
-            _ => Key { players: n.min(7) as u8 + 1, ..k },
+            "mirror" => Key { mirror, ..k }.seated(),
+            _ => Key { players: Key::seats(k.mirror).get(n).copied().unwrap_or(k.players), ..k },
         }
         .into(),
     }
@@ -326,7 +346,7 @@ impl Menu {
             if *list == "players" {
                 entries.push(line("seed", text(&key.seed().to_string(), "key-seed-hint", 6)));
                 let mut e = line("text", text(&typed, "key-hint", TYPED));
-                if is_larger(&key) {
+                if only_ours(&key).is_some() {
                     (e.name, e.help) = (self.t("key-text-larger").into(), self.t("key-text-larger-help").into());
                 }
                 entries.push(e);
@@ -342,9 +362,9 @@ impl Menu {
         let mut lines: Vec<String> = k.wrong.iter().map(|_| self.t("key-wrong")).collect();
         lines.extend(self.state(&w.state, "generating"));
         // (why there is another key than usual has to be seen without scrolling)
-        lines.extend(is_larger(&key).then(|| self.t("map-key-text-larger")));
+        lines.extend(only_ours(&key).map(|[_, why]| self.t(why)));
         lines.extend(w.facts.iter().map(|(a, b)| format!("{a}: {b}")));
-        if !is_larger(&key) {
+        if only_ours(&key).is_none() {
             lines.push(self.t(if game == GameId::S3 { "map-key-text-3" } else { "map-key-text" }));
         }
         let pic = (w.picture > 0).then(|| self.pic(Picture::Generated(w.picture))).flatten();
@@ -354,7 +374,7 @@ impl Menu {
         }
         let mut act = vec![take];
         act.extend(self.other_maps(!k.seen.is_first()));
-        let copied = if is_larger(&key) { self.t("key-copy-help-larger") } else { self.key_text(game, "key-copy-help") };
+        let copied = if only_ours(&key).is_some() { self.t("key-copy-help-larger") } else { self.key_text(game, "key-copy-help") };
         let copy = Item { help: copied.into(), ..self.small("copy", "key-copy", None) };
         let mut more = vec![copy, self.small("paste", "key-paste", None)];
         if key != usual(&key) {
@@ -522,8 +542,9 @@ mod tests {
 
     #[test]
     fn lists_there_and_back() {
+        let parts = Mirror::EVERY.map(|mirror| MapKey::S4(Key { mirror, ..SIDES }.seated()));
         let keys: [MapKey; 4] = ["LSGN5SF0".parse().unwrap(), "LGGN5SF04".parse().unwrap(), s3::Key::default().into(), s3::Key { size: 768, mirror: Mirror::Both, players: 20, seed: 5 }.into()];
-        for key in keys {
+        for key in keys.into_iter().chain(parts) {
             for list in lists(&key) {
                 for n in 0..place(&key, list).1 {
                     let k = choose(&key, list, n);

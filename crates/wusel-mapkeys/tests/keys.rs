@@ -160,3 +160,116 @@ fn rivers_to_the_sea() {
         assert_eq!((&before.height, &before.flags, &before.starts), (&after.height, &after.flags, &after.starts));
     }
 }
+
+/// The kinds of equal parts that the original does not have.
+fn ours() -> impl Iterator<Item = Mirror> {
+    Mirror::EVERY.into_iter().filter(|m| m.only_ours())
+}
+
+type Way = Box<dyn Fn((i32, i32)) -> (i32, i32)>;
+
+/// What becomes of a point of such a map in one of the other parts, written down another way than
+/// in the generator: by turns and mirrors around the middle, one after the other.
+fn elsewhere(mirror: Mirror, size: i32) -> Vec<Way> {
+    let c = size / 2;
+    let turned = |sixths: u8| -> Way {
+        Box::new(move |(x, y): (i32, i32)| {
+            let (a, b) = (0..sixths).fold((x - c, y - c), |(a, b), _| (a - b, a));
+            (a + c, b + c)
+        })
+    };
+    let half: Way = Box::new(move |(x, y): (i32, i32)| (size - 1 - x, size - 1 - y));
+    let sideways: Way = Box::new(move |(x, y): (i32, i32)| (c - (x - c) + (y - c), y));
+    let leaning: Way = Box::new(move |(x, y): (i32, i32)| (x, c + (x - c) - (y - c)));
+    match mirror {
+        Mirror::HalfTurn => vec![half],
+        Mirror::Cross => vec![turned(3), sideways],
+        Mirror::Aslant => vec![turned(3), leaning],
+        Mirror::ThirdTurns => vec![turned(2)],
+        Mirror::SixthTurns => vec![turned(1)],
+        _ => vec![turned(2), sideways],
+    }
+}
+
+/// Everybody has the same: each point is equal to its images in all parts.
+#[test]
+fn equal_parts() {
+    for (n, mirror) in ours().enumerate() {
+        for (size, land, sea) in [(256, 90, false), (576, 60, true)] {
+            let key = Key { seed: 7_919 * (n as u32 + 3), size, land, minerals: 10, mirror, players: 6 }.seated();
+            let mut map = s4::generate(&key, &Sizes::all(1, 2));
+            if sea {
+                s4::to_the_sea(&mut map);
+            }
+            let size = map.size;
+            let at = |(x, y): (i32, i32)| (y * size + x) as usize;
+            let of = |c: (i32, i32)| {
+                let i = at(c);
+                (map.height[i], map.ground[i], map.resource[i], map.object[i], map.flags[i])
+            };
+            let middle = (size / 2, size / 2);
+            let points = || (0..size).flat_map(|y| (0..size).map(move |x| (x, y)));
+            let inside = |c: (i32, i32)| mirror == Mirror::HalfTurn || far(c, middle) < size / 2;
+            for other in elsewhere(mirror, size) {
+                for c in points().filter(|c| inside(*c)) {
+                    assert_eq!(of(c), of(other(c)), "{key} {mirror:?}: {c:?} and {:?}", other(c));
+                }
+            }
+            // the corners are sea
+            assert!(points().filter(|c| !inside(*c)).all(|c| map.ground[at(c)] <= 7 && map.height[at(c)] == 0), "{key}");
+            // no cliffs, and nothing of the work is left
+            for (x, y) in points().filter(|c| c.0 + 1 < size && c.1 + 1 < size) {
+                let h = |c| i32::from(map.height[at(c)]);
+                let steep = [(x + 1, y), (x, y + 1), (x + 1, y + 1)].into_iter().map(|c| (h(c) - h((x, y))).abs()).max();
+                assert!(steep <= Some(5), "{key}: a cliff at {x}, {y}");
+                assert!(map.ground[at((x, y))] < 130);
+            }
+            let trees = map.object.iter().filter(|o| (1..=10).contains(*o)).count();
+            let ores = (0..map.ground.len()).filter(|i| map.ground[*i] == 32 && map.resource[*i] > 0).count();
+            assert!(trees > 20 && ores > 50, "{key} {mirror:?}: {trees} trees, {ores} ores");
+        }
+    }
+}
+
+/// For every number of players: each has a place, none nearer to the others than the others to them.
+#[test]
+fn places_in_equal_parts() {
+    for mirror in ours() {
+        for (players, size) in Key::seats(mirror).iter().flat_map(|p| [(*p, 256), (*p, 1024)]) {
+            let key = Key { seed: 31_337, size, land: 80, minerals: 10, mirror, players };
+            let map = s4::generate(&key, &Sizes::all(1, 1));
+            assert_eq!(map.starts.len(), usize::from(players), "{key}");
+            for (n, s) in map.starts.iter().enumerate() {
+                assert_eq!(map.ground_at(*s), 16, "{key}: {s:?}");
+                assert!(map.starts[..n].iter().all(|o| far(*s, *o) >= i32::from(size) / 8), "{key} {mirror:?}: {:?}", map.starts);
+            }
+            // (with one in each part at most)
+            if players <= mirror.parts() {
+                let near: Vec<i32> = map.starts.iter().map(|s| map.starts.iter().filter(|o| *o != s).map(|o| far(*s, *o)).min().unwrap()).collect();
+                assert!(near.iter().all(|d| *d == near[0]), "{key} {mirror:?}: {near:?}");
+            }
+            assert_eq!(map.starts.len(), s4::preview(&key).starts.len());
+        }
+    }
+}
+
+/// The line between two parts that are mirror images is the mirror.
+#[test]
+fn fields() {
+    let key = |mirror| Key { seed: 5, size: 256, mirror, players: 6, ..Key::default() }.seated();
+    assert!(Mirror::ALL.into_iter().all(|m| s4::Fields::of(&key(m)).is_none()));
+    for mirror in ours() {
+        let fields = s4::Fields::of(&key(mirror)).unwrap();
+        let mut count = [0; 6];
+        (0..256 * 256).for_each(|i| count[usize::from(fields.at((i % 256, i / 256)))] += 1);
+        assert!(count[..usize::from(mirror.parts())].iter().all(|n| *n > 5_000), "{mirror:?}: {count:?}");
+        assert_eq!(count.iter().filter(|n| **n > 0).count(), usize::from(mirror.parts()));
+    }
+    let cross = s4::Fields::of(&key(Mirror::Cross)).unwrap();
+    for d in 2..60 {
+        // (beside the line that leads straight down, and beside the one to the right)
+        assert_ne!(cross.at((128 + d + 1, 128 + 2 * d)), cross.at((128 + d - 1, 128 + 2 * d)));
+        assert_ne!(cross.at((128 + d, 129)), cross.at((128 + d, 127)));
+        assert_eq!(cross.at((128 + d + 1, 128 + 2 * d)), cross.at((128 + d, 129)));
+    }
+}

@@ -47,7 +47,7 @@ impl Key {
     }
 
     pub fn valid(&self) -> bool {
-        self.seed < Self::SEEDS && Self::SIZES.contains(&self.size) && Self::seats(self.size, self.mirror).any(|p| p == self.players)
+        self.seed < Self::SEEDS && !self.mirror.only_ours() && Self::SIZES.contains(&self.size) && Self::seats(self.size, self.mirror).any(|p| p == self.players)
     }
 
     /// The same with the nearest number of players that is possible.

@@ -5,7 +5,8 @@
 
 use super::blob::{Paint, Sheet};
 use super::land::snow_line;
-use super::layout::{Cell, DESERT, LAND, Layout, START, STONES, WOOD};
+use super::layout::{Cell, DESERT, EDGE, LAND, Layout, START, STONES, WOOD};
+use super::parts::Orbits;
 use super::{Map, ground};
 use crate::chance::Chance;
 use crate::real::Real;
@@ -53,13 +54,13 @@ pub fn ores(map: &mut Map, layout: &Layout, chance: &mut Chance) {
 }
 
 /// Three small veins in the mountain beside each start.
-fn homes(map: &mut Map, layout: &Layout, chance: &mut Chance) {
+pub fn homes(map: &mut Map, layout: &Layout, chance: &mut Chance) {
     let s = layout.scale;
     for c in &layout.mountains {
         for kind in [COAL, IRON, STONE] {
             let mut at = (0, 0);
             for _ in 0..TRIES {
-                let mut within = |c: i32| (s * c + 50 + chance.below(s.cut())).cut();
+                let mut within = |c: i32| (s * c + layout.edge + chance.below(s.cut())).cut();
                 at = (within(c.0), 0);
                 at.1 = within(c.1);
                 if map.index(at).is_some_and(|i| map.ground[i] == ground::ROCK && map.resource[i] == 0) {
@@ -76,7 +77,7 @@ fn homes(map: &mut Map, layout: &Layout, chance: &mut Chance) {
 }
 
 /// Veins anywhere in rock, and fish.
-fn others(map: &mut Map, chance: &mut Chance) {
+pub fn others(map: &mut Map, chance: &mut Chance) {
     let minerals = i32::from(map.key.minerals);
     for i in 0..map.ground.len() {
         if map.ground[i] == ground::ROCK && chance.below(250 - 10 * minerals) == 0 {
@@ -200,13 +201,19 @@ impl Sizes {
     }
 }
 
+/// Steps between two points.
+pub fn distance((ax, ay): Cell, (bx, by): Cell) -> i32 {
+    let (x, y) = (ax - bx, ay - by);
+    if (x < 0) == (y < 0) { x.abs().max(y.abs()) } else { x.abs() + y.abs() }
+}
+
 /// Points at the distance `d`.
 fn circles() -> &'static [Vec<Cell>] {
     static CIRCLES: OnceLock<Vec<Vec<Cell>>> = OnceLock::new();
     CIRCLES.get_or_init(|| {
         let mut out = vec![Vec::new(); 31];
         for (x, y) in (-30..=30i32).flat_map(|y| (-30..=30i32).map(move |x| (x, y))) {
-            let d = if (x < 0) == (y < 0) { x.abs().max(y.abs()) } else { x.abs() + y.abs() };
+            let d = distance((x, y), (0, 0));
             if let Some(c) = out.get_mut(d as usize) {
                 c.push((x, y));
             }
@@ -218,6 +225,8 @@ fn circles() -> &'static [Vec<Cell>] {
 /// A group of objects: one of `kinds` from `first` on, on one of `n` points.
 struct Group<'a> {
     map: &'a mut Map,
+    /// Those of our own parts: what is drawn in one of them is in all.
+    orbits: Option<&'a Orbits>,
     sizes: &'a Sizes,
     first: u8,
     kinds: i32,
@@ -228,6 +237,10 @@ struct Group<'a> {
 impl Paint for Group<'_> {
     fn fill(&mut self, i: usize, (x, y): Cell, chance: &mut Chance) {
         if chance.below(self.n) != 0 {
+            return;
+        }
+        if let Some(orbits) = self.orbits {
+            self.in_all_parts(orbits, i, (x, y), chance);
             return;
         }
         // (in line with a start, not only near it: that is how it is)
@@ -254,7 +267,32 @@ impl Paint for Group<'_> {
 }
 
 impl Group<'_> {
-    fn place(&mut self, (x, y): Cell, kind: u8) {
+    fn in_all_parts(&mut self, orbits: &Orbits, i: usize, at: Cell, chance: &mut Chance) {
+        if !orbits.is_home(i) || self.map.ground[i] & 0xF0 != self.ground || orbits.near_a_start(at) {
+            return;
+        }
+        let kind = self.first + chance.below(self.kinds) as u8;
+        let (blocking, building) = self.sizes.0[usize::from(kind)];
+        let all = orbits.images(at);
+        // everywhere or nowhere, also where the parts meet
+        let apart = all.iter().skip(1).all(|c| distance(at, *c) >= 2 * i32::from(blocking + building));
+        if apart && all.iter().all(|c| self.room(*c, kind).is_some()) {
+            all.into_iter().for_each(|c| self.place(c, kind));
+        }
+    }
+
+    fn place(&mut self, at: Cell, kind: u8) {
+        if let Some((inner, outer)) = self.room(at, kind) {
+            if let Some(i) = self.map.index(at) {
+                self.map.object[i] = kind;
+            }
+            inner.into_iter().for_each(|i| self.map.flags[i] |= BLOCKED | NO_HOUSE);
+            outer.into_iter().for_each(|i| self.map.flags[i] |= NO_HOUSE);
+        }
+    }
+
+    /// The points that an object needs: where nobody can walk, and where only nobody can build.
+    fn room(&self, (x, y): Cell, kind: u8) -> Option<(Vec<usize>, Vec<usize>)> {
         let (blocking, building) = self.sizes.0[usize::from(kind)];
         let (blocking, all) = (usize::from(blocking), usize::from(blocking + building));
         let there = |d: &Cell| self.map.index((x + d.0, y + d.1));
@@ -264,25 +302,20 @@ impl Group<'_> {
         let inner = || circles[..blocking.max(1)].iter().flatten();
         let outer = || circles[blocking..all].iter().flatten();
         if !inner().all(|d| there(d).is_some_and(free)) || !outer().all(|d| there(d).is_some_and(bare)) {
-            return;
+            return None;
         }
         let points = |of: &mut dyn Iterator<Item = &Cell>| of.filter_map(there).collect::<Vec<_>>();
-        let (inner, outer) = (points(&mut circles[..blocking].iter().flatten()), points(&mut outer()));
-        if let Some(i) = there(&(0, 0)) {
-            self.map.object[i] = kind;
-        }
-        inner.into_iter().for_each(|i| self.map.flags[i] |= BLOCKED | NO_HOUSE);
-        outer.into_iter().for_each(|i| self.map.flags[i] |= NO_HOUSE);
+        Some((points(&mut circles[..blocking].iter().flatten()), points(&mut outer())))
     }
 }
 
-pub fn objects(map: &mut Map, layout: &Layout, sheet: &mut Sheet, sizes: &Sizes) {
+pub fn objects(map: &mut Map, layout: &Layout, sheet: &mut Sheet, sizes: &Sizes, orbits: Option<&Orbits>) {
     let s = layout.scale;
     for (c, v) in layout.all() {
         let from = layout.corner(c);
         let to = ((Real::from(from.0) + s).cut(), (Real::from(from.1) + s).cut());
         let mut group = |sheet: &mut Sheet, first: u8, kinds: i32, n: i32, ground: u8| {
-            sheet.blob(from, to, &mut Group { map, sizes, first, kinds, n, ground });
+            sheet.blob(from, to, &mut Group { map, orbits, sizes, first, kinds, n, ground });
         };
         let (grass, desert) = (ground::GRASS, ground::DESERT);
         if v == WOOD {
@@ -294,7 +327,7 @@ pub fn objects(map: &mut Map, layout: &Layout, sheet: &mut Sheet, sizes: &Sizes)
         if v == STONES {
             group(sheet, 124, 11, 10, grass);
         }
-        if matches!(v, LAND | WOOD | START | STONES) {
+        if matches!(v, LAND | WOOD | START | STONES | EDGE) {
             group(sheet, 76, 10, 20, grass);
             group(sheet, 43, 7, 95, grass);
         }

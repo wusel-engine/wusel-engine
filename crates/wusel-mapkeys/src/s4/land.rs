@@ -209,7 +209,7 @@ pub fn deserts(map: &mut Map, layout: &Layout, sheet: &mut Sheet) {
 
 /// Points of the kind `a` beside one of the kind `b` become `c`. What has
 /// changed counts at once.
-fn border(map: &mut Map, a: u8, b: u8, c: u8) {
+pub fn border(map: &mut Map, a: u8, b: u8, c: u8) {
     let w = map.size as usize;
     for x in 1..w - 1 {
         for y in 1..w - 1 {
@@ -229,7 +229,7 @@ fn replace(map: &mut Map, a: u8, c: u8) {
 }
 
 /// The same as [`border`], but one to four points wide.
-fn ragged(map: &mut Map, chance: &mut Chance, a: u8, b: u8, c: u8) {
+pub fn ragged(map: &mut Map, chance: &mut Chance, a: u8, b: u8, c: u8) {
     let w = map.size as isize;
     for x in 4..w - 4 {
         for y in 4..w - 4 {
@@ -252,7 +252,10 @@ fn ragged(map: &mut Map, chance: &mut Chance, a: u8, b: u8, c: u8) {
     }
 }
 
-pub fn borders(map: &mut Map, chance: &mut Chance) {
+/// How a border that is not a line is drawn: [`ragged`], or the same in all parts.
+pub type Ragged<'a> = &'a mut dyn FnMut(&mut Map, u8, u8, u8);
+
+pub fn borders(map: &mut Map, ragged: Ragged) {
     use ground::*;
     const FIRST: u8 = 255;
     const SECOND: u8 = 254;
@@ -267,19 +270,19 @@ pub fn borders(map: &mut Map, chance: &mut Chance) {
     border(map, ROCK, GRASS, FOOT);
     border(map, ROCK, FOOT, NEAR_ROCK);
     border(map, SEA, BEACH, FIRST);
-    ragged(map, chance, SEA, FIRST, 1);
+    ragged(map, SEA, FIRST, 1);
     for depth in 1..6 {
-        ragged(map, chance, SEA, depth, depth + 1);
+        ragged(map, SEA, depth, depth + 1);
     }
     replace(map, FIRST, SHORE);
 }
 
 /// Those that come after heights and mirrors.
-pub fn late_borders(map: &mut Map, chance: &mut Chance) {
+pub fn late_borders(map: &mut Map, ragged: Ragged) {
     use ground::*;
     border(map, SNOW, ROCK, NEAR_SNOW);
     border(map, SNOW, NEAR_SNOW, EDGE_OF_SNOW);
-    ragged(map, chance, DRY, GRASS, NEAR_DRY);
+    ragged(map, DRY, GRASS, NEAR_DRY);
     border(map, DESERT, GRASS, NEAR_DESERT);
-    ragged(map, chance, DESERT, NEAR_DESERT, EDGE_OF_DESERT);
+    ragged(map, DESERT, NEAR_DESERT, EDGE_OF_DESERT);
 }
