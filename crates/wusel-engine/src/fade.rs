@@ -143,7 +143,7 @@ pub(crate) fn switch(r: &mut Running) {
     if all.all.get(all.now).is_some_and(|l| l.0 == look) {
         return;
     }
-    pictures::show(look);
+    pictures::show(&all, look);
     r.fade.step = Step::Changing(asked);
     // (the choice says itself what is taken)
     if !r.choice.is_open() {

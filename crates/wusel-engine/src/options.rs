@@ -181,8 +181,9 @@ struct Active {
     campaign: Option<usize>,
     /// What the key for the pictures says, for each of [`Pictures`].
     shown: [Option<Shown>; PICTURES.len()],
-    /// What it said before a match began with other pictures, see [`lend`].
-    before: Option<[Option<Shown>; PICTURES.len()]>,
+    /// What the player has mixed for this match only, over what they have chosen for always: [`Shown::Others`] are
+    /// these then. Nothing of it is kept.
+    mixed: Option<Preset>,
 }
 
 #[cfg(test)]
@@ -249,18 +250,33 @@ pub(crate) fn changed() {
 
 impl Active {
     fn new(preset: Preset) -> Self {
-        Active { look: preset.clone(), preset, session: None, campaign: None, shown: Default::default(), before: None }
+        Active { look: preset.clone(), preset, session: None, campaign: None, shown: Default::default(), mixed: None }
     }
 
     /// See [`lend`].
     fn lend(&mut self, pictures: Option<(Pictures, Shown)>) {
-        if let Some(before) = self.before.take() {
-            self.shown = before;
-        }
+        (self.shown, self.mixed) = Default::default();
         if let Some((kind, shown)) = pictures {
-            self.before = Some(self.shown);
             self.shown[kind as usize] = Some(shown);
         }
+    }
+
+    /// The player's own pictures in this match.
+    fn own(&self) -> &Preset {
+        self.mixed.as_ref().unwrap_or(&self.look)
+    }
+
+    /// See [`mix_pictures`].
+    fn mix(&mut self, values: &[(&str, i32)]) {
+        let mut all = self.own().clone();
+        for (o, v) in values.iter().filter_map(|(key, v)| Some((find(key)?, *v))) {
+            all.set(o, v);
+        }
+        for kind in PICTURES.into_iter().filter(|kind| kind.has_one_of(values)) {
+            let others = kind.values(&all).any(|v| v != 0);
+            self.shown[kind as usize] = Some(if others { Shown::Others } else { Shown::Originals });
+        }
+        self.mixed = Some(all);
     }
 }
 
@@ -613,7 +629,10 @@ pub fn set_active(p: Preset) {
             // whoever chooses pictures in the settings wants to see them
             let same = |kind: &Pictures| kind.values(&old.look).eq(kind.values(&new.look));
             let shown = PICTURES.map(|kind| old.shown[kind as usize].filter(|_| same(&kind)));
-            Active { session: old.session, campaign: old.campaign, shown, before: old.before, ..new }
+            let sharp = |p: &Preset| find(SHARP).map(|o| p.value(o));
+            let stays = PICTURES.iter().filter(|kind| **kind != Pictures::Solid).all(same) && sharp(&old.look) == sharp(&new.look);
+            let mixed = old.mixed.filter(|_| stays);
+            Active { session: old.session, campaign: old.campaign, shown, mixed, ..new }
         }
         None => new,
     });
@@ -658,11 +677,14 @@ pub enum Pictures {
 
 const PICTURES: [Pictures; 4] = [Pictures::Lands, Pictures::Fine, Pictures::Tribes, Pictures::Solid];
 
+/// It can be mixed like a part of the pictures, and no key switches it with them.
+const SHARP: &str = "sharpen";
+
 /// What shows whole games. Each game has its own of them, see [`look`].
 const LANDS: [&str; 5] = ["look_buildings", "look_settlers", "look_goods", "look_nature", "look_ground"];
 
 /// One of these, whichever game's.
-fn is_land(key: &str) -> bool {
+pub fn is_land(key: &str) -> bool {
     LANDS.contains(&shared(key))
 }
 
@@ -690,7 +712,17 @@ const PEOPLES: [&str; 10] = [
     "look_amazons",
 ];
 
+/// Who shows the peoples of the game that has this option.
+pub fn peoples_beside(key: &str) -> impl Iterator<Item = &'static str> {
+    let games = find(key).map_or(&[][..], |o| o.games);
+    PEOPLES.into_iter().filter(move |key| find(key).is_some_and(|o| o.games.iter().any(|g| games.contains(g))))
+}
+
 impl Pictures {
+    fn has_one_of(self, values: &[(&str, i32)]) -> bool {
+        self.keys().any(|key| values.iter().any(|(k, _)| *k == key))
+    }
+
     /// Its options, those of all games.
     fn keys(self) -> impl Iterator<Item = &'static str> {
         let more: &[&str] = match self {
@@ -717,11 +749,11 @@ impl Pictures {
     }
 }
 
-/// What the player has chosen for one of these; if there are only originals in it, what shows none of them (the lands
+/// What the player has chosen for one of these, for this match or for always; if there are only originals in it, what shows none of them (the lands
 /// stay the originals then).
 pub fn others(kind: Pictures, key: &str) -> i32 {
     with_active(|a| match find(key) {
-        Some(o) if kind == Pictures::Lands || kind.values(&a.look).any(|v| v != 0) => a.look.value(o),
+        Some(o) if kind == Pictures::Lands || kind.values(a.own()).any(|v| v != 0) => a.own().value(o),
         Some(_) => kind.all(key),
         None => 0,
     })
@@ -746,6 +778,8 @@ impl Active {
         for kind in PICTURES {
             if kind.keys().any(|k| k == key) || !kind.values(&self.look).eq(kind.values(&look)) {
                 self.shown[kind as usize] = None;
+                // (the land in 3D is no part of a mixture)
+                self.mixed = self.mixed.take().filter(|_| kind == Pictures::Solid);
             }
         }
         self.look = look;
@@ -754,16 +788,19 @@ impl Active {
 
 /// The value the key for the pictures gives this option for now.
 fn switched(a: &Active, o: &Opt) -> Option<i32> {
+    if o.key == SHARP {
+        return a.mixed.as_ref().map(|all| all.value(o));
+    }
     if a.shown.iter().all(Option::is_none) {
         return None;
     }
     let kind = PICTURES.into_iter().find(|k| k.keys().any(|key| key == o.key))?;
     Some(match a.shown[kind as usize]? {
         Shown::Originals => 0,
-        Shown::Others if kind.values(&a.look).any(|v| v != 0) => a.look.value(o),
+        Shown::Others if kind.values(a.own()).any(|v| v != 0) => a.own().value(o),
         Shown::Others => kind.all(o.key),
         Shown::Game(game) if is_land(o.key) => game,
-        Shown::Game(_) => a.look.value(o),
+        Shown::Game(_) => a.own().value(o),
     })
 }
 
@@ -813,9 +850,9 @@ impl Stage<'_> {
     /// The one other game from which the player has chosen everything ([`Shown::Others`]), by its value.
     pub fn chosen_game(self) -> Option<i32> {
         with_active(|a| {
-            let one = a.look.value(find(lands(self.game)[0])?);
+            let one = a.own().value(find(lands(self.game)[0])?);
             let all = self.options().filter(|o| o.games.contains(&self.game));
-            let whole = |o: &Opt| a.look.value(o) == if is_land(o.key) { one } else { 0 };
+            let whole = |o: &Opt| a.own().value(o) == if is_land(o.key) { one } else { 0 };
             (self.there.contains(&one) && all.into_iter().all(whole)).then_some(one)
         })
     }
@@ -823,7 +860,7 @@ impl Stage<'_> {
     /// Everything there is to show, and what of it is shown now.
     pub fn all(self) -> (Vec<Shown>, usize) {
         with_active(|a| {
-            let (round, now) = (self.round(&a.look), self.now(a));
+            let (round, now) = (self.round(a.own()), self.now(a));
             let at = round.iter().position(|s| *s == now).unwrap_or(0);
             (round, at)
         })
@@ -834,7 +871,7 @@ impl Stage<'_> {
 impl Stage<'_> {
     /// What comes after that which is shown now.
     fn next(self, a: &Active) -> Shown {
-        let (round, now) = (self.round(&a.look), self.now(a));
+        let (round, now) = (self.round(a.own()), self.now(a));
         round[round.iter().position(|s| *s == now).map_or(0, |at| at + 1) % round.len()]
     }
 }
@@ -851,9 +888,10 @@ pub fn may_switch_four() -> bool {
 }
 
 /// The land of Settlers I to IV is seen in 3D, or flat for a while with the key for other pictures: the
-/// player wants that, and there is everything for it here.
+/// player wants that, for always or for this match, and there is everything for it here.
 pub fn wants_solid() -> bool {
-    players_own("view_3d") && crate::simple::instead("view_3d").is_none() && crate::solid::offered()
+    let for_now = || !forced_vanilla() && with_active(|a| a.shown[Pictures::Solid as usize] == Some(Shown::Others));
+    (players_own("view_3d") || for_now()) && crate::simple::instead("view_3d").is_none() && crate::solid::offered()
 }
 
 /// It is seen in 3D right now.
@@ -885,8 +923,9 @@ pub fn choose<const N: usize>(values: [(&str, i32); N]) {
 
 pub fn choose_all(values: &[(&str, i32)]) {
     if let Some(a) = ACTIVE.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
-        for kind in PICTURES.into_iter().filter(|kind| kind.keys().any(|key| values.iter().any(|(k, _)| *k == key))) {
+        for kind in PICTURES.into_iter().filter(|kind| kind.has_one_of(values)) {
             a.shown[kind as usize] = None;
+            a.mixed = a.mixed.take().filter(|_| kind == Pictures::Solid);
         }
     }
     changed();
@@ -963,6 +1002,25 @@ pub fn show_pictures<const N: usize>(all: [(Pictures, Shown); N]) {
     changed();
 }
 
+/// The match is shown with these values of single pictures, and with what the player has chosen for the others. Nothing of
+/// it is kept either.
+pub fn mix_pictures(values: &[(&str, i32)]) {
+    with_active(|_| ());
+    if let Some(a) = ACTIVE.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        a.mix(values);
+    }
+    changed();
+}
+
+/// What the player has said to graphics they choose during a match: they count for always, or only for that one.
+/// `None`: nobody has asked them yet.
+pub fn keeps_look() -> Option<bool> {
+    match value("keep_look") {
+        0 => None,
+        v => Some(v == 2),
+    }
+}
+
 /// A key goes on to the next choice of this option, and from the last one to the first: its value now.
 /// (`None`: nothing beyond the original is wanted at all.)
 pub fn turn(key: &str) -> Option<i32> {
@@ -972,10 +1030,10 @@ pub fn turn(key: &str) -> Option<i32> {
     Some(value(key))
 }
 
-/// These pictures for one match, as if somebody had pressed the key for them; `None` when it is
-/// over: what was shown before comes back.
+/// A match begins, with these pictures as if somebody had pressed the key for them, or (`None`) with what the player has
+/// chosen for always; so it is, too, when it is over. What was shown only for the match before is gone.
 pub fn lend(pictures: Option<(Pictures, Shown)>) {
-    if with_active(|a| pictures.is_none() && a.before.is_none()) {
+    if with_active(|a| pictures.is_none() && a.mixed.is_none() && a.shown.iter().all(Option::is_none)) {
         return;
     }
     if let Some(a) = ACTIVE.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
@@ -1449,18 +1507,48 @@ mod tests {
     fn a_match_can_begin_with_other_pictures() {
         let ask = |a: &Active, key: &str| switched(a, find(key).unwrap()).unwrap_or_else(|| chosen(a, find(key).unwrap()));
         let mut a = Active::new(Preset::builtin(0));
-        a.shown[Pictures::Tribes as usize] = Some(Shown::Others);
         a.lend(Some((Pictures::Lands, Shown::Game(2))));
-        assert_eq!([ask(&a, "look_ground"), ask(&a, "look_romans"), ask(&a, "look_tribes")], [2, 0, 1]);
+        assert_eq!([ask(&a, "look_ground"), ask(&a, "look_romans"), ask(&a, "look_tribes")], [2, 0, 0]);
         // the next match begins straight after this one, and with pictures of its own
         a.lend(Some((Pictures::Lands, Shown::Game(1))));
         assert_eq!(ask(&a, "look_ground"), 1);
         a.lend(None);
-        assert_eq!([ask(&a, "look_ground"), ask(&a, "look_tribes")], [0, 1], "as it was");
-        // the player's choice stays when no pictures were lent
+        assert_eq!(ask(&a, "look_ground"), 0, "as it was");
+        // and what was chosen for one match only ends with it
         a.shown[Pictures::Lands as usize] = Some(Shown::Game(3));
         a.lend(None);
-        assert_eq!(ask(&a, "look_ground"), 3);
+        assert_eq!(ask(&a, "look_ground"), 0);
+    }
+
+    /// A mixture for one match is shown like one that is kept, and the next match begins with what was kept.
+    #[test]
+    fn a_mixture_for_one_match() {
+        let ask = |a: &Active, key: &str| switched(a, find(key).unwrap()).unwrap_or_else(|| chosen(a, find(key).unwrap()));
+        let stage = Stage { kind: Pictures::Lands, game: Game::S3, there: &[1] };
+        let mut own = Preset::own("Mine", 2);
+        own.set(find("look_goods_s3").unwrap(), 1);
+        let mut a = Active::new(own.clone());
+        let lands = |a: &Active| ["look_goods_s3", "look_ground_s3", "look_nature_s3"].map(|key| ask(a, key));
+        a.mix(&[("look_goods_s3", 0), ("look_ground_s3", 1)]);
+        assert_eq!((lands(&a), stage.now(&a)), ([0, 1, 0], Shown::Others));
+        assert!(a.look == own && a.preset == own, "nothing is kept");
+        // a whole game in between, and back to the mixture of this match
+        a.shown[0] = Some(Shown::Game(1));
+        assert_eq!(lands(&a), [1, 1, 1]);
+        assert_eq!(stage.round(a.own()), [Shown::Originals, Shown::Game(1), Shown::Others]);
+        a.shown[0] = Some(Shown::Others);
+        assert_eq!(lands(&a), [0, 1, 0]);
+        a.lend(None);
+        assert_eq!(lands(&a), [1, 0, 0]);
+        // nothing but originals is no mixture
+        a.mix(&[("look_goods_s3", 0)]);
+        assert_eq!((lands(&a), stage.now(&a)), ([0, 0, 0], Shown::Originals));
+        // the HD graphics have a sharpness beside them; whoever then chooses others in the settings sees those
+        a.mix(&[("hd_graphics", 0), ("hd_ground", 1), ("sharpen", 3)]);
+        assert_eq!(["hd_graphics", "hd_ground", "sharpen"].map(|key| ask(&a, key)), [0, 1, 3]);
+        a.take_look(a.look.clone(), "hd_ground");
+        assert_eq!(["hd_graphics", "hd_ground", "sharpen"].map(|key| ask(&a, key)), ["hd_graphics", "hd_ground", "sharpen"].map(|key| own.value(find(key).unwrap())));
+        assert_eq!(peoples_beside("look_goods").collect::<Vec<_>>(), ["look_romans", "look_vikings", "look_japanese", "look_nubians"]);
     }
 
     #[test]

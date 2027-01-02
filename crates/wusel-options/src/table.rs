@@ -409,6 +409,14 @@ pub const OPTIONS: &[Opt] = &[
     local("look_mayans_s4", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("romans", "opt-look-s4-romans"), ("vikings", "opt-look-s4-vikings"), ("trojans", "opt-look-s4-trojans")]), [0, 0, 0]),
     local("look_trojans_s4", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("romans", "opt-look-s4-romans"), ("vikings", "opt-look-s4-vikings"), ("mayans", "opt-look-s4-mayans")]), [0, 0, 0]),
     local("look_switch", C::Display, &[S1, S2, S3, S4, Widelands], Kind::Switch, [0, 1, 1]),
+    // (what is chosen with that counts for so long)
+    personal(
+        "keep_look",
+        C::Display,
+        &[S1, S2, S3, S4, Widelands],
+        Kind::Choice(&[("ask", "opt-keep-look-ask"), ("match", "opt-keep-look-match"), ("always", "opt-keep-look-always")]),
+        [0, 0, 0],
+    ),
     personal("view_3d", C::Display, &[S1, S2, S3, S4], Kind::Switch, [0, 0, 0]),
     personal(
         "view_3d_detail",
@@ -1268,7 +1276,7 @@ const fn of(name: &'static str, first: &'static [(&'static str, &'static [&'stat
 /// what is about all of them.
 pub const GROUPS: &[Group] = &[
     of(GENERAL, &[("", &["language", "auto_updates", "test_versions", "match_days", "match_room", "widelands"])]),
-    of(SCREEN, &[("", &["fullscreen", "menu_size", "panel_size", "relation_colours"])]),
+    of(SCREEN, &[("", &["fullscreen", "menu_size", "panel_size", "keep_look", "relation_colours"])]),
     of(SOUND, &[("", &["music_volume", "fx_volume"])]),
     of(STEERING, &[("", &["keys", "zoom_to_pointer", "wasd_scroll", "pointer_size"])]),
     of("s1", &[("", &["panel_size", "relation_colours", "view_3d", "view_3d_detail", "view_3d_days"])]),
