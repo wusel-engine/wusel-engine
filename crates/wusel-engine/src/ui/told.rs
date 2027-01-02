@@ -170,7 +170,7 @@ impl Ui {
                     continue;
                 }
                 let custom = own.and_then(|s| s.tip.clone()).or_else(|| self.own_tip(d.container, k));
-                let about = own.and_then(|s| s.about.clone());
+                let about = self.facts(g, d.container, k).or_else(|| own.and_then(|s| s.about.clone()));
                 let name = custom.clone().unwrap_or_else(|| self.text_id(k.tooltip));
                 let note = about.unwrap_or_else(|| if custom.is_some() { String::new() } else { self.text_id(k.tooltip_extra) });
                 let at = [f32::from(c.x) + f32::from(k.x), f32::from(c.y) + f32::from(k.y), f32::from(k.width), f32::from(k.height)];

@@ -176,7 +176,7 @@ impl Game {
         if limit >= CONVERT_ALL {
             return self.spell_convert_all(owner, (src, dst), at, r, limit);
         }
-        let (enough, most) = (limit.max(10) - 2, limit.max(8) + 2);
+        let (enough, most) = (limit.max(10) - 2, self.converted_at_most(limit as i32) as usize);
         let mut done = 0;
         for c in self.spell_cells(owner, at, r) {
             let pid = self.world.pile[self.world.idx(c)];
@@ -231,6 +231,11 @@ impl Game {
             }
         }
         done
+    }
+
+    /// So many pieces at most become another good if the spell is good for `limit`.
+    pub fn converted_at_most(&self, limit: i32) -> i32 {
+        if limit >= CONVERT_ALL as i32 { limit } else { limit.max(8) + 2 }
     }
 
     /// The goods of a tribe's spell that turns one into another.

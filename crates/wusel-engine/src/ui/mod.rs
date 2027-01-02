@@ -16,6 +16,7 @@ mod crush;
 mod dark;
 mod edges;
 mod explain;
+mod facts;
 pub mod fingers;
 mod fifty;
 pub(crate) mod finder;

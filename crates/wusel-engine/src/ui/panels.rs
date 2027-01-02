@@ -674,6 +674,7 @@ impl Ui {
         self.show_army();
         self.show_overview(g, &stats, player);
         self.add_fifty();
+        self.tell_facts(g);
     }
 
     /// The ways to all settings and to the makers of the program, from `y` on.

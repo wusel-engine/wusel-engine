@@ -416,7 +416,7 @@ impl Ui {
 }
 
 /// Pieces a minute, from those in ten.
-fn a_minute(ten: u32) -> String {
+pub(super) fn a_minute(ten: u32) -> String {
     tr!("ui-per-minute", whole = ten / 10, tenth = ten % 10)
 }
 
