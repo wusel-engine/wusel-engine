@@ -1587,10 +1587,9 @@ impl Menu {
         Some((i.name, i.pic?))
     }
 
-    /// Whether the rules that are still being tried out stand beside the players. (The board of Settlers IV has no room
-    /// for them: there they are with all others.)
+    /// Whether the rules that are still being tried out stand beside the players.
     fn tries_beside_players(&self) -> bool {
-        self.switched("experimental") == Some(true) && !(self.is_page_of_four() && !self.is_drawn())
+        self.switched("experimental") == Some(true)
     }
 
     fn tried_rules(&self, s: &Setup) -> Vec<Entry> {
@@ -1779,7 +1778,6 @@ impl Menu {
         if count > MANY_RULES {
             page = page.with("search", self.search("find-rule", &self.at.free.find, "options-search")).hint(Action::Search, &self.t("search"));
         }
-        let page = if self.is_page_of_four() && !self.is_drawn() && !s.campaign { self.with_tries(page) } else { page };
         // (whoever only reads them is told first what they are like)
         let guest = self.is_ours() && !self.world.host() && !s.campaign;
         let like = self.rules_told(s).filter(|_| guest).map(|t| self.told_note(&t)).filter(|n| !n.is_empty());

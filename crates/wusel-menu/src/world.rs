@@ -42,6 +42,9 @@ pub struct World {
     /// The menu is that of this game: only what belongs to it is shown, unless the others are its
     /// guests ([`World::has_guests`]).
     pub only: Option<GameId>,
+    /// The first page for all games is a painted place with a house for each way, as the looks for all games have it. The
+    /// program has none of them in its menu any more: only their own crates and examples show that page.
+    pub painted: bool,
     /// The original game chosen last, whatever the menu looks like now.
     pub home: Option<GameId>,
 

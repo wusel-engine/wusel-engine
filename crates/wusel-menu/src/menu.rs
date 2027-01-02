@@ -344,7 +344,7 @@ impl Menu {
         /// Lines of a list that are seen at once.
         const SEEN: usize = 12;
         let next: &[&str] = match self.page() {
-            _ if self.world.only.is_none() || !self.is_drawn() => &[],
+            _ if self.world.only.is_none() => &[],
             // (what is behind "Single player" is this page, too)
             "start" => &["saves", "campaigns", "maps"],
             _ => &[],
@@ -597,11 +597,6 @@ impl Menu {
             "saves" if self.leave_save_folder() => return self.refresh(ui),
             // (out of the group first)
             "library" if !self.at.library.group.is_empty() && !self.one_page() => return self.open_group(ui, ""),
-            // (from the campaigns of one pack to all packs)
-            "campaigns" if self.at.pack.is_some() && self.is_page_of_four() => {
-                self.at.pack = None;
-                return self.refresh(ui);
-            }
             // (from one's friends to the matches)
             "online" if self.at.online.tab == 1 && self.one_page() && !self.comes_from("online", "profile") => {
                 self.at.online.tab = 0;
@@ -762,10 +757,6 @@ impl Menu {
             "profile" => self.profile(),
             _ => self.insert.as_ref().map_or_else(Page::default, |i| i.page(&self.world, &self.say)),
         };
-        // (Settlers IV says what something does on its own board, not below it)
-        if self.is_page_of_four() && !self.is_drawn() && p.told.take().is_some() && p.part("help").is_none() {
-            p = p.with("help", Body::Explain(2));
-        }
         // a skin may put any slot behind a button: see `behind`
         for slot in p.parts.iter().map(|p| p.slot).chain(["*"]) {
             self.id(&format!("behind:{slot}"));
@@ -1077,7 +1068,7 @@ impl Menu {
                 }
                 if let (What::Press, Then::Finer, "answer:1") = (&e.what, &*then, name) {
                     // (it stays there, as above)
-                    return self.out(Out::Web(crate::pages::games::HD.1.into()));
+                    return self.out(Out::Web(crate::thanks::HD_PATCH.into()));
                 }
                 if let (What::Press, "show-all", Some(_)) = (&e.what, name, &q.all) {
                     q.text = q.all.take().unwrap_or_default();

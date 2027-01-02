@@ -3,9 +3,9 @@
 //! The start page.
 
 use super::named;
-use crate::{menu::{Menu, Over}, out::Out, words::plain, world::*};
+use crate::{menu::Menu, out::Out, words::plain, world::*};
 use wusel_match::{GameId, setup::Device};
-use wusel_ui::{node::Sign, page::*, ui::{Event, Place, Ui, What}};
+use wusel_ui::{node::Sign, page::*, ui::{Event, Ui, What}};
 use wusel_input::action::Action;
 
 /// The sign of what somebody plays with.
@@ -39,9 +39,10 @@ impl Menu {
         if let Some(g) = self.world.only {
             return self.start_of(g);
         }
-        if self.wants_plain() {
+        if !self.world.painted {
             return self.start_plain();
         }
+        // (the houses of a painted place: see `World::painted`)
         let (w, can) = (&self.world, &self.world.can);
         let mut main = Vec::new();
         if let Some(last) = self.last() {
@@ -175,11 +176,8 @@ impl Menu {
 
     /// Everything the start page leads to and has no room for.
     pub(crate) fn extras(&self) -> Page {
-        if let Some(g) = self.world.only.filter(|_| self.has_help_page()) {
+        if let Some(g) = self.world.only {
             return self.support_page(g);
-        }
-        if self.is_page_of_four() {
-            return self.support_of_four();
         }
         Page::new("extras", "extras", &self.t("extras"))
             .with("main", Body::Items(Items::new("extras-main", self.seldom())))
@@ -214,25 +212,13 @@ impl Menu {
                     self.out(Out::Manual(g));
                 }
             }
-            "guests" => {
-                let on = self.world.has_guests();
-                self.set_option(ui, "guests", (!on).into());
-                // (the button was in a sheet that is closed now)
-                let text = self.t(if on { "guests-gone" } else { "guests-here" });
-                ui.notify(&text, 4.0);
-            }
             "tutorial" => self.open_lessons(ui),
-            "seen-as" => self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat)),
-            "hd-patch" => self.out(Out::Web(super::games::HD.1.into())),
-            "engine" => self.out(Out::Web(super::rest::OURS.into())),
             "quit" => self.back(ui),
             "test-match" => self.open_test_match(ui),
             "showcase" => self.open_showcase(ui),
             "campaigns" => self.open_campaigns(ui),
             "single" => self.open_single(ui, e.seat, true),
             "generator" => self.open_random(ui),
-            _ if name.starts_with("pack:") => self.open_pack(ui, name["pack:".len()..].parse().unwrap_or(0)),
-            _ if name.starts_with("campaign:") => self.open_campaign(ui, &name["campaign:".len()..]),
             _ if name.starts_with("person:") || name.starts_with("house:") => self.open(ui, "people"),
             _ => _ = self.follow(ui, e, name),
         }

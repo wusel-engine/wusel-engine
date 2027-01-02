@@ -77,21 +77,14 @@ const ORIGIN: usize = 3;
 const SORT: usize = 5;
 
 impl Menu {
-    /// The choices of the filters `kind` and `origin`. In the menu of an original game there are its
+    /// The choices of the filters `kind` and `origin`. In the menu of one game there are its
     /// folders instead.
     fn map_kind(&self) -> (usize, usize) {
         let m = &self.at.maps;
         match self.world.only {
-            Some(_) if self.one_page() => (FOLDERS[self.folder()].0, m.of_four[WHOSE]),
-            Some(_) => FOLDERS[self.folder()],
+            Some(_) => (FOLDERS[self.folder()].0, m.of_four[WHOSE]),
             None => (m.filter[2], m.filter[3]),
         }
-    }
-
-    /// The folders of the game are tabs above the maps, with its random maps among them: where all is as it was, and where
-    /// there is one page for all maps ([`Menu::one_page`]).
-    pub(crate) fn has_folders(&self) -> bool {
-        self.one_page() || self.world.only.is_some() && !self.tidy()
     }
 
     /// Settlers IV has a page of its own for them: single player and multiplayer beside each other, and whose they are is
@@ -100,14 +93,14 @@ impl Menu {
         self.world.only == Some(GameId::S4)
     }
 
-    /// All maps of a game are on one page like that one: in Settlers IV, and in our own menus for every game.
+    /// All maps of a game are on one page like that one, with its folders as tabs above them and its random maps among those.
     pub(crate) fn one_page(&self) -> bool {
-        self.is_page_of_four() || self.is_ours()
+        self.is_ours()
     }
 
-    /// The menu of one game, and it is our own for it.
+    /// The menu of one game.
     pub(crate) fn is_ours(&self) -> bool {
-        self.world.only.is_some() && self.is_drawn()
+        self.world.only.is_some()
     }
 
     /// Somebody else has made it, and it was loaded.
@@ -152,7 +145,7 @@ impl Menu {
         // (nobody plays those of one player with others)
         let four = self.one_page();
         let of = |n: usize| if four { (FOLDERS[n].0, 0) } else { FOLDERS[n] };
-        let here = |n: &usize| !(four && *n == OWN) && maps.iter().any(|x| is_in(x, of(*n))) && !(*n == SINGLE && self.others() && self.has_folders());
+        let here = |n: &usize| !(four && *n == OWN) && maps.iter().any(|x| is_in(x, of(*n))) && !(*n == SINGLE && self.others() && self.one_page());
         (SINGLE..=OWN).filter(here).collect()
     }
 
@@ -161,7 +154,7 @@ impl Menu {
         let f = &self.at.maps.filter;
         let all = self.folders();
         let now = FOLDERS.iter().position(|x| x.0 == f[2] && (x.1 == f[3] || self.one_page())).filter(|n| all.contains(n));
-        now.or(all.first().copied().filter(|_| self.has_folders())).unwrap_or(0)
+        now.or(all.first().copied().filter(|_| self.one_page())).unwrap_or(0)
     }
 
     fn folder_name(&self, n: usize) -> String {
@@ -175,7 +168,7 @@ impl Menu {
 
     fn map_tabs(&self) -> Vec<Tab> {
         // (elsewhere whoever comes here has pressed "maps" or "random map" before)
-        if !self.has_folders() {
+        if !self.one_page() {
             return Vec::new();
         }
         let folders = self.folders();
@@ -373,7 +366,7 @@ impl Menu {
             p = p.with("tabs", tabs);
         }
         p = p.with("game", Body::Pick(game)).with("search", self.search("search", &m.list.text, "search"));
-        let folders = if self.world.only.is_some() && !self.has_folders() { self.folders() } else { Vec::new() };
+        let folders = if self.world.only.is_some() && !self.one_page() { self.folders() } else { Vec::new() };
         if folders.len() > 1 {
             let all: Vec<usize> = std::iter::once(0).chain(folders).collect();
             let at = all.iter().position(|n| *n == self.folder()).unwrap_or(0);
@@ -567,7 +560,7 @@ impl Menu {
         let Some(m) = self.world.maps.iter().find(is_it) else { return };
         let (name, single, whose) = (key(m), m.single_player, self.whose(m));
         self.at.maps.added = None;
-        if !self.has_folders() {
+        if !self.one_page() {
             return;
         }
         let now = self.at.maps.of_four[WHOSE];
