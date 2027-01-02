@@ -25,6 +25,8 @@ const NOTE: &str = "wusel-copy.txt";
 /// In a copy: its files, each with its sum.
 const LIST: &str = "wusel-copy.list";
 const LIST_BEGINS: &str = "wusel-copy 2";
+/// Before a file in the list that was let go ([`let_go`]). Versions that do not know it keep such a line as it is.
+const GONE: &str = "gone - ";
 /// Between two looks at whether somebody has stopped it.
 const BLOCK: usize = 1 << 20;
 /// Folders in folders; more of them are a link to itself.
@@ -300,6 +302,8 @@ struct Listed {
 #[derive(Default)]
 struct List {
     files: BTreeMap<PathBuf, Listed>,
+    /// Files that came once and are the player's since: also if they have thrown them away.
+    gone: BTreeSet<PathBuf>,
     /// Lines that say nothing to us. They cost only their own files, and stay as they are.
     strange: Vec<String>,
 }
@@ -386,6 +390,10 @@ impl List {
         };
         let mut list = List::default();
         for line in lines {
+            if let Some(path) = line.strip_prefix(GONE).and_then(path_of_line) {
+                list.gone.insert(path);
+                continue;
+            }
             match one(line) {
                 Some((path, l)) => _ = list.files.insert(path, l),
                 None => list.strange.push(line.to_owned()),
@@ -397,7 +405,8 @@ impl List {
 
     fn write(&self, copy: &Path) -> Result<()> {
         let ours = self.files.iter().filter_map(|(path, l)| Some(format!("{} {} {} {}\n", l.sum, l.bytes, l.when, path_to_line(path)?)));
-        let lines: String = ours.chain(self.strange.iter().map(|l| format!("{l}\n"))).collect();
+        let gone = self.gone.iter().filter_map(|path| Some(format!("{GONE}{}\n", path_to_line(path)?)));
+        let lines: String = ours.chain(gone).chain(self.strange.iter().map(|l| format!("{l}\n"))).collect();
         crate::replace(&copy.join(LIST), format!("{LIST_BEGINS}\n{lines}").as_bytes())
     }
 
@@ -405,6 +414,7 @@ impl List {
         let Ok(about) = std::fs::metadata(copy.join(path)) else { return };
         if path_to_line(path).is_some() {
             self.files.insert(path.into(), Listed { sum, bytes: about.len(), when: seconds(&about) });
+            self.gone.remove(path);
         }
     }
 
@@ -484,12 +494,30 @@ pub fn seal(copy: &Path, names: &[PathBuf], watch: &Watch) -> Result<()> {
     Ok(())
 }
 
-/// These files of a copy are the player's from now on: nobody looks at them any more, or puts others in their place.
+/// These files of a copy are the player's from now on: nobody looks at them any more, or puts others in their place. The copy
+/// remembers that ([`gone`]).
 pub fn let_go(copy: &Path, files: &[PathBuf]) -> Result<()> {
     let mut list = List::read(copy).ok_or(ErrorKind::NotFound)?;
     list.files.retain(|path, _| !files.contains(path));
+    list.gone.extend(files.iter().cloned());
     list.write(copy)?;
     note_size(copy, list.bytes())
+}
+
+/// Files that were let go in a copy.
+#[derive(Debug, Default)]
+pub struct Gone(BTreeSet<String>);
+
+impl Gone {
+    /// Whether this one was, however it is written: in another edition the same folder has other capitals.
+    pub fn has(&self, path: &Path) -> bool {
+        !self.0.is_empty() && self.0.contains(&slashes(path).to_lowercase())
+    }
+}
+
+/// What was let go in this copy. Nothing in a folder that is none.
+pub fn gone(copy: &Path) -> Gone {
+    Gone(List::read(copy).map(|l| l.gone.iter().map(|p| slashes(p).to_lowercase()).collect()).unwrap_or_default())
 }
 
 /// The files of a copy and their sums, by their paths in it. Nothing without a list.
@@ -802,7 +830,8 @@ mod tests {
         assert_eq!(sums(&place).len(), 4);
         // (it is the player's now)
         let_go(&place, &["d".into()]).unwrap();
-        assert!(look(&place, &watch).unwrap().is_empty() && std::fs::read_to_string(place.join(LIST)).unwrap().ends_with("a%2fb\nabc 4 5 100%\nabc\n"));
+        assert!(look(&place, &watch).unwrap().is_empty() && std::fs::read_to_string(place.join(LIST)).unwrap().ends_with("gone - d\nabc 4 5 ../d\nabc 4 5 a%2fb\nabc 4 5 100%\nabc\n"));
+        assert!(gone(&place).has(Path::new("D")) && !gone(&place).has(Path::new("films/b")) && !gone(&game).has(Path::new("d")));
         std::fs::write(place.join(LIST), format!("{LIST_BEGINS}\nabc 4 5 ../d\n")).unwrap();
         assert!(!is_sealed(&place));
         std::fs::remove_dir_all(&dir).unwrap_or_else(|_| {
