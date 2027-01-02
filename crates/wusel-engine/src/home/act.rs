@@ -558,7 +558,7 @@ impl Home {
 
     /// Begin the match as it is arranged, as soon as the page that says so can
     /// be seen.
-    fn start(&mut self, setup: Setup) {
+    pub(super) fn start(&mut self, setup: Setup) {
         let repeated = !setup.repeat.is_once();
         let title = if repeated { setup.title() } else { self.map.as_ref().map_or_else(String::new, |m| m.title.clone()) };
         let picture = match (&self.mission, &self.map) {
