@@ -1,5 +1,7 @@
 //! The option `large_map`: a right click on the small map shows it as large as the view has room
 //! for, over the match, and it does all that the small one does. The next one closes it.
+//!
+//! On a phone a button shows it, in the same shape as the small one and as high as the glass, and a tap closes it.
 
 use std::collections::HashMap;
 
@@ -14,6 +16,8 @@ use crate::sprite::{SpriteRef, linear};
 /// Times as large as the small map: how many pixels of its own the picture has for each of the
 /// small one's, and how large each of them is shown.
 const SIZES: [(i32, i32); 5] = [(2, 1), (3, 1), (2, 2), (3, 2), (4, 2)];
+/// What it is like, and how large each pixel of its picture is shown.
+type Size = (Shape, i32);
 /// Left of it is the panel.
 const LEFT: f32 = 214.0;
 /// Room to the edges of the view.
@@ -23,7 +27,7 @@ const PINCH: f32 = 3.0;
 
 struct Large {
     map: Minimap,
-    size: (i32, i32),
+    size: Size,
 }
 
 #[derive(Default)]
@@ -35,35 +39,44 @@ pub(super) struct LargeMap {
     pinched: f32,
 }
 
-fn sides((times, zoom): (i32, i32)) -> [f32; 2] {
-    let shape = Shape::large(times);
+fn sides((shape, zoom): Size) -> [f32; 2] {
     [(shape.w as i32 * zoom) as f32, (shape.h as i32 * zoom) as f32]
 }
 
 /// The largest that a view has room for.
-fn largest((w, h): (u32, u32)) -> Option<(i32, i32)> {
+fn largest((w, h): (u32, u32), phone: bool) -> Option<Size> {
+    if phone {
+        return Some((Shape::phone((h as i32 - 2 * EDGE as i32).min(w as i32 * 2 / 3)), 1));
+    }
     let room = [w as f32 - LEFT - EDGE, h as f32 - 2.0 * EDGE];
-    SIZES.into_iter().rev().find(|s| sides(*s).into_iter().zip(room).all(|(side, room)| side <= room))
+    let mut all = SIZES.into_iter().rev().map(|(times, zoom)| (Shape::large(times), zoom));
+    all.find(|s| sides(*s).into_iter().zip(room).all(|(side, room)| side <= room))
 }
 
 /// Where the upper left corner of this one is.
-fn place(size: (i32, i32), (w, h): (u32, u32)) -> [f32; 2] {
-    let [wide, high] = sides(size);
-    [LEFT + ((w as f32 - LEFT - wide) / 2.0).floor(), ((h as f32 - high) / 2.0).floor()]
+fn place(size: Size, (w, h): (u32, u32), phone: bool) -> [f32; 2] {
+    let ([wide, high], left) = (sides(size), if phone { 0.0 } else { LEFT });
+    [left + ((w as f32 - left - wide) / 2.0).floor(), ((h as f32 - high) / 2.0).floor()]
+}
+
+impl LargeMap {
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
 }
 
 impl Scene {
     /// Whether a right click shows it.
     pub(super) fn has_large_map(&self) -> bool {
-        crate::options::on("large_map") && largest(self.ui.screen).is_some()
+        crate::options::on("large_map") && largest(self.ui.screen, self.ui.on_phone).is_some()
     }
 
     /// Before each picture: what has become of the view.
     pub(super) fn follow_large_map(&mut self) {
-        match largest(self.ui.screen).filter(|_| self.large.wanted) {
+        match largest(self.ui.screen, self.ui.on_phone).filter(|_| self.large.wanted) {
             None => (self.large.wanted, self.large.open) = (false, None),
             Some(size) if self.large.open.as_ref().is_none_or(|l| l.size != size) => {
-                self.large.open = Some(Large { map: Minimap::new(Shape::large(size.0)), size });
+                self.large.open = Some(Large { map: Minimap::new(size.0), size });
             }
             Some(_) => {}
         }
@@ -83,7 +96,7 @@ impl Scene {
     /// Two fingers on one of the maps open the large one or close it, and leave the land as it is.
     /// False: they are not on one.
     pub fn pinch_map(&mut self, (x, y): (f32, f32), by: f32) -> bool {
-        if !self.touch_ui || !crate::options::on("large_map") || self.cell_on_map(x, y).is_none() {
+        if !self.touch_ui || self.ui.on_phone || !crate::options::on("large_map") || self.cell_on_map(x, y).is_none() {
             return false;
         }
         self.large.pinched += by;
@@ -102,7 +115,7 @@ impl Scene {
     /// The cell under a point of the large map, unless a page of the interface lies on it.
     pub(super) fn cell_on_large_map(&self, x: f32, y: f32) -> Option<Pos> {
         let large = self.large.open.as_ref()?;
-        let [left, top] = place(large.size, self.ui.screen);
+        let [left, top] = place(large.size, self.ui.screen, self.ui.on_phone);
         let zoom = large.size.1 as f32;
         let at = large.map.shape.cell_at(self.land_size(), (x - left) / zoom, (y - top) / zoom);
         at.filter(|_| !self.ui.covers(x, y))
@@ -110,21 +123,23 @@ impl Scene {
 
     /// The same of the small one, too.
     pub(super) fn cell_on_map(&self, x: f32, y: f32) -> Option<Pos> {
+        // (that of a phone has its fingers for itself)
         let small = || {
             let map = self.ui.map_shape();
             let there = x < map.w as f32 && y < map.h as f32;
             there.then(|| map.cell_at(self.land_size(), x, y)).flatten()
         };
-        self.cell_on_large_map(x, y).or_else(small)
+        self.cell_on_large_map(x, y).or_else(|| small().filter(|_| !self.ui.on_phone))
     }
 
     /// Where a cell is on the maps that are open.
     pub(super) fn spots_on_maps(&self, p: Pos) -> impl Iterator<Item = [f32; 2]> + use<> {
         let large = self.large.open.as_ref().map(|l| {
-            let ([left, top], [x, y]) = (place(l.size, self.ui.screen), l.map.shape.spot(self.land_size(), p));
+            let ([left, top], [x, y]) = (place(l.size, self.ui.screen, self.ui.on_phone), l.map.shape.spot(self.land_size(), p));
             [left + x * l.size.1 as f32, top + y * l.size.1 as f32]
         });
-        [self.ui.map_shape().spot(self.land_size(), p)].into_iter().chain(large)
+        let small = (!self.ui.on_phone).then(|| self.ui.map_shape().spot(self.land_size(), p));
+        small.into_iter().chain(large)
     }
 
     pub(super) fn draw_large_map(&mut self, gpu: &Gpu, (w, h): (u32, u32)) {
@@ -156,7 +171,7 @@ impl Scene {
                 }
             }
         }
-        let ([left, top], zoom) = (place(large.size, (w, h)), large.size.1 as f32);
+        let ([left, top], zoom) = (place(large.size, (w, h), self.ui.on_phone), large.size.1 as f32);
         let at = |[x, y, w, h]: [f32; 4]| [left + x * zoom, top + y * zoom, w * zoom, h * zoom];
         if let Some(sprite) = self.large.pictures.get(&(shape.w, shape.h)) {
             self.ui_batch.push_rect(sprite, at([0.0, 0.0, shape.w as f32, shape.h as f32]), [255; 4]);
@@ -181,12 +196,22 @@ mod tests {
     #[test]
     fn it_fits_into_every_view() {
         for (view, wanted) in [((640, 480), None), ((800, 600), Some((2, 1))), ((1280, 720), Some((2, 2))), ((1920, 1080), Some((3, 2))), ((3840, 2160), Some((4, 2)))] {
-            let size = largest(view);
-            assert_eq!(size, wanted, "{view:?}");
+            let size = largest(view, false);
+            assert_eq!(size, wanted.map(|(times, zoom)| (Shape::large(times), zoom)), "{view:?}");
             let Some(size) = size else { continue };
-            let ([x, y], [w, h]) = (place(size, view), sides(size));
+            let ([x, y], [w, h]) = (place(size, view, false), sides(size));
             assert!(x >= LEFT && y >= EDGE, "{view:?}, {size:?}: {x}, {y}");
             assert!(x + w <= view.0 as f32 && y + h <= view.1 as f32, "{view:?}, {size:?}: {x}, {y}");
+        }
+    }
+
+    #[test]
+    fn a_phone_has_all_of_the_glass_for_it() {
+        for view in [(697, 313), (560, 315), (640, 286)] {
+            let size = largest(view, true).unwrap();
+            let ([x, y], [w, h]) = (place(size, view, true), sides(size));
+            assert!(x >= 0.0 && y >= 0.0 && x + w <= view.0 as f32 && y + h <= view.1 as f32, "{view:?}: {x}, {y}, {w}, {h}");
+            assert!(h >= 0.9 * view.1 as f32, "{view:?}: {h}");
         }
     }
 }

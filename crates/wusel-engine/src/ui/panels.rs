@@ -279,10 +279,10 @@ fn spread(vals: &[u8], i: usize, v: u8) -> Vec<u8> {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Compared {
     /// The player, or the first one of the team, from 0.
-    at: usize,
+    pub(super) at: usize,
     /// Its number, as in the large window.
-    team: Option<u8>,
-    players: Vec<usize>,
+    pub(super) team: Option<u8>,
+    pub(super) players: Vec<usize>,
 }
 
 /// Everybody has a line of their own. Only of a team of which nobody's numbers may be seen (`seen`) there is one for
@@ -378,7 +378,7 @@ impl Ui {
     }
 
     /// Everything that is counted, only once for every state of the match.
-    fn counted(&mut self, g: &Game, full: bool) -> std::sync::Arc<Stats> {
+    pub(super) fn counted(&mut self, g: &Game, full: bool) -> std::sync::Arc<Stats> {
         let sector = match self.view_center.zip(g.tiling.as_ref()).filter(|_| self.sel.local) {
             Some((at, tiling)) => tiling.eco(&g.world, at),
             None => 0,
@@ -2341,7 +2341,7 @@ impl Ui {
 
     /// Whether the statistics tell him about player `at` (from 0): people may have agreed that
     /// those of others stay hidden until the end.
-    fn may_see(&self, g: &Game, at: usize) -> bool {
+    pub(super) fn may_see(&self, g: &Game, at: usize) -> bool {
         self.watches || self.numbers_open || g.shows_statistics(self.player, at as u8 + 1)
     }
 

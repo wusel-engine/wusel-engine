@@ -42,6 +42,7 @@ mod overview;
 mod own_names;
 mod panels;
 pub mod people;
+pub(crate) mod phone;
 pub(crate) mod peace;
 mod plate;
 mod pulse;
@@ -538,6 +539,8 @@ pub struct Ui {
     audio_cur: crate::audio::Settings,
     /// Somebody plays with fingers.
     pub touch: bool,
+    /// The interface of a phone is there (`phone`): nothing of this one is seen, and it does what that one says.
+    pub on_phone: bool,
     /// Somebody has played with a controller.
     pub pad: bool,
     /// The keys held down with the button or the wheel that is used now.
@@ -871,6 +874,7 @@ impl Ui {
             audio_cur: crate::audio::Settings::default(),
             touch: false,
             pad: false,
+            on_phone: false,
             fingers: Vec::new(),
             help_at: None,
             finger_pictures: Vec::new(),
@@ -1119,7 +1123,7 @@ impl Ui {
     /// The tab with the statistics leads to the large window alone, and the panel stays as it is: for whoever wants it
     /// so. (A lesson speaks of the pages of the original.)
     pub(super) fn has_only_large_statistics(&self) -> bool {
-        crate::options::may_compare() && !self.script.tutorial_game && crate::settings::get().statistics_large
+        crate::options::may_compare() && !self.script.tutorial_game && !self.on_phone && crate::settings::get().statistics_large
     }
 
     /// Open a container, replacing whatever uses its surface slot.
@@ -1179,7 +1183,7 @@ impl Ui {
 
     /// Where the second view of the map is (x, y, width, height), if there is one.
     pub fn window_rect(&self) -> Option<[u32; 4]> {
-        let k = self.page(tables::WINDOW).filter(|_| self.is_open(tables::WINDOW))?;
+        let k = self.page(tables::WINDOW).filter(|_| self.is_open(tables::WINDOW) && !self.on_phone)?;
         let [x, mut y, w, h] = tables::WINDOW_RECT;
         // (with a line for its name it is lower)
         let head = if self.view_has_head() && self.is_laid(tables::WINDOW) { army::HEAD as u32 } else { 0 };
@@ -1339,6 +1343,9 @@ impl Ui {
 
     /// Whether the pixel belongs to the interface (not the game view).
     pub fn covers(&self, x: f32, y: f32) -> bool {
+        if self.on_phone {
+            return false;
+        }
         let extra = || self.extras.iter().any(|e| (e.clickable() || e.look == plate::Look::Box) && e.contains(x, y));
         let rest = || [self.ground(), self.gap()].into_iter().flatten().any(|[l, t, w, h]| x >= l && y >= t && x < l + w && y < t + h);
         self.overlay_hit(x, y) || self.touch && self.on_pulse(x, y) || self.glance.covers(x, y) || self.news.covers(x, y) || self.hit(x, y).is_some() || extra() || rest() || self.on_ware(x, y)
@@ -1463,67 +1470,8 @@ impl Ui {
         {
             self.held = Some(Held::Extra(e.rect));
             self.commands.extend(e.act);
-            match e.local {
-                Some(Local::ShamanCast(s)) => {
-                    let on = self.shaman_cast != Some(s);
-                    self.leave_modes();
-                    self.shaman_cast = on.then_some(s);
-                }
-                Some(Local::TradePick(id)) => {
-                    let on = self.trade_pick != Some(id);
-                    self.leave_modes();
-                    self.trade_pick = on.then_some(id);
-                }
-                Some(Local::Target { good, amount }) => self.set_target(good, amount),
-                Some(Local::Targets) => self.wares.target = !self.wares.target,
-                Some(Local::Ware(good)) => self.open_ware(good),
-                Some(Local::Free) => self.turn_free(),
-                Some(Local::Good(good)) => self.choose_good(good),
-                Some(Local::Page(page)) => self.open_page(page),
-                Some(Local::Fold) => self.fold_task(),
-                Some(Local::Below(part)) => self.hold_name(part),
-                Some(Local::Corner { open }) => self.keep_view(open),
-                Some(Local::CloseView) => self.keep_view(false),
-                Some(Local::Unfold(which)) => self.unfold(which),
-                Some(Local::EditSlots) => self.glance.edit_slots(),
-                Some(Local::Squad(n)) => return Some(UiEvent::SelectGroup(n)),
-                Some(Local::Customise) => self.customise(),
-                Some(Local::Turn { key: "stock_view", .. }) => self.turn_bar(),
-                Some(Local::Turn { key, to }) => crate::options::choose([(key, to)]),
-                Some(Local::Take(line)) => self.take_line(line),
-                Some(Local::Find(what)) => self.look_for(what),
-                Some(Local::SwitchLook) => return Some(UiEvent::SwitchLook),
-                Some(Local::Settings) => return Some(UiEvent::Settings),
-                Some(Local::Report) => return Some(UiEvent::Report),
-                Some(Local::Leave | Local::SaveAndLeave | Local::GiveUp) if self.just_asked() => {}
-                Some(Local::GiveUp) => return Some(UiEvent::GiveUp),
-                Some(Local::Stay) => self.show_main_tab(tables::MAIN_TABS[0]),
-                Some(Local::Leave) => return Some(UiEvent::QuitToMenu),
-                Some(Local::SaveAndLeave) => return Some(UiEvent::SaveAndQuit),
-                Some(Local::Menu) => self.open_menu(),
-                Some(Local::SaveNow) => return Some(self.save_match()),
-                Some(Local::Saves { load }) => return Some(UiEvent::Saves { load }),
-                Some(Local::Options) => self.show_main_tab(tables::MAIN_TABS[4]),
-                Some(Local::AskToLeave) if self.free => return Some(UiEvent::QuitToMenu),
-                Some(Local::AskToLeave) if self.ended => return Some(UiEvent::EndGame),
-                Some(Local::AskToLeave) => self.ask_to_leave(),
-                Some(Local::Fine) => {
-                    let on = crate::options::on("hd_graphics");
-                    crate::options::choose(["hd_graphics", "hd_ground"].map(|key| (key, if on { 0 } else { crate::options::best(key) })));
-                }
-                Some(Local::Sharper) => {
-                    let next = crate::options::sharper(crate::options::value("sharpen"));
-                    crate::options::choose([("sharpen", next)]);
-                }
-                Some(Local::ToolSooner(sooner)) => self.move_tool(sooner),
-                Some(Local::TryThings) => return Some(UiEvent::TryThings),
-                Some(Local::Standing) => {
-                    // (the page of the panel stays: without it there would be a hole)
-                    return Some(UiEvent::Standing);
-                }
-                Some(Local::Help | Local::HelpLine) => return Some(UiEvent::Help),
-                Some(Local::Chains) => return Some(UiEvent::Chains(None)),
-                None => {}
+            if let Some(event) = e.local.and_then(|local| self.local(local)) {
+                return Some(event);
             }
             return Some(match e.goto {
                 Some(p) => UiEvent::GoTo(p),
@@ -1573,6 +1521,72 @@ impl Ui {
             1 | 2 | 3 | 20 => self.action(c, &k).or(Some(UiEvent::Clicked)),
             _ => None,
         }
+    }
+
+    /// What one of our own buttons does.
+    pub(super) fn local(&mut self, local: Local) -> Option<UiEvent> {
+        match local {
+            Local::ShamanCast(s) => {
+                let on = self.shaman_cast != Some(s);
+                self.leave_modes();
+                self.shaman_cast = on.then_some(s);
+            }
+            Local::TradePick(id) => {
+                let on = self.trade_pick != Some(id);
+                self.leave_modes();
+                self.trade_pick = on.then_some(id);
+            }
+            Local::Target { good, amount } => self.set_target(good, amount),
+            Local::Targets => self.wares.target = !self.wares.target,
+            Local::Ware(good) => self.open_ware(good),
+            Local::Free => self.turn_free(),
+            Local::Good(good) => self.choose_good(good),
+            Local::Page(page) => self.open_page(page),
+            Local::Fold => self.fold_task(),
+            Local::Below(part) => self.hold_name(part),
+            Local::Corner { open } => self.keep_view(open),
+            Local::CloseView => self.keep_view(false),
+            Local::Unfold(which) => self.unfold(which),
+            Local::EditSlots => self.glance.edit_slots(),
+            Local::Squad(n) => return Some(UiEvent::SelectGroup(n)),
+            Local::Customise => self.customise(),
+            Local::Turn { key: "stock_view", .. } => self.turn_bar(),
+            Local::Turn { key, to } => crate::options::choose([(key, to)]),
+            Local::Take(line) => self.take_line(line),
+            Local::Find(what) => self.look_for(what),
+            Local::SwitchLook => return Some(UiEvent::SwitchLook),
+            Local::Settings => return Some(UiEvent::Settings),
+            Local::Report => return Some(UiEvent::Report),
+            Local::Leave | Local::SaveAndLeave | Local::GiveUp if self.just_asked() => {}
+            Local::GiveUp => return Some(UiEvent::GiveUp),
+            Local::Stay => self.show_main_tab(tables::MAIN_TABS[0]),
+            Local::Leave => return Some(UiEvent::QuitToMenu),
+            Local::SaveAndLeave => return Some(UiEvent::SaveAndQuit),
+            Local::Menu => self.open_menu(),
+            Local::SaveNow => return Some(self.save_match()),
+            Local::Saves { load } => return Some(UiEvent::Saves { load }),
+            Local::Options => self.show_main_tab(tables::MAIN_TABS[4]),
+            Local::AskToLeave if self.free => return Some(UiEvent::QuitToMenu),
+            Local::AskToLeave if self.ended => return Some(UiEvent::EndGame),
+            Local::AskToLeave => self.ask_to_leave(),
+            Local::Fine => {
+                let on = crate::options::on("hd_graphics");
+                crate::options::choose(["hd_graphics", "hd_ground"].map(|key| (key, if on { 0 } else { crate::options::best(key) })));
+            }
+            Local::Sharper => {
+                let next = crate::options::sharper(crate::options::value("sharpen"));
+                crate::options::choose([("sharpen", next)]);
+            }
+            Local::ToolSooner(sooner) => self.move_tool(sooner),
+            Local::TryThings => return Some(UiEvent::TryThings),
+            Local::Standing => {
+                // (the page of the panel stays: without it there would be a hole)
+                return Some(UiEvent::Standing);
+            }
+            Local::Help | Local::HelpLine => return Some(UiEvent::Help),
+            Local::Chains => return Some(UiEvent::Chains(None)),
+        }
+        None
     }
 
     /// Mouse button released.

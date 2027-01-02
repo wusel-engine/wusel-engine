@@ -191,6 +191,7 @@ fn shared_or_personal() {
         "tips_rest",
         "report_button",
         "touch_buttons",
+        "left_handed",
         "replays",
         "replay_film",
         "repeat_build",

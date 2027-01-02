@@ -165,9 +165,9 @@ struct Row {
 
 /// Kinds of messages: fights and losses, what is missing, all other messages.
 const KINDS: usize = 3;
-const FIGHT: usize = 0;
+pub(super) const FIGHT: usize = 0;
 
-fn sort_of(kind: u32) -> usize {
+pub(super) fn sort_of(kind: u32) -> usize {
     use crate::warnings::kind::*;
     match kind {
         BATTLE | LOSS => FIGHT,
@@ -189,27 +189,27 @@ pub struct News {
     /// So many lines back, and then the line that was the lowest at last: it stays where it is.
     back: usize,
     stood: Option<Stood>,
-    chat: Vec<Said>,
+    pub(super) chat: Vec<Said>,
     /// So many of these lines somebody has cleared away.
-    cleared: usize,
+    pub(super) cleared: usize,
     /// The one that was copied last, and when.
     copied: Option<(usize, Instant)>,
     /// So many of these lines are known: somebody saw them in the open box.
-    read: usize,
+    pub(super) read: usize,
     /// The first lines nobody has said: for pictures.
     staged: usize,
     /// So many of the others were said in the lobby, where everybody has read them.
     before: usize,
-    typing: Option<String>,
+    pub(super) typing: Option<String>,
     /// Where the statistics lie. The window makes room for them; somebody wants to have it nevertheless.
     over: Option<[f32; 4]>,
     yields: bool,
     wanted: bool,
     /// Somebody can write here, if only for the game, and is called that.
-    may_write: bool,
+    pub(super) may_write: bool,
     writer: Option<String>,
     /// Whom the lines are for, if there is a choice, and how all of them are called.
-    to: Option<(String, Audience)>,
+    pub(super) to: Option<(String, Audience)>,
     hearers: Vec<String>,
     /// When the reasons were looked at last.
     looked: u32,

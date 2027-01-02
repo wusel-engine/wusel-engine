@@ -12,6 +12,7 @@
 //!   while dragging, so both fingers stay on the same spots of the map); in 3D they turn the view when they
 //!   turn, and tilt it when both go up or down ([`TouchInput::turned`])
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use winit::dpi::PhysicalPosition;
 use winit::event::{
@@ -22,10 +23,17 @@ const HOLD: Duration = Duration::from_millis(450);
 /// A picture that took longer counts as one of this length.
 const SLOW: Duration = Duration::from_millis(100);
 
-/// For tests: `WUSEL_TOUCH=1` makes the mouse a finger and the pages those of a phone.
+/// For tests: `WUSEL_TOUCH=1` or `--phone` make the mouse a finger and the pages those of a phone.
 pub fn imitated() -> bool {
     static ON: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| std::env::var_os("WUSEL_TOUCH").is_some_and(|v| v == "1"));
-    *ON
+    *ON || WANTED.load(Ordering::Relaxed)
+}
+
+static WANTED: AtomicBool = AtomicBool::new(false);
+
+/// As if the program had been started with `WUSEL_TOUCH=1`.
+pub fn start_imitating() {
+    WANTED.store(true, Ordering::Relaxed);
 }
 
 /// Fingers are what people here have.
@@ -86,6 +94,8 @@ pub struct TouchInput {
     pub select: bool,
     /// Where the finger came down a held one chooses an order from a ring.
     pub ring: bool,
+    /// A finger that rested taps all the same: nothing is ordered by holding.
+    pub plain: bool,
     /// The view can be turned and tilted: two fingers do that, too.
     pub turns: bool,
     /// So many steps to the right and further up they have done since somebody took them away.
@@ -109,6 +119,7 @@ impl Default for TouchInput {
             line: None,
             select: false,
             ring: false,
+            plain: false,
             turns: false,
             turned: [0.0; 2],
             pair: Default::default(),
@@ -305,7 +316,7 @@ impl TouchInput {
                 self.fingers.retain(|f| f.0 != t.id);
                 match self.mode {
                     Mode::Pending if !cancelled => {
-                        let b = if self.rested >= HOLD && !menu {
+                        let b = if self.rested >= HOLD && !menu && !self.plain {
                             MouseButton::Right
                         } else {
                             MouseButton::Left

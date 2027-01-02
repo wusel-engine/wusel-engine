@@ -24,7 +24,7 @@ use wusel_game::vehicle::vt;
 /// The page.
 const FIND: usize = 29;
 /// What the page looks for is a trade; from here on it is a kind of vehicle.
-const VEHICLES: u16 = 1000;
+pub(super) const VEHICLES: u16 = 1000;
 
 /// In the free part of the page below the soldiers, three beside each other: the first one's
 /// corner, from one to the next, the size of the picture.

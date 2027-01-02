@@ -4837,6 +4837,7 @@ dependencies = [
  "wusel-net",
  "wusel-options",
  "wusel-patch",
+ "wusel-phone",
  "wusel-play-s2",
  "wusel-play-s3",
  "wusel-play-wl",
@@ -5356,6 +5357,13 @@ dependencies = [
  "sha2",
  "tar",
  "zip 2.6.1",
+]
+
+[[package]]
+name = "wusel-phone"
+version = "0.6.0"
+dependencies = [
+ "wusel-ui",
 ]
 
 [[package]]

@@ -460,6 +460,8 @@ pub const OPTIONS: &[Opt] = &[
     local("tips_rest", C::Interface, &[S1, S2, S3, Widelands], Kind::Switch, [0, 1, 1]),
     local("report_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     personal("touch_buttons", C::Interface, &[S1, S2, S4, Widelands], Kind::Switch, [0, 1, 1]),
+    // the phone's interface, as in a mirror
+    personal("left_handed", C::Interface, &[S4], Kind::Switch, [0, 0, 0]),
     local("replays", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
     // (a button that needs a program of somebody else)
     personal("replay_film", C::Interface, ALL, Kind::Switch, [0, 0, 0]),
@@ -1362,6 +1364,7 @@ pub const TOPICS: &[(&str, &[&str])] = &[(
         "own_pointer",
         "pointer_size",
         "touch_buttons",
+        "left_handed",
         "controller",
         "pad_strategy",
         "button_hints",

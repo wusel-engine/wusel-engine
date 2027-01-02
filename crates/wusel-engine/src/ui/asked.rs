@@ -14,10 +14,10 @@ use std::time::{Duration, Instant};
 const TOO_SOON: Duration = Duration::from_millis(500);
 
 pub(super) struct Shown {
-    asked: Asked,
+    pub(super) asked: Asked,
     since: Instant,
     /// Answered: it is gone as soon as the match knows.
-    done: bool,
+    pub(super) done: bool,
     /// The window and the answers in it, as they were drawn last.
     window: [f32; 4],
     answers: Vec<[f32; 4]>,
@@ -49,9 +49,13 @@ impl Ui {
         if !self.question_hit(x, y) {
             return None;
         }
-        let s = self.script.asked.as_mut()?;
-        let choice = s.answers.iter().position(|r| inside(*r, (x, y)));
-        let Some(choice) = choice.filter(|_| s.since.elapsed() >= TOO_SOON) else { return Some(UiEvent::Clicked) };
+        let choice = self.script.asked.as_ref()?.answers.iter().position(|r| inside(*r, (x, y)));
+        Some(choice.and_then(|choice| self.answer_asked(choice)).unwrap_or(UiEvent::Clicked))
+    }
+
+    /// This one of its answers. Nothing if nobody can have read it yet.
+    pub(super) fn answer_asked(&mut self, choice: usize) -> Option<UiEvent> {
+        let s = self.script.asked.as_mut().filter(|s| !s.done && s.since.elapsed() >= TOO_SOON)?;
         s.done = true;
         Some(UiEvent::Answer { question: s.asked.id, choice: choice as u8 })
     }

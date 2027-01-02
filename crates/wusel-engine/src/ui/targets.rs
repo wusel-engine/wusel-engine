@@ -21,12 +21,12 @@ impl Ui {
         self.snap.set(Pend::Target(good), amount.into());
     }
 
-    fn target_of(&self, good: u8) -> u8 {
+    pub(super) fn target_of(&self, good: u8) -> u8 {
         self.snap.targets.get(good as usize).copied().unwrap_or(0)
     }
 
     /// What is free of a good, in the sector in the middle of the screen or altogether.
-    fn free_here(&self, g: &Game, good: u8) -> u32 {
+    pub(super) fn free_here(&self, g: &Game, good: u8) -> u32 {
         let here = self.view_center.map_or(0, |p| g.eco_of(p));
         if self.sel.local { g.free_stock(self.player, here, good) } else { g.free_goods(self.player, good) }
     }

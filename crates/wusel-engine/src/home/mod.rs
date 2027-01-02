@@ -416,7 +416,7 @@ fn say() -> Say {
 }
 
 /// Everything that is drawn like this has the same fonts.
-fn fonts() -> Fonts {
+pub(crate) fn fonts() -> Fonts {
     // (once: letters that some pages have read are there for the next ones)
     thread_local!(static ALL: Fonts = {
         let mut f = Fonts::default();

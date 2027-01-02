@@ -14,7 +14,7 @@ use wusel_game::trade::NoTrade;
 use wusel_game::vehicle::vt;
 
 /// Why goods cannot go to a building the player chose.
-fn no_way(why: NoTrade) -> Option<String> {
+pub(super) fn no_way(why: NoTrade) -> Option<String> {
     match why {
         NoTrade::Water => Some(tr!("ui-trade-no-ship")),
         NoTrade::Land => Some(tr!("ui-trade-no-way")),

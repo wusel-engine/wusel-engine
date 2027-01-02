@@ -136,7 +136,7 @@ pub fn hms(s: i64) -> String {
 /// What the clock of the original shows at tick `t`, and in which letters: the time played, always with two digits
 /// for the hours, or the time left until game second `target`, whose last minute is large. (What is left is cut to
 /// whole seconds only at the end: with 589.5 s to go it says 589.)
-fn clock_text(target: i32, t: u32) -> (String, u8) {
+pub(super) fn clock_text(target: i32, t: u32) -> (String, u8) {
     let ticks = if target == 0 { t } else { BEAT.ticks(target.max(0) as u64 * 1000).saturating_sub(t) };
     let s = game_seconds(ticks);
     if target != 0 && s < 60 {

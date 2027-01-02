@@ -44,6 +44,7 @@ mod like;
 mod many;
 mod marks;
 mod near_work;
+pub(crate) mod phone;
 mod preview;
 pub mod ring;
 mod signals;
@@ -969,6 +970,8 @@ pub struct Scene {
     /// By its size.
     minimap_sprites: std::collections::HashMap<(u32, u32), SpriteRef>,
     large: large_map::LargeMap,
+    /// The interface of a phone.
+    phone: Option<Box<crate::ui::phone::Phone>>,
     /// Sound effects and music (silent until `audio.start()`).
     pub audio: crate::audio::Audio,
     /// Fog of war, missiles, angels, unit selection.
@@ -1337,6 +1340,7 @@ impl Scene {
             minimap,
             minimap_sprites: std::collections::HashMap::new(),
             large: Default::default(),
+            phone: None,
             mil,
             hand: Default::default(),
             ring: None,
@@ -1616,7 +1620,7 @@ impl Scene {
         self.mil.selected = self.ui.units.clone();
         let (w, h) = self.ui.screen;
         self.ui.view_center = self.pick(w as f32 / 2.0, h as f32 / 2.0, w, h);
-        self.ui.touch = self.touch_ui && crate::options::on("touch_buttons");
+        self.ui.touch = self.touch_ui && !self.ui.on_phone && crate::options::on("touch_buttons");
         self.ui.tries = self.session.offers_things();
         self.lay_fingers();
         self.ui.watches = self.session.is_replay();
@@ -1695,7 +1699,14 @@ impl Scene {
     pub fn minimap_click(&mut self, x: f32, y: f32) -> bool {
         if let Some(p) = self.cell_on_large_map(x, y) {
             self.center_on(p);
+            if self.ui.on_phone {
+                self.close_large_map();
+            }
             return true;
+        }
+        if self.ui.on_phone {
+            // (beside it; the small one has its own fingers)
+            return self.close_large_map();
         }
         let map = self.ui.map_shape();
         if x >= map.w as f32 || y >= map.h as f32 {
@@ -3855,6 +3866,8 @@ impl Scene {
         let people = self.minimap.people(self.session.moment(), &shown, others);
         let img = self.minimap.update(&shown, begun, others);
         log::trace!("the small map took {:?}", begun.elapsed());
+        let on_phone = self.ui.on_phone;
+        let (img, of_phone) = if on_phone { (None, img.map(|i| i.into_owned())) } else { (img, None) };
         if let Some(img) = img {
             match self.minimap_sprites.get(&(map.w, map.h)) {
                 Some(sp) => self.sprites.atlas.update(&gpu.queue, sp, &img),
@@ -3872,22 +3885,28 @@ impl Scene {
         self.look_for_signals();
         self.draw_work_areas(gpu, (w, h));
         self.draw_signals(gpu, (w, h));
-        if let Some(sp) = self.minimap_sprites.get(&(map.w, map.h)) {
-            self.ui_batch.push(sp, [0.0, 0.0], [255; 4]);
-        }
-        let white = self.white(gpu);
-        let dot = map.side() as f32 / crate::minimap::SMALL.side() as f32;
-        for &([x, y], [r, g, b]) in people.iter() {
-            self.ui_batch.push_rect(&white, [x, y, dot, dot], crate::sprite::linear([r, g, b, 255]));
-        }
-        let size = (self.session.game().world.w, self.session.game().world.h);
-        for line in map.frame(size, self.minimap_view(w, h)) {
-            self.ui_batch.push_rect(&white, line, [255; 4]);
+        if on_phone {
+            self.lay_phone(of_phone, &people, (w, h));
+        } else {
+            if let Some(sp) = self.minimap_sprites.get(&(map.w, map.h)) {
+                self.ui_batch.push(sp, [0.0, 0.0], [255; 4]);
+            }
+            let white = self.white(gpu);
+            let dot = map.side() as f32 / crate::minimap::SMALL.side() as f32;
+            for &([x, y], [r, g, b]) in people.iter() {
+                self.ui_batch.push_rect(&white, [x, y, dot, dot], crate::sprite::linear([r, g, b, 255]));
+            }
+            let size = (self.session.game().world.w, self.session.game().world.h);
+            for line in map.frame(size, self.minimap_view(w, h)) {
+                self.ui_batch.push_rect(&white, line, [255; 4]);
+            }
         }
         self.draw_large_map(gpu, (w, h));
         self.mark_signals(gpu);
         crate::fps::lap(4);
-        self.ui.draw_fingers(&gpu.device, &gpu.queue, &mut self.sprites, &mut self.sets, &mut self.ui_batch);
+        if !on_phone {
+            self.ui.draw_fingers(&gpu.device, &gpu.queue, &mut self.sprites, &mut self.sets, &mut self.ui_batch);
+        }
         let (me, session) = (self.player, &self.session);
         let writer = |who: &str| {
             let mut others = session.player_names().into_iter();
@@ -3917,13 +3936,15 @@ impl Scene {
         self.ui.lesson.place = self.place_in_view(w, h);
         let listens = self.game().script.lesson_listens();
         self.ui.lesson.listens(listens);
-        self.ui.draw(
-            &gpu.device,
-            &gpu.queue,
-            &mut self.sprites,
-            &mut self.sets,
-            &mut self.ui_batch,
-        );
+        if !on_phone {
+            self.ui.draw(
+                &gpu.device,
+                &gpu.queue,
+                &mut self.sprites,
+                &mut self.sets,
+                &mut self.ui_batch,
+            );
+        }
         self.draw_marked_place(gpu, w, h);
         if let Some(b) = self.mil.drag_box {
             let white = self.white(gpu);

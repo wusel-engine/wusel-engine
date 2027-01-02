@@ -235,6 +235,11 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
             "--ticks" => ticks = it.next().context("--ticks N")?.parse()?,
             "--wander" => wander = true,
             "--host" => host = true,
+            // (a phone's glass: so many pixels in a millimetre, with `--size`)
+            "--phone" => {
+                home::folders::set_density(it.next().context("--phone PIXELS_PER_MM")?.parse()?);
+                touch::start_imitating();
+            }
             // (paths.rs has read it)
             "--home" => _ = it.next(),
             // (setup.rs has read these)
@@ -1966,6 +1971,7 @@ impl Running {
 fn on_buttons(r: &mut Running, t: &winit::event::Touch) -> Vec<winit::event::Touch> {
     let (rects, idle) = (r.layout().views, r.touch.idle());
     let starts = t.phase == winit::event::TouchPhase::Started;
+    r.touch.plain = false;
     let (x, y) = (t.location.x, t.location.y);
     let (mut on, mut drawn) = (None, None);
     for (n, (sc, rect)) in r.scene.iter_mut().chain(r.views.iter_mut().map(|v| &mut v.scene)).zip(rects).enumerate() {
@@ -2011,6 +2017,82 @@ fn on_buttons(r: &mut Running, t: &winit::event::Touch) -> Vec<winit::event::Tou
         _ => {}
     }
     rest
+}
+
+/// A match of Settlers IV alone in the window of a phone has the interface for it, and what is left of the
+/// game's own letters the size for it.
+fn settle_phone(r: &mut Running) {
+    let size = (r.config.width, r.config.height);
+    let alone = !r.is_split() && r.table.is_none();
+    scene::phone::settle(r.scene.as_mut(), size, alone);
+}
+
+/// What a finger, or a mouse, does on a phone.
+enum OnPhone {
+    /// Nothing that the interface has anything to do with.
+    Land(WindowEvent),
+    Taken(Vec<scene::phone::Left>),
+}
+
+fn on_phone(r: &mut Running, event: WindowEvent) -> OnPhone {
+    use winit::event::TouchPhase;
+    // (a message of the program or of the platform lies over everything)
+    let covered = r.notice.is_some();
+    let Some(sc) = r.scene.as_mut().filter(|sc| sc.on_phone() && sc.overlay.is_none() && !covered) else { return OnPhone::Land(event) };
+    let mouse = (scene::phone::MOUSE, r.mouse.0 as f32, r.mouse.1 as f32);
+    let (phase, (finger, x, y)) = match &event {
+        WindowEvent::Touch(t) => (t.phase, (t.id, t.location.x as f32, t.location.y as f32)),
+        WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => (TouchPhase::Started, mouse),
+        WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => (TouchPhase::Ended, mouse),
+        WindowEvent::CursorMoved { .. } => (TouchPhase::Moved, mouse),
+        _ => return OnPhone::Land(event),
+    };
+    let taken = match phase {
+        TouchPhase::Started => sc.finger_down(finger, x, y).then(Vec::new),
+        TouchPhase::Moved => sc.finger_moved(finger, x, y),
+        TouchPhase::Ended => sc.finger_up(finger, x, y),
+        TouchPhase::Cancelled => {
+            sc.fingers_gone();
+            None
+        }
+    };
+    match taken {
+        // (the match that goes ahead stops, whatever it was)
+        Some(_) if phase == TouchPhase::Started && sc.ahead.take().is_some() => {
+            sc.fingers_gone();
+            OnPhone::Taken(Vec::new())
+        }
+        Some(left) => OnPhone::Taken(left),
+        None => OnPhone::Land(event),
+    }
+}
+
+/// A finger on the land of a phone: one moves it, two zoom, and nothing is ordered by holding.
+fn on_land(r: &mut Running, t: winit::event::Touch) -> Vec<winit::event::Touch> {
+    (r.touch.plain, r.touch.ring, r.touch.select) = (true, false, false);
+    let starts = t.phase == winit::event::TouchPhase::Started;
+    if starts && r.scene.as_mut().is_some_and(|sc| sc.ahead.take().is_some()) {
+        return Vec::new();
+    }
+    vec![t]
+}
+
+/// What was pressed on a phone and is not done in the match view itself.
+fn grant(r: &mut Running, el: &ActiveEventLoop, left: Vec<scene::phone::Left>) {
+    use scene::phone::Left;
+    for one in left {
+        match one {
+            Left::Event(event) => {
+                if ui_event(r, Some(event)) {
+                    return;
+                }
+            }
+            Left::Act(action) => hands::act(r, el, action),
+        }
+        if r.scene.is_none() {
+            return;
+        }
+    }
 }
 
 /// A tap on the line that says who is still loading: the host does not wait for them any longer, and
@@ -2247,6 +2329,9 @@ impl ApplicationHandler for App {
         if matches!(event, WindowEvent::Resized(_)) {
             has_grown(r);
         }
+        if matches!(event, WindowEvent::RedrawRequested) {
+            settle_phone(r);
+        }
         // hidden by the platform, or a game being left for another: no
         // input, nothing drawn
         if platform::get().hidden(r) || r.scene.as_ref().is_some_and(|s| s.frozen) {
@@ -2347,6 +2432,17 @@ impl ApplicationHandler for App {
             home::window::event(r, &self.args, el, event);
             return;
         }
+        // the interface of a phone takes what is for it; the rest is for the land
+        let event = if self.in_view || self.of_finger { event } else {
+            match on_phone(r, event) {
+                OnPhone::Land(e) => e,
+                OnPhone::Taken(left) => {
+                    grant(r, el, left);
+                    r.window.request_redraw();
+                    return;
+                }
+            }
+        };
         // the bar of a replay lies over all views
         if !self.in_view && !self.of_finger && bar_event(r, &event) {
             r.window.request_redraw();
@@ -2382,12 +2478,12 @@ impl ApplicationHandler for App {
         }
         if let WindowEvent::Touch(t) = event {
             let menu = r.scene.is_none();
-            let left = on_buttons(r, &t);
+            let left = if r.scene.as_ref().is_some_and(Scene::on_phone) { on_land(r, t) } else { on_buttons(r, &t) };
             if left.is_empty() {
                 r.window.request_redraw();
                 return;
             }
-            r.touch.turns = r.scene.as_ref().is_some_and(|sc| sc.in_3d());
+            r.touch.turns = r.scene.as_ref().is_some_and(|sc| sc.in_3d() && !sc.on_phone());
             let events: Vec<_> = left.into_iter().flat_map(|t| r.touch.handle(t, menu)).collect();
             let turned = std::mem::take(&mut r.touch.turned);
             if turned != [0.0; 2] && let Some(sc) = r.scene.as_mut() {
@@ -2584,6 +2680,9 @@ impl ApplicationHandler for App {
                     return;
                 }
                 beside_frame(r, interval.as_secs_f32());
+                if let Some(left) = r.scene.as_mut().map(Scene::pass_phone) {
+                    grant(r, el, left);
+                }
                 if r.scene.is_none() {
                     return;
                 }
@@ -2676,6 +2775,9 @@ fn draw_whole_match(r: &mut Running, view: &wgpu::TextureView) {
         up.present(&r.gpu, view);
     } else {
         sc.render(&r.gpu, view, w, h);
+    }
+    if !split {
+        sc.draw_phone(&r.gpu, r.format, view, (w, h));
     }
     if let Some(bar) = bar {
         bar.render(&r.gpu, view, (w, h));
@@ -3370,6 +3472,7 @@ fn without_window(args: Args) -> Result<()> {
         }
         let mut debug = debug_view::DebugView::for_picture();
         let mut scene = Scene::new(&gpu, format, session, texture_set, args.center, args.zoom)?;
+        scene::phone::settle(Some(&mut scene), args.size, std::env::var_os("WUSEL_DEBUG_SPLIT").is_none());
         scene.init_flow(args.load.is_none().then_some(args.map.as_path()));
         if args.wander {
             for p in 1..=8 {
@@ -3674,6 +3777,28 @@ fn without_window(args: Args) -> Result<()> {
             scene.debug_end(v == "won");
             scene.ui_frame();
         }
+        if let Ok(list) = std::env::var("WUSEL_DEBUG_TAPS") {
+            // with `--phone`: "x,y;x,y": a finger taps there, in pixels of the picture; an item "tN" runs N ticks
+            for item in list.split(';').filter(|s| !s.is_empty()) {
+                shot::render_to_png(&gpu, format, args.size, path, |view, w, h| scene.render(&gpu, view, w, h))?;
+                if let Some(n) = item.strip_prefix('t').and_then(|n| n.parse().ok()) {
+                    scene.run_ticks(n);
+                } else if let Some((x, y)) = item.split_once(',') {
+                    for left in scene.try_tap(x.trim().parse().unwrap_or(0.0), y.trim().parse().unwrap_or(0.0)) {
+                        match left {
+                            scene::phone::Left::Event(ev) => debug_ui_event(&mut scene, Some(ev)),
+                            scene::phone::Left::Act(a) => {
+                                let known = keys::Keys::new(keys::Rules::now(true), &home::controls::read());
+                                if let scene::hand::Pressed::Event(ev) = scene.act(&known, a) {
+                                    debug_ui_event(&mut scene, Some(ev));
+                                }
+                            }
+                        }
+                    }
+                }
+                scene.ui_frame();
+            }
+        }
         if std::env::var_os("WUSEL_DEBUG_TOUCH").is_some() {
             // the touch buttons (Android) on a desktop screenshot
             scene.touch_ui = true;
@@ -3789,6 +3914,7 @@ fn without_window(args: Args) -> Result<()> {
                 scene.render(&gpu, view, w, h);
                 scene.loading()
             });
+            scene.draw_phone(&gpu, format, view, (w, h));
             let middle = (f64::from(w) / 2.0, f64::from(h) / 2.0);
             let looks = debug_view::Looks { may: scene.may_look(), at: scene.looks_at(), plays: true, speed: scene.speed_now(), aids: scene.session.can_try_things() };
             debug.draw(&gpu, format, view, (w, h), &scene.session, || debug_view::Under::of_scene(&scene, middle), looks, debug_view::Beside { top: scene.ui.peace_reaches() * scene.enlarged, left: ui::PANEL_WIDTH * scene.enlarged, names: &|word| scene.ui.called(word), ..debug_view::Beside::NOTHING });
@@ -3964,6 +4090,14 @@ pub fn game_escape(r: &mut Running, el: &ActiveEventLoop) -> bool {
     let ended = sc.flow.ended.is_some();
     if ended && !sc.session.shows_others() && (sc.session.is_replay() || !home::after::is_wanted()) {
         sc.flow.exit = true;
+        return true;
+    }
+    if sc.on_phone() {
+        // (what is in front goes first, then those who are selected; then there is the menu)
+        let back = sc.phone_back() || r.building.take().is_some() || platform::get().escape(r, el) || ended && home::after::ask(r);
+        if !back && let Some(sc) = r.scene.as_mut() {
+            sc.open_phone_menu();
+        }
         return true;
     }
     if sc.show_all() || sc.ui.answer_crush(false).is_some() || sc.close_large_map() || sc.ui.shrink_news() || sc.leave_modes() || r.building.take().is_some() || platform::get().escape(r, el) {

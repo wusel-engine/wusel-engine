@@ -742,7 +742,7 @@ impl Ui {
         self.glance.all = idle.chain(sums).chain(trades).chain(goods).collect();
     }
 
-    fn name_of(&self, what: What) -> String {
+    pub(super) fn name_of(&self, what: What) -> String {
         let tip = |id: u16| self.container(tables::OVERVIEW).and_then(|c| c.controls.iter().find(|k| k.id == id)).map(|k| self.text_id(k.tooltip));
         match what {
             What::Idle(0) => tr!("counters-carriers"),

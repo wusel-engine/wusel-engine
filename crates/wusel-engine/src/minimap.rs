@@ -39,6 +39,8 @@ pub struct Shape {
 }
 
 pub const SMALL: Shape = Shape { n: 160, x: 95, y: 8, w: 281, h: 210, panel: true };
+/// The one of the interface for phones: nothing of a panel around it, all of the picture is land.
+pub const PHONE: Shape = Shape::phone(240);
 /// The frame that a large map has in its picture; the small one lies under the panel's.
 const FRAME: i32 = 4;
 /// Its colours from the outside in.
@@ -49,6 +51,12 @@ impl Shape {
     pub const fn large(times: i32) -> Self {
         let n = SMALL.n * times;
         Self { n, x: 2 * FRAME + n / 2, y: FRAME, w: (4 * FRAME + n + n / 2) as u32, h: (2 * FRAME + n) as u32, panel: false }
+    }
+
+    /// That of a phone, so many pixels high.
+    pub const fn phone(high: i32) -> Self {
+        let n = if high < 2 { 2 } else { high / 2 * 2 };
+        Self { n, x: n / 2, y: 0, w: (n + n / 2) as u32, h: n as u32, panel: true }
     }
 
     /// The small one in so many halves of its size (option `panel_map`).

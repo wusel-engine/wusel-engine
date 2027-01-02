@@ -68,7 +68,7 @@ pub fn line(signal: Signal, who: &str) -> String {
 }
 
 /// What it is called in the wheel.
-fn name(signal: Signal) -> String {
+pub(crate) fn name(signal: Signal) -> String {
     match signal {
         Signal::Look => tr!("wheel-look"),
         Signal::Attack => tr!("wheel-attack"),

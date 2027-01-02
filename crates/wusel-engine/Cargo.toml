@@ -45,6 +45,7 @@ wusel-ai-wl = { path = "../wusel-ai-wl" }
 wusel-mind = { path = "../wusel-mind" }
 wusel-mind-ui = { path = "../wusel-mind-ui" }
 wusel-models-s2ng = { path = "../wusel-models-s2ng" }
+wusel-phone = { path = "../wusel-phone" }
 wusel-play-s2 = { path = "../wusel-play-s2" }
 wusel-play-s3 = { path = "../wusel-play-s3" }
 wusel-formats-wl = { path = "../wusel-formats-wl" }

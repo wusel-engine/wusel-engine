@@ -39,6 +39,11 @@ impl Scene {
 
     /// The part of the view where the land is not under the panel.
     pub(crate) fn open_land(&self, (w, h): (u32, u32)) -> [f32; 4] {
+        if let Some(phone) = &self.phone {
+            let k = w as f32 / phone.glass().w;
+            let [left, right] = phone.edges().map(|v| v * k);
+            return [left, 0.0, w as f32 - left - right, h as f32];
+        }
         let left = (self.ui.map_shape().w as f32).min(w as f32 / 2.0);
         [left, 0.0, w as f32 - left, h as f32]
     }
@@ -244,8 +249,8 @@ impl Scene {
 
     /// The buttons for fingers, as they are now.
     pub fn lay_fingers(&mut self) {
-        let has = self.touch_ui && crate::options::on("touch_buttons");
-        let there = There { minute: has && self.may_skip(), view: has.then_some(self.select_mode), signals: self.has_signal_button("signals"), pencil: self.has_signal_button("map_drawing"), question: self.touch_ui && !crate::flat::is_ours(), chat: None };
+        let has = self.touch_ui && !self.ui.on_phone && crate::options::on("touch_buttons");
+        let there = There { minute: has && self.may_skip(), view: has.then_some(self.select_mode), signals: self.has_signal_button("signals"), pencil: self.has_signal_button("map_drawing"), question: self.touch_ui && !self.ui.on_phone && !crate::flat::is_ours(), chat: None };
         let density = crate::home::folders::density() / self.stretched.max(0.1);
         let [x, y, w, h] = self.open_land(self.ui.screen);
         // (below the bar of a replay, if that reaches so far to the right)
@@ -312,7 +317,7 @@ impl Scene {
 
     /// Fingers were used here, and there is somebody who could see a signal, or a line.
     fn has_signal_button(&self, option: &str) -> bool {
-        if !self.touch_ui || !crate::options::on(option) {
+        if !self.touch_ui || self.ui.on_phone || !crate::options::on(option) {
             return false;
         }
         if let Session::Replay(v) = &self.session {
@@ -454,6 +459,25 @@ impl Scene {
                 pictures.draw_mark(&mut self.ui_batch, s.color, s.age, spot);
             }
         }
+    }
+
+    /// The same on the small map of a phone, which is drawn with the rest of its interface: where, how large, which colour.
+    pub(super) fn marks_on_map(&self) -> Vec<([f32; 2], f32, [u8; 4])> {
+        let (g, m, map) = (self.session.game(), self.session.running(), self.ui.map_shape());
+        let spot = |[x, y]: [u16; 2]| map.spot(self.land_size(), Pos::new(x.into(), y.into()));
+        let solid = |[r, g, b]: [u8; 3]| [r, g, b, 255];
+        let step = u16::try_from(g.world.w / 200).unwrap_or(1).max(1);
+        let mut all = Vec::new();
+        for line in self.signs.lines.of(m, self.viewer()) {
+            all.extend(line.places(step).into_iter().map(|at| (spot(at), 4.0, solid(line.color))));
+        }
+        // (they beat, or nobody sees them among all the others)
+        let beat = |age: f32| 12.0 + 12.0 * (1.0 - (age / 1.2).fract());
+        if crate::options::on("attack_marks") && self.viewer() == Some(self.player) {
+            all.extend(self.mil.attacks(g.tick).map(|(p, age)| (map.spot(self.land_size(), p), beat(age), solid(ATTACK))));
+        }
+        all.extend(self.signs.all.of(m, self.viewer()).map(|s| (spot(s.shown.at), beat(s.age), solid(s.color))));
+        all
     }
 
     /// For pictures without a window: the signals are so many seconds old.

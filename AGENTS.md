@@ -52,6 +52,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-gpu3d` | Draws such ground, models and people from any camera: sun, shadows, water, grass, smoke, fog. Knows no game either |
 | `wusel-models-s2ng` | The models and maps of the 10th Anniversary as a set for `wusel-view-3d`; the tests of a whole match in 3D |
 | `wusel-view-3d` | Shows a match in 3D: takes the same scene as the 2D view of its game, and the models from sets (`set.rs`), wherever those have them from. Knows no rules |
+| `wusel-phone` | The interface of a match on a phone: frame, windows, cards and fingers, in millimetres. It knows no game; what is in it for Settlers IV stands in `wusel-engine/src/ui/phone/` |
 | `wusel-ui-s2`, `wusel-ui-s3` | The original interfaces of Settlers II and III |
 | `wusel-play-s2`, `-s3`, `-wl` | Rules, view, interface and input of one game put together, for one to twelve people at one screen |
 | `wusel-looks` | The graphics of one game for the rules of another |

@@ -288,7 +288,7 @@ impl Ui {
     /// Once per frame, first of all: the option may have changed, also during a match. (The texts of
     /// a lesson name the pages and buttons of the original.)
     pub(super) fn settle_modern(&mut self) {
-        let boxes = wanted();
+        let boxes = wanted() && !self.on_phone;
         let on = boxes && !self.script.tutorial_game;
         if (on, boxes) == (self.modern.on, self.modern.boxes) {
             return self.settle_below();

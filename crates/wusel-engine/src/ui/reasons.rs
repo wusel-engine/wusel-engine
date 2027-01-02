@@ -390,7 +390,7 @@ impl Ui {
         self.extras.push(Extra { tip: Some(tip), ..Extra::label(rect, format!("{inside} / {wanted}")) });
     }
 
-    fn reason(&self, why: &Idle) -> String {
+    pub(super) fn reason(&self, why: &Idle) -> String {
         let key = match why {
             Idle::NoTool(tool) => {
                 let name = self.good_name(*tool);

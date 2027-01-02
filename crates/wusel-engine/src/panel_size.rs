@@ -8,13 +8,25 @@
 //! see `Scene::on_screen`.
 
 use crate::upscale::{factor, game_size};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+/// With the interface of a phone: the view is this many pixels high, whatever the option says. 0: there is another one.
+static LINES: AtomicU32 = AtomicU32::new(0);
+
+/// The view has so many lines from now on (0: as the option says).
+pub fn set_lines(lines: u32) {
+    LINES.store(lines, Ordering::Relaxed);
+}
 
 /// With less room than this the original's interface has none for all its pages and windows.
 const ROOM: (f32, f32) = (800.0, 600.0);
 
 /// How large it is in a view with so many of the game's pixels.
 pub fn times(view: (u32, u32)) -> f32 {
-    fitting(percent(), view)
+    match LINES.load(Ordering::Relaxed) {
+        0 => fitting(percent(), view),
+        lines => view.1 as f32 / lines as f32,
+    }
 }
 
 /// All that can be chosen among: what the option knows.

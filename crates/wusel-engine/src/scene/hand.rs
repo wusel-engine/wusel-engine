@@ -18,7 +18,7 @@ use crate::ui::keys::Jump;
 use crate::ui::zoom::Reach;
 
 /// Cells around a click with Shift, and with Alt, that are searched for others of the kind.
-const ALIKE: [i32; 2] = [31, 80];
+pub(super) const ALIKE: [i32; 2] = [31, 80];
 /// Rings around the click in which a house is looked for.
 const HOUSE_REACH: i32 = 5;
 /// The second press of a number is quicker than this.
@@ -170,13 +170,13 @@ impl Scene {
     }
 
     /// What the first of the selected is.
-    fn selected_sort(&self) -> Option<Sort> {
+    pub(super) fn selected_sort(&self) -> Option<Sort> {
         let g = self.session.game();
         self.mil.selected.iter().find_map(|&id| sort_of(g, self.player, id))
     }
 
     /// The player's own under a point of the picture.
-    fn unit_at(&mut self, px: f32, py: f32, w: u32, h: u32) -> Option<(Id, Sort)> {
+    pub(super) fn unit_at(&mut self, px: f32, py: f32, w: u32, h: u32) -> Option<(Id, Sort)> {
         let (here, drawn) = self.hulls_at(px, py, (w, h));
         let eye = self.eye(w, h);
         let hit = |(id, sort): (Id, Sort)| {
@@ -214,7 +214,7 @@ impl Scene {
     }
 
     /// Those of one kind around one of them on the same land, the nearest first.
-    fn alike(&self, id: Id, sort: Sort, reach: i32, limit: usize) -> Vec<Id> {
+    pub(super) fn alike(&self, id: Id, sort: Sort, reach: i32, limit: usize) -> Vec<Id> {
         let g = self.session.game();
         let place = |id: Id| {
             let at = g.entities.get(id).map_or(Pos::new(0, 0), |e| e.pos);
@@ -459,7 +459,7 @@ impl Scene {
 
     /// A good place becomes a building site and ends the placing (as in the original,
     /// unless one building after the other is placed); a bad one changes nothing.
-    fn place(&mut self, btype: u16, at: Pos, shift: bool) {
+    pub(super) fn place(&mut self, btype: u16, at: Pos, shift: bool) {
         let player = self.player;
         if self.session.game().check_build(player, btype, at).is_none() {
             return;
@@ -754,93 +754,104 @@ impl Scene {
             Action::PreviousGroup => return done(self.next_group(true)),
             Action::BuildMenu if !self.ui.script.tutorial_game => return event(self.ui.open_tab(0, 0)),
             Action::Statistics if !self.ui.script.tutorial_game => return event(self.ui.open_tab(3, 0)),
-            other => match keys.own(other) {
-                Some(Own::Wounded) => self.ui.keep_wounded(true),
-                Some(Own::Healthy) => self.ui.keep_wounded(false),
-                Some(Own::Only(which)) => return done(self.ui.keep_only(self.session.game(), which)),
-                Some(Own::CopyWay) => return done(self.copy_way()),
-                Some(Own::PasteWay) => return done(self.paste_way()),
-                Some(Own::GroupZero) => self.group_key(0, Group::Select),
-                Some(Own::MakeGroupZero) => self.group_key(0, Group::Make),
-                Some(Own::AddGroup(n)) => self.group_key(n, Group::Add),
-                Some(Own::LastPlace) => return done(self.last_place(true)),
-                Some(Own::BuildLike) => return event(self.place_like()),
-                Some(Own::CopyHouse) => return done(self.copy_house()),
-                Some(Own::PasteHouse) => return done(self.paste_house()),
-                Some(Own::TakeBack) => return done(self.turn_orders(false)),
-                Some(Own::GiveAgain) => return done(self.turn_orders(true)),
-                Some(Own::BuildAgain) => return done(self.build_again()),
-                Some(Own::AskCrush) => match crate::ui::turn_asking() {
-                    Some(text) => self.ui.push_state(text),
-                    None => return Pressed::Nothing,
-                },
-                Some(Own::Site { back }) => return done(self.next_site(back)),
-                Some(Own::AllSites) => return done(self.choose_sites()),
-                Some(Own::OnlyLand) => self.only_land = !self.only_land,
-                Some(Own::Same { back }) => return done(self.next_same(back)),
-                Some(Own::Needy) => return done(self.next_needy()),
-                Some(Own::Priority) => return event(self.ui.press_on_panel(&["GUI_CT_HIGHPRIORITY_TT"])),
-                Some(Own::PriorityOfKind) => return done(self.first_of_kind()),
-                Some(Own::NoPriority) => return done(self.none_first()),
-                Some(Own::FillTower) => return event(self.ui.press_on_panel(&["GUI_CT_FULL_TT"])),
-                Some(Own::EmptyTower) => return event(self.ui.press_on_panel(&["GUI_CT_EMPTY_TT"])),
-                Some(Own::Unload) => return event(self.ui.press_on_vehicles("GUI_CT_UNLOAD_TT")),
-                Some(Own::ClearChat) => return done(self.ui.clear_chat()),
-                Some(Own::NextPlace) => return done(self.last_place(false)),
-                // (it is there, and stays: what a script counts down is no matter of this key)
-                Some(Own::Clock) if !crate::options::clock_may_go() => return Pressed::Nothing,
-                Some(Own::Clock) => {
-                    // (a countdown stays)
-                    let block = self.ui.has_number_block();
-                    let script = &mut self.ui.script;
-                    let clock = &mut script.clock;
-                    if clock.is_none_or(|c| c == 0) && crate::glance::bar() && !block {
-                        (*clock, script.clock_off) = (None, !script.clock_off);
-                        // (or the other numbers would tell the time in its place)
-                        self.ui.pulse_hidden = script.clock_off;
-                        return Pressed::Done;
-                    }
-                    if clock.is_none_or(|c| c == 0) && self.ui.pulse.time.is_some() {
-                        self.ui.pulse_hidden = !self.ui.pulse_hidden;
-                        return Pressed::Done;
-                    }
-                    *clock = match *clock {
-                        None => Some(0),
-                        Some(0) => None,
-                        more => more,
-                    };
+            other => {
+                if let Some(own) = keys.own(other) {
+                    return self.own(own);
                 }
-                Some(Own::SkipMinute) => return done(self.skip_minute()),
-                Some(Own::Players) => return event(self.ui.show_players()),
-                Some(own @ (Own::PlayersBack | Own::PlayersNext)) => {
-                    if !self.ui.turn_leaf(own == Own::PlayersNext) {
-                        return Pressed::Nothing;
-                    }
-                }
-                Some(Own::Settings) if crate::options::may_open_settings() => return Pressed::Event(UiEvent::Settings),
-                // (a tutorial says itself what may be pressed)
-                Some(Own::Page(main, tab)) if !self.ui.script.tutorial_game => {
-                    return event(self.ui.open_tab(main.into(), tab.into()));
-                }
-                Some(Own::StopNext) => return event(self.press_and_go_on("GUI_CT_STPWRK_TT")),
-                Some(Own::PriorityNext) => return event(self.press_and_go_on("GUI_CT_HIGHPRIORITY_TT")),
-                Some(Own::Workshop(name)) => return done(self.go_to_workshop(name)),
-                Some(Own::Amount(step)) => return event(self.ui.change_amount(step)),
-                Some(Own::Nth(n)) => {
-                    let house = self.ui.nth_house(n.into());
-                    return event(house.and_then(|b| self.ui.choose_house(b)));
-                }
-                Some(Own::Ornament { back }) => {
-                    let next = self.ui.next_ornament(self.hand.placed, back);
-                    return event(next.and_then(|b| self.ui.choose_house(b)));
-                }
-                Some(Own::Ornaments) if !self.ui.script.tutorial_game => return event(self.ui.show_ornaments()),
-                _ => {
-                    let Some(house) = keys.house(other) else { return Pressed::Nothing };
-                    let btype = self.session.game().rules().names().g(&format!("BUILDING_{house}"));
-                    return event(u16::try_from(btype).ok().filter(|b| *b > 0).and_then(|b| self.place_house(b)));
-                }
+                let Some(house) = keys.house(other) else { return Pressed::Nothing };
+                let btype = self.session.game().rules().names().g(&format!("BUILDING_{house}"));
+                return event(u16::try_from(btype).ok().filter(|b| *b > 0).and_then(|b| self.place_house(b)));
+            }
+        }
+        Pressed::Done
+    }
+
+    /// What the orders do that only this game has.
+    pub fn own(&mut self, own: Own) -> Pressed {
+        let event = |e: Option<UiEvent>| e.map_or(Pressed::Nothing, Pressed::Event);
+        let done = |done: bool| if done { Pressed::Done } else { Pressed::Nothing };
+        match own {
+            Own::Wounded => self.ui.keep_wounded(true),
+            Own::Healthy => self.ui.keep_wounded(false),
+            Own::Only(which) => return done(self.ui.keep_only(self.session.game(), which)),
+            Own::CopyWay => return done(self.copy_way()),
+            Own::PasteWay => return done(self.paste_way()),
+            Own::GroupZero => self.group_key(0, Group::Select),
+            Own::MakeGroupZero => self.group_key(0, Group::Make),
+            Own::AddGroup(n) => self.group_key(n, Group::Add),
+            Own::LastPlace => return done(self.last_place(true)),
+            Own::BuildLike => return event(self.place_like()),
+            Own::CopyHouse => return done(self.copy_house()),
+            Own::PasteHouse => return done(self.paste_house()),
+            Own::TakeBack => return done(self.turn_orders(false)),
+            Own::GiveAgain => return done(self.turn_orders(true)),
+            Own::BuildAgain => return done(self.build_again()),
+            Own::AskCrush => match crate::ui::turn_asking() {
+                Some(text) => self.ui.push_state(text),
+                None => return Pressed::Nothing,
             },
+            Own::Site { back } => return done(self.next_site(back)),
+            Own::AllSites => return done(self.choose_sites()),
+            Own::OnlyLand => self.only_land = !self.only_land,
+            Own::Same { back } => return done(self.next_same(back)),
+            Own::Needy => return done(self.next_needy()),
+            Own::Priority => return event(self.ui.press_on_panel(&["GUI_CT_HIGHPRIORITY_TT"])),
+            Own::PriorityOfKind => return done(self.first_of_kind()),
+            Own::NoPriority => return done(self.none_first()),
+            Own::FillTower => return event(self.ui.press_on_panel(&["GUI_CT_FULL_TT"])),
+            Own::EmptyTower => return event(self.ui.press_on_panel(&["GUI_CT_EMPTY_TT"])),
+            Own::Unload => return event(self.ui.press_on_vehicles("GUI_CT_UNLOAD_TT")),
+            Own::ClearChat => return done(self.ui.clear_chat()),
+            Own::NextPlace => return done(self.last_place(false)),
+            // (it is there, and stays: what a script counts down is no matter of this key)
+            Own::Clock if !crate::options::clock_may_go() => return Pressed::Nothing,
+            Own::Clock => {
+                // (a countdown stays)
+                let block = self.ui.has_number_block();
+                let script = &mut self.ui.script;
+                let clock = &mut script.clock;
+                if clock.is_none_or(|c| c == 0) && crate::glance::bar() && !block {
+                    (*clock, script.clock_off) = (None, !script.clock_off);
+                    // (or the other numbers would tell the time in its place)
+                    self.ui.pulse_hidden = script.clock_off;
+                    return Pressed::Done;
+                }
+                if clock.is_none_or(|c| c == 0) && self.ui.pulse.time.is_some() {
+                    self.ui.pulse_hidden = !self.ui.pulse_hidden;
+                    return Pressed::Done;
+                }
+                *clock = match *clock {
+                    None => Some(0),
+                    Some(0) => None,
+                    more => more,
+                };
+            }
+            Own::SkipMinute => return done(self.skip_minute()),
+            Own::Players => return event(self.ui.show_players()),
+            own @ (Own::PlayersBack | Own::PlayersNext) => {
+                if !self.ui.turn_leaf(own == Own::PlayersNext) {
+                    return Pressed::Nothing;
+                }
+            }
+            Own::Settings if crate::options::may_open_settings() => return Pressed::Event(UiEvent::Settings),
+            // (a tutorial says itself what may be pressed)
+            Own::Page(main, tab) if !self.ui.script.tutorial_game => {
+                return event(self.ui.open_tab(main.into(), tab.into()));
+            }
+            Own::StopNext => return event(self.press_and_go_on("GUI_CT_STPWRK_TT")),
+            Own::PriorityNext => return event(self.press_and_go_on("GUI_CT_HIGHPRIORITY_TT")),
+            Own::Workshop(name) => return done(self.go_to_workshop(name)),
+            Own::Amount(step) => return event(self.ui.change_amount(step)),
+            Own::Nth(n) => {
+                let house = self.ui.nth_house(n.into());
+                return event(house.and_then(|b| self.ui.choose_house(b)));
+            }
+            Own::Ornament { back } => {
+                let next = self.ui.next_ornament(self.hand.placed, back);
+                return event(next.and_then(|b| self.ui.choose_house(b)));
+            }
+            Own::Ornaments if !self.ui.script.tutorial_game => return event(self.ui.show_ornaments()),
+            _ => return Pressed::Nothing,
         }
         Pressed::Done
     }

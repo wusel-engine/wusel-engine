@@ -194,7 +194,7 @@ impl Ui {
     }
 
     /// The buildings of a page in the order one reads it, without those that the player's people do not have.
-    fn houses_on(&self, page: usize) -> Vec<u16> {
+    pub(super) fn houses_on(&self, page: usize) -> Vec<u16> {
         let Some(c) = self.container(page) else { return Vec::new() };
         let hidden = |id: u16| self.ctl_ref(page, id).is_some_and(|k| k.hidden);
         let there = c.controls.iter().filter(|k| !hidden(k.id));

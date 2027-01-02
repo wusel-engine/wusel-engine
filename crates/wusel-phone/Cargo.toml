@@ -1,0 +1,9 @@
+[package]
+name = "wusel-phone"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The interface of a match on a phone: four buttons for the thumb, a window, a card for who is selected"
+
+[dependencies]
+wusel-ui = { path = "../wusel-ui", default-features = false }

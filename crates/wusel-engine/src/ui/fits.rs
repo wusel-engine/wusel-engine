@@ -168,10 +168,10 @@ impl Ui {
     }
 }
 
-const DARK: u8 = wusel_game::military::DARK_TRIBE;
+pub(super) const DARK: u8 = wusel_game::military::DARK_TRIBE;
 
 /// Player 1 plays the Dark Tribe.
-fn dark_game(dir: &std::path::Path, rules: &std::sync::Arc<wusel_game::rules::Rules>) -> Option<Game> {
+pub(super) fn dark_game(dir: &std::path::Path, rules: &std::sync::Arc<wusel_game::rules::Rules>) -> Option<Game> {
     let map = wusel_game::randmap::open_map(&dir.join("Map/Multiplayer/Rush Me.map")).ok()?;
     let mut setup = wusel_game::script::GameSetup::from_map(&map);
     setup.tribes = vec![0; setup.slots.len()];
@@ -181,7 +181,7 @@ fn dark_game(dir: &std::path::Path, rules: &std::sync::Arc<wusel_game::rules::Ru
 }
 
 /// A game in which player 1 has one of everything, and where.
-fn everything(g: &mut Game) -> (Vec<u32>, Vec<Vec<u32>>) {
+pub(super) fn everything(g: &mut Game) -> (Vec<u32>, Vec<Vec<u32>>) {
     let start = g.players[0].start;
     let mut houses = Vec::new();
     for btype in 1..=120u16 {

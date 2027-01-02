@@ -2,7 +2,7 @@
 //! around it, and all that is below it in the panel moves down.
 
 use super::Ui;
-use crate::minimap::{SMALL, Shape};
+use crate::minimap::{PHONE, SMALL, Shape};
 use wusel_formats::guidat::Container;
 
 /// Surfaces of the panel that lie below the small map, those beside them, and the sign at the
@@ -69,12 +69,15 @@ impl Ui {
 
     /// The small map in the panel.
     pub fn map_shape(&self) -> Shape {
-        Shape::panel(self.map_size.size.0.into())
+        if self.on_phone { PHONE } else { Shape::panel(self.map_size.size.0.into()) }
     }
 
     /// Where the land begins beside the panel, and from where on nothing of the panel is at the upper edge any more: the
     /// small map with its buttons is wider than what stands below it.
     pub(crate) fn beside_map(&self) -> [f32; 2] {
+        if self.on_phone {
+            return [0.0; 2];
+        }
         [super::PANEL_WIDTH, (self.map_shape().w as f32).max(super::PANEL_WIDTH)]
     }
 

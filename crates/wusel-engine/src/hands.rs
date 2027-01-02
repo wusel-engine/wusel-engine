@@ -434,8 +434,8 @@ fn release(r: &mut Running, held: Mods) {
         return;
     }
     match sc.mil.drag_box.take() {
-        Some(b) => drop(sc.select_units_in(b, size, held.ctrl)),
-        None => sc.click(cx, cy, size, held, r.building.map(|i| debug_building(sc, i))),
+        Some(b) => drop(sc.select_units_in(b, size, held.ctrl || sc.is_adding())),
+        None => sc.tap(cx, cy, size, held, r.building.map(|i| debug_building(sc, i))),
     }
 }
 

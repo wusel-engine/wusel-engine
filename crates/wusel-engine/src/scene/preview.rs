@@ -47,8 +47,8 @@ impl Scene {
     /// What is shown now.
     pub(super) fn preview(&self) -> Option<Preview> {
         let btype = self.ui.selected_building?;
-        let more = options::on("placement_preview");
-        let at = if self.finger {
+        let more = options::on("placement_preview") || self.ui.on_phone;
+        let at = if self.finger || self.ui.on_phone {
             self.hand.tried.filter(|t| more && t.0 == btype)?.1
         } else {
             let (x, y) = self.cursor;
