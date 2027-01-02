@@ -313,6 +313,10 @@ impl Table for Screen {
         self.table.set_before(all);
     }
 
+    fn menu_signs(&self, seat: usize) -> Option<wusel_input::input::MenuSigns> {
+        self.table.menu_signs(seat)
+    }
+
     fn look_at(&mut self, seat: usize, camera: wusel_gpu::Camera) {
         self.table.look_at(seat, camera);
     }
@@ -567,7 +571,6 @@ fn options() -> wl::Options {
         guises: guises(),
         look_switch: if may_switch_pictures() { tr!("ui-other-pictures") } else { String::new() },
         smooth: on("smooth_pixels"),
-        sharpen: crate::options::sharpen(false),
         pointer_size: crate::cursor::percent_of(GameId::Wl) as f32 / 100.0,
         ..wl::Options::vanilla()
     }

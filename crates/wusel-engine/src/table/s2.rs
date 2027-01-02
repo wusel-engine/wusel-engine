@@ -468,6 +468,10 @@ impl Table for Screen {
         self.table.set_before(all);
     }
 
+    fn menu_signs(&self, seat: usize) -> Option<wusel_input::input::MenuSigns> {
+        self.table.menu_signs(seat)
+    }
+
     fn look_at(&mut self, seat: usize, camera: wusel_gpu::Camera) {
         self.table.look_at(seat, camera);
     }
@@ -852,7 +856,6 @@ fn options(state: &wusel_s2::State, game: GameId) -> s2::Options {
         national_catapults: on("national_catapults"),
         smooth: on("smooth_pixels"),
         solid: shows_solid(&[game]),
-        sharpen: crate::options::sharpen(false),
         soft_fog: on("soft_fog"),
         panel_size: crate::panel_size::percent(),
         zoom: if on("free_zoom") { (0.25, 4.0) } else { (1.0, 2.0) },

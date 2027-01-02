@@ -110,7 +110,6 @@ pub struct Table {
     pub(crate) places: Vec<Place>,
     pub input: Input,
     renderer: Renderer,
-    sharpen: wusel_gpu::sharpen::Sharpen,
     banner: Option<String>,
     /// [`Table::keep_below`].
     below: f32,
@@ -257,7 +256,8 @@ impl Table {
         let peoples = nations.iter().map(|&n| (n.into(), n)).collect();
         let mut wardrobe = Wardrobe::new(folders, landscape, peoples, own);
         wardrobe.open(&options.looks(first.is_some()));
-        let (art, look): (Box<dyn Pictures>, _) = match first {
+        let asked = options.language;
+        let (art, mut look): (Box<dyn Pictures>, _) = match first {
             Some(first) => {
                 let mut names = wusel_ui_s2::art::texts(&files.s2, options.language);
                 files.more.iter().for_each(|f| wusel_ui_s2::art::fill(&mut names, f));
@@ -282,6 +282,13 @@ impl Table {
                 (Box::new(art), look)
             }
         };
+        // Before none at all: those of an edition in another language than all of ours.
+        if look.texts.game.is_empty()
+            && let Some(own) = wusel_ui_s2::art::own_texts(&files.s2, asked)
+        {
+            options.language = asked;
+            (look.language, look.texts) = (asked, own);
+        }
         let look = Arc::new(look);
         let texts = mission::texts_in(files.s2.clone(), options.language);
         let keys = Keys::new(options.keys, Default::default());
@@ -295,7 +302,6 @@ impl Table {
             places: Vec::new(),
             input,
             renderer: Renderer::new(&gpu.device, format, art),
-            sharpen: Default::default(),
             banner: None,
             below: 0.0,
             sign: None,
@@ -954,6 +960,11 @@ impl Table {
         self.entry.clone()
     }
 
+    /// What confirms and goes back in the menus of the client, for a seat that uses a controller now.
+    pub fn menu_signs(&self, seat: usize) -> Option<input::MenuSigns> {
+        self.input.menu_signs(seat)
+    }
+
     /// Something of the client goes before what the devices of each seat do here, such as the bar
     /// of a replay: [`Out::Before`]. (Not while somebody writes.)
     pub fn set_before(&mut self, all: Vec<&'static [wusel_input::action::Context]>) {
@@ -1609,16 +1620,12 @@ impl Table {
             Some(_) => wgpu::LoadOp::Load,
             None => wgpu::LoadOp::Clear(wgpu::Color::BLACK),
         };
-        let first = load;
-        // (that is for enlarged pictures, and there are none in 3D)
-        let flat = self.places.iter().all(|p| self.shared.solid(p.viewer).is_none());
         let solids = self.places.iter().filter(|p| self.shared.solid(p.viewer).is_some()).count();
-        let land = self.sharpen.land(gpu, target, if flat { self.shared.options.sharpen } else { 0 });
         loop {
             let mut busy = vec![false; self.shared.viewers.len()];
             let (round, later): (Vec<_>, Vec<_>) =
                 waiting.into_iter().partition(|&i| !std::mem::replace(&mut busy[self.places[i].viewer], true));
-            let goes_on = later.is_empty() && !self.shared.bare && !self.sharpen.is_on();
+            let goes_on = later.is_empty() && !self.shared.bare;
             // (then the size of the land in 3D goes by all that is drawn, the interface as well)
             let alone = round.first().filter(|_| goes_on && round.len() == 1).map(|&i| self.places[i].viewer);
             for &i in &round {
@@ -1635,7 +1642,7 @@ impl Table {
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             {
                 let watch = alone.and_then(|v| self.shared.solid(v)?.show.renderer.last());
-                let mut pass = watched(&mut encoder, &land, load, watch);
+                let mut pass = watched(&mut encoder, target, load, watch);
                 for &i in round.iter().filter(|_| !self.shared.blind) {
                     let place = &self.places[i];
                     let crate::layout::Area { x, y, w, h } = place.area;
@@ -1645,7 +1652,7 @@ impl Table {
                     paint(&mut pass, viewer, solid, [x, y, w, h], self.size, other);
                 }
                 if goes_on {
-                    whole(&mut pass, &land);
+                    whole(&mut pass, target);
                     self.renderer.draw(&mut pass, 0);
                 }
             }
@@ -1668,9 +1675,6 @@ impl Table {
                 break;
             }
         }
-        let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
-        let zoom = self.places.iter().map(|p| p.eye.zoom * p.near as f32).fold(1.0, f32::max);
-        self.sharpen.put(gpu, target, first, parts, zoom);
         false
     }
 

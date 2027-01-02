@@ -68,30 +68,43 @@ pub fn opening(text: &str, limit: usize) -> String {
 
 /// Settlers II: one file per topic and language, texts by number.
 pub struct S2Texts {
-    files: HashMap<(Language, String), Vec<Option<String>>>,
+    /// By the language as the files name it, and the file.
+    files: HashMap<(String, String), Vec<Option<String>>>,
     order: Vec<Language>,
+    /// The language of an edition that has none of ours, once it was asked for.
+    own: Option<Option<String>>,
 }
 
 impl S2Texts {
     pub fn new(language: Language) -> Self {
-        S2Texts { files: HashMap::new(), order: order(language) }
+        S2Texts { files: HashMap::new(), order: order(language), own: None }
     }
 
     /// Text `entry` of `file` (`ONGAME`, `MISS_001`).
     pub fn get(&mut self, at: &mut Files, file: &str, entry: usize) -> Option<String> {
-        self.order.clone().into_iter().find_map(|language| self.only_in(at, language, file, entry))
+        let found = self.order.clone().into_iter().find_map(|language| self.only_in(at, language, file, entry));
+        found.or_else(|| self.in_own(at, file, entry))
+    }
+
+    /// In the language of an edition that has none of ours.
+    fn in_own(&mut self, at: &mut Files, file: &str, entry: usize) -> Option<String> {
+        let folder = self.own.get_or_insert_with(|| s2::own_language(at.root())).clone()?;
+        written(self.in_folder(at, &folder, file).get(entry))
     }
 
     fn only_in(&mut self, at: &mut Files, language: Language, file: &str, entry: usize) -> Option<String> {
-        let found = self.in_language(at, language, file).get(entry).cloned().flatten();
-        // Coordinates of a window can stand in front of a text; menus do
-        // not have them. A text of blanks is a gap.
-        found.map(|t| tidy(&t)).filter(|t| !t.is_empty())
+        written(self.in_language(at, language, file).get(entry))
     }
 
     fn in_language(&mut self, at: &mut Files, language: Language, file: &str) -> &[Option<String>] {
-        self.files.entry((language, file.to_string())).or_insert_with(|| {
-            let Some(folder) = language.s2_folder() else { return Vec::new() };
+        match language.s2_folder() {
+            Some(folder) => self.in_folder(at, folder, file),
+            None => &[],
+        }
+    }
+
+    fn in_folder(&mut self, at: &mut Files, folder: &str, file: &str) -> &[Option<String>] {
+        self.files.entry((folder.to_string(), file.to_string())).or_insert_with(|| {
             // The History Edition has a folder per language and calls every
             // file ".ENG"; the older editions name the language in the ending.
             let names = [format!("LOCA/{folder}/{file}.ENG"), format!("DATA/TXT/{file}.{folder}")];
@@ -120,6 +133,12 @@ impl S2Texts {
     }
 }
 
+/// Coordinates of a window can stand in front of a text; menus do not have
+/// them. A text of blanks is a gap.
+fn written(text: Option<&Option<String>>) -> Option<String> {
+    text?.as_deref().map(tidy).filter(|t| !t.is_empty())
+}
+
 /// The texts a mission of Settlers II shows during a match: the diary of the
 /// Romans (`MISS_001` to `MISS_010`) and what is said in every match
 /// (`ONGAME`). The rules name them by file and number, see
@@ -145,12 +164,14 @@ impl MissionTexts {
         MissionTexts { editions, order: order(language) }
     }
 
-    /// In the player's language if any edition has it, else in English or German.
+    /// In the player's language if any edition has it, else in English or German,
+    /// else in the one language that an edition has.
     pub fn get(&mut self, file: &str, number: u16) -> Option<String> {
         let editions = &mut self.editions;
-        self.order.iter().find_map(|&language| {
+        let found = self.order.iter().find_map(|&language| {
             editions.iter_mut().find_map(|(files, texts)| texts.only_in(files, language, file, number.into()))
-        })
+        });
+        found.or_else(|| editions.iter_mut().find_map(|(files, texts)| texts.in_own(files, file, number.into())))
     }
 }
 
@@ -285,6 +306,26 @@ mod tests {
     fn tidy_texts() {
         assert_eq!(tidy(" a \r\n\r\n\n\nb\nc\n\n"), "a\n\nb\nc");
         assert_eq!(tidy("\n \n"), "");
+    }
+
+    /// An edition in a language that we do not ask for.
+    #[test]
+    fn texts_of_another_edition() {
+        let dir = std::env::temp_dir().join(format!("wusel-own-texts-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&dir);
+        for (file, text) in [("pol/DATA/TXT/ONGAME.POL", "Tak"), ("pol/DATA/TXT/MISS_001.POL", "Dzien"), ("ger/DATA/TXT/ONGAME.GER", "Ja")] {
+            let p = dir.join(file);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        }
+        let mut files = Files::new(&dir.join("pol"));
+        let mut texts = S2Texts::new(Language::English);
+        assert_eq!(texts.get(&mut files, "ONGAME", 0).as_deref(), Some("Tak"));
+        assert_eq!(texts.get(&mut files, "ONGAME", 1), None);
+        let mut both = MissionTexts::new(vec![dir.join("pol"), dir.join("ger")], Language::English);
+        assert_eq!(both.get("ONGAME", 0).as_deref(), Some("Ja"), "a language we know first");
+        assert_eq!(both.get("MISS_001", 0).as_deref(), Some("Dzien"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

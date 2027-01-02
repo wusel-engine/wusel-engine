@@ -96,9 +96,41 @@ pub fn open(path: &Path) -> Result<Vec<Option<String>>> {
     parse(&data)
 }
 
+/// The language of an edition that has its texts in none of the three that the
+/// engine asks for (`ENG`, `GER`, `FRE`), as its files name it: `POL`.
+pub fn own_language(root: &Path) -> Option<String> {
+    let list = |folder: &Path| {
+        let all = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        all.map(|e| e.path()).collect::<Vec<_>>()
+    };
+    let part = |of: Option<&std::ffi::OsStr>| of.map(|s| s.to_string_lossy().to_ascii_uppercase()).unwrap_or_default();
+    let is_texts = |p: &std::path::PathBuf| part(p.file_stem()) == "ONGAME";
+    let folders = list(&crate::resolve(root, "LOCA")).into_iter().filter(|d| list(d).iter().any(is_texts));
+    let endings = list(&crate::resolve(root, "DATA/TXT")).into_iter().filter(is_texts);
+    let mut codes: Vec<String> = folders.map(|d| part(d.file_name())).chain(endings.map(|f| part(f.extension()))).filter(|c| !c.is_empty()).collect();
+    codes.sort();
+    let known = codes.iter().any(|c| ["ENG", "GER", "FRE"].contains(&c.as_str()));
+    codes.into_iter().next().filter(|_| !known)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editions_in_another_language() {
+        let dir = std::env::temp_dir().join(format!("wusel-own-language-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&dir);
+        for f in ["old/Data/Txt/ongame.pol", "old/Data/Txt/keys.pol", "new/LOCA/ITA/ONGAME.ENG", "both/DATA/TXT/ONGAME.POL", "both/DATA/TXT/ONGAME.GER", "none/DATA/TXT/KEYS.POL"] {
+            let p = dir.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"x").unwrap();
+        }
+        let of = |f: &str| own_language(&dir.join(f));
+        assert_eq!((of("old").as_deref(), of("new").as_deref()), (Some("POL"), Some("ITA")));
+        assert_eq!((of("both"), of("none"), of("nowhere")), (None, None, None));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn code_page() {

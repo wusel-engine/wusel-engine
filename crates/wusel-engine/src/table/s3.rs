@@ -456,6 +456,10 @@ impl Table for Screen {
         self.table.set_before(all);
     }
 
+    fn menu_signs(&self, seat: usize) -> Option<wusel_input::input::MenuSigns> {
+        self.table.menu_signs(seat)
+    }
+
     fn look_at(&mut self, seat: usize, camera: wusel_gpu::Camera) {
         self.table.look_at(seat, camera);
     }
@@ -772,7 +776,6 @@ fn options(treaties: bool) -> s3::Options {
         zoom: if free { (0.125, 4.0) } else { (1.0, 1.0) },
         free_zoom: free,
         zoom_to_pointer: on("zoom_to_pointer"),
-        sharpen: crate::options::sharpen(false),
         smooth: on("smooth_pixels"),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
         hide_dragging: crate::options::dragging() == crate::options::Dragging::Hidden,
