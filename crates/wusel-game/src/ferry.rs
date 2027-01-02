@@ -8,13 +8,19 @@ use crate::game::Game;
 use crate::grid::{Pos, Spiral};
 use crate::military::{is_unit, warrior_type};
 use crate::trade::Courier;
-use crate::vehicle::{BOARD_DIST, Order, WHEELER_LOAD, is_wheeler, vt};
+use crate::vehicle::{BOARD_DIST, LANDING_RING, Order, WHEELER_LOAD, is_wheeler, vt};
 
 /// Give up a boarding walk after this many ticks.
 pub(crate) const BOARD_TIMEOUT: u32 = 3000;
 /// A ferry under way has its passengers wait on land that is at most this far away; whoever still
 /// waits when it is further away than that is free again.
 const SHORE_DIST: i32 = 12;
+/// A place on the water, on a house or on a rock means the land so near to it.
+const MEANT: usize = 20;
+/// So far from a place a ferry lands those who are to go there.
+const INLAND: usize = 60;
+/// A ferry that found its place at the shore taken lies so much further away from the land.
+const BESIDE: usize = 2;
 
 /// Who would get into a ferry or manakopter now ([`Game::ride`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -391,9 +397,69 @@ impl Game {
         }
     }
 
+    /// The connected land a cell is on; 0: nobody can stand there.
+    fn land_at(&self, c: Pos) -> u32 {
+        let dry = self.world.inside(c) && !self.world.blocked(c) && !self.is_water(c);
+        self.tiling.as_ref().filter(|_| dry).map_or(0, |t| t.sector(&self.world, c))
+    }
+
+    /// The land somebody means who points at a place: that one; or what is near it, the nearest first.
+    fn lands_meant(&self, to: Pos) -> Vec<u32> {
+        let here = self.land_at(to);
+        if here != 0 {
+            return vec![here];
+        }
+        let mut all = Vec::new();
+        for e in Spiral::get().up_to(MEANT) {
+            let land = self.land_at(to.offset(e.dx as i32, e.dy as i32));
+            if land != 0 && !all.contains(&land) {
+                all.push(land);
+            }
+        }
+        all
+    }
+
+    fn lands_on(&self, ship: Pos, ring: usize, land: u32) -> bool {
+        Spiral::get().up_to(ring).iter().any(|e| self.land_at(ship.offset(e.dx as i32, e.dy as i32)) == land)
+    }
+
+    /// Where a ferry goes to let people out near a place ([`Command::UnloadAt`](crate::game::Command)): the
+    /// nearest cell of its own water beside that land, where no ship is and none of `taken`. `None`: it
+    /// cannot bring anybody there.
+    pub fn landing_for(&self, ferry: Id, to: Pos, taken: &[Pos]) -> Option<Pos> {
+        let sea = self.sea(self.entities.get(ferry).filter(|_| self.is_ferry(ferry))?.pos);
+        if sea == 0 || !self.world.inside(to) {
+            return None;
+        }
+        let free = |c: Pos| self.ship_nav(c) > 0 && self.sea(c) == sea && self.ship_fits(c, ferry) && !taken.contains(&c);
+        let around = Spiral::get().up_to(INLAND).iter().map(|e| to.offset(e.dx as i32, e.dy as i32));
+        let water: Vec<Pos> = around.filter(|&c| free(c)).collect();
+        (self.lands_meant(to).into_iter()).find_map(|land| water.iter().copied().find(|&c| self.lands_on(c, LANDING_RING, land)))
+    }
+
+    /// A ferry has reached the shore ([`Order::Unload`]). Whoever finds no room there stays aboard.
+    pub(crate) fn unload_near(&mut self, ferry: Id, to: Pos) {
+        let Some((pos, v)) = self.entities.get(ferry).map(|e| e.pos).zip(self.entities.vehicle_mut(ferry)) else {
+            return;
+        };
+        v.order = Order::None;
+        let land = self.lands_meant(to).into_iter().find(|&land| self.lands_on(pos, LANDING_RING + BESIDE, land));
+        if land.is_some() {
+            self.let_out(ferry, land);
+        }
+    }
+
     /// `Command::UnloadFerry`: passengers go ashore on free land near the
     /// ferry (needs a landing). Returns the number unloaded.
     pub fn unload_ferry(&mut self, ferry: Id) -> usize {
+        match self.entities.get(ferry) {
+            Some(e) if self.at_landing(e.pos) => self.let_out(ferry, None),
+            _ => 0,
+        }
+    }
+
+    /// Passengers go ashore, as many as find room; `land`: only there.
+    fn let_out(&mut self, ferry: Id, land: Option<u32>) -> usize {
         let Some(fe) = self.entities.get(ferry) else {
             return 0;
         };
@@ -401,7 +467,7 @@ impl Game {
         let Some(v) = self.entities.vehicle(ferry).cloned() else {
             return 0;
         };
-        if v.aboard != 0 || !self.at_landing(fpos) {
+        if v.aboard != 0 {
             return 0;
         }
         let sp = Spiral::get().up_to(14);
@@ -422,6 +488,7 @@ impl Game {
                 .find(|&c| {
                     self.world.inside(c)
                         && !self.is_water(c)
+                        && land.is_none_or(|l| self.land_at(c) == l)
                         && if wheeler {
                             self.wheeler_fits(c, 0)
                         } else {

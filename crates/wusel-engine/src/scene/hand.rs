@@ -426,6 +426,11 @@ impl Scene {
         } else if self.ui.patrol_pending() {
             self.order_units(at, Mods { ctrl: true, ..Mods::default() });
             self.ui.leave_modes();
+        } else if self.ui.unload_pending() {
+            // (where none of them can let anybody out it stays chosen, for another place)
+            if self.unload_there(at) {
+                self.ui.leave_modes();
+            }
         } else if self.ui.casting() && self.touch_ui {
             // a finger has no right button
             if self.cast(at) {

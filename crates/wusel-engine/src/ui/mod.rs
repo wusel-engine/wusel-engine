@@ -462,6 +462,8 @@ pub struct Ui {
     counted: crate::kept::Kept<(u64, u8, u32, bool), std::sync::Arc<panels::Stats>>,
     /// The next click on the map sets a patrol point.
     patrol: bool,
+    /// The next click on the map says where the ferries let everybody out.
+    unload: bool,
     /// Building type → display name (from the build buttons' tooltips).
     pub building_names: HashMap<u16, String>,
     /// Good → (static icon, button pair), and button image → good.
@@ -641,6 +643,11 @@ impl Ui {
     pub fn patrol_pending(&self) -> bool {
         self.patrol
     }
+
+    /// The next click on the map says where the ferries let everybody out.
+    pub fn unload_pending(&self) -> bool {
+        self.unload
+    }
 }
 
 impl Ui {
@@ -789,6 +796,7 @@ impl Ui {
             work_area: None,
             units: Vec::new(),
             patrol: false,
+            unload: false,
             building_names,
             tribe,
             tip_good,

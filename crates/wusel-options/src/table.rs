@@ -67,7 +67,7 @@ pub const QUIET: [&str; 9] = [
 ];
 
 /// Settled for everybody. Presets, files and codes still carry a value, but nobody asks for it, and nobody is offered it.
-pub const SETTLED: [&str; 9] = [
+pub const SETTLED: [&str; 10] = [
     "river_mouths",
     "priests_apart",
     "replays",
@@ -77,6 +77,7 @@ pub const SETTLED: [&str; 9] = [
     "lasting_ground",
     "level_first",
     "seats_count",
+    "unload_there",
 ];
 
 /// Agreed for a match like its other rules, but chosen for each of them anew and seen on their own: a match
@@ -716,6 +717,7 @@ pub const OPTIONS: &[Opt] = &[
     rule("lasting_ground", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("level_first", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("seats_count", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    rule("unload_there", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     local("turn_back", C::Gameplay, ALL, Kind::Switch, [0, 0, 1]),
     local("after_match", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),

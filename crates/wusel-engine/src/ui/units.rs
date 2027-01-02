@@ -475,7 +475,10 @@ impl Ui {
             match self.tname(k.tooltip) {
                 // only for a single one: nobody sends all of them to the scrap by mistake
                 "GUI_CT_DISLNK_TT" => self.set_hidden(c, k.id, self.snap.wheelers.len() != 1),
-                "GUI_CT_UNLOAD_TT" => self.set_disabled(c, k.id, !some(vt::FERRY)),
+                "GUI_CT_UNLOAD_TT" => {
+                    self.set_disabled(c, k.id, !some(vt::FERRY));
+                    self.unload_button(g, c, k.id);
+                }
                 "GUI_CT_LOAD_TT" => self.set_disabled(c, k.id, self.snap.wheelers.is_empty()),
                 // nobody is escorted in the original either: its button is lit and does nothing
                 "GUI_CT_ESCORT_TT" => self.set_disabled(c, k.id, details || !some(vt::WARSHIP)),
@@ -540,6 +543,12 @@ impl Ui {
                     self.commands.push(Command::DarkUnload { kopter });
                 }
             }
+            // (the next click on the map says where)
+            "GUI_CT_UNLOAD_TT" if self.snap.unload_there => {
+                let on = !self.unload;
+                self.leave_modes();
+                self.unload = on;
+            }
             "GUI_CT_UNLOAD_TT" => {
                 for id in ids {
                     self.commands.push(Command::UnloadFerry { id });
@@ -573,6 +582,19 @@ impl Ui {
             _ => return None,
         }
         Some(UiEvent::Clicked)
+    }
+
+    /// The button that lets people out of ferries: where the match has the rule `unload_there` it asks for
+    /// a place, and is lit until somebody has said one.
+    fn unload_button(&mut self, g: &Game, c: usize, button: u16) {
+        let rule = g.tweaks.unload_there;
+        self.snap.unload_there = rule && self.units.iter().any(|&id| g.ferry_load(id) > 0);
+        self.unload &= self.snap.unload_there;
+        let lit = self.unload;
+        if let Some(k) = self.ctl(c, button) {
+            k.pressed = lit;
+            k.tip = rule.then(|| tr!("ui-unload-there"));
+        }
     }
 
     /// Health beside the picture of a page for a single vehicle.
@@ -626,6 +648,8 @@ impl Ui {
                 if let Some(l) = labels_below(cont, k).first() {
                     self.set_text(c, l.id, v.to_string());
                 }
+            } else if n == "GUI_CT_UNLOAD_TT" {
+                self.unload_button(g, c, k.id);
             }
         }
         // vehicle counts: left label = catapult (left picture), right = cart

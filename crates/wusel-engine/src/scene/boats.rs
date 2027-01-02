@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Ferries and manakopters somebody selected can get into: which one an order means, and the sign
-//! that tells who of them comes along (the rule `seats_count`).
+//! that tells who of them comes along (the rule `seats_count`). And where ferries let them out again.
 
 use wusel_game::entity::{Id, Kind};
+use wusel_game::game::Command;
 use wusel_game::grid::Pos;
 use wusel_game::vehicle::{is_ship, vt};
 
@@ -28,6 +29,19 @@ impl Scene {
             return None;
         }
         self.entity_near(to, 2, |e| matches!(&e.kind, Kind::Vehicle(v) if v.vtype == vt::FERRY && v.ready()) && g.takes_aboard(e.id, player))
+    }
+
+    /// The selected ferries sail to the shore at a place and let everybody out there ([`Command::UnloadAt`]).
+    /// False: none of them can.
+    pub(super) fn unload_there(&mut self, to: Pos) -> bool {
+        let g = self.session.game();
+        let (player, ids) = (self.player, self.mil.selected.clone());
+        if !ids.iter().any(|&id| g.ferry_load(id) > 0 && g.landing_for(id, to, &[]).is_some()) {
+            return false;
+        }
+        self.player_command(Command::UnloadAt { player, ids, to });
+        self.audio.gui_sound(3);
+        true
     }
 
     /// The sign at the one the pointer is on, or the ring of orders of a finger or a controller.

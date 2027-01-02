@@ -176,6 +176,9 @@ pub enum Command {
     /// Only the ground of a building site is levelled for now (`Tweaks::level_first`); nothing is
     /// brought and nobody builds there until the player turns it off again.
     LevelOnly { id: Id, on: bool },
+    /// Ferries with somebody aboard sail to the shore nearest to a place and let them out there, on
+    /// the land it is on (`Tweaks::unload_there`).
+    UnloadAt { player: u8, ids: Vec<Id>, to: Pos },
 }
 
 /// What a player wants of the free people in one part of their land ([`Command::WantHere`]).
@@ -262,6 +265,7 @@ impl Command {
             | Command::VehicleAttack { player, .. }
             | Command::StopVehicles { player, .. }
             | Command::BoardFerry { player, .. }
+            | Command::UnloadAt { player, .. }
             | Command::DarkTempleOrder { player, .. }
             | Command::DarkWork { player, .. }
             | Command::DarkBoard { player, .. }
@@ -311,6 +315,7 @@ impl Command {
             | Command::PioneerWay { to, .. }
             | Command::Probe { to, .. }
             | Command::MoveVehicles { to, .. }
+            | Command::UnloadAt { to, .. }
             | Command::DarkFly { to, .. } => Some(to),
             Command::Build { at, .. }
             | Command::SetWorkArea { at, .. }
@@ -597,6 +602,9 @@ pub struct Tweaks {
     /// Only as many walk to a ferry or manakopter as it has seats, also where the ferry lies too far
     /// away from the shore, and a sign at it says who would. In the original everybody walks there.
     pub seats_count: bool,
+    /// Ferries can be told where to let people out ([`Command::UnloadAt`]). In the original they only do
+    /// it where they are.
+    pub unload_there: bool,
     /// What the players have agreed on (`agreed.rs`).
     pub agreed: crate::agreed::Agreed,
 }
@@ -1365,6 +1373,7 @@ impl Game {
             | Command::DestroyVehicle { .. }
             | Command::BoardFerry { .. }
             | Command::UnloadFerry { .. }
+            | Command::UnloadAt { .. }
             | Command::SetTradeTarget { .. }
             | Command::SetTradeOrder { .. }
             | Command::CallBack { .. }

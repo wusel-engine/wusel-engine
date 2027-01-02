@@ -31,7 +31,7 @@ impl Ui {
         let casting = self.casting();
         self.spell = None;
         self.shaman_cast = None;
-        let mut any = casting | std::mem::take(&mut self.patrol) | std::mem::take(&mut self.window.choosing);
+        let mut any = casting | std::mem::take(&mut self.patrol) | std::mem::take(&mut self.unload) | std::mem::take(&mut self.window.choosing);
         any |= self.work_area.take().is_some();
         any |= self.trade_pick.take().is_some();
         self.trade_refused = None;
@@ -40,7 +40,7 @@ impl Ui {
 
     /// The next click on the map is to choose something.
     pub(crate) fn in_mode(&self) -> bool {
-        self.casting() || self.patrol || self.window.choosing || self.work_area.is_some() || self.trade_pick.is_some()
+        self.casting() || self.patrol || self.unload || self.window.choosing || self.work_area.is_some() || self.trade_pick.is_some()
     }
 
     /// A spell is chosen.

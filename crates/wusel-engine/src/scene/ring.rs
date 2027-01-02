@@ -56,7 +56,7 @@ impl Scene {
     }
 
     fn has_ring(&self) -> bool {
-        let busy = self.ui.casting() || self.ui.patrol_pending() || self.ui.selected_building.is_some();
+        let busy = self.ui.casting() || self.ui.patrol_pending() || self.ui.unload_pending() || self.ui.selected_building.is_some();
         options::on("order_ring") && !self.bare && !busy && !self.mil.selected.is_empty()
     }
 
@@ -151,7 +151,7 @@ impl Scene {
             let e = g.entities.get(id).filter(|e| e.alive && e.owner == self.player)?;
             if let Some(v) = g.entities.vehicle(id) {
                 let to = match v.order {
-                    Drive::Move(to) => to,
+                    Drive::Move(to) | Drive::Unload { at: to, .. } => to,
                     _ => return None,
                 };
                 return Some(Route { from: of(e.pos), ways: vec![of(to)], going: Going::March });
