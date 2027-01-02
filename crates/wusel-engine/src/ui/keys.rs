@@ -38,6 +38,11 @@ impl Ui {
         any
     }
 
+    /// The next click on the map is to choose something.
+    pub(crate) fn in_mode(&self) -> bool {
+        self.casting() || self.patrol || self.window.choosing || self.work_area.is_some() || self.trade_pick.is_some()
+    }
+
     /// A spell is chosen.
     pub fn casting(&self) -> bool {
         self.spell.is_some() || self.shaman_cast.is_some()

@@ -524,7 +524,7 @@ impl Scene {
 
     /// The cell of the map, or of the small one, that an order at this point is for. On the sail of a ship that is the
     /// ship's, not the one far behind it.
-    fn ordered_at(&mut self, x: f32, y: f32, (w, h): (u32, u32), held: Mods) -> Option<Pos> {
+    pub(super) fn ordered_at(&mut self, x: f32, y: f32, (w, h): (u32, u32), held: Mods) -> Option<Pos> {
         if let Some(at) = self.cell_on_map(x, y) {
             return Some(at);
         }
@@ -607,22 +607,10 @@ impl Scene {
     fn orders(&self, kind: SelKind, ids: Vec<Id>, to: Pos, held: Mods) -> Vec<Command> {
         let g = self.session.game();
         let player = self.player;
-        // own manakopter under the click: board it (soldiers, shamans)
-        if kind == SelKind::Units {
-            let mut kopters = g.dark.kopters.keys().copied().filter(|&k| crate::mil_view::selectable_kopter(g, player, k));
-            if let Some(kopter) = kopters.find(|&k| g.entities.get(k).is_some_and(|e| e.pos.dist(to) <= 2)) {
-                return vec![Command::DarkBoard { player, kopter, ids }];
-            }
-        }
-        // own ferry under the click: board it
-        let is_ship = |id: &Id| g.entities.vehicle(*id).is_some_and(|v| wusel_game::vehicle::is_ship(v.vtype));
-        if !ids.iter().any(is_ship) && kind != SelKind::Kopter {
-            let ferry = self.entity_near(to, 2, |e| {
-                matches!(&e.kind, Kind::Vehicle(v) if v.vtype == wusel_game::vehicle::vt::FERRY && v.ready()) && g.takes_aboard(e.id, player)
-            });
-            if let Some(ferry) = ferry {
-                return vec![Command::BoardFerry { player, ferry, ids }];
-            }
+        // own manakopter or ferry under the click: board it
+        if let Some(boat) = self.boat_at(kind, &ids, to) {
+            let flies = g.dark.kopters.contains_key(&boat);
+            return vec![if flies { Command::DarkBoard { player, kopter: boat, ids } } else { Command::BoardFerry { player, ferry: boat, ids } }];
         }
         match kind {
             SelKind::Vehicles => {

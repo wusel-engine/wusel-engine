@@ -216,6 +216,14 @@ impl Scene {
         }
     }
 
+    /// Where the ring is, while it is shown, and how high up it reaches with the name of an order.
+    pub(super) fn ring_end(&mut self) -> Option<((f32, f32), f32)> {
+        let high = self.ui.name_size("")[1];
+        let ring = &self.ring.as_ref().filter(|o| o.is_shown())?.ring;
+        let tops = ring.buttons().map(|(_, (_, y), _)| y - orders::SIZE[1] / 2.0 - 4.0);
+        Some((ring.at, tops.fold(ring.at.1 - 30.0, f32::min) - high))
+    }
+
     fn label(&mut self, gpu: &Gpu, text: &str, rect: [f32; 4], align: Align) {
         self.ui.text.draw(&gpu.device, &gpu.queue, &mut self.sprites.atlas, &mut self.ui_batch, text, 6, rect, align, true, false);
     }

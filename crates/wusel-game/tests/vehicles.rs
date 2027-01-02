@@ -1831,6 +1831,56 @@ fn nobody_waits_for_a_ferry_out_of_reach() {
     run_until(&mut g, 4000, |g| units(g) + usize::from(g.ferry_load(ferry)) == 5).expect("nobody hangs between");
 }
 
+/// With the rule `seats_count` only as many go to a ferry out of reach as have a seat there, the
+/// nearest, and [`Game::ride`] says who. In matches from before everybody goes.
+#[test]
+fn a_ferry_out_of_reach_calls_as_many_as_it_has_seats() {
+    let Some(mut g) = game("Map/Campaign/viking02.map") else {
+        return;
+    };
+    g.ensure_water();
+    let start = g.players[0].start;
+    let home = g.tiling().sector(&g.world, start);
+    let round = |at: Pos, n: usize| Spiral::get().up_to(n).iter().map(move |s| at.offset(s.dx as i32, s.dy as i32));
+    let shore = |f: Pos| {
+        let dry = |c: &Pos| g.world.inside(*c) && !g.world.blocked(*c) && !g.is_water(*c) && g.tiling().sector(&g.world, *c) == home;
+        round(f, 12).find(dry).map(|c| c.dist(f))
+    };
+    let far = round(start, 74).find(|&f| g.world.inside(f) && g.ship_nav(f) != 0 && shore(f) == Some(9)).expect("such a place");
+    let ferry = g.add_vehicle(1, vt::FERRY, far, -1).unwrap();
+    let ids: Vec<Id> = (0..40)
+        .map(|_| {
+            let p = g.free_cell_near(start).unwrap();
+            let id = g.spawn_settler(1, 29, p).unwrap();
+            g.make_unit(id);
+            id
+        })
+        .collect();
+    let board = Command::BoardFerry { player: 1, ferry, ids: ids.clone() };
+    let goes = |g: &Game, id: Id| g.unit(id).is_some_and(|u| u.dest.is_some());
+    let sent = |g: &Game| ids.iter().copied().filter(|&id| goes(g, id)).collect::<BTreeSet<Id>>();
+    let mut old = g.clone();
+    cmd(&mut old, 1, board.clone());
+    assert_eq!(sent(&old).len(), 40, "as it was");
+
+    g.tweaks.seats_count = true;
+    let ride = g.ride(1, ferry, &ids).expect("an own ferry");
+    assert_eq!((ride.seats, ride.free, ride.who.len()), (15, 15, 15));
+    assert_eq!(g.ride(2, ferry, &ids), None, "another player's");
+    // (the second order reaches the same ones)
+    g.step(&[(1, board.clone()), (1, board)]);
+    assert_eq!(sent(&g), ride.who.iter().copied().collect::<BTreeSet<Id>>());
+    let d = |id: Id| g.entities.get(id).unwrap().pos.dist(far);
+    let (nearest, others): (Vec<Id>, Vec<Id>) = ids.iter().partition(|&id| ride.who.contains(id));
+    assert!(nearest.iter().map(|&id| d(id)).max() <= others.iter().map(|&id| d(id) + 1).min(), "the nearest");
+    // a wheeled vehicle needs more room than one
+    let near = g.free_cell_near(ids.iter().map(|&id| g.entities.get(id).unwrap().pos).min_by_key(|p| p.dist(far)).unwrap()).unwrap();
+    let cart = g.add_vehicle(1, vt::CART, wheeler_cell(&g, near), -1).unwrap();
+    let all: Vec<Id> = ids.iter().copied().chain([cart]).collect();
+    let with = g.ride(1, ferry, &all).unwrap().who;
+    assert!(with.len() <= 15 && (!with.contains(&cart) || with.len() < 15));
+}
+
 /// To a ferry out of reach specialists go like the soldiers, and an own tower at that shore calls
 /// nobody in.
 #[test]

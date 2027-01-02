@@ -594,6 +594,9 @@ pub struct Tweaks {
     /// The ground of a building site can be levelled now and the house built later
     /// ([`Command::LevelOnly`]).
     pub level_first: bool,
+    /// Only as many walk to a ferry or manakopter as it has seats, also where the ferry lies too far
+    /// away from the shore, and a sign at it says who would. In the original everybody walks there.
+    pub seats_count: bool,
     /// What the players have agreed on (`agreed.rs`).
     pub agreed: crate::agreed::Agreed,
 }

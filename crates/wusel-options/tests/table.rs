@@ -118,6 +118,7 @@ fn shared_or_personal() {
         "converted_beside",
         "lasting_ground",
         "level_first",
+        "seats_count",
         "first_fog",
         "more_tribes",
         "handicap",

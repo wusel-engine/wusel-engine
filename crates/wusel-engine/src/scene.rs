@@ -26,6 +26,7 @@ use wusel_players::sites::{self, Palette};
 mod along;
 mod area;
 mod back;
+mod boats;
 mod castle;
 mod depth;
 mod extra;
@@ -3870,6 +3871,7 @@ impl Scene {
             }
         }
         self.draw_ring(gpu, w);
+        self.draw_ride(gpu);
         let heard = self.net.shown(&self.session);
         // (or it stands among the messages)
         let rows = if self.ui.has_chat() {
