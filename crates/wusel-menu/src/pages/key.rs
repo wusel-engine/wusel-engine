@@ -360,7 +360,7 @@ impl Menu {
         if key != usual(&key) {
             more.push(self.small("reset", "reset", None));
         }
-        if self.first_key().is_some_and(|first| game == GameId::S4 && with_seed(&first, key.seed()) != key) {
+        if game == GameId::S4 && with_seed(&self.first_key(), key.seed()) != key {
             more.push(self.small("sides", "key-sides", None));
         }
         more.push(self.small("generator", "key-ours", Some(Sign::Dice)));
@@ -416,10 +416,9 @@ impl Menu {
                 self.take_key(usual(&key));
             }
             (What::Press, "sides") => {
-                if let Some(first) = self.first_key() {
-                    self.at.keyed.teams[of(&first)] = 2;
-                    self.take_key(with_seed(&first, key.seed()));
-                }
+                let first = self.first_key();
+                self.at.keyed.teams[of(&first)] = 2;
+                self.take_key(with_seed(&first, key.seed()));
             }
             (What::Press, "copy") => {
                 // (the page of the original takes nothing but the key)

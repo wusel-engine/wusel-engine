@@ -220,6 +220,58 @@ impl Menu {
         self.played_keys().nth(if there { n } else { n.checked_sub(1)? }).map(|p| p.1)
     }
 
+    /// Our own generator with the same settings at the same places.
+    pub(crate) fn our_random_of_four(&self) -> Page {
+        let (g, k, w) = (&self.at.generator, &self.at.keyed, &self.world.generator);
+        let mut p = Page::new("generator", "generator", &self.t("random-maps")).code(self.id("seed"));
+        if let Some(tabs) = self.map_folders(true) {
+            p = p.with("folders", tabs);
+        }
+        let seed = Value::Text { text: g.recipe.seed.as_str().into(), hint: self.t("seed-hint").into(), most: 24 };
+        let seed = Entry::new(self.id("seed"), &self.t("seed"), &self.t("seed-help"), seed);
+        let mut entries = vec![seed, self.preview_line(), self.generator_line(1)];
+        entries.extend(OURS.iter().filter_map(|(id, name)| self.our_choice(id, name)));
+        entries.extend([self.goods_wished()]);
+        entries.extend(self.wished("goal", k.wish.goal));
+        entries.extend(self.our_choice("players", "players"));
+        entries.extend(self.wished("peace_time", k.wish.peace_time));
+        entries.push(self.played_line(""));
+        let mut lines: Vec<String> = self.state(&w.state, "generating").into_iter().collect();
+        lines.extend(w.notes.iter().cloned());
+        let pic = (w.picture > 0 && !k.wish.covered).then(|| self.pic(Picture::Generated(w.picture))).flatten();
+        let mut act = vec![self.main("take", "maps-take", Some(Sign::Check))];
+        act.extend(self.maps_beside(&g.seen));
+        let name = self.tw("map-generated", &[("seed", &g.recipe.seed)]);
+        let copy = Item { help: self.t("copy-text-help").into(), note: name.into(), ..self.small("copy", "preset-share", None) };
+        p.with("main", Body::Options(entries.into()))
+            .with("story", Body::Story { title: self.our_mode().unwrap_or_default().into(), text: plain(&lines.join("\n")).into(), pic })
+            .with("act", Body::Items(Items::new("generator-act", act)))
+            .with("more", self.taken_along("generator-more", copy, &Clip::Recipe(Some(Box::new(g.recipe.clone())))))
+            .first("take")
+    }
+
+    /// As [`mode`]: the ores of our generator are a number, and it is the next of the few that stand on the page.
+    fn our_mode(&self) -> Option<String> {
+        let Setting::Number(now) = self.setting(self.dial("richness")?) else { return None };
+        let ores = ORES.iter().enumerate().min_by_key(|(_, v)| (*v - now).abs())?.0;
+        mode(ores, usize::from(self.at.keyed.wish.goods).checked_sub(1)?)
+    }
+
+    /// A setting of our generator as one of a few, for those that are numbers: which, and what each of them is.
+    fn few_of(&self, id: &str) -> Vec<(i32, String)> {
+        let within = |all: Vec<(i32, String)>| match self.dial(id).map(|d| &d.kind) {
+            Some(DialKind::Amount { from, to, .. }) => all.into_iter().filter(|(v, _)| (from..=to).contains(&v)).collect(),
+            _ => Vec::new(),
+        };
+        within(match id {
+            "size" => super::key::sizes().into_iter().map(|s| (s.into(), self.size(s.into(), s.into()))).collect(),
+            // (people think of the land, not of the water)
+            "water" => (1..=9).map(|n| (100 - 10 * n, format!("{} %", 10 * n))).collect(),
+            "richness" => ORES.iter().enumerate().map(|(n, v)| (*v, self.t(&format!("key-minerals-{n}")))).collect(),
+            _ => (1..=8).map(|n| (n, n.to_string())).collect(),
+        })
+    }
+
     fn our_choice(&self, id: &str, name: &str) -> Option<Entry> {
         let d = self.dial(id)?;
         let e = self.dial_entry(d);

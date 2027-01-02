@@ -758,7 +758,7 @@ impl Menu {
         // (the button for what is experimental is on this page)
         let all = self.world.options.iter().filter(|x| self.fits_game(x, only) && x.key != "experimental").filter(hit);
         let (elsewhere, mut hits): (Vec<&Opt>, Vec<&Opt>) = all.partition(|o| self.is_elsewhere(o));
-        for o in elsewhere {
+        if !elsewhere.is_empty() {
             hits.extend(self.graphics_option().filter(|x| !hits.iter().any(|h| h.key == x.key)));
         }
         let mut all: Vec<(bool, usize, Entry)> = Vec::new();
