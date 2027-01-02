@@ -72,7 +72,7 @@ impl Word {
             ReadAgain => [
                 "To read your task again: the post office, button with the note.",
                 "Den Auftrag nachlesen: im Postamt, Knopf mit dem Notizblatt.",
-                "Relire votre mission : à la poste, bouton avec la note.",
+                "Relire ta mission : à la poste, bouton avec la note.",
             ],
             StillMissing => ["Still missing:", "Es fehlen noch:", "Il manque encore :"],
         };

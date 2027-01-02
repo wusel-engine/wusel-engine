@@ -197,7 +197,7 @@ impl Word {
             StatisticsNote => [
                 "What is there and what is made: goods, buildings, settlers, and how you stand against the others.",
                 "Was da ist und was gemacht wird: Waren, Gebäude, Siedler, und wie du gegen die anderen stehst.",
-                "Ce qu'il y a et ce qui est produit : marchandises, bâtiments, habitants, et votre place face aux autres.",
+                "Ce qu'il y a et ce qui est produit : marchandises, bâtiments, habitants, et ta place face aux autres.",
             ],
             SettingsButton => ["Settings", "Einstellungen", "Paramètres"],
             SettingsNote => [
