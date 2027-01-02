@@ -453,8 +453,10 @@ impl Panel {
                     place.zoom(a, 1.15f32.powf(way * input.amount.abs()));
                 }
             }
-            // (the key that has asked is a yes, too)
-            Do::Chat | Do::TeamChat if down && self.asked_for(None) => _ = self.feed(place, h, Event::Key(Key::Confirm)),
+            // (the key that has asked is a yes, too; but nobody gives up who only wanted to write)
+            Do::Chat | Do::TeamChat if down && self.asked_for(None) && !self.asked_for(Some(questions::RESIGN)) => {
+                _ = self.feed(place, h, Event::Key(Key::Confirm));
+            }
             Do::QuickLoad if down && self.asked_for(Some(questions::LOAD)) => _ = self.feed(place, h, Event::Key(Key::Confirm)),
             Do::Chat | Do::TeamChat if down && a.mode.chat => place.write(input.action == Do::TeamChat),
             Do::Draw if down => place.draws = true,
