@@ -481,6 +481,14 @@ impl Ui {
         lines.into_iter().enumerate().map(row).collect()
     }
 
+    /// What an entry is known by: whether it is a message, when it came, and its words.
+    fn told_in(&self, entry: Entry) -> (bool, u32, &str) {
+        match entry {
+            Entry::Note(n) => (true, self.script.messages[n].tick, &self.script.messages[n].text),
+            Entry::Talk(n) => (false, self.news.chat[n].tick, &self.news.chat[n].text),
+        }
+    }
+
     /// What stands before the words: who has said it, or what sort of message it is.
     fn heading(&self, entry: Entry) -> String {
         match entry {
@@ -611,13 +619,21 @@ impl Ui {
         let columns = Columns { time, names, k };
         let begins = left + columns.words();
         let room = left + wide - begins - px(6.0);
-        let wanted = laid.lines + self.news.back + 1;
         let (mut rows, mut entries) = (Vec::new(), 0);
+        // (who reads older ones goes on reading them: what has come below or gone there counts)
+        let mut stood = self.news.stood.take().filter(|_| self.news.back > 0);
         for &entry in all.iter().rev() {
             let buttons = laid.line * if matches!(entry, Entry::Note(_)) { 1.0 } else { 0.0 } + self.eye_of(entry, laid.line);
-            rows.extend(self.window_rows(entry, room - buttons, px(LETTERS)).into_iter().rev());
+            let more = self.window_rows(entry, room - buttons, px(LETTERS));
+            if let Some(s) = &stood
+                && let Some(below) = s.below(self.told_in(entry), rows.len(), more.len())
+            {
+                self.news.back = (below + self.news.back).saturating_sub(s.back);
+                stood = None;
+            }
+            rows.extend(more.into_iter().rev());
             entries += 1;
-            if rows.len() >= wanted {
+            if stood.is_none() && rows.len() > laid.lines + self.news.back {
                 break;
             }
         }
@@ -632,6 +648,11 @@ impl Ui {
             }, (px(LETTERS), false), QUIET, [left + px(12.0), top, laid.line]);
         }
         let seen = window(rows.len(), self.news.back, laid.lines);
+        self.news.stood = rows[..seen.end].last().filter(|_| self.news.back > 0).map(|lowest| {
+            let (note, tick, text) = self.told_in(lowest.entry);
+            let rest = rows[seen.end..].iter().take_while(|r| r.entry == lowest.entry).count();
+            Stood { note, tick, text: text.to_string(), rest, back: self.news.back }
+        });
         // (the newest stands at the bottom, close to the line for writing)
         let empty = laid.lines - seen.len();
         for (n, row) in rows[seen].iter().enumerate() {
