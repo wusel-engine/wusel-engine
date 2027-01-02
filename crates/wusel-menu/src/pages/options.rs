@@ -990,7 +990,7 @@ impl Menu {
         }
         match name {
             GENERAL => {
-                all.extend(self.news_entry().into_iter().chain(self.kept_reports()));
+                all.extend(self.news_entry().into_iter().chain(self.my_reports_entry()));
                 let told = &self.at.options.told_changes;
                 if let Some(p) = self.world.presets.get(self.world.preset).filter(|_| told.get() || self.preset_changes()) {
                     told.set(true);
@@ -1056,11 +1056,10 @@ impl Menu {
             .first(first)
     }
 
-    /// Reports that are not sent yet: somebody may think better of it.
-    fn kept_reports(&self) -> Option<Entry> {
-        let n = self.world.report.waiting.len();
-        let title = Menu::line(&[&self.t("report-waiting"), &n.to_string()]);
-        (n > 0).then(|| Entry::new(self.id("report-waiting"), &title, &self.t("report-waiting-help"), Value::Press(self.t("players-open").into())))
+    /// What became of their reports, if there are any.
+    fn my_reports_entry(&self) -> Option<Entry> {
+        let any = !self.world.report.mine.is_empty();
+        any.then(|| Entry::new(self.id("my-reports"), &self.t("my-reports"), &self.t("my-reports-help"), Value::Press(self.t("players-open").into())))
     }
 
     pub(crate) fn options(&self) -> Page {
@@ -1151,7 +1150,7 @@ impl Menu {
             (What::Press, "install") => self.out(Out::Install),
             (What::Press, "places") => self.open(ui, "places"),
             (What::Press, "report") => self.out(Out::AskReport),
-            (What::Press, "report-waiting") => self.over(ui, None, Place::Center, Over::ReportWaiting),
+            (What::Press, "my-reports") => self.open(ui, "my-reports"),
             (What::Press, "to-replay") => {
                 let q = self.question("to-replay", "ask-to-replay", &["no", "to-replay"]);
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::ToReplay])));

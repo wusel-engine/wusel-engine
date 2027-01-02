@@ -251,3 +251,33 @@ fn single_maps_of_a_place() {
     d.click("answer:1");
     assert_eq!(d.asked(|o| *o == Out::Remove("many/bay".into())), 1);
 }
+
+/// What somebody has reported is listed with what became of it, and what waits can be taken back.
+#[test]
+fn what_became_of_my_reports() {
+    let mut d = desk(sample::full());
+    d.show("my-reports");
+    assert_eq!(rows(&d), ["A carrier stands still", "The fisher walks over the water", "The music is silent after loading", "A button that shows all warehouses"]);
+    assert_eq!(buttons(&d), ["report", "report-drop"]);
+    d.say("mine:4711", What::Press);
+    d.wait(0.3);
+    assert!(d.reads("Number 4711") && d.reads("Being worked on"), "{:?}", d.texts());
+    assert_eq!(buttons(&d), ["report"]);
+    d.say("mine:4630", What::Press);
+    d.wait(0.3);
+    assert!(d.reads("Done since version 0.5.2140"), "{:?}", d.texts());
+    d.say("report", What::Press);
+    assert_eq!(d.asked(|o| *o == Out::AskReport), 1);
+    // from the page where one is written there is a way to it
+    d.show("report");
+    d.say("my-reports", What::Press);
+    d.wait(0.3);
+    assert_eq!(d.menu.page(), "my-reports");
+    // and without any it says what belongs here
+    d.menu.world.report.mine.clear();
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(rows(&d).is_empty() && d.reads("No reports yet"));
+    d.show("options");
+    assert!(!names(&d).contains(&"my-reports".to_owned()));
+}

@@ -77,10 +77,10 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 65] = [
+pub const KINDS: [&str; 66] = [
     "start", "extras", "games", "campaigns", "campaign", "briefing", "free", "match-rules", "starts", "repeat", "modes", "maps", "map-sources", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "saving", "replays",
     "options", "topic", "first-day", "places", "cleanup", "preset", "presets", "numbers", "compare", "balance", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
-    "news", "welcome", "loading", "result", "minds", "mind", "duel", "help", "plans", "my-starts", "sources", "own-copies", "edition", "setup", "players", "report", "book", "update",
+    "news", "welcome", "loading", "result", "minds", "mind", "duel", "help", "plans", "my-starts", "sources", "own-copies", "edition", "setup", "players", "report", "my-reports", "book", "update",
     "landscape", "account", "profile", "bought", "commands", "vote", "anew",
 ];
 
@@ -172,7 +172,6 @@ pub(crate) enum Over {
     /// What can go along with a report, one part of it, and those that wait.
     ReportParts,
     ReportLook(&'static str),
-    ReportWaiting,
     /// All places at once.
     Everybody,
     Behind(String),
@@ -742,6 +741,7 @@ impl Menu {
             "commands" => self.commands(),
             "vote" => self.vote(),
             "report" => self.report(),
+            "my-reports" => self.my_reports(),
             "profile" => self.profile(),
             _ => self.insert.as_ref().map_or_else(Page::default, |i| i.page(&self.world, &self.say)),
         };
@@ -850,7 +850,7 @@ impl Menu {
             Over::Choose(..) => id("choose").at(seat.unwrap_or(0)),
             Over::Seat(_) | Over::Tricks(_) => id("seat"),
             Over::Everybody => id("everybody"),
-            Over::Behind(_) | Over::ReportParts | Over::ReportWaiting => id("behind"),
+            Over::Behind(_) | Over::ReportParts => id("behind"),
             Over::House(_) => id("house"),
             Over::ReportLook(_) => id("report-look"),
             Over::Ask(..) => id("message"),
@@ -880,7 +880,6 @@ impl Menu {
             Over::Tricks(player) => self.trick_sheet(*player)?,
             Over::ReportParts => self.report_parts_sheet(),
             Over::ReportLook(name) => self.report_look_sheet(name)?,
-            Over::ReportWaiting => self.report_waiting_sheet()?,
             Over::Everybody => self.all_sheet()?,
             Over::Ask(q, _) => self.message(q),
             Over::House(of) => self.house_sheet(of)?,
@@ -1096,7 +1095,7 @@ impl Menu {
                     self.refresh(ui);
                 }
             }
-            Over::ReportParts | Over::ReportLook(_) | Over::ReportWaiting => {
+            Over::ReportParts | Over::ReportLook(_) => {
                 self.on_report_sheet(ui, e, name);
                 self.refresh(ui);
             }
@@ -1207,7 +1206,7 @@ impl Menu {
         if e.what == What::Focus {
             // with a controller there is no mark beside the one they are at: that one is chosen, too, and the
             // buttons beside the list take what is shown (somebody with a mouse passes others on the way there)
-            let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "saving" | "replays" | "library" | "map-sources" | "editor" | "presets" | "plans") && self.pick_row(kind, name);
+            let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "saving" | "replays" | "library" | "map-sources" | "editor" | "presets" | "plans" | "my-reports") && self.pick_row(kind, name);
             let changed = match kind {
                 "chains" => self.look_by_steps("chains", ui.points(seat), &["house:", "thing:"], name),
                 "help" => self.look_by_steps("help", ui.points(seat), &["look:"], name),
@@ -1288,6 +1287,7 @@ impl Menu {
             "commands" => self.on_commands(e, name),
             "vote" => self.on_vote(e, name),
             "report" => self.on_report(ui, e, name),
+            "my-reports" => self.on_my_reports(ui, e, name),
             "editor" | "new-map" => self.on_editor(ui, e, name),
             _ => self.on_rest(ui, e, name),
         }

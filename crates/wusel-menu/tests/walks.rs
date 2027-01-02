@@ -1699,7 +1699,7 @@ fn a_few_options_and_all_of_them() {
     d.show("options");
     let slots = |d: &Desk| d.menu.shown().parts.iter().map(|p| p.slot).collect::<Vec<_>>();
     assert_eq!(slots(&d), ["main", "search", "tabs", "more"]);
-    let few = ["opt:hints", "opt:updates", "opt:widelands", "news", "report-waiting", "changes"];
+    let few = ["opt:hints", "opt:updates", "opt:widelands", "news", "my-reports", "changes"];
     assert_eq!(entries(&d), few);
     assert_eq!(chosen_tab(&d), ("General".into(), 5));
     // what is about the player comes first, then each game, and it says so
@@ -8487,12 +8487,13 @@ fn a_report_says_what_became_of_it() {
     // what waits can be thrown away
     let mut d = desk(sample::full());
     d.show("options");
-    d.say("report-waiting", What::Press);
+    d.say("my-reports", What::Press);
     d.wait(0.3);
-    let id = d.menu.world.report.waiting[0].id.clone();
-    d.click(&format!("drop:{id}"));
+    let id = d.menu.world.report.mine[0].waits.clone().unwrap().0;
+    d.click("report-drop");
+    d.wait(0.3);
+    d.click("answer:1");
     assert_eq!(d.asked(|o| *o == Out::DropReport(id.clone())), 1);
-    assert!(d.menu.world.report.waiting.is_empty());
 }
 
 /// Whoever has the file gets to it, and to the place where it is wanted.

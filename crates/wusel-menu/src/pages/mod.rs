@@ -33,6 +33,7 @@ mod map_sources;
 pub(crate) mod maps;
 mod minds;
 mod modes;
+mod my_reports;
 pub(crate) mod my_starts;
 mod newest;
 pub(crate) mod numbers;
@@ -156,6 +157,7 @@ pub struct Pages {
     pub honours: List,
     pub credits: List,
     pub news: List,
+    pub my_reports: List,
     /// The version that nobody has to be told about any more.
     pub put_off: Option<String>,
     pub statistics: statistics::Shown,
@@ -175,9 +177,9 @@ pub struct List {
     pub seen: String,
 }
 
-const ROWS: [&str; 28] = [
+const ROWS: [&str; 29] = [
     "campaign:", "mission:", "map:", "item:", "room:", "friend:", "request:", "save:", "replay:", "preset:", "credit:",
-    "honour:", "recent:", "subject:", "folder:", "mind:", "mode:", "news:", "source:", "copy:", "part:", "found:", "house:", "thing:", "look:", "plan:", "player:", "book:",
+    "honour:", "recent:", "subject:", "folder:", "mind:", "mode:", "news:", "source:", "copy:", "part:", "found:", "house:", "thing:", "look:", "plan:", "player:", "book:", "mine:",
 ];
 
 pub const TAGS: [&str; 5] = ["s1", "s2", "s3", "s4", "wl"];
@@ -215,6 +217,7 @@ impl Pages {
             "honours" => &mut self.honours,
             "credits" => &mut self.credits,
             "news" => &mut self.news,
+            "my-reports" => &mut self.my_reports,
             _ => return None,
         })
     }

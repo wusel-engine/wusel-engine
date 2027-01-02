@@ -879,6 +879,10 @@ about: `Settlers IV: …`, `3D: …`, or nothing for the whole program. Its kind
 
     Changelog: Settlers IV: Fixed: ships unload at the nearest landing place.
 
+Whoever has reported something sees under "My reports" what became of it. That is built in as well:
+`crates/wusel-engine/reports.json` has the number of a report and the version it is done in, or `""`
+while somebody works on it. Only numbers go in there, no words of a report.
+
 The list is made by `.github/scripts/history.sh` when a release is built, from these lines in the history
 of git: nobody has to enter anything. At its end stands `crates/wusel-engine/changes.json`, one entry put
 together by hand in all languages for everything up to the commit in its `until`. The first release with the number
