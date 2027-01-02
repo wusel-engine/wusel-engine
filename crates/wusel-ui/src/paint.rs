@@ -1237,7 +1237,8 @@ impl<'a> Painter<'a> {
                 y += on + off;
             }
             let w = (self.fonts.width(text, false, s).ceil() + 1.0).min(area.w);
-            let from = (x - w / 2.0).clamp(area.x, area.right() - w);
+            // (as wide as the whole picture: rounded, its end less its width may lie before its beginning)
+            let from = (x - w / 2.0).clamp(area.x, (area.right() - w).max(area.x));
             let at = Rect::new(from, area.y - h, w, h);
             if free_of(&at) {
                 self.words(text, Role::Note, at, 0.0, ink.note, 1);
