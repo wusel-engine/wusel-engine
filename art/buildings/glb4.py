@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
 """The wares, plants and ponds of Widelands for the look of The Settlers IV: pictures of our own models for the 3D view
-(`../wild`: `wares_widelands.py`, `things_widelands.py` …), seen and lit as the houses of `iv.py`.
+(`../wild`: `wares_widelands.py`, `crops.py` …), seen and lit as the houses of `iv.py`.
 blender -b --factory-startup --python glb4.py -- FOLDER_OF_MODELS OUT [NAME…]       NAME: wares/marble, things/blueberries
 Writes OUT/NAME-x4.png (things: NAME-STAGE) and -fallen.npy, the triangles of the shadow; `small_glb4.py` makes the pictures."""
 import json
