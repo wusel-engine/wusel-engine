@@ -1015,10 +1015,11 @@ impl Menu {
     /// one by chance.
     pub fn temples_known(&mut self, ui: &mut Ui, without: &[u8]) {
         let dark = |s: &Setup, n: &u8| s.place(*n).is_some_and(|p| p.tribe == Some(DARK_TRIBE));
-        let had: Vec<u8> = self.world.setup.iter().flat_map(|s| s.players().into_iter().filter(|n| dark(s, n)).collect::<Vec<u8>>()).collect();
+        let Some(s) = &self.world.setup else { return };
+        let had: Vec<u8> = s.players().into_iter().filter(|n| dark(s, n)).collect();
         self.change(|s| s.know_temples(without));
-        let lost = self.world.setup.iter().flat_map(|s| had.iter().filter(|n| !dark(s, n)).map(|n| self.who_at(s, *n)));
-        let lost: Vec<String> = lost.collect();
+        let Some(s) = &self.world.setup else { return };
+        let lost: Vec<String> = had.iter().filter(|n| !dark(s, n)).map(|n| self.who_at(s, *n)).collect();
         if !lost.is_empty() {
             ui.notify(&format!("{}: {}", lost.join(", "), self.t("dark-no-room")), 7.0);
         }
