@@ -77,7 +77,7 @@ jobs:
         run: "grep '^error: could not compile' check.txt"
       - uses: actions/upload-artifact@v7
         if: always()
-        with: { name: check, path: check.txt, retention-days: 1 }
+        with: { name: check, path: check.txt, retention-days: 2 }
 
   build:
     runs-on: ubuntu-22.04
@@ -130,7 +130,7 @@ jobs:
           (cd pack && for f in z/* small/*; do if [ -f "$f" ]; then echo "$(sha256sum < "$f" | cut -c1-64) $(stat -c '%s %a' "$f") $f"; fi; done > sums)
           du -sh pack; wc -l pack/sums; echo "packed after $SECONDS s"
       - uses: actions/upload-artifact@v7
-        with: { name: programs, path: pack, retention-days: 1, compression-level: 0 }
+        with: { name: programs, path: pack, retention-days: 2, compression-level: 0 }
       - name: Everything was built
         run: test ! -e not-all
 
@@ -173,7 +173,7 @@ jobs:
           grep -E '^test .* <[0-9.]+s>' ./*.log | sed -E 's/^\.\/(.*)\.log:test (.*) \.\.\. .*<([0-9.]+)s>/\3 \1 \2/' | sort -rn | head -40
       - uses: actions/upload-artifact@v7
         if: always()
-        with: { name: tests, path: tests, retention-days: 1 }
+        with: { name: tests, path: tests, retention-days: 2 }
       # every test program has a result, and all of them are good
       - run: |
           cd tests; grep -H 'panicked at\|^test .*FAILED' ./*.log | head -80 || true
