@@ -16,6 +16,7 @@ mod among;
 mod cost;
 mod far;
 mod far_ground;
+mod foam;
 pub mod again;
 mod along;
 mod moments;
