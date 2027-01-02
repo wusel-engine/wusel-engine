@@ -30,6 +30,8 @@ const HASH_WAIT: u32 = 8;
 const PACK_WAIT: Duration = Duration::from_secs(5);
 /// The host never runs more than this many ticks ahead of the slowest guest.
 pub const MAX_LEAD: u32 = 42;
+/// A guest tells after so many ticks how far it is.
+const TELLS: u32 = 8;
 /// More bytes than any compressed game state has: tens of thousands of settlers take some 10 MB.
 const MAX_STATE: usize = 1 << 30;
 /// A guest holding everybody up this long is detached: the game goes on
@@ -933,27 +935,32 @@ impl<T: Transport> Host<T> {
             .collect()
     }
 
-    /// The match has stood still for so many milliseconds because guests have not kept up with it.
-    fn has_waited(&mut self, ms: f32) {
+    /// The match has stood still for so many milliseconds because guests have not kept up with it. `lines`: a line
+    /// can be too slow for it ([`slow::lines_count`]).
+    fn has_waited(&mut self, ms: f32, lines: bool) {
         if self.paused != 0 || self.loads().is_some() {
             return;
         }
         let now = self.now();
+        let knows = |g: &Guest| g.protocol >= slow::PROTOCOL;
         let others = || self.guests.values().filter(|g| !g.detached);
-        // (several who have run all that they got, and nobody hears of the next: that is our line, not theirs)
-        let ours = others().count() > 1 && others().all(|g| g.stalls(now) && !g.behind && g.protocol >= slow::PROTOCOL);
+        // (several who have run all that they got, and nobody hears of the next: that is our line, not theirs. They
+        // do not tell every tick, so one of them may be a step further)
+        let ours = others().count() > 1 && others().all(|g| !g.behind && now.tick + TELLS >= g.progress + MAX_LEAD);
+        // (an older release does not say what it is: then nobody knows whose it is)
+        let lines = lines && (!ours || others().all(knows));
         let mut lost: f32 = 0.0;
         for g in self.guests.values_mut().filter(|g| g.stalls(now)) {
             let counts = ms.min(slow::STANDS - g.held).max(0.0);
             g.held += ms;
             lost = lost.max(counts);
-            // (an older release does not say what it is)
-            if !ours && g.protocol >= slow::PROTOCOL {
-                let why = if g.behind { slow::Why::Computer } else { slow::Why::Line };
-                self.losses.lost(g.member, why, counts);
+            if knows(g) && g.behind {
+                self.losses.lost(g.member, slow::Why::Computer, counts);
+            } else if knows(g) && lines && !ours {
+                self.losses.lost(g.member, slow::Why::Line, counts);
             }
         }
-        if ours {
+        if ours && lines {
             self.losses.lost(0, slow::Why::Line, lost);
         }
     }
@@ -1299,7 +1306,7 @@ impl<T: Transport> Host<T> {
         let mut ran = 0;
         while *acc >= tick_ms {
             if !self.can_tick() {
-                self.has_waited((*acc - tick_ms + 1.0) / speed);
+                self.has_waited((*acc - tick_ms + 1.0) / speed, slow::lines_count(MAX_LEAD as f32 * tick_ms / speed));
                 *acc = tick_ms - 1.0;
                 break;
             }
@@ -1945,7 +1952,7 @@ impl<T: Transport> GuestSession<T> {
         let due = (*acc / tick_ms) as u32;
         // catch up quickly when far behind
         let stay = (keep * speed / tick_ms).ceil() as u32;
-        (self.stay, self.late) = (stay, passed / speed >= slow::PICTURE);
+        (self.stay, self.late) = (stay, slow::is_late(passed, speed, tick_ms));
         let most = if reaction::is_far(ready, stay) { due.max(ready - stay - 4) } else { due };
         let mut ran = 0;
         while ran < most && self.game.as_ref().is_some_and(|g| allows(g, ran)) && self.try_tick() {
@@ -1983,7 +1990,7 @@ impl<T: Transport> GuestSession<T> {
         if t % HASH_INTERVAL == 0 {
             self.hashing = self.game.as_ref().map(|g| (t, hashes(g)));
         }
-        if t % 8 == 0 {
+        if t % TELLS == 0 {
             // (of a line that is too slow all come at once, and are gone soon)
             let behind = self.late || reaction::is_far(self.ready_ticks(), self.stay);
             self.transport

@@ -14,6 +14,7 @@ use wusel_net::transport::loopback::{Endpoint, Hub};
 
 /// Milliseconds.
 const PICTURE: u32 = 16;
+const LONG: u32 = 125;
 
 /// Alma hosts, and machine 1, 2, … are those of her guests, of whom only the first plays.
 struct Room {
@@ -23,6 +24,8 @@ struct Room {
     /// What of the next tick is over at each machine, and until when it is busy with the last one.
     acc: Vec<f32>,
     busy: Vec<Cell<u32>>,
+    /// How long each needs for a picture.
+    pictures: Vec<u32>,
     now: u32,
     speed: f32,
     /// What each of them was told, whenever that changed.
@@ -34,7 +37,7 @@ impl Room {
         let hub = Hub::new(line);
         let mut host = Host::new(Endpoint { id: 1, hub: hub.clone() }, meadow(), 1, vec![2]);
         host.name = "Alma".into();
-        let mut room = Room { hub, host, guests: Vec::new(), acc: vec![0.0], busy: vec![Cell::new(0)], now: 0, speed: 1.0, told: vec![Vec::new()] };
+        let mut room = Room { hub, host, guests: Vec::new(), acc: vec![0.0], busy: vec![Cell::new(0)], pictures: vec![PICTURE], now: 0, speed: 1.0, told: vec![Vec::new()] };
         guests.iter().for_each(|name| room.join(name, Release::own()));
         room
     }
@@ -46,32 +49,35 @@ impl Room {
         self.guests.push(GuestSession::with_release(Endpoint { id, hub: self.hub.clone() }, 1, release, Rulebook::default()));
         self.acc.push(0.0);
         self.busy.push(Cell::new(0));
+        self.pictures.push(PICTURE);
         self.told.push(Vec::new());
     }
 
     /// They play until that second. `work`: how long a machine takes for a tick, in milliseconds, at that time.
     fn play(&mut self, until: u32, work: impl Fn(usize, u32) -> u32) {
-        let passed = PICTURE as f32 * self.speed;
+        let (speed, pictures) = (self.speed, self.pictures.clone());
+        // (as in the game: no more than a second of the match with one picture)
+        let passed = |n: usize| (pictures[n] as f32 * speed).min(1000.0);
         while self.now < until * 1000 {
             let now = self.now;
             self.now += 1;
             self.hub.borrow_mut().advance(1);
             // (their pictures are not at the same time)
-            let has_picture = |n: usize| now % PICTURE == 5 * n as u32 % PICTURE;
+            let has_picture = |n: usize| now % pictures[n] == 5 * n as u32 % pictures[n];
             if has_picture(0) {
                 let busy = &self.busy[0];
                 self.host.poll();
-                self.acc[0] += passed;
-                self.host.run(&mut self.acc[0], passed, self.speed, |_, _| busy.get() <= now, |_, _| busy.set(now + work(0, now)));
+                self.acc[0] += passed(0);
+                self.host.run(&mut self.acc[0], passed(0), speed, |_, _| busy.get() <= now, |_, _| busy.set(now + work(0, now)));
             }
             for (n, guest) in self.guests.iter_mut().enumerate().map(|(i, guest)| (i + 1, guest)).filter(|g| has_picture(g.0)) {
                 let busy = &self.busy[n];
-                guest.store.pass(PICTURE as f32);
+                guest.store.pass(passed(n) / speed);
                 guest.poll();
                 if guest.game.is_some() {
-                    self.acc[n] += passed;
+                    self.acc[n] += passed(n);
                 }
-                guest.run(&mut self.acc[n], passed, self.speed, |_, _| busy.get() <= now, |_, _| busy.set(now + work(n, now)));
+                guest.run(&mut self.acc[n], passed(n), speed, |_, _| busy.get() <= now, |_, _| busy.set(now + work(n, now)));
             }
             let slow = std::iter::once(&self.host.slow).chain(self.guests.iter().map(|g| &g.slow));
             for (told, slow) in self.told.iter_mut().zip(slow) {
@@ -170,6 +176,39 @@ fn a_match_that_runs_names_nobody() {
         let mut room = Room::new(25, &["Bernd", "Clara"]);
         let stands = |n: usize, now: u32| n == 1 && (15_000..15_060).contains(&now) || n == 0 && (40_000..40_060).contains(&now);
         room.play(70, |n, now| if stands(n, now) { 4000 } else { 0 });
+        room.all_read(&[]);
+    });
+}
+
+/// Eight pictures a second are the computer, also in a match so fast that only a part of their time counts.
+#[test]
+fn long_pictures_are_no_slow_line() {
+    on_one_thread(|| {
+        let mut room = Room::new(120, &["Bernd", "Clara"]);
+        (room.speed, room.host.percent, room.pictures[1]) = (10.0, 1000, LONG);
+        room.play(30, |_, _| 0);
+        room.all_read(&[computer(1, "Bernd")]);
+    });
+}
+
+/// A guest may be a tenth of a second behind the others: that is the speed, and nobody's line.
+#[test]
+fn a_match_too_fast_for_any_line_names_nobody() {
+    on_one_thread(|| {
+        let mut room = Room::new(120, &["Bernd", "Clara"]);
+        (room.speed, room.host.percent) = (20.0, 2000);
+        room.play(30, |_, _| 0);
+        room.all_read(&[]);
+    });
+}
+
+/// If nobody hears of the host in time it is not the one that could say so.
+#[test]
+fn beside_an_older_release_nobody_has_the_line_of_the_host() {
+    on_one_thread(|| {
+        let mut room = Room::new(2500, &["Bernd"]);
+        room.join("Clara", Release { protocol: 29, ..Release::own() });
+        room.play(50, |_, _| 0);
         room.all_read(&[]);
     });
 }

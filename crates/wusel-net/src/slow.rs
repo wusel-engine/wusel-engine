@@ -23,7 +23,12 @@ pub(crate) const STANDS: f32 = 2_500.0;
 /// No host names more of them than this.
 const MOST: usize = 32;
 /// A computer that needs so long for a picture has no time for ticks, either.
-pub(crate) const PICTURE: f32 = 200.0;
+const PICTURE: f32 = 200.0;
+/// In a fast match so many ticks with one picture are as bad, unless it took no longer than this.
+const LEAP: f32 = 10.0;
+const SHORT: f32 = 50.0;
+/// A match that goes so fast that a guest may be no more milliseconds behind is too fast for any line.
+const LEAD: f32 = 200.0;
 
 const SECOND: f32 = 1_000.0;
 /// Something is told when in so many seconds (no more than [`GOES`]) …
@@ -38,6 +43,18 @@ const APART: usize = 5;
 /// It goes when so many seconds have lost no more than this together.
 const GOES: usize = 15;
 const LITTLE: f32 = 300.0;
+
+/// The last picture took too long for ticks, of which each lasts `tick` milliseconds. `passed` is in the time of the
+/// match, which goes `speed` times as fast as usual (and no more than a second of it goes by with one picture).
+pub(crate) fn is_late(passed: f32, speed: f32, tick: f32) -> bool {
+    let took = passed / speed;
+    took >= PICTURE || took >= SHORT && passed >= LEAP * tick
+}
+
+/// A line can be too slow for a match in which a guest may be so many milliseconds behind: others are fast enough.
+pub(crate) fn lines_count(lead: f32) -> bool {
+    lead >= LEAD
+}
 
 /// Why the match has to wait for a machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -231,6 +248,15 @@ mod tests {
         let slow = Slow::heard(many.clone(), many);
         assert_eq!([slow.computers.len(), slow.lines.len()], [MOST; 2]);
         assert!(slow.computers.iter().all(|c| c.1 == "a".repeat(64)));
+    }
+
+    #[test]
+    fn long_pictures_are_told_from_a_fast_match() {
+        // 60 pictures a second at any speed are in time, …
+        assert!(![1.0, 5.0, 10.0, 60.0].iter().any(|speed| is_late((16.7 * speed).min(1000.0), *speed, 50.0)));
+        // … and eight are not, however fast the match is
+        assert!([5.0, 10.0, 15.0].iter().all(|speed| is_late((125.0 * speed).min(1000.0), *speed, 50.0)));
+        assert!(!is_late(125.0, 1.0, 50.0) && is_late(250.0, 1.0, 50.0));
     }
 
     #[test]
