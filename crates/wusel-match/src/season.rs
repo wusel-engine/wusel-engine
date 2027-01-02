@@ -109,8 +109,8 @@ pub struct Contest {
     /// The key of the map.
     pub map: String,
     pub tribe: u8,
-    /// This match's own number. What is left to chance in the match comes from it, so a recording
-    /// of it is no other match.
+    /// This match's own number, to know it again. Nothing in the match comes from it: chance is the same
+    /// for everybody.
     pub number: u64,
     /// It has been played to the end; what comes after that does not count.
     pub done: bool,

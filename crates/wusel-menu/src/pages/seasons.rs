@@ -41,7 +41,7 @@ pub struct Shown {
 impl Menu {
     /// The way to the lists, on the first page of Settlers IV.
     pub(crate) fn to_seasons(&self, g: GameId) -> Option<Item> {
-        let there = g == GameId::S4 && self.world.season.is_some() && self.can_key();
+        let there = g == GameId::S4 && self.world.season.is_some() && self.key_games().contains(&g);
         there.then(|| self.button("seasons", "seasons", None, Rank::Normal))
     }
 

@@ -1415,6 +1415,66 @@ pub(crate) mod tests {
         }
     }
 
+    /// A match for a best list, played to its end: whoever plays its recording again finds the same army, and one in which
+    /// a computer player sat in the own place is refused. It says how large the files are. Needs the files of Settlers IV.
+    #[test]
+    #[ignore = "70 minutes are played five times"]
+    fn a_match_for_a_list_is_checked() {
+        use crate::online::HostMap;
+        use wusel_match::ai::Computer;
+        use wusel_match::season::{Contest, List, MAPS, forbids};
+        use wusel_match::setup::Setup;
+        if wusel_formats::install::find().is_none() {
+            return;
+        }
+        wusel_mind::play::install();
+        let contest = Contest::new(List::Hghg, MAPS[0], 0, 12345);
+        let map = HostMap::open(&contest.file()).unwrap();
+        let mut setup = contest.setup(&map.data, "Test", "Ann").unwrap();
+        setup.language = "de".into();
+        let own = setup.players_of(0)[0];
+        let folder = Folder::new("list");
+        let play = |setup: &Setup, name: &str, give: &mut dyn FnMut(&Match) -> Vec<(u8, Order)>| {
+            let mut m = map.begin_with(setup, contest.number).unwrap();
+            m.play_alone(true);
+            let header = Header { contest: Some(contest.clone()), ..Header::of(&m, false, 0, name, &[(own, Some("Ann".into()), false)]) };
+            let mut rec = Recorder::in_folder(&folder.0, None, header, Whole::bare(Arc::new(m.clone()), 0, name)).unwrap();
+            let armies = loop {
+                if let Some(armies) = contest.score(&m, own) {
+                    break armies;
+                }
+                let orders = give(&m);
+                m.step(&orders);
+                rec.tick(&orders, &m);
+                if rec.wants(m.tick()) {
+                    rec.whole(Whole::bare(Arc::new(m.clone()), 0, name));
+                }
+            };
+            rec.whole(Whole::bare(Arc::new(m), 0, name));
+            let path = rec.path.clone();
+            drop(rec);
+            (path, armies)
+        };
+        // a computer player builds a whole town …
+        let mut with = setup.clone();
+        assert!(with.set_computer(own, Some(Computer::new("layers", 3))));
+        let (mut crew, mut all) = (Crew::default(), BTreeMap::new());
+        let (path, armies) = play(&with, "computer", &mut |m| {
+            let orders = crew.think(m);
+            if !orders.is_empty() {
+                all.insert(m.tick(), orders.clone());
+            }
+            orders
+        });
+        println!("a computer player: {} bytes, {} orders, {armies:?}", std::fs::metadata(&path).unwrap().len(), all.values().map(Vec::len).sum::<usize>());
+        assert!(crate::season::check(&path).is_err());
+        // … and somebody does the same as far as people can
+        all.values_mut().for_each(|o| o.retain(|(by, o)| !forbids(own, *by, o)));
+        let (path, armies) = play(&setup, "person", &mut |m| all.remove(&m.tick()).unwrap_or_default());
+        println!("the same orders of a person: {} bytes, {armies:?}", std::fs::metadata(&path).unwrap().len());
+        assert_eq!(crate::season::check(&path).unwrap(), (contest.clone(), armies));
+    }
+
     /// Whoever goes back and then on has both: how it went first, and the match as it goes on.
     #[test]
     fn going_back_keeps_what_was_played() {
