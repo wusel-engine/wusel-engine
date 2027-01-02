@@ -206,8 +206,8 @@ impl EcoAi {
         let mut taken: Vec<Pos> = g.specialists.units.iter().filter(|(id, _)| digs(**id)).map(|(_, s)| s.order).collect();
         let apart = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs().max((a.1 - b.1).abs());
         let places = if g.tweaks.no_pioneers { Vec::new() } else { self.free_land(g, player) };
-        let mut orders = Vec::new();
-        for (id, at) in idle {
+        // where one who stands at `at` goes, beside those who are out already
+        let place_for = |at: Pos, taken: &[Pos]| {
             let sector = g.tiling().sector(&g.world, at);
             let mates = |q: (i32, i32)| taken.iter().filter(|t| apart(sq_of(**t), q) <= 1).count();
             let near = |q: (i32, i32)| taken.iter().any(|t| apart(sq_of(*t), q) <= APART);
@@ -234,7 +234,11 @@ impl EcoAi {
                 })
                 .collect();
             best.sort_unstable_by(|a, b| b.cmp(a));
-            match best.iter().take(TRIES).find_map(|p| cell(p.1)) {
+            best.iter().take(TRIES).find_map(|p| cell(p.1))
+        };
+        let mut orders = Vec::new();
+        for (id, at) in idle {
+            match place_for(at, &taken) {
                 Some(to) => {
                     taken.push(to);
                     orders.push(Command::MoveSpecialists { player, ids: vec![id], to });
@@ -243,7 +247,13 @@ impl EcoAi {
             }
         }
         if there < most && !places.is_empty() {
-            Self::call(g, player, pa, PIONEER, good::SHOVEL, 1, &mut orders);
+            let mut calls = Vec::new();
+            Self::call(g, player, pa, PIONEER, good::SHOVEL, 1, &mut calls);
+            // (an easy or a normal one looks first whether he could go anywhere. If all that is left lies across the water or
+            // between rocks he would carry things again at once, and the next one would be called, for ever)
+            if !pa.is_original() || !calls.is_empty() && place_for(pa.base, &taken).is_some() {
+                orders.append(&mut calls);
+            }
         }
         orders.into_iter().for_each(|o| g.ai_cmd(player, o));
     }
