@@ -41,6 +41,9 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `fields3.py` | The plants of the two growers: vines and barley, six stages each |
 | `ornaments3.py` | Twelve ornaments for each of the four peoples of The Settlers III |
 | `sitestone.py` | The first stone of a new building, for The Settlers III and IV: the sites of the first two games begin with one |
+| `wl4.py`, `wlparts4.py`, `wl4_needs.py` | What the peoples of Widelands need, among the tribes of The Settlers IV: the Empire's houses for the Romans, those of the Barbarians and Frisians for the Vikings, the Amazons' for the Mayans, the Atlanteans' for the Trojans. Every trade is written once and built in the manner of the tribe; `wl4_needs.py` lists who gets what |
+| `glb4.py`, `small_glb4.py` | Wares, plants and ponds of Widelands for the look of The Settlers IV: pictures of our models for the view in 3D (`../wild`), and the sheets made of them |
+| `beasts4.py` | The pack animals of Widelands in the same way, in all directions |
 | `pack.py` | Puts finished pictures into the crate and writes its table |
 
 Needs Python 3.11 with numpy and Pillow, and Blender 4.5 for the buildings of The Settlers III and IV and the large pictures
@@ -75,6 +78,9 @@ BLENDER/4.5/python/lib/python3.11/site-packages pillow`):
     python3 first2.py OUT                                         # `pack.py OUT first` packs it
     blender -b --python first3.py -- OUT castle_roman house 4 20  # house and frame; `finish.py` with the numbers below
     blender -b --python iv.py -- OUT one4-castle house 8 10       # house and frame; then small4.py and large4.py
+    blender -b --python iv.py -- OUT viking4-big_inn house 4 24   # the houses of `wl4.py`, house and frame; then small4.py and large4.py
+    blender -b --factory-startup --python glb4.py -- MODELS OUT   # then `small_glb4.py OUT ../../crates/wusel-drawings`
+    blender -b --factory-startup --python beasts4.py -- MODELS OUT  # then `beasts4.py OUT ../../crates/wusel-drawings` without Blender
     blender -b --python ornaments3.py -- OUT roman house 4 30 1,5  # writes ornament-roman1-house; without numbers all twelve
     blender -b --python sitestone.py -- OUT sitestone3 8 40       # and sitestone4; `finish.py` with 8 .6
     blender -b --python fields3.py -- OUT vine 4 30                # and barley; writes field-vine-ripe and so on

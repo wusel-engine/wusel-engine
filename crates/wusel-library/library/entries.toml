@@ -93,21 +93,21 @@ game = "s2"
 kind = "pictures"
 source = "own-models"
 title = { und = "Wusel Engine: trees and stones", en = "Trees and stones in 3D", de = "Bäume und Steine in 3D", fr = "Arbres et rochers en 3D", es = "Árboles y piedras en 3D", ru = "Деревья и камни в 3D", "zh-Hans" = "3D 树木与石头", pl = "Drzewa i kamienie w 3D" }
-about = { en = "Trees, stones, plants, animals, ground, goods, vehicles and many houses for the view in 3D, among them the castle of The Settlers I, the tent of The Settlers II and the ruins and war machines of The Settlers IV. They are free for everybody.", de = "Bäume, Steine, Pflanzen, Tiere, Boden, Waren, Fahrzeuge und viele Häuser für die 3D-Ansicht, darunter das Schloss aus Die Siedler I, das Zelt aus Die Siedler II sowie die Ruinen und Kriegsmaschinen aus Die Siedler IV. Sie sind frei für alle.", fr = "Arbres, rochers, plantes, animaux, sols, marchandises, véhicules et de nombreuses maisons pour la vue en 3D, dont le château de The Settlers I, la tente de The Settlers II, les ruines et les machines de guerre de The Settlers IV. Ils sont libres pour tous.", es = "Árboles, piedras, plantas, animales, suelo, mercancías, vehículos y muchas casas para la vista en 3D, entre ellos el castillo de The Settlers I, la tienda de The Settlers II y las ruinas y máquinas de guerra de The Settlers IV. Son libres para todos.", ru = "Деревья, камни, растения, животные, земля, товары, повозки и много домов для вида в 3D, среди них замок из The Settlers I, палатка из The Settlers II, а также руины и боевые машины из The Settlers IV. Они свободны для всех.", "zh-Hans" = "3D 画面所用的树木、石头、植物、动物、地面、货物、车辆和许多房屋，其中有《工人物语》1 的城堡、《工人物语》2 的帐篷，以及《工人物语》4 的遗迹和战争机械。任何人都可自由使用。", pl = "Drzewa, kamienie, rośliny, zwierzęta, podłoże, towary, pojazdy i wiele domów do widoku w 3D, wśród nich zamek z The Settlers I, namiot z The Settlers II oraz ruiny i machiny wojenne z The Settlers IV. Są wolne dla wszystkich." }
+about = { en = "Trees, stones, plants, animals, ground, goods, vehicles and many houses for the view in 3D, among them the castle of The Settlers I, the tent of The Settlers II, the ruins and war machines of The Settlers IV and what The Settlers III and the rules of Widelands need besides. They are free for everybody.", de = "Bäume, Steine, Pflanzen, Tiere, Boden, Waren, Fahrzeuge und viele Häuser für die 3D-Ansicht, darunter das Schloss aus Die Siedler I, das Zelt aus Die Siedler II, die Ruinen und Kriegsmaschinen aus Die Siedler IV und was Die Siedler III und die Regeln von Widelands sonst noch brauchen. Sie sind frei für alle.", fr = "Arbres, rochers, plantes, animaux, sols, marchandises, véhicules et de nombreuses maisons pour la vue en 3D, dont le château de The Settlers I, la tente de The Settlers II, les ruines et les machines de guerre de The Settlers IV, et ce qu’il faut en plus pour The Settlers III et les règles de Widelands. Ils sont libres pour tous.", es = "Árboles, piedras, plantas, animales, suelo, mercancías, vehículos y muchas casas para la vista en 3D, entre ellos el castillo de The Settlers I, la tienda de The Settlers II, las ruinas y máquinas de guerra de The Settlers IV y lo que además necesitan The Settlers III y las reglas de Widelands. Son libres para todos.", ru = "Деревья, камни, растения, животные, земля, товары, повозки и много домов для вида в 3D, среди них замок из The Settlers I, палатка из The Settlers II, руины и боевые машины из The Settlers IV, а также всё, что ещё нужно для The Settlers III и правил Widelands. Они свободны для всех.", "zh-Hans" = "3D 画面所用的树木、石头、植物、动物、地面、货物、车辆和许多房屋，其中有《工人物语》1 的城堡、《工人物语》2 的帐篷，《工人物语》4 的遗迹和战争机械，以及《工人物语》3 和 Widelands 规则所需的其他模型。任何人都可自由使用。", pl = "Drzewa, kamienie, rośliny, zwierzęta, podłoże, towary, pojazdy i wiele domów do widoku w 3D, wśród nich zamek z The Settlers I, namiot z The Settlers II, ruiny i machiny wojenne z The Settlers IV oraz to, czego potrzebują jeszcze The Settlers III i zasady Widelands. Są wolne dla wszystkich." }
 authors = ["Wusel Engine", "Rob Tuytel", "Dario Barresi", "Rico Cilliers", "Dimitrios Savva", "ambientCG"]
 authors_from = "hand"
-version = "3"
-date = "2026-12-30"
+version = "4"
+date = "2027-01-02"
 page = "https://github.com/wusel-engine/wusel-engine/tree/main/art/wild"
 source_code = "https://github.com/wusel-engine/wusel-engine/tree/main/art/wild"
 unlocks = [{ what = "nature" }]
 documents = ["LICENCES.md", "COPYING"]
 
 [entry.get]
-url = "https://github.com/wusel-engine/wusel-engine/releases/download/models-3/wusel-models-3.zip"
+url = "https://github.com/wusel-engine/wusel-engine/releases/download/models-4/wusel-models-4.zip"
 pack = "zip"
-bytes = 64482610
-sha256 = "1e5e23c6a96819ae5a6fced99d59d41212d6b5957f7fe32cc613b396bf511030"
+bytes = 80182402
+sha256 = "6eaa21c8e1f842b999f70a00a93f0c782b1c6ee07225cdabe142b26587385d70"
 keep = [
   { from = "things/", to = "things/" },
   { from = "beasts/", to = "beasts/" },

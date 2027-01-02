@@ -86,8 +86,8 @@ def big_inn(f):
         mugs(-32, y, 0, 30, 13, 4)
         settle_(-41, y, 0, 34)
         settle_(-14, y, 0, 34)
-    tun(6, -14, 9, 20, W.plank, W.iron, 90)
-    tun(6, -34, 8, 18, W.plank, W.iron, 90)
+    tun(6, -14, 9, 20, W.plank, W.iron, 90, rest=W.wood)
+    tun(6, -34, 8, 18, W.plank, W.iron, 90, rest=W.wood)
     sign(-10, 24, "mug", 44)
     for y in (32, 56):
         dragon((-6, y, 0), 180, .8)

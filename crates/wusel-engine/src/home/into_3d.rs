@@ -13,7 +13,7 @@ use wusel_menu::Solid;
 
 /// The free trees and stones in the library, and how much that is to load.
 const PACK: &str = "s2/own-models/wild";
-const MEGABYTES: u32 = 61;
+const MEGABYTES: u32 = 76;
 
 /// The newest pack that somebody with an older one has been asked about by itself, in `remembered.json`: nobody is
 /// asked twice.
