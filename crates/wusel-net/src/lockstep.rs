@@ -978,7 +978,7 @@ impl<T: Transport> Host<T> {
                 slow::Why::Computer => &mut slow.computers,
                 slow::Why::Line => &mut slow.lines,
             };
-            all.push((machine, self.game.known_as(player, &name)));
+            all.push((machine, line(&self.game.known_as(player, &name))));
         }
         if slow != self.slow {
             log::info!("too slow for the match: {slow:?}");

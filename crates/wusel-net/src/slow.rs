@@ -20,6 +20,8 @@ use std::collections::{BTreeMap, VecDeque};
 pub(crate) const PROTOCOL: u32 = 30;
 /// So many milliseconds of one standstill count. What lasts longer is no slow machine, but one that is gone.
 pub(crate) const STANDS: f32 = 2_500.0;
+/// No host names more of them than this.
+const MOST: usize = 32;
 /// A computer that needs so long for a picture has no time for ticks, either.
 pub(crate) const PICTURE: f32 = 200.0;
 
@@ -59,7 +61,7 @@ impl Slow {
 
     /// As the host has sent it.
     pub(crate) fn heard(computers: Vec<(u32, String)>, lines: Vec<(u32, String)>) -> Slow {
-        let named = |all: Vec<(u32, String)>| all.into_iter().map(|(machine, name)| (machine, line(&name))).collect();
+        let named = |all: Vec<(u32, String)>| all.into_iter().take(MOST).map(|(machine, name)| (machine, line(&name))).collect();
         Slow { computers: named(computers), lines: named(lines) }
     }
 
@@ -220,6 +222,15 @@ mod tests {
         // it turns out to be the line in the end
         let all = told(60, |s| (if s < 20 { Why::Computer } else { Why::Line }, 300.0));
         assert_eq!((changes(&all), all.last()), (2, Some(&Some(Why::Line))));
+    }
+
+    /// Of a host that may send anything.
+    #[test]
+    fn no_endless_list_is_read() {
+        let many: Vec<_> = (0..1000).map(|n| (n, "a\n".repeat(200))).collect();
+        let slow = Slow::heard(many.clone(), many);
+        assert_eq!([slow.computers.len(), slow.lines.len()], [MOST; 2]);
+        assert!(slow.computers.iter().all(|c| c.1 == "a".repeat(64)));
     }
 
     #[test]
