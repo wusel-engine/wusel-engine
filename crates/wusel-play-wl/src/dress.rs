@@ -197,6 +197,17 @@ impl Closet {
         Ok(Dressed { stage, view })
     }
 
+    /// What is told to the picture in 3D for somebody's eyes ([`crate::solid`]).
+    pub fn solid_stage(&self, state: &State, eyes: &Eyes) -> Stage {
+        Stage::solid(state, eyes, self.own.clone(), self.tables.clone(), self.landscape)
+    }
+
+    /// A view for the marks that lie over that picture.
+    pub fn marks_view(&self, gpu: &Gpu) -> anyhow::Result<View> {
+        let looks = self.worn.clone().unwrap_or_else(|| self.wardrobe.looks(&Choice::default()));
+        View::new(gpu, self.format, looks)
+    }
+
     /// The same eyes in another state.
     pub fn reset(&self, dressed: &mut Dressed, state: &State, eyes: &Eyes) {
         dressed.stage = Stage::new(state, eyes, self.own.clone(), self.tables.clone(), self.landscape);

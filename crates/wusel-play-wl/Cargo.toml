@@ -15,11 +15,13 @@ wusel-drawings = { path = "../wusel-drawings" }
 wusel-formats-s2 = { path = "../wusel-formats-s2" }
 wusel-formats-wl = { path = "../wusel-formats-wl" }
 wusel-gpu = { path = "../wusel-gpu" }
+wusel-gpu3d = { path = "../wusel-gpu3d" }
 wusel-input = { path = "../wusel-input" }
 wusel-looks = { path = "../wusel-looks" }
 wusel-players = { path = "../wusel-players" }
 wusel-s2 = { path = "../wusel-s2" }
 wusel-ui-s2 = { path = "../wusel-ui-s2" }
+wusel-view-3d = { path = "../wusel-view-3d" }
 wusel-view-s2 = { path = "../wusel-view-s2" }
 wusel-view-wl = { path = "../wusel-view-wl" }
 wusel-wl = { path = "../wusel-wl" }
