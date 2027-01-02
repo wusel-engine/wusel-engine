@@ -323,7 +323,7 @@ impl Menu {
         }
         let (game, games) = (game_of(&key), self.key_games());
         // (it is one of the tabs of the maps)
-        if self.comes_from("map-key", "maps")
+        if (self.comes_from("map-key", "maps") || self.is_ours())
             && let Some(tabs) = self.map_folders(true)
         {
             p = p.with("folders", tabs);

@@ -264,7 +264,7 @@ impl Guests {
                 table.set_finer(finer(m, 1));
             }
             if let (Some(table), Some(state)) = (&mut self.s3, mixed.s3()) {
-                own3::refresh(table, state);
+                own3::refresh(table, m, state);
                 table.set_finer(finer(m, 1));
             }
         }

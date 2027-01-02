@@ -25,6 +25,28 @@ pub enum Thing {
     Stack(u16, u16),
 }
 
+/// A mark somebody else has found the place for: over the land in 3D.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pin {
+    pub what: Pinned,
+    /// Whose looks show it.
+    pub player: Option<u8>,
+    /// In pixels of the screen.
+    pub at: [f32; 2],
+    /// Of those, for one of the land.
+    pub zoom: f32,
+}
+
+/// What a [`Pin`] shows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Pinned {
+    Mark(MarkInfo),
+    /// The picture of a building that does not fit at its place.
+    Misfit(Placement),
+}
+
+/// The building under the pointer where it cannot stand.
+const MISFIT: [u8; 3] = [255, 90, 90];
 /// How dark houses on suggested places are.
 const SUGGESTED: [u8; 3] = [120; 3];
 
@@ -335,6 +357,37 @@ impl Collector<'_> {
         }
     }
 
+    /// Only marks, the later ones above the others.
+    pub fn pins(&mut self, pins: impl IntoIterator<Item = Pin>) {
+        for pin in pins {
+            let looks = pin.player.map_or_else(Lent::default, |player| self.lent(player));
+            let spot = Spot { at: pin.at, row: 0.0, layer: Layer::Top, player: [255; 3], looks, light: 1.0 };
+            let look = match pin.what {
+                Pinned::Mark(what) => {
+                    let question = |l: &dyn Look, o: &mut Parts| l.mark(what, o);
+                    self.looks.ask_first(looks[Group::Marks as usize], Group::Marks, &mut self.parts, question)
+                }
+                Pinned::Misfit(p) => {
+                    let (what, at) = (BuildingInfo::new(p.kind, p.people), self.moment(p.x, p.y));
+                    let question = |l: &dyn Look, o: &mut Parts| l.building(&what, at, o);
+                    self.looks.ask_first(looks[Group::Buildings as usize], Group::Buildings, &mut self.parts, question)
+                }
+            };
+            let Some(look) = look else { continue };
+            if matches!(pin.what, Pinned::Misfit(_)) {
+                self.parts.list.retain(|part| !part.shadow);
+                for part in &mut self.parts.list {
+                    (part.flat, part.row, part.tint) = (false, 0.0, MISFIT);
+                }
+            }
+            for part in &mut self.parts.list {
+                part.at = part.at.map(|v| v * pin.zoom);
+                part.scale *= pin.zoom;
+            }
+            self.sprites.add(self.device, self.queue, self.looks, look, &self.parts, &spot, None);
+        }
+    }
+
     fn ship_site(&mut self, site: &ShipSiteView) {
         let Some(spot) = self.spot(site.x, site.y) else { return };
         let spot = self.owned(spot, site.player);
@@ -495,7 +548,7 @@ impl Collector<'_> {
             }
         }
         if let Some(p) = marks.placement {
-            self.placement(&p, if p.fits { [255; 3] } else { [255, 90, 90] });
+            self.placement(&p, if p.fits { [255; 3] } else { MISFIT });
         }
     }
 
