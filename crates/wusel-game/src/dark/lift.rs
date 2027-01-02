@@ -36,11 +36,12 @@ impl Game {
     }
 
     fn kopter_lands_on(&self, kopter: Id, to: Pos, land: Option<u32>) -> Option<Pos> {
-        let owner = self.entities.get(kopter)?.owner;
+        // (an order from somewhere else can name any place)
+        let owner = self.entities.get(kopter).filter(|_| self.world.inside(to))?.owner;
         let others: Vec<Pos> = self.dark.kopters.keys().filter(|&&id| id != kopter).filter_map(|&id| self.kopter_place(id)).collect();
         let fits = |c: Pos| self.may_dock(owner, c) && others.iter().all(|o| o.dist(c) >= APART) && land.is_none_or(|l| self.land_of(c) == l);
         let mut around = Spiral::get().up_to(SHORE).iter().map(|e| to.offset(e.dx.into(), e.dy.into()));
-        around.find(|&c| fits(c)).filter(|_| self.world.inside(to))
+        around.find(|&c| fits(c))
     }
 
     fn land_of(&self, c: Pos) -> u32 {
