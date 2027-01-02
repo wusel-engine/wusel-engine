@@ -48,7 +48,7 @@ fn built_in_title(id: &str) -> String {
     }
 }
 
-/// "UBO 4.0.6". `dated`: also since when there is this version.
+/// "Wusel (Preseason) 4.0.6". `dated`: also since when there is this version.
 pub fn balance_title(b: &balances::Balance, dated: bool) -> String {
     let name = tr!(&format!("page-preset-{}", b.family.tag()));
     let day = crate::dates::day_of(&b.date);

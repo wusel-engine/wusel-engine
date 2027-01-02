@@ -175,7 +175,7 @@ pub fn fold(values: &mut Map<String, Value>) {
 
 /// Where Settlers IV shows the stocks were two options once: `side_block`, what stands in the side panel,
 /// and `counters`, the bar beside it, which is that of Settlers III now. Whoever had the bar has it in the
-/// place of the overview, which said the same once more. And whoever has nothing there only because Modern
+/// place of the overview, which said the same once more. And whoever has nothing there only because Wusel
 /// had nothing, `made_from` which all of it was written down, has what the original shows.
 fn stock_view(values: &mut Map<String, Value>, made_from: usize) {
     const NOW: &str = "stock_view";

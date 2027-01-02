@@ -90,7 +90,7 @@ fn todays_files() {
     }
     assert!(report.unknown.is_empty() && report.limited.is_empty());
     assert_eq!([value(&p, "hd_ground"), value(&p, "ground_set")], [1, 3], "snow in the New World");
-    // (made from Modern before there was an order of the transports)
+    // (made from Wusel before there was an order of the transports)
     assert_eq!(value(&p, "transport_order"), 1);
     // what is new is as in the preset it was made from
     assert!(report.missing.contains(&"tool_ordering") && value(&p, "tool_ordering") == 1);
@@ -264,7 +264,7 @@ fn stocks_of_older_presets() {
     ];
     for (values, said) in cases {
         for (n, base) in BUILTIN.into_iter().enumerate() {
-            // (Modern had nothing there: nobody chose that)
+            // (Wusel had nothing there: nobody chose that)
             let old = values.get("stock_view").is_none();
             let now = if old && said == 3 && n == RECOMMENDED { 0 } else { said };
             // the pages of the menu read presets with a table of their own
@@ -292,7 +292,7 @@ fn stocks_of_older_presets() {
         std::fs::write(f.file("my-other"), json!({ "name": "Other", "base": base, "values": { "clock": "time" } }).to_string()).unwrap();
         assert_eq!(value(&f.0.load("my-other").unwrap(), "stock_view"), now, "{base}");
     }
-    // the second view of the map was off in Modern as well; whoever switches it off now means it
+    // the second view of the map was off in Wusel as well; whoever switches it off now means it
     for (base, more, off) in [(RECOMMENDED, json!({}), 0), (0, json!({}), 1), (RECOMMENDED, json!({ "stock_view": "panel" }), 1)] {
         let mut values = json!({ "side_block": "nothing", "second_view": "off" });
         values.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
@@ -443,14 +443,15 @@ fn text_and_back() {
     }
 }
 
-/// Players read Classic and Modern. Files, codes and savegames keep the names they always had, and what
-/// somebody writes by hand may have either.
+/// Players read Classic and Wusel. Files, codes and savegames keep the names they always had, and what
+/// somebody writes by hand may have either, also the name that Wusel had before.
 #[test]
 fn both_names_of_a_preset() {
     assert_eq!(BUILTIN, ["vanilla", "vanilla-plus", "recommended"], "these are in files: they stay");
     let f = Folder::new("names");
-    for (n, shown) in ["Strict-Vanilla", "Classic", "Modern"].into_iter().enumerate() {
-        for name in [BUILTIN[n], shown, &shown.to_lowercase()] {
+    for (n, shown) in ["Strict-Vanilla", "Classic", "Wusel"].into_iter().enumerate() {
+        let before = if n == 2 { "Modern" } else { shown };
+        for name in [BUILTIN[n], shown, &shown.to_lowercase(), before, &before.to_lowercase()] {
             assert_eq!(f.0.load(name).map(|p| p.id), Some(BUILTIN[n].to_string()), "{name}");
             let code = encode(Kind::Preset, "0.6.0", &json!({ "name": "By hand", "base": name, "values": {} }));
             assert_eq!(from_text(&code).unwrap().0.base, n, "{name}");
@@ -655,7 +656,7 @@ fn new_codes() {
     println!("{}\n", encode(Kind::Preset, "7.0.1", &future()));
 }
 
-/// Whoever goes from Vanilla to Classic or Modern gets no other form of the menu with it, but all the rest.
+/// Whoever goes from Vanilla to Classic or Wusel gets no other form of the menu with it, but all the rest.
 #[test]
 fn a_preset_brings_no_menu() {
     for key in ["menu", "front_page"] {

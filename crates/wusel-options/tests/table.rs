@@ -627,7 +627,7 @@ fn groups_of_the_settings() {
     }
 }
 
-/// Nobody is asked for it, so it has to be right by itself: off in the original, on in Modern, and only the player sees it.
+/// Nobody is asked for it, so it has to be right by itself: off in the original, on in Wusel, and only the player sees it.
 #[test]
 fn what_is_quiet_is_right_by_itself() {
     for key in wusel_options::QUIET {

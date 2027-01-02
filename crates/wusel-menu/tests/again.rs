@@ -832,7 +832,7 @@ fn a_computer_player_to_watch() {
         all.rows.iter().map(|r| if let wusel_ui::page::Cell::Press { name, .. } = &r.cells[1] { name.to_string() } else { String::new() }).collect::<Vec<_>>()
     };
     let there = who(&d);
-    assert_eq!(there[..2], ["Wusel AI Hard", "Wusel AI Hard"], "the same is said of both");
+    assert_eq!(there[..2], ["Computer Hard (Wusel)", "Computer Hard (Wusel)"], "the same is said of both");
     assert!(there.len() > 2 && there[2..].iter().all(|w| w == "Empty"), "{there:?}");
     let ubo = wusel_options::balances::of("ubo").unwrap().0;
     assert_eq!(setup(&d).called.id, ubo.id(), "its numbers, too, not only its options");
@@ -843,7 +843,7 @@ fn a_computer_player_to_watch() {
     d.wait(0.3);
     assert!(asked(&mut d), "somebody has changed something");
     d.click("answer:0");
-    assert_eq!(who(&d)[1], "Wusel AI Hard", "the other one stays");
+    assert_eq!(who(&d)[1], "Computer Hard (Wusel)", "the other one stays");
     let mut seen = vec![who(&d)[0].clone()];
     for _ in 0..3 {
         d.say("strength:1", What::Press);
@@ -851,14 +851,14 @@ fn a_computer_player_to_watch() {
         assert!(!asked(&mut d), "said once");
         seen.push(who(&d)[0].clone());
     }
-    assert_eq!(seen[1..], ["Wusel AI Easy", "Wusel AI Normal", "Wusel AI Hard"], "{seen:?}");
-    assert!(!seen[0].starts_with("Wusel AI"), "first the one of the original: {seen:?}");
+    assert_eq!(seen[1..], ["Computer Easy (Wusel)", "Computer Normal (Wusel)", "Computer Hard (Wusel)"], "{seen:?}");
+    assert!(!seen[0].ends_with("(Wusel)"), "first the one of the original: {seen:?}");
     for _ in 0..4 {
         d.say("strength:2", What::Press);
         d.wait(0.2);
-        assert_eq!(who(&d)[0], "Wusel AI Hard");
+        assert_eq!(who(&d)[0], "Computer Hard (Wusel)");
     }
-    assert_eq!(who(&d)[1], "Wusel AI Hard", "once around");
+    assert_eq!(who(&d)[1], "Computer Hard (Wusel)", "once around");
     assert_eq!(kept(&d).computer, strength, "what is chosen here is for this match alone");
     // one more: with a team of its own, Roman, too, and those who were there stay who they are
     d.say("who:3", What::Press);
