@@ -44,46 +44,13 @@ fn place([wide, high]: [f32; 2], left: f32, taken: &[Rect]) -> Option<Rect> {
     })
 }
 
-/// Where the four magnifiers are, the one that shows most first.
-const FOUR: [u16; 4] = [14, 48, 82, 116];
-/// How large ours is drawn beside the smallest of the original's.
-pub(super) const SMALLER: f32 = 0.72;
-
-/// The page with the second view has a fourth magnifier, or has it no more.
-fn with_farther(page: &mut Container, original: &Container, on: bool) {
-    let (id, _) = tables::WINDOW_FARTHER;
-    let there = page.controls.iter().any(|k| k.id == id);
-    if there == on {
-        return;
-    }
-    page.controls.clone_from(&original.controls);
-    let Some(small) = original.controls.iter().find(|k| k.id == tables::WINDOW_ZOOMS[0].0).filter(|_| on) else { return };
-    page.controls.push(Control { id, ..small.clone() });
-    for (id, x) in [id].into_iter().chain(tables::WINDOW_ZOOMS.map(|z| z.0)).zip(FOUR) {
-        page.controls.iter_mut().filter(|k| k.id == id).for_each(|k| k.x = x);
-    }
-}
-
 impl Ui {
-    /// Once per frame: how many magnifiers the second view has, and which step a match begins with
-    /// (option `view_farther`). A lesson speaks of the original's.
+    /// Once per frame: which magnifier of the second view a match begins with (option `view_farther`:
+    /// the one that shows most). A lesson speaks of the original's.
     pub(super) fn settle_view(&mut self) {
         let on = crate::options::on("view_farther") && !self.script.tutorial_game && (self.has_boxes() || super::army::is_modern());
-        if !self.window.begun {
-            self.window.begun = true;
-            if on {
-                self.window.zoom = tables::WINDOW_FARTHER.1;
-            }
-        }
-        if !on && self.window.zoom == tables::WINDOW_FARTHER.1 {
-            // (nobody can stay at a step whose button is gone)
+        if !std::mem::replace(&mut self.window.begun, true) && on {
             self.window.zoom = tables::WINDOW_ZOOMS[0].1;
-        }
-        let Some(now) = self.dat.containers[tables::WINDOW].as_mut() else { return };
-        let original = self.script.windows.entry(tables::WINDOW).or_insert_with(|| now.clone());
-        with_farther(now, original, on);
-        if let Some(k) = self.ctl(tables::WINDOW, tables::WINDOW_FARTHER.0) {
-            k.tip = Some(tr!("ui-view-farther"));
         }
     }
 
@@ -172,5 +139,34 @@ mod tests {
             }
         }
         assert_eq!(place([400.0, 300.0], 210.0, &[]), None);
+    }
+
+    /// With the installed game: the second view has the game's own three magnifiers and its crosshair, and
+    /// a match begins with the one that shows most, in the original with the second. Whatever is chosen
+    /// then stays.
+    #[test]
+    fn three_steps_and_the_widest_first() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        for tribe in [0, 1, 2, 4] {
+            for (every, first) in [(0, 1), (3, 0)] {
+                crate::options::EVERY.set(Some(every));
+                let mut ui = Ui::new(&dir, tribe, rules.names()).unwrap();
+                ui.settle_view();
+                assert_eq!(ui.window.zoom, tables::WINDOW_ZOOMS[first].1, "tribe {tribe}, options {every}");
+                // (one of the Trojans' is a button that repeats)
+                let all: Vec<Control> = ui.container(tables::WINDOW).unwrap().controls.iter().filter(|k| matches!(k.kind, 0 | 17)).cloned().collect();
+                let mut ids: Vec<u16> = all.iter().map(|k| k.id).collect();
+                ids.sort_unstable();
+                assert_eq!(ids, [tables::CROSSHAIR, tables::WINDOW_ZOOMS[0].0, tables::WINDOW_ZOOMS[1].0, tables::WINDOW_ZOOMS[2].0], "tribe {tribe}");
+                for (id, zoom) in tables::WINDOW_ZOOMS {
+                    let button = all.iter().find(|k| k.id == id).unwrap();
+                    ui.action(tables::WINDOW, button);
+                    ui.settle_view();
+                    assert_eq!(ui.window.zoom, zoom, "tribe {tribe}, options {every}");
+                }
+                crate::options::EVERY.set(None);
+            }
+        }
     }
 }

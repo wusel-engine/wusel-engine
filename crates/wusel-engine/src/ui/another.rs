@@ -22,8 +22,6 @@ impl Ui {
         keep!(label, audio, audio_cur, audio_saved, saves, map_title, commands, ai_names);
         keep!(script, glance, news, history, player, players, seats, grey_pics, small_pics, white);
         keep!(pulse, pulse_hidden, bar_tells_time, bar_below);
-        // (the second view was laid out with the pictures of the other people)
-        new.script.windows.remove(&tables::WINDOW);
         // (whoever compares two players has the same page before them)
         let (bar, page) = (self.bar, self.pages.get(&self.bar).copied());
         let tab = tables::MAIN_TABS.iter().find(|t| t.1 == bar);
