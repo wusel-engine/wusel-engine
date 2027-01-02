@@ -20,7 +20,7 @@ mod files;
 mod first_day;
 mod places;
 mod games;
-mod which_ground;
+pub(crate) mod which_ground;
 pub(crate) mod free;
 mod generator;
 mod go_online;

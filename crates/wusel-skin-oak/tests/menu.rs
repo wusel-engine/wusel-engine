@@ -160,16 +160,11 @@ fn what_moves_is_on_the_page() {
 /// ends.
 #[test]
 fn no_board_is_squeezed() {
-    // (the page where one chooses a game has boards of its own in every look)
-    let shared: Vec<Pic> = choice::boards().into_iter().map(|b| b.0).collect();
     everywhere(&["full"], &["en"], |d, _| {
         let now = d.now;
         let mut out = Vec::new();
         for c in &d.ui.paint(now).list.cmds {
             let Cmd::Nine { pic, at, edge, scale, tile, .. } = c else { continue };
-            if shared.contains(pic) {
-                continue;
-            }
             let Some(p) = pieces::all().iter().find(|p| id(&pieces::picture(p.name)) == *pic) else {
                 out.push(format!("{pic:?} is none of ours"));
                 continue;

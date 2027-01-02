@@ -158,6 +158,7 @@
 //! See [`Menu`].
 #![forbid(unsafe_code)]
 
+pub mod before;
 pub mod book;
 mod chain;
 pub mod choice;

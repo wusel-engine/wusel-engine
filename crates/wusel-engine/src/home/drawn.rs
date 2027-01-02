@@ -71,7 +71,6 @@ pub fn over_match(which: Which, screen: Screen) -> Drawn {
             new.push((n, some));
         }
     }
-    now.extend(choice::boards());
     let (to, later) = channel();
     std::thread::spawn(move || {
         for (n, some) in new {

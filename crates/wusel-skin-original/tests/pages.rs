@@ -221,7 +221,7 @@ fn strange(d: &mut Desk, known: &mut Known) -> Vec<String> {
     let Some(made) = known.made else { return Vec::new() };
     let shown: Vec<Pic> = d.ui.paint(d.now).list.pictures().collect();
     // (the page where one chooses a game has boards of ours in every look)
-    known.drawn.extend(choice::boards().into_iter().map(|b| b.0).chain(choice::files().into_iter().map(|f| id(&f.0))));
+    known.drawn.extend(choice::files().into_iter().map(|f| id(&f.0)));
     // (signs and the like are drawn by the interface itself)
     known.drawn.extend(d.ui.take_pictures().into_iter().map(|(p, _)| p));
     let strange = shown.into_iter().filter(|p| !made.contains(p) && !known.drawn.contains(p) && d.menu.picture(*p).is_none());
