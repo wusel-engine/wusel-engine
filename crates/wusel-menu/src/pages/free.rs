@@ -28,7 +28,7 @@ use wusel_match::{
     GameId,
     ai::{self, Computer, Temper},
     same_tribes::EACH,
-    setup::{Device, GOODS, Place as Start, Problem, Setup, Tribe, WL_GOALS, WL_STARTS, Wish, WlGame, known_goods},
+    setup::{Device, GOODS, MINIMAL, MINIMAL_PLUS, Place as Start, Problem, Setup, Tribe, WL_GOALS, WL_STARTS, Wish, WlGame, known_goods},
 };
 use wusel_ui::{
     node::{Column, Len, Sign},
@@ -99,6 +99,19 @@ pub struct Free {
     pub wished: Option<(Option<PathBuf>, super::chance::Wish)>,
 }
 
+/// The goods at the start that were chosen for a random map. Its file knows only some of them, and in some games none.
+fn goods_of(r: &Recipe) -> Option<u8> {
+    let Some(Setting::Name(name)) = r.values.get("start_goods") else { return None };
+    match name.as_str() {
+        "minimal" => Some(MINIMAL),
+        "minimal_plus" => Some(MINIMAL_PLUS),
+        "few" => Some(1),
+        "medium" => Some(2),
+        "many" => Some(3),
+        _ => None,
+    }
+}
+
 /// The goods at the start.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Goods {
@@ -167,6 +180,9 @@ const ABOUT_TRIBES: [&str; 6] = ["same_tribes", "more_tribes", "dark_tribe", "sh
 
 /// Rules of a match under one heading.
 type Group = (String, Vec<Entry>);
+
+/// What [`GOODS`] are called.
+pub(crate) const GOODS_NAMES: [&str; 5] = ["goods-minimal", "goods-minimal-plus", "goods-few", "goods-medium", "goods-many"];
 
 /// Minutes of peace that a match on a random map proposes, and with few goods at the start: then it takes
 /// longer until there are soldiers.
@@ -372,8 +388,7 @@ impl Menu {
     /// What this preset says about the goods at the start. Without it, and in a game that has no
     /// such option, the map decides, and so it does where whoever made it chose them, too.
     fn usual_goods(&self, s: &Setup) -> u8 {
-        let made = self.at.free.on.recipe.as_ref().and_then(|r| r.values.get("start_goods"));
-        let made = made.is_some_and(|v| *v != Setting::Name("default".into()));
+        let made = self.at.free.on.recipe.as_ref().and_then(goods_of).is_some();
         let option = self.world.options.iter().find(|o| o.key == "usual_goods" && !made && self.fits_game(o, tag(s.rules())));
         let wanted = option.zip(self.rules_preset()).map_or(0, |(o, p)| p.value(o));
         if (1..=5).contains(&wanted) { wanted as u8 } else { self.at.free.goods.of_map }
@@ -1036,12 +1051,15 @@ impl Menu {
                 }
                 self.error(ui, &why);
             }
-            Ok(new) => {
+            Ok(mut new) => {
                 self.at.free.failed = None;
                 self.forget_land();
                 let on = std::mem::take(&mut self.at.free.coming);
+                if let Some(goods) = on.recipe.as_ref().and_then(goods_of) {
+                    new.goods = goods;
+                }
                 self.at.free.on = Ground { path: on.path.or_else(|| self.world.last_map.clone()), map: new.map.clone(), ..on };
-                self.at.free.goods = Goods { of_map: new.goods.clamp(1, 3), chosen: false };
+                self.at.free.goods = Goods { of_map: known_goods(new.goods), chosen: false };
                 if let Some(r) = recall.filter(|_| !new.campaign) {
                     self.recalled(ui, new, r);
                     return self.refresh(ui);
@@ -1634,8 +1652,7 @@ impl Menu {
     /// With what people begin.
     fn goods_line(&self, s: &Setup) -> Option<Entry> {
         let Some(wl) = &s.wl else {
-            let names = ["goods-minimal", "goods-minimal-plus", "goods-few", "goods-medium", "goods-many"];
-            let names = names.map(|k| self.t(k).into()).to_vec();
+            let names = GOODS_NAMES.map(|k| self.t(k).into()).to_vec();
             let at = GOODS.iter().position(|n| *n == known_goods(s.goods)).unwrap_or(0);
             return Some(self.of_match("goods", "goods", Value::Choice { names, at }, self.other_goods(s)));
         };
@@ -2235,5 +2252,18 @@ fn with_more(name: &str, more: &str) -> String {
     match name.char_indices().last() {
         Some((at, end @ (')' | '）'))) => format!("{}{}{more}{end}", &name[..at], if end == ')' { ", " } else { "，" }),
         _ => format!("{name} ({more})"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whatever can be chosen for a random map begins a match, or says that the map decides.
+    #[test]
+    fn goods_of_a_random_map() {
+        let of = |name: &str| goods_of(&Recipe { values: [("start_goods".to_owned(), Setting::Name(name.into()))].into(), ..Recipe::default() });
+        assert_eq!(["minimal", "minimal_plus", "few", "medium", "many"].map(of), GOODS.map(Some));
+        assert_eq!((of("default"), of("later"), goods_of(&Recipe::default())), (None, None, None));
     }
 }

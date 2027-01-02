@@ -662,7 +662,7 @@ fn first_settlement() -> Option<(std::path::PathBuf, State)> {
 /// All four games are here, and somebody plays the first.
 fn first_desk() -> Option<Desk> {
     let ((folder, state), gpu) = first_settlement().zip(gpu())?;
-    let files = Files { s2: folders().into_iter().next()?, s3: folder3(), s4: folder4(), s1: Some(folder) };
+    let files = Files { s2: folders().into_iter().next()?, more: Vec::new(), s3: folder3(), s4: folder4(), s1: Some(folder) };
     if files.s3.is_none() || files.s4.is_none() {
         return None;
     }

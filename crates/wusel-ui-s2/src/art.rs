@@ -40,7 +40,7 @@ impl Art {
         let resource = archive(content::RESOURCE_ARCHIVE)?;
         let font = |name: &str| {
             resource
-                .font_named(name)
+                .font_like(name)
                 .cloned()
                 .ok_or_else(|| Error::Invalid(format!("no font {name} in the game's files")))
         };
@@ -379,11 +379,44 @@ fn read_me(root: &Path, language: Language) -> String {
         .unwrap_or_default()
 }
 
+/// What these texts lack comes from another copy of the game, if that has it.
+pub fn fill(texts: &mut Texts, other: &Path) {
+    let whole = !texts.game.is_empty() && !texts.names.is_empty() && !texts.help.is_empty();
+    if whole {
+        return;
+    }
+    let more = self::texts(other, texts.language);
+    if texts.game.is_empty() {
+        texts.game = more.game;
+    }
+    if texts.names.is_empty() {
+        texts.names = more.names;
+    }
+    if texts.keys.is_empty() {
+        texts.keys = more.keys;
+    }
+    if texts.read_me.is_empty() {
+        texts.read_me = more.read_me;
+    }
+    if texts.help.is_empty() {
+        texts.help = more.help;
+    }
+}
+
 /// The editions keep their texts in different folders. What is not found
 /// stays empty: the interface can be used without, by its pictures.
 /// The game's texts, as far as the folder has them.
 pub fn texts(root: &Path, language: Language) -> Texts {
-    let code = language.folder();
+    texts_of(root, language.folder(), language)
+}
+
+/// The texts of an edition that has none of our languages, in its own: the last that is asked for, as another copy of the
+/// game may have the player's.
+pub fn own_texts(root: &Path, language: Language) -> Option<Texts> {
+    Some(texts_of(root, &text::own_language(root)?, language))
+}
+
+fn texts_of(root: &Path, code: &str, language: Language) -> Texts {
     let find = |name: &str| {
         let places = [
             format!("LOCA/{code}/{name}.ENG"),

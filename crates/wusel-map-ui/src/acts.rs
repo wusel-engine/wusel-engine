@@ -823,9 +823,9 @@ impl Desk {
             Do::Dial(id) => {
                 let Some(r) = &mut self.recipe else { return };
                 let Some(s) = wusel_mapgen::settings::about(r.game()).into_iter().find(|s| s.id == id) else { return };
-                use wusel_mapgen::settings::{Kind, Value};
+                use wusel_mapgen::settings::{Kind, OF_A_MATCH, Value};
                 let value = match &s.kind {
-                    Kind::Choice { options, .. } => options.get(n).map(|o| Value::Word(o.0.to_string())),
+                    Kind::Choice { options, .. } => options.iter().filter(|o| !OF_A_MATCH.contains(&o.0)).nth(n).map(|o| Value::Word(o.0.to_string())),
                     Kind::Amount { .. } => Some(Value::Number(v.round() as i32)),
                     Kind::Switch => Some(Value::Switch(v > 0.5)),
                 };

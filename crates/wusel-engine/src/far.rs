@@ -268,8 +268,8 @@ impl Far {
     }
 
     /// Before the pass.
-    pub fn prepare(&self, gpu: &Gpu, view: [[f32; 4]; 4], zoom: f32, tick: u32) {
-        self.crowd.look(&gpu.queue, view, zoom, tick);
+    pub fn prepare(&self, gpu: &Gpu, view: [[f32; 4]; 4], zoom: f32, tick: u32, wind: u32) {
+        self.crowd.look(&gpu.queue, view, zoom, tick, wind);
     }
 
     /// Those behind the cells of row `after` and up to those of `upto`, with other things between
@@ -339,6 +339,8 @@ impl Land<'_> {
             add(x, job, dir, point_pos(x as u32, y as u32, w.height[i]), &|at, series| match shows {
                 Shows::All(ahead) => One::moving(at, tint, series, ahead),
                 Shows::ToAndFro(ahead) => One::to_and_fro(at, tint, series, ahead),
+                Shows::InWind(ahead) => One::moving(at, tint, series, ahead).in_wind(),
+                Shows::Sways(ahead) => One::to_and_fro(at, tint, series, ahead).in_wind(),
                 Shows::Once => One::once(at, tint, series, begun.unwrap_or(self.g.tick)),
                 Shows::Last => One::still(at, tint, series, usize::MAX),
                 Shows::This(n) => One::still(at, tint, series, n),

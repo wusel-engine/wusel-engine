@@ -45,6 +45,7 @@ pub use ii::world;
 pub use iv::Paintings;
 
 use std::borrow::Cow;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use wusel_input::draw::Image;
 use wusel_match::GameId;
@@ -132,7 +133,12 @@ impl Original {
         if let Err(e) = theme.read(&coat::theme(self.game)) {
             log::error!("our theme for {:?}, {e}", self.game);
         }
-        Original { theme, drawn: true, named: Original::is_there(self.game, &self.folder), ..self }
+        // (an incomplete copy has no name: then it is written in letters)
+        let named = match self.game {
+            GameId::S2 => ii::logo(&self.folder, &self.language).is_ok(),
+            game => Original::is_there(game, &self.folder),
+        };
+        Original { theme, drawn: true, named, ..self }
     }
 }
 
@@ -150,6 +156,27 @@ pub fn theme_of(game: GameId) -> &'static str {
 /// `copies`: where it is, the copy in use first.
 pub fn emblem(game: GameId, copies: &[PathBuf], language: &str, fine: bool) -> Option<Image> {
     icon::of(game, copies).or_else(|| logo(game, copies.first()?, language, fine))
+}
+
+/// The copy from whose files the name of a game is taken, of these, the one in use first: only Settlers II is often
+/// incomplete.
+pub fn with_name<'a>(game: GameId, copies: &'a [PathBuf], language: &str) -> Option<&'a PathBuf> {
+    let has = |which: Option<&'static str>| copies.iter().find(|c| which.is_some_and(|w| ii::name_in(c, language) == Some(w)));
+    let own = if language == "de" { Some(ii::NAMES[0]) } else { None };
+    if game != GameId::S2 { copies.first() } else { has(own).or_else(|| has(Some(ii::NAMES[1]))).or(copies.first()) }
+}
+
+/// What changes when other files with the name of a game are there: for pictures that are kept.
+pub fn name_stamp(game: GameId, folder: &Path) -> u64 {
+    if game != GameId::S2 {
+        return 0;
+    }
+    let mut h = DefaultHasher::new();
+    for file in ii::NAMES {
+        let about = std::fs::metadata(wusel_formats_s2::resolve(folder, file)).ok();
+        about.map(|m| (m.len(), m.modified().ok())).hash(&mut h);
+    }
+    h.finish()
 }
 
 /// Its name as it writes it itself. `fine`: as [`Original::fine`].
@@ -291,6 +318,28 @@ impl Skin for Original {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A copy without the pictures of the front page gets the name from another one, in German rather than in English.
+    #[test]
+    fn a_name_from_another_copy() {
+        let dir = std::env::temp_dir().join(format!("wusel-names-{}", std::process::id()));
+        let copies = ["slim", "english", "whole"].map(|n| dir.join(n));
+        for (copy, files) in copies.iter().zip([&[][..], &ii::NAMES[1..], &ii::NAMES[..]]) {
+            std::fs::create_dir_all(copy.join("GFX/PICS")).unwrap();
+            files.iter().for_each(|f| std::fs::write(copy.join(f), "").unwrap());
+        }
+        let [slim, english, whole] = &copies;
+        assert_eq!(with_name(GameId::S2, &copies, "de"), Some(whole));
+        assert_eq!(with_name(GameId::S2, &copies, "fr"), Some(english));
+        assert_eq!(with_name(GameId::S2, &copies[..2], "de"), Some(english));
+        assert_eq!(with_name(GameId::S2, &copies[..1], "de"), Some(slim));
+        assert_eq!(with_name(GameId::S3, &copies, "de"), Some(slim));
+        // what was kept without the name is made again when it is there
+        let before = name_stamp(GameId::S2, slim);
+        std::fs::write(slim.join(ii::NAMES[1]), "").unwrap();
+        assert_ne!(name_stamp(GameId::S2, slim), before);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
     use wusel_ui::theme::contrast;
 
     /// Where there is much to read the ground is calm, nearly opaque, and far from the letters: in the

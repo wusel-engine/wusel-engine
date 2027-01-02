@@ -567,11 +567,15 @@ fn hints_name_the_button_to_press() {
     let mut d = Desk::new(s4());
     d.show(1, &[C::Menu]);
     assert_eq!(d.input.hint(0, C::Menu, A::Confirm), None);
+    assert_eq!(d.input.menu_signs(0), None);
     d.plug_pad(1, 0x057e, 0x2009, Unit::Unknown);
     d.frame();
     let chord = d.input.hint(0, C::Menu, A::Confirm).unwrap();
     assert_eq!(chord.to_string(), "PadEast");
     assert_eq!(chord.label(&Labels::default(), PadKind::SwitchPro), "A");
+    let signs = d.input.menu_signs(0).unwrap();
+    assert_eq!((signs.kind, signs.take), (PadKind::SwitchPro, Some(chord)));
+    assert_eq!(signs.back.unwrap().to_string(), "PadSouth");
     assert_eq!(begun(&d.push(1, B::East)), [A::Confirm]);
     assert_eq!(begun(&d.push(1, B::South)), [A::Back]);
     // in a match buttons count by their place

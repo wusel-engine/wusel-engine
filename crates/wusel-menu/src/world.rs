@@ -553,6 +553,8 @@ pub struct GameFiles {
     pub folder: Option<PathBuf>,
     /// Why it cannot be played although it is there, ready to read.
     pub problem: Option<String>,
+    /// What it lacks although it can be played, ready to read.
+    pub incomplete: Option<String>,
     /// The film it begins with is there and can be shown.
     pub intro: bool,
     /// So is its manual.
