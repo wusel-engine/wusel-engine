@@ -304,14 +304,15 @@ impl Menu {
         n.stats.iter().filter(|s| s.unit != Unit::Balance)
     }
 
-    /// The balances of others that numbers can begin with: none, the newest ones, and the one that is
-    /// chosen now if it is another. Their numbers.
+    /// The balances that numbers can begin with: the newest ones, the one that is chosen now if it is
+    /// another, and at the bottom none, which is the original. Their numbers.
     fn balances_at_hand(&self, n: &Numbers) -> Vec<i32> {
         let newest = balances::newest().filter_map(|p| balances::chosen(p.all_numbers()));
-        let mut all: Vec<i32> = std::iter::once(0).chain(newest.filter(|b| balances::find(&n.tag, b.number).is_some()).map(|b| b.number)).collect();
-        if !all.contains(&n.balance) {
+        let mut all: Vec<i32> = newest.filter(|b| balances::find(&n.tag, b.number).is_some()).map(|b| b.number).collect();
+        if n.balance != 0 && !all.contains(&n.balance) {
             all.push(n.balance);
         }
+        all.push(0);
         all
     }
 
@@ -319,7 +320,7 @@ impl Menu {
         match balances::find(&n.tag, number) {
             // (the newest have no day: that is what the others are for)
             Some(b) => self.balance_name(b, !balances::is_newest(b)),
-            None if number == 0 => self.t("original"),
+            None if number == 0 => self.t(if n.tag == tag(wusel_match::GameId::S4) { "balance-original" } else { "original" }),
             None => format!("? ({number})"),
         }
     }

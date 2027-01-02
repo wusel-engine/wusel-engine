@@ -666,9 +666,10 @@ fn romans_that_nobody_has_chosen() {
     assert_eq!(back(Some(true), 0)[..2], [of_s4(0); 2]);
 }
 
-/// Chance decides about the tribes, for both sides alike, until somebody wants it otherwise.
+/// In Settlers IV everybody chooses their own tribe, whatever a preset or the last match says about it: chance gives none to
+/// the others, nobody follows anybody, and no line asks.
 #[test]
-fn tribes_are_mirrored() {
+fn everybody_chooses_a_tribe() {
     let with_option = |mut w: World| {
         let like = w.options.iter().find(|o| o.key == "start_secret").unwrap().clone();
         let ways = ["free", "team", "all", "each", "mirrored"].map(|n| Named::is(n, n)).to_vec();
@@ -677,56 +678,26 @@ fn tribes_are_mirrored() {
     };
     let how = |d: &Desk| setup(d).options.iter().find(|o| o.0 == "same_tribes").unwrap().1;
     let tribes = |d: &Desk| setup(d).places.iter().map(|p| p.tribe.map(|t| t.number)).collect::<Vec<_>>();
-    // (the first line of the list is chance)
-    let choose = |d: &mut Desk, place: u8, line: usize| {
-        d.say(&format!("tribe:{place}"), What::Press);
-        // (everybody at the screen has a list of their own)
-        let page = wusel_ui::node::id("choose").at(0);
-        assert!(d.ui.is_open(page), "the tribes of {place}");
-        d.menu.event(&mut d.ui, &Event { seat: 0, page, id: format!("choice:{line}").as_str().into(), index: 0, what: What::Press });
-        d.wait(0.2);
-    };
     let mut d = desk(World { preset: 2, ..with_option(fresh()) });
     d.show("generator");
     d.say("map-key", What::Press);
     d.say("take", What::Press);
-    assert_eq!((setup(&d).places.len(), how(&d)), (8, 4));
-    // one side begins at 1, 2, 5 and 6: opposite 1 is 3, opposite 2 is 4
-    assert_eq!(setup(&d).places.iter().map(|p| p.team).collect::<Vec<_>>(), [1, 1, 2, 2, 1, 1, 2, 2]);
+    assert_eq!((setup(&d).rules(), setup(&d).places.len(), how(&d)), (GameId::S4, 8, 0));
     assert!(!setup(&d).called.changed, "it comes from the preset");
-    choose(&mut d, 1, 0);
-    assert_eq!(tribes(&d), [None; 8]);
-    for line in [1, 3, 2] {
-        choose(&mut d, 1, line);
-        let t = tribes(&d);
-        assert!(t[0].is_some() && t[2] == t[0] && t.iter().flatten().count() == 2, "{t:?}");
-    }
-    // what somebody chooses for a computer player counts opposite, too, but never for people
-    let own = tribes(&d)[0];
-    choose(&mut d, 4, 1);
-    choose(&mut d, 3, 1);
+    // (everybody at the screen has a list of their own, and its first line is chance)
+    d.say("tribe:1", What::Press);
+    let page = wusel_ui::node::id("choose").at(0);
+    d.menu.event(&mut d.ui, &Event { seat: 0, page, id: "choice:2".into(), index: 0, what: What::Press });
+    d.wait(0.2);
     let t = tribes(&d);
-    assert!(t[0] == own && t[2].is_some() && t[2] != own && t[3] == t[1] && t[1].is_some(), "{t:?}");
-    d.say("opt:start_secret", What::Switch(true));
-    assert_eq!(tribes(&d), t, "it stays like that");
-    let again = |d: &Desk| {
-        let mut d = desk(with_option(later(d)));
-        d.show("free");
-        d
-    };
-    let mut d = again(&d);
-    assert_eq!((how(&d), tribes(&d)), (4, t));
-    choose(&mut d, 1, 0);
-    assert_eq!((tribes(&d)[0], tribes(&d)[2]), (None, None));
-    // everybody chooses: nobody follows, and that stays
-    choose(&mut d, 1, 2);
-    d.say("opt:same_tribes", What::Choose(0));
-    assert!(tribes(&d)[0].is_some() && tribes(&d)[2].is_none(), "{:?}", tribes(&d));
-    let mut d = again(&d);
-    assert_eq!(how(&d), 0);
-    d.say("rules-preset", What::Press);
-    d.say("preset:recommended", What::Press);
-    assert_eq!((how(&d), tribes(&d)[2]), (4, tribes(&d)[0]));
+    assert!(t[0].is_some() && t.iter().flatten().count() == 1, "{t:?}");
+    // an older release kept another way with the match
+    let mut w = with_option(later(&d));
+    let last = w.memory.now.as_mut().and_then(|n| n.setup.as_mut()).expect("the match that is being arranged");
+    last.options.iter_mut().filter(|o| o.0 == "same_tribes").for_each(|o| o.1 = 4);
+    let mut d = desk(w);
+    d.show("free");
+    assert_eq!((how(&d), tribes(&d)), (0, t));
 }
 
 /// The random maps of the originals have no file and stand in no list.

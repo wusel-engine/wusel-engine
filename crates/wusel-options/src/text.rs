@@ -226,9 +226,10 @@ fn one_ground(values: &mut Map<String, Value>) {
 }
 
 /// Options there were in earlier versions: what they chose is so for everybody now, and a text that names them is not
-/// newer than this program. The last five were about the main menu, of which there is one now, whatever somebody had.
-const GONE: [&str; 9] =
-    ["community_maps", "debug_view", "message_list", "chat_see_through", "menu", "front_page", "menus_tidy", "menus_drawn", "menu_hour"];
+/// newer than this program. Those from `menu` on were about the main menu, of which there is one now, whatever somebody had;
+/// the last one was about arrows that the original does not have.
+const GONE: [&str; 10] =
+    ["community_maps", "debug_view", "message_list", "chat_see_through", "menu", "front_page", "menus_tidy", "menus_drawn", "menu_hour", "fifty_at_once"];
 
 /// What a word or number of `hd_ground` from before means: whether the HD ground is on, and the word of
 /// `ground_set` that says the rest. `None`: it is no such word.
