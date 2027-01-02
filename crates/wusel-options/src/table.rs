@@ -67,8 +67,7 @@ pub const QUIET: [&str; 9] = [
 ];
 
 /// Settled for everybody. Presets, files and codes still carry a value, but nobody asks for it, and nobody is offered it.
-pub const SETTLED: [&str; 9] =
-    ["river_mouths", "priests_apart", "replays", "unit_pictures", "archers_alike", "quarter_strength", "converted_beside", "lasting_ground", "level_first"];
+pub const SETTLED: [&str; 4] = ["river_mouths", "priests_apart", "replays", "unit_pictures"];
 
 /// Agreed for a match like its other rules, but chosen for each of them anew and seen on their own: a match
 /// with an hour of peace still has the rules of its preset.
@@ -105,6 +104,11 @@ pub const DECIDED: &[(Game, &[(&str, i32)])] = &[(
         ("coop_campaign", 1),
         ("beaten_rest", 1),
         ("united_scripts", 1),
+        ("archers_alike", 1),
+        ("quarter_strength", 1),
+        ("converted_beside", 1),
+        ("lasting_ground", 1),
+        ("level_first", 1),
         ("paths_planted", 0),
         ("same_tribes", 0),
         // (whoever plays alone sees all of them, whatever is agreed)
@@ -767,7 +771,7 @@ pub const OPTIONS: &[Opt] = &[
     rule("houses_heal", C::Gameplay, &[S4], Kind::Switch, [0, 0, 0]),
     // (only maps that need it notice)
     rule("united_scripts", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
-    // (nobody is asked: `SETTLED`)
+    // (nobody is asked: `DECIDED`)
     rule("archers_alike", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("quarter_strength", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("converted_beside", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
