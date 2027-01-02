@@ -2,14 +2,14 @@
 Setting up the program, finding the games
 The menus made for each game have a new, calm look
 Every match is saved by itself from beginning to end
-What you order happens much sooner
+Your orders take effect much sooner
 "My reports" lists what you have told the makers
-The rules and the interface "Modern" are now called "Wusel"
-Settlers IV: "Original" and "Wusel" now have the same conveniences
+New: The rules and the interface "Modern" are now called "Wusel"
+Settlers IV: "Original" and "Wusel" have the same conveniences
 Settlers IV: "Original" now has the transports of the original
-Settlers IV: easy and normal computer players use pioneers
-Settlers IV: with the interface "Wusel" all windows
-Settlers IV: The button that lets people out of a ferry
+Settlers IV: New: easy and normal computer players use pioneers
+Settlers IV: New: with the interface "Wusel" all windows
+Settlers IV: the button for leaving a ferry
 Settlers IV: HD graphics are loaded before they are seen
 Settlers III: matches can be shown in 3D
 Settlers II: eight short lessons
