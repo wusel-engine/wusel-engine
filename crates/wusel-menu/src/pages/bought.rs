@@ -57,7 +57,7 @@ impl Menu {
     }
 
     /// So many gigabytes, as people say it.
-    fn gigabytes(&self, bytes: u64) -> String {
+    pub(super) fn gigabytes(&self, bytes: u64) -> String {
         self.tw("bought-size", &[("size", &self.decimal(&format!("{:.1}", bytes as f64 / 1e9)))])
     }
 
@@ -315,9 +315,9 @@ impl Menu {
 
     /// Also to whether it is tried once more.
     pub(crate) fn finer_answered(&mut self, ui: &mut Ui, yes: bool) {
-        let failed = matches!(self.world.getting.finer, Some(Fetch::Failed(_)));
+        let stops = matches!(self.world.getting.finer, Some(Fetch::Failed(_) | Fetch::Coming(_)));
         self.at.bought.finer = Some(yes);
-        if yes || failed {
+        if yes || stops {
             self.world.getting.finer = Some(if yes { Fetch::Coming(0.0) } else { Fetch::Away });
             self.out(Out::Fetch { finer: true, on: yes });
         }
@@ -338,6 +338,7 @@ impl Menu {
         let fails = failed(&now) && !failed(&self.world.getting);
         self.world.getting = now;
         let page = self.page();
+        self.ask_finer_once(ui);
         if fails && self.sheets.is_empty() && [KIND, "games", super::which_ground::KIND].contains(&page) {
             let text = [self.t("finer-failed-text"), self.t("finer-failed-play")].join("\n\n");
             let q = Question { text, ..self.question("finer-failed", "", &["settle-finer-no", "setup-once-more"]) };

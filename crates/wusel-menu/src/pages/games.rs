@@ -188,7 +188,7 @@ impl Menu {
     /// The first start: with one game its own menu, else the question which one.
     pub fn first_step(&mut self, ui: &mut Ui) {
         let Some(g) = self.world.only_one() else { return self.open(ui, self.world.questions()) };
-        if self.page() == "files" && self.waits_for_grounds(ui, g) {
+        if ["files", "bought"].contains(&self.page()) && self.waits_for_grounds(ui, g) {
             return;
         }
         self.move_in(ui, g);
@@ -203,7 +203,7 @@ impl Menu {
 
     /// The first menu opens, but not over a page in another look that is still being changed for it.
     fn dress(&mut self, ui: &mut Ui, by_itself: bool) {
-        if self.world.dresses && ["files", "games"].contains(&self.page()) {
+        if self.world.dresses && ["files", "games", "bought"].contains(&self.page()) {
             self.at.dressing = Some(Dressing { by_itself, told: false });
         } else {
             self.dressed(ui, by_itself);

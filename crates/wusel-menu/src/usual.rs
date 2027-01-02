@@ -64,6 +64,7 @@ impl Skin for Usual {
             choice::KIND => return Some(before::games(page, room)),
             before::KIND => return Some(before::arrange(page, room)),
             before::ASKING => return Some(before::ask(page, room)),
+            crate::pages::which_ground::KIND => return before::settling(page, room),
             before::NAMES => return Some(sheet(&Page { kind: "choose".into(), ..page.clone() }, room)),
             "house" => return Some(house(page, room)),
             "saving" => return Some(saving(page, room)),

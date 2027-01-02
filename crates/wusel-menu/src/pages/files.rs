@@ -44,6 +44,7 @@ impl Menu {
     /// them shows how things stand.
     pub fn games_found(&mut self, ui: &mut Ui) {
         self.first_game();
+        self.look_at_copies();
         self.refresh(ui);
     }
 

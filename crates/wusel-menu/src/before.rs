@@ -422,6 +422,31 @@ fn in_columns(page: &Page, room: &Room, size: &Size, all: &[Line]) -> Node {
     column(kids).gap(gap).pad(edge, edge * 0.7).fill()
 }
 
+/// A page that arranges itself, below the same heading: in the frame that stands where the lines of the others have their town.
+pub(crate) fn settling(page: &Page, room: &Room) -> Option<Node> {
+    let Some(Body::Own(own)) = page.part("people") else { return None };
+    let size = Size::of(room, ROWS.0);
+    if !size.framed {
+        let edge = if room.h < 700.0 || room.w < 1000.0 { 16.0 } else { 30.0 };
+        let gap = if room.h < 700.0 { 8.0 } else { 12.0 };
+        let top = heading(page, &size);
+        let taken = 1.4 * edge + gap + size.high().max(80.0);
+        let inside = Room { w: room.w - 2.0 * edge, h: room.h - taken, ..room.clone() };
+        return Some(column(vec![top.height(Len::Units(size.high().max(80.0))), own(&inside)]).gap(gap).pad(edge, edge * 0.7).fill());
+    }
+    let mut stage = Stage::new(room);
+    if let Some(b) = back_button(page, &size) {
+        size.put(&mut stage, b, 41.0, 31.0, 62.0, 48.0);
+    }
+    let name = column(vec![size.times(title(&page.title), 0.79).lines(1).wide()]).align(Align::Stretch, Align::Center);
+    size.put(&mut stage, name, 117.0, 31.0, 900.0, 48.0);
+    if !page.note.is_empty() {
+        let says = column(vec![size.times(note(&page.note), 0.95).lines(1).right().wide()]).align(Align::Stretch, Align::Center);
+        size.put(&mut stage, says, 1039.0, 31.0, 200.0, 48.0);
+    }
+    Some(stack(vec![stage.done(), own(room)]).fill())
+}
+
 /// A question: its heading, its words, and the buttons beside each other, the harmless one at the left.
 pub(crate) fn ask(page: &Page, room: &Room) -> Node {
     let size = Size::of(room, ROWS.0);
