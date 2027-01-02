@@ -35,7 +35,11 @@ def make(out, name, what, times, samples):
     if four.warp.local:
         kit.AT.append(kit.Matrix.Scale(places4.SCALE[name], 4))
     if widelands:
+        wl4.PLACE.clear()
         wl4.build(tribe, kind, what == "frame")
+        if what == "frame":                   # its places are read from the house; where a flag will be it need not know
+            for n in "flag", "door":
+                wl4.PLACE.setdefault(n, wl4.PLACE["middle"])
         places4.PLACES[name] = [wl4.PLACE[n] for n in ("middle", "flag", "door", "takes", "gives", "works")]
     else:
         getattr(__import__(FILES[kind]), f"{kind}_{tribe}" if kind in TRADES else tribe)(what == "frame")
