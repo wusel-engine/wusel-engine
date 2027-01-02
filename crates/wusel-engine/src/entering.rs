@@ -61,7 +61,7 @@ fn in_match(r: &Running) -> bool {
 }
 
 /// The field somebody writes in.
-fn field(r: &Running) -> Option<Field> {
+pub(crate) fn field(r: &Running) -> Option<Field> {
     if home::over::is_open(r) {
         return home::over::pages(r)?.entry();
     }

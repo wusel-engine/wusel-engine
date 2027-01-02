@@ -368,6 +368,7 @@ impl Home {
         }
         if !new.is_empty() {
             self.games_changed();
+            self.look_at_files_again();
             self.menu.games_found(&mut self.ui);
         }
         if found.is_empty() || wanted.is_some_and(|w| !found.iter().any(|f| f.0 == w)) {

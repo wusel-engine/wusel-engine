@@ -56,6 +56,17 @@ fn add_to(ids: &mut Vec<Id>, more: impl Iterator<Item = Id>, limit: usize) {
     }
 }
 
+/// Who is clicked is the nearest one. `away`: pixels of the pictures from the middle of the body; `on`: the pointer is
+/// on the picture of a ship or vehicle, and then it is as near as its middle, but for somebody who stands right there.
+fn how_near(sort: Sort, away: f32, on: bool) -> Option<f32> {
+    let reach = match sort {
+        Sort { class: 5, .. } => 45.0,
+        Sort { class: 4, trade: 0, .. } => 32.0,
+        _ => 20.0,
+    };
+    if on { Some(away.min(12.0)) } else { Some(away).filter(|a| *a < reach) }
+}
+
 /// Priests stay behind if there are soldiers among these, unless there is nobody else (option
 /// `priests_apart`; whoever wants them too takes them with Ctrl).
 pub(super) fn without_priests(all: &mut Vec<(Id, Sort)>) {
@@ -165,17 +176,14 @@ impl Scene {
     }
 
     /// The player's own under a point of the picture.
-    fn unit_at(&self, px: f32, py: f32, w: u32, h: u32) -> Option<(Id, Sort)> {
+    fn unit_at(&mut self, px: f32, py: f32, w: u32, h: u32) -> Option<(Id, Sort)> {
+        let (here, drawn) = self.hulls_at(px, py, (w, h));
         let eye = self.eye(w, h);
         let hit = |(id, sort): (Id, Sort)| {
             let (sp, zoom) = self.unit_screen(&eye, id)?;
             let d = (sp[0] - px).powi(2) + (sp[1] - py).powi(2);
-            let r = match sort {
-                Sort { class: 5, .. } => 45.0,
-                Sort { class: 4, trade: 0, .. } => 32.0,
-                _ => 20.0,
-            };
-            (d < (r * zoom.max(0.5)).powi(2)).then_some((d, id, sort))
+            let on = here.contains(&id) || (!drawn.contains(&id) && self.along_ship(&eye, id, [px, py]));
+            Some((how_near(sort, d.sqrt() / zoom.max(0.5), on)?, id, sort))
         };
         let g = self.session.game();
         let donkeys = g.entities.of(self.player).filter_map(|e| Some((e.id, sort_of(g, self.player, e.id).filter(|s| s.class == DONKEYS)?)));
@@ -306,6 +314,16 @@ impl Scene {
             }
             return;
         }
+        if let Some(mut all) = crate::ui::Ui::of_kind(self.session.game(), self.player, n) {
+            // (a number of the overview: as with a group the second click goes there)
+            all.truncate(self.session.game().max_group());
+            if same_members(&self.mil.selected, &all) {
+                self.look_at_all(&all);
+            } else if !all.is_empty() {
+                self.set_selection(all);
+            }
+            return;
+        }
         let free = self.group(n).is_empty() && crate::options::value("side_columns") != 0;
         if !(make || free) {
             // (as its number does when it is pressed twice; here it may take longer)
@@ -356,8 +374,14 @@ impl Scene {
 
     /// The view goes to the middle of control group `n`.
     fn look_at_group(&mut self, n: u8) {
+        let ids = self.group(n);
+        self.look_at_all(&ids);
+    }
+
+    /// The view goes to the middle of these.
+    fn look_at_all(&mut self, ids: &[Id]) {
         let g = self.session.game();
-        let at: Vec<Pos> = self.group(n).into_iter().filter_map(|id| Some(g.entities.get(id)?.pos)).collect();
+        let at: Vec<Pos> = ids.iter().filter_map(|id| Some(g.entities.get(*id)?.pos)).collect();
         let Ok(count @ 1..) = i32::try_from(at.len()) else { return };
         let sum = |of: fn(&Pos) -> i32| at.iter().map(of).sum::<i32>() / count;
         self.center_on(Pos::new(sum(|p| p.x), sum(|p| p.y)));
@@ -477,7 +501,7 @@ impl Scene {
         if self.show_all() {
             return;
         }
-        if let Some(at) = self.ordered_at(x, y, size) {
+        if let Some(at) = self.ordered_at(x, y, size, held) {
             if self.order_at(at, held) {
             } else if self.cell_on_map(x, y).is_some() && self.has_large_map() {
                 self.enlarge_map();
@@ -488,6 +512,7 @@ impl Scene {
             match self.ui.right_click(self.session.game(), x, y, held.ctrl) {
                 Some(Jump::Window) => self.go_to_window(),
                 Some(Jump::To(at)) => self.center_on(at),
+                Some(Jump::Unit(id, at)) => self.show_unit(id, at),
                 Some(Jump::Open(id, at)) => {
                     self.center_on(at);
                     self.select(id);
@@ -497,14 +522,20 @@ impl Scene {
         }
     }
 
-    /// The cell of the map, or of the small one, that an order at this point is for.
-    fn ordered_at(&self, x: f32, y: f32, (w, h): (u32, u32)) -> Option<Pos> {
-        self.cell_on_map(x, y).or_else(|| if self.ui.covers(x, y) { None } else { self.pick(x, y, w, h) })
+    /// The cell of the map, or of the small one, that an order at this point is for. On the sail of a ship that is the
+    /// ship's, not the one far behind it.
+    fn ordered_at(&mut self, x: f32, y: f32, (w, h): (u32, u32), held: Mods) -> Option<Pos> {
+        if let Some(at) = self.cell_on_map(x, y) {
+            return Some(at);
+        }
+        let at = self.pick(x, y, w, h).filter(|_| !self.ui.covers(x, y))?;
+        let ship = if held.alt || self.ui.casting() { None } else { self.ship_meant(x, y, (w, h)) };
+        Some(ship.unwrap_or(at))
     }
 
     /// An order as the ring gives it (`held`: with the keys of the original).
     pub(super) fn order_from(&mut self, x: f32, y: f32, size: (u32, u32), held: Mods) {
-        if let Some(at) = self.ordered_at(x, y, size)
+        if let Some(at) = self.ordered_at(x, y, size, held)
             && !self.order_at(at, held)
         {
             self.ui.close_context();
@@ -828,6 +859,18 @@ mod tests {
         assert!(same_members(&[3, 1, 2], &[1, 2, 3]));
         assert!(!same_members(&[1, 2], &[1, 2, 3]) && !same_members(&[1, 2, 3], &[1, 2]));
         assert!(!same_members(&[1, 2, 4], &[1, 2, 3]) && !same_members(&[], &[]));
+    }
+
+    /// A ship is clicked wherever it is seen, and somebody at the shore before it all the same.
+    #[test]
+    fn a_ship_is_as_near_as_its_picture() {
+        let sort = |class| Sort { class, trade: 0, arm: 0 };
+        let (ship, soldier) = (sort(5), sort(SOLDIERS));
+        assert_eq!(how_near(ship, 120.0, false), None);
+        assert_eq!(how_near(ship, 120.0, true), Some(12.0));
+        assert!(how_near(soldier, 8.0, false) < how_near(ship, 120.0, true));
+        assert!(how_near(soldier, 18.0, false) > how_near(ship, 120.0, true));
+        assert_eq!([how_near(sort(4), 30.0, false), how_near(soldier, 30.0, false)], [Some(30.0), None]);
     }
 
     #[test]

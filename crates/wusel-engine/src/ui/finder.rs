@@ -109,7 +109,7 @@ pub(crate) fn all(g: &Game, player: u8, what: u16) -> Vec<Id> {
 }
 
 /// The one after `last`, or the first again.
-fn after(ids: &[Id], last: Option<Id>) -> Option<Id> {
+pub(super) fn after(ids: &[Id], last: Option<Id>) -> Option<Id> {
     let at = last.and_then(|last| ids.iter().position(|id| *id == last));
     at.and_then(|i| ids.get(i + 1)).or(ids.first()).copied()
 }

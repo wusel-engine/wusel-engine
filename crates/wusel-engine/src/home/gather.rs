@@ -45,9 +45,17 @@ pub fn language() -> Language {
     Language::from_number(settings::language().0).unwrap_or(Language::English)
 }
 
+/// The Quest of the Amazons is installed: this copy of Settlers III has the pictures of its people. (Copies from a
+/// disc may lack the add-on's missions and still have all that its maps need.)
+fn has_amazons(folder: &Path) -> bool {
+    let Some(graphics) = copies::at(folder, "GFX").and_then(|f| wusel_formats_s3::graphics::Graphics::open(&f).ok()) else { return false };
+    // (their houses and settlers; a file without any picture has some 150 bytes)
+    (40..=43).all(|n| graphics.path(n).and_then(|p| p.metadata().ok()).is_some_and(|m| m.len() > 1024))
+}
+
 /// Which add-ons the maps need: only those that are not there, by their names.
 pub fn lacking(maps: &mut [MapEntry], campaigns: &[Campaign]) {
-    // an add-on is there if the maps of its first campaign are
+    // an add-on is there if the maps of its first campaign are, or what its people look like
     let of = |need: &str| {
         let id = match need {
             "s3:amazons" => "s3:amazon",
@@ -56,7 +64,11 @@ pub fn lacking(maps: &mut [MapEntry], campaigns: &[Campaign]) {
             _ => return None,
         };
         let c = campaigns.iter().find(|c| c.id == id)?;
-        let there = c.missions.iter().any(|m| m.path().is_some_and(Path::exists));
+        let there = c.missions.iter().any(|m| m.path().is_some_and(Path::exists))
+            || need == "s3:amazons" && files::folder(GameId::S3).is_some_and(|f| has_amazons(&f));
+        if !there {
+            log::info!("{need}: not in this copy");
+        }
         (!there).then(|| c.pack.as_ref().unwrap_or(&c.title).show(language()))
     };
     let mut names = HashMap::new();
@@ -141,16 +153,27 @@ pub fn power() -> Power {
     Power { memory: wusel_match::repeat::memory_here(), speed: wusel_match::load::speed() }
 }
 
+/// What to tell about a copy in use that can be played but lacks something everybody would miss. (Settlers IV has its
+/// own look at its files: [`crate::genuine`].)
+pub fn incomplete(game: GameId) -> Option<String> {
+    let copy = copies::look(game, files::folder(game).filter(|_| game != GameId::S4)?);
+    let place = copy.folder.display().to_string();
+    (!copy.lacks.is_empty()).then(|| tr!("folder-part", folder = place.as_str(), parts = copy.lacks.join(", ").as_str()))
+}
+
 pub fn games() -> Vec<GameFiles> {
     // Widelands can be a download of ours, and others have been handed over
     files::add_folders(widelands::games(&library_folders()));
     let of = |tag: &str| {
         let folder = game_of(tag).and_then(files::folder);
         let problem = (tag == "s4" && super::folders::lacks_exe()).then(|| tr!("game-lacks-exe"));
+        let damaged = folder.as_ref().and_then(|f| super::genuine::problem(game_of(tag)?, f));
+        let made = folder.as_ref().is_some_and(|f| wusel_files::carry::origin(f).is_some_and(|o| o.made));
         let intro = game_of(tag).is_some_and(|g| crate::video::intro(g).is_some());
         let manual = folder.is_some() && game_of(tag).is_some_and(crate::outside::has_manual);
         let edition = |f: &PathBuf| super::sources::edition(copies::look(game_of(tag)?, f.clone()).edition).into();
-        GameFiles { tag: tag.into(), edition: folder.as_ref().and_then(edition).unwrap_or_default(), folder, problem, intro, manual }
+        let incomplete = game_of(tag).filter(|_| problem.is_none() && damaged.is_none()).and_then(incomplete);
+        GameFiles { tag: tag.into(), edition: folder.as_ref().and_then(edition).unwrap_or_default(), broken: damaged.is_some(), made, problem: damaged.or(problem), folder, incomplete, intro, manual }
     };
     TAGS.map(of).into()
 }
@@ -162,11 +185,13 @@ pub fn originals() -> Vec<GameId> {
     all
 }
 
-/// Where downloaded maps and data of free games are.
+/// Where downloaded maps and data of free games are, and the games that some of it belongs to.
 pub fn library_folders() -> wusel_library::store::Folders {
     wusel_library::store::Folders {
         maps: crate::platform::get().save_dir().join("library"),
         data: crate::paths::user_dir().join("data"),
+        // (a phone has one place for everything, and no copies of ours)
+        games: (!cfg!(target_os = "android")).then(wusel_formats::home::copies),
     }
 }
 
@@ -266,6 +291,10 @@ pub fn options() -> Vec<Opt> {
         row: row(o),
     };
     let mut all: Vec<Opt> = options::OPTIONS.iter().filter(|o| options::offered(o) || lacks(o).is_some()).map(one).collect();
+    // (an add-on of Settlers II: nobody begins with it without that. Whoever has it on already keeps it, and can turn it off.)
+    if files::folder(GameId::S2).is_none() {
+        all.iter_mut().filter(|o| o.key == "widelands" && o.value == 0).for_each(|o| o.off = Some(tr!("widelands-needs-s2")));
+    }
     // over a match: whose signals are to be seen
     if let Some(n) = all.iter().position(|o| o.key == "signals") {
         let of = |(i, name): (usize, String)| {
@@ -770,7 +799,7 @@ pub fn update() -> Update {
 pub fn news(update: &Update) -> Vec<News> {
     let next = update.version();
     let tell = settings::changelog_on();
-    let news = |r: whatsnew::Release| News { lines: whatsnew::plain(&r.text), new: r.new && tell, version: r.version, date: dates::day_of(&r.date) };
+    let news = |r: whatsnew::Release| News { lines: whatsnew::plain(&r.text), changes: r.lines.iter().map(whatsnew::Line::change).collect(), new: r.new && tell, version: r.version, date: dates::day_of(&r.date) };
     whatsnew::all(settings::last_seen_version().as_deref(), next).into_iter().map(news).collect()
 }
 
@@ -799,6 +828,22 @@ pub fn own_maps() -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The pictures tell it, in whatever letters they are written; files without a picture do not.
+    #[test]
+    fn amazons_without_their_missions() {
+        let copy = std::env::temp_dir().join(format!("wusel-amazons-{}", std::process::id()));
+        std::fs::create_dir_all(copy.join("Gfx")).unwrap();
+        let write = |n: u8, size: usize| std::fs::write(copy.join(format!("Gfx/SIEDLER3_{n}.F8007E01F.DAT")), vec![0; size]).unwrap();
+        assert!(!has_amazons(&copy));
+        (10..=13).for_each(|n| write(n, 5000));
+        assert!(!has_amazons(&copy));
+        (40..=43).for_each(|n| write(n, 156));
+        assert!(!has_amazons(&copy));
+        (40..=43).for_each(|n| write(n, 5000));
+        assert!(has_amazons(&copy));
+        std::fs::remove_dir_all(copy).unwrap();
+    }
 
     /// Those of another build are listed with its name. Copies of ours are not, and "Continue" and
     /// what comes first stay our own.

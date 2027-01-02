@@ -15,6 +15,7 @@ use crate::s4::figure::Figure as Rower;
 use crate::s4::pictures::own_figure;
 use crate::s4::place::{self, Place};
 use crate::s4::play::walk_frame;
+use wusel_drawings::pack::there;
 use wusel_drawings::people::{self as ours, Act, Job as Trade, Move, Person as Figure};
 use wusel_formats_s2::content::{Good, Job};
 use wusel_formats_s3::contents::{self as s3, Action, Direction as To, People, Settler};
@@ -42,14 +43,14 @@ fn settler(job: Job, people: People) -> Option<Settler> {
     })
 }
 
-/// Whom the people does not have, but we have drawn: his number, and the figure.
+/// Whom the people does not have, but we have drawn and the pictures are here: his number, and the figure.
 fn figure(job: Job, people: People) -> Option<(u32, &'static Figure)> {
     let trade = match job {
         Job::CharBurner if people != People::Roman => Trade::Charburner,
         _ => job_s3(job).figure()?,
     };
     let tribe = figures::tribe(people);
-    (0..).zip(ours::all()).find(|(_, p)| p.job == trade && p.tribe == tribe)
+    (0..).zip(ours::all()).find(|(_, p)| p.job == trade && p.tribe == tribe).filter(|_| there())
 }
 
 /// The number of a move and its pictures.

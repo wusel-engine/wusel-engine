@@ -4836,6 +4836,7 @@ dependencies = [
  "wusel-models-s2ng",
  "wusel-net",
  "wusel-options",
+ "wusel-patch",
  "wusel-play-s2",
  "wusel-play-s3",
  "wusel-play-wl",
@@ -5348,6 +5349,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-patch"
+version = "0.5.0"
+dependencies = [
+ "anyhow",
+ "flate2",
+ "lzma-rust2",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tar",
+ "zip 2.6.1",
+]
+
+[[package]]
 name = "wusel-play-s2"
 version = "0.5.0"
 dependencies = [
@@ -5658,6 +5673,7 @@ dependencies = [
  "log",
  "png",
  "wusel-formats",
+ "wusel-patch",
 ]
 
 [[package]]

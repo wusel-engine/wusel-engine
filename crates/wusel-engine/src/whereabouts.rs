@@ -12,15 +12,17 @@ use std::path::{Path, PathBuf};
 use wusel_files::carry;
 use wusel_formats::home;
 use wusel_menu::world::Lies;
-use wusel_setup::{Installed, PROGRAM, Trouble};
+use wusel_setup::{Goes, Installed, MAP_COPIES, PROGRAM, Trouble};
 
 /// What the setup and "as on the first day" put aside.
 pub const OLD: &str = "wusel-engine-old-";
 const BEFORE: &str = "before-reset-";
 /// Our own folder for the data has one of these names.
-const DATA: [&str; 2] = ["wusel-engine", home::PORTABLE];
-/// Made again by itself. (What is unpacked of the games, too: the next start does that.)
-pub const CACHES: [&str; 3] = ["cache", "lib-cache", "map-copies"];
+const DATA: [&str; 2] = [OURS, home::PORTABLE];
+const OURS: &str = "wusel-engine";
+/// Made again by itself. (What is unpacked of the games, too: the next start does that.) Up to 0.5 there were two such folders
+/// among our data; now there is one, [`home::cache`], and `home/tree.rs` moves the other into it.
+pub const CACHES: [&str; 2] = ["cache", "lib-cache"];
 
 /// The folders to begin with.
 #[derive(Clone, Debug, Default)]
@@ -32,6 +34,7 @@ pub struct Places {
     pub player: PathBuf,
     /// Where the system keeps such data, whether we use it or not.
     pub usual: PathBuf,
+    pub cache: PathBuf,
     pub copies: Vec<PathBuf>,
     /// Only if somebody has asked for it.
     pub downloads: Option<PathBuf>,
@@ -53,6 +56,7 @@ impl Places {
             data: paths::user_dir(),
             player: platform::get().save_dir(),
             usual: home::usual(),
+            cache: home::cache(),
             copies,
             downloads: downloads.then(crate::home::sources::downloads).flatten(),
             installed: wusel_setup::installed(),
@@ -153,9 +157,9 @@ impl Places {
         for file in self.downloads.iter().flat_map(|d| files_in(d)).filter(|f| is_package(&name(f)) && running.as_ref() != Some(f)) {
             add("file", &file, name(&file), std::fs::metadata(&file).map_or(0, |m| m.len()), false);
         }
-        let caches: u64 = CACHES.iter().map(|c| size(&self.data.join(c))).sum();
-        if caches > 0 {
-            add("caches", &self.data, String::new(), caches, false);
+        let bytes: u64 = cached(&self.cache).iter().map(|p| if p.is_dir() { size(p) } else { std::fs::metadata(p).map_or(0, |m| m.len()) }).sum();
+        if bytes > 0 {
+            add("caches", &self.cache, String::new(), bytes, false);
         }
         all
     }
@@ -170,7 +174,10 @@ impl Places {
     fn take_one(&self, l: &Lies) -> std::result::Result<(), Trouble> {
         let folder = l.folder.as_path();
         match l.id.split(':').next().unwrap_or_default() {
-            "begun" => carry::clear(folder.parent().unwrap_or(folder))?,
+            "begun" => {
+                let copies = folder.parent().unwrap_or(folder);
+                carry::clear(copies, &|name| crate::home::tree::in_use(copies, name))?;
+            },
             "release" => take_release(folder)?,
             "aside" => std::fs::remove_dir_all(folder)?,
             "data" => take_data(folder)?,
@@ -179,7 +186,7 @@ impl Places {
             "installed" => {
                 let there = self.installed.as_ref().ok_or(Trouble::Running)?;
                 // (both have the same settings and savegames, and this one goes on with them)
-                if self.data == self.usual { wusel_setup::remove_second(there, &self.usual, self.turn)? } else { _ = wusel_setup::remove(there, &self.usual, false)? }
+                if self.data == self.usual { wusel_setup::remove_second(there, &self.usual, self.turn)? } else { _ = wusel_setup::remove(there, &self.usual, Goes::default())? }
             }
             _ => {}
         }
@@ -187,11 +194,55 @@ impl Places {
     }
 }
 
+/// What is in the cache and can go. (Maps that nobody has saved yet lay there for a while, and the next start takes them out.)
+fn cached(cache: &Path) -> Vec<PathBuf> {
+    all_in(cache).filter(|p| !p.ends_with(MAP_COPIES)).collect()
+}
+
+/// Deletes the cache. (Not through links, should somebody have put one there.)
+pub fn clear_cache(cache: &Path) {
+    for path in cached(cache) {
+        let done = if path.is_dir() && !path.is_symlink() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+        if let Err(e) = done {
+            log::debug!("{}: {e}", path.display());
+        }
+    }
+    _ = std::fs::remove_dir(cache);
+}
+
 /// `WARPZONE_HOME`, or the usual place.
 fn launcher() -> PathBuf {
     let set = std::env::var_os("WARPZONE_HOME").filter(|h| !h.is_empty()).map(PathBuf::from);
     let mac = || std::env::var_os("HOME").filter(|_| cfg!(target_os = "macos")).map(|h| PathBuf::from(h).join("Library/Application Support/warpzone"));
     set.or_else(mac).unwrap_or_else(|| home::usual().with_file_name("warpzone"))
+}
+
+/// Our settings and savegames among Warpzone's things, one folder for each of its accounts, go when somebody removes all of ours.
+/// Its accounts and everything else there are not ours: its launcher and other games go on with them. If that launcher has
+/// installed this game, too, that one goes on with the savegames.
+pub fn drop_launcher_saves() {
+    drop_saves(&launcher());
+}
+
+fn drop_saves(launcher: &Path) {
+    if launcher.join("games").join(OURS).exists() {
+        return log::info!("Warpzone's launcher has the game, too: its savegames stay");
+    }
+    let all = launcher.join("saves");
+    // (a system that does not tell where such things are kept; and never through a link, as `inside`)
+    if !launcher.is_absolute() || all.is_symlink() {
+        return;
+    }
+    for account in inside(&all) {
+        let ours = account.join(OURS);
+        if ours.is_dir() && !ours.is_symlink()
+            && let Err(e) = std::fs::remove_dir_all(&ours)
+        {
+            log::warn!("{}: {e}", ours.display());
+        }
+        _ = std::fs::remove_dir(&account);
+    }
+    _ = std::fs::remove_dir(all);
 }
 
 /// The program of another version. Beside it are savegames that were made with it.
@@ -213,7 +264,7 @@ fn take_release(folder: &Path) -> Result<()> {
 
 /// Whether a folder for data has anything in it that somebody has made or fetched.
 pub(crate) fn something_made(home: &Path) -> bool {
-    ["saves", "replays", "maps", "library"].iter().any(|f| !updater::walk(&home.join(f)).is_empty())
+    wusel_setup::MADE.iter().any(|f| !updater::walk(&home.join(f)).is_empty())
 }
 
 /// Whether this folder is that one, or has it somewhere inside, however they are written.
@@ -324,6 +375,7 @@ mod tests {
             usual: top.join("share/wusel-engine"),
             copies: vec![top.join("apps/Wusel Engine/games")],
             launcher: top.join("share/warpzone"),
+            cache: data.join("cache"),
             data,
             ..Places::default()
         };
@@ -331,7 +383,7 @@ mod tests {
         let spare = [
             "release:/apps/Wusel Engine/portable/releases/0.5.3", "release:/apps/Wusel Engine/portable/releases/0.5.4",
             "aside:/share/wusel-engine-old-2026-12-25 !", "aside:/apps/Wusel Engine/wusel-engine-old-2026-12-26 !", "aside:/apps/Wusel Engine/portable/before-reset-2026-12-20 !",
-            "data:/share/wusel-engine !", "old:/apps/wusel-engine-0.5.1", "caches:/apps/Wusel Engine/portable",
+            "data:/share/wusel-engine !", "old:/apps/wusel-engine-0.5.1", "caches:/apps/Wusel Engine/portable/cache",
         ];
         assert_eq!(ids(&top, &at.spare()), spare);
         assert!(at.spare().iter().all(|l| !l.on && l.bytes > 0));
@@ -345,7 +397,7 @@ mod tests {
         let left: Vec<String> = ids(&top, &at.spare());
         assert_eq!(left, [
             "aside:/share/wusel-engine-old-2026-12-25 !", "aside:/apps/Wusel Engine/wusel-engine-old-2026-12-26 !", "aside:/apps/Wusel Engine/portable/before-reset-2026-12-20 !",
-            "data:/load/wusel-engine-0.5.2/portable !", "caches:/apps/Wusel Engine/portable",
+            "data:/load/wusel-engine-0.5.2/portable !", "caches:/apps/Wusel Engine/portable/cache",
         ]);
         for stays in ["load/wusel-engine-0.5.2/my map.map", "load/wusel-engine-0.5.2/portable/saves/e.s4save", "load/letter.zip", "share/wusel-engine/games/The Settlers II/x", "apps/Wusel Engine/portable/releases/0.5.3/home/saves/b.s4save", "apps/other/readme.txt"] {
             assert!(top.join(stays).is_file(), "{stays}");
@@ -376,6 +428,29 @@ mod tests {
         take_releases(&top).unwrap();
         assert!(top.join("releases/1/home/library/s4/own/mine.map").is_file());
         assert!(!top.join("releases/1/program").exists() && !top.join("releases/2").exists());
+        std::fs::remove_dir_all(&top).unwrap();
+    }
+
+    #[test]
+    fn warpzone_keeps_what_is_its_own() {
+        let files = ["saves/aa/wusel-engine/saves/a.s4save", "saves/bb/wusel-engine/settings.cfg", "saves/bb/other/x", "identity.key", "accounts/active"];
+        let top = made("warpzone", &files);
+        std::fs::create_dir_all(top.join("games/wusel-engine")).unwrap();
+        drop_saves(&top);
+        assert!(top.join(files[0]).is_file(), "its launcher has the game, too");
+        std::fs::remove_dir(top.join("games/wusel-engine")).unwrap();
+        drop_saves(&top);
+        assert!(!top.join("saves/aa").exists() && !top.join("saves/bb/wusel-engine").exists());
+        assert!(files[2..].iter().all(|f| top.join(f).is_file()));
+        #[cfg(unix)]
+        {
+            let (elsewhere, linked) = (made("warpzone-elsewhere", &files), made("warpzone-linked", &files[3..]));
+            std::os::unix::fs::symlink(elsewhere.join("saves"), linked.join("saves")).unwrap();
+            drop_saves(&linked);
+            assert!(files.iter().all(|f| elsewhere.join(f).is_file()), "never through a link");
+            std::fs::remove_dir_all(&linked).unwrap();
+            std::fs::remove_dir_all(&elsewhere).unwrap();
+        }
         std::fs::remove_dir_all(&top).unwrap();
     }
 

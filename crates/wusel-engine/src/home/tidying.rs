@@ -4,7 +4,7 @@
 //! somebody has ticked. The work is `whereabouts.rs`'s, beside the pages; copies of games go as on
 //! their own page (`own.rs`), and what the program reads right now goes at its next start.
 
-use super::{Home, folders, sources};
+use super::{Home, folders, own, sources};
 use crate::whereabouts::Places;
 use crate::{fresh, platform, settings, setup};
 use std::path::PathBuf;
@@ -12,6 +12,9 @@ use std::sync::mpsc::{Receiver, channel};
 use wusel_formats::home;
 use wusel_menu::{PlacesStep, world};
 use wusel_setup::Trouble;
+
+/// What is not complete yet, in the names of the rows.
+const BEGUN: &str = "begun:";
 
 /// What the work beside the pages has found.
 pub(super) struct Work {
@@ -79,7 +82,13 @@ impl Home {
             }
             let here = Places::here(downloads);
             let mut done = News { ours: Vec::new(), spare: Vec::new(), freed: copied, failed: None };
-            let ids: Vec<String> = ticked.iter().filter(|l| !["copy:", "caches:"].iter().any(|k| l.id.starts_with(k))).map(|l| l.id.clone()).collect();
+            let mut ids: Vec<String> = ticked.iter().filter(|l| !["copy:", "caches:"].iter().any(|k| l.id.starts_with(k))).map(|l| l.id.clone()).collect();
+            // (another program may be making a copy right now)
+            let only = ids.iter().any(|i| i.starts_with(BEGUN)).then(own::only_one);
+            if let Some(None) = only {
+                ids.retain(|i| !i.starts_with(BEGUN));
+                done.failed = Some(Trouble::Running);
+            }
             for (l, end) in here.take(&ids).into_iter().filter(|_| !ids.is_empty()) {
                 match end {
                     Ok(()) => {
@@ -92,6 +101,7 @@ impl Home {
                     }
                 }
             }
+            drop(only);
             (done.ours, done.spare) = (here.ours(), here.spare());
             _ = tell.send(done);
         });

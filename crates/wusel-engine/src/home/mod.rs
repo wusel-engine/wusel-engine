@@ -17,6 +17,7 @@ pub(crate) mod chains;
 pub(crate) mod cheating;
 mod choosing;
 pub mod controls;
+pub(crate) mod drawings;
 mod drawn;
 mod first_day;
 pub mod folders;
@@ -59,6 +60,7 @@ pub(crate) mod saving;
 pub mod sources;
 pub mod window;
 mod tidying;
+pub(crate) mod tree;
 mod waiting;
 mod wrapping;
 
@@ -2008,7 +2010,7 @@ fn maps_to_read() -> Request {
     let mut own_folders = gather::own_maps();
     let (more, without) = wusel_library::kept::map_places(&gather::library_folders());
     own_folders.extend(more);
-    Request { own_folders, without, cache: Some(crate::paths::user_dir().join("cache")), ..Request::new(gather::language()) }
+    Request { own_folders, without, cache: Some(wusel_formats::home::cache()), ..Request::new(gather::language()) }
 }
 
 /// The missions won so far, also those the older menu of Settlers IV knows.

@@ -1,4 +1,4 @@
-//! The land of a match a bit sharper before the interface comes upon it: an option for all games.
+//! The land of a match a bit sharper before the interface comes upon it: an option of Settlers IV.
 //! Costs nothing while it is off.
 
 use crate::gpu::Gpu;

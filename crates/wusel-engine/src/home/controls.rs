@@ -34,7 +34,7 @@ const GAMES: [GameId; 4] = [GameId::S2, GameId::S3, GameId::S4, GameId::Wl];
 const NEEDED: [Action; 6] = [Action::Up, Action::Down, Action::Left, Action::Right, Action::Confirm, Action::Back];
 
 pub fn file() -> PathBuf {
-    crate::paths::user_dir().join("controls.txt")
+    crate::paths::set_in(crate::paths::user_dir()).join("controls.txt")
 }
 
 /// What the player changed.

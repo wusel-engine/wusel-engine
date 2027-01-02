@@ -47,6 +47,12 @@ pub fn is_plenty() -> bool {
     !(1..2500).contains(&wusel_map::memory::here())
 }
 
+/// Whether the machine has so little (as [`crate::hd::budget`] sees it) that pictures which only save the card time cost
+/// too much.
+pub fn is_little() -> bool {
+    (1..1300).contains(&wusel_map::memory::here())
+}
+
 /// Megabytes that the program has, what of them are files, and the most it had: 0 where the
 /// system does not say it this way.
 fn sizes() -> [u64; 3] {

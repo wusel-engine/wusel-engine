@@ -130,9 +130,11 @@ const fn film_folders(game: GameId) -> &'static [&'static str] {
     }
 }
 
-/// Films that this copy lacks. (All languages: it may be played in another one one day.)
+/// Films that this copy lacks, and the spoken briefings of Settlers III, which lie as they do. (All languages: it may be
+/// played in another one one day.)
 fn films_of(game: GameId, used: &Path, others: &[PathBuf], out: &mut Vec<Files>) {
-    for name in film_folders(game) {
+    let voices = tongues::voices_of_3().filter(|_| game == GameId::S3);
+    for name in film_folders(game).iter().copied().chain(voices) {
         // (in its one folder Settlers II has a file for each language)
         let own = at(used, name);
         if own.is_some() && game != GameId::S2 {
@@ -396,9 +398,14 @@ pub fn count_manuals(all: &[Files]) -> usize {
     manuals().flat_map(|f| &f.names).filter(is_pdf).count() + pages.len()
 }
 
+/// The copy in use and, after it, those that may lend something.
+pub fn copies_of(game: GameId) -> Vec<PathBuf> {
+    folder(game).into_iter().chain(others(game)).collect()
+}
+
 /// The copies in which a manual is looked for, the one in use first.
 pub fn with_manuals(game: GameId) -> Vec<PathBuf> {
-    folder(game).into_iter().chain(others(game)).collect()
+    copies_of(game)
 }
 
 /// The manual of III is a PDF at GOG and pages in three languages in the History Edition: each has what the other lacks.
@@ -437,11 +444,17 @@ pub fn own_maps(game: GameId, copy: &Path, from: &Path) -> Vec<Files> {
 
 /// Whether this file of a game or a copy is one of the maps that players make.
 pub fn is_own_map(game: GameId, path: &Path) -> bool {
-    let is_in = |place: &str| {
-        let mut names = path.iter();
-        place.split('/').all(|p| names.next().is_some_and(|n| n.eq_ignore_ascii_case(p))) && names.next().is_some()
-    };
-    map_folders(game).iter().any(|f| f.1 && is_in(f.0))
+    map_folders(game).iter().any(|f| f.1 && is_in(path, f.0))
+}
+
+/// The same with the folders for the maps of the game itself, where players put some, too.
+pub fn is_map(game: GameId, path: &Path) -> bool {
+    map_folders(game).iter().any(|f| is_in(path, f.0))
+}
+
+fn is_in(path: &Path, place: &str) -> bool {
+    let mut names = path.iter();
+    place.split('/').all(|p| names.next().is_some_and(|n| n.eq_ignore_ascii_case(p))) && names.next().is_some()
 }
 
 /// Of these files and folders in `from`, what this copy lacks.

@@ -1,13 +1,16 @@
 //! "What's new": after an update, the main menu shows the release notes of
 //! every version since the one the player last saw (unless switched off), and
 //! those of all versions whenever somebody wants to read them.
-//! The notes of all releases up to this one are built in (`build.rs`), in all
-//! languages of the menus; those of newer ones come from the updater's check.
+//! What is built in (`build.rs`) begins with a collection of everything up to the
+//! version it is named after (`changes.json`); each release since then adds its own
+//! notes. Nothing of that comes from the network, only the notes of newer
+//! versions do, with the updater's check.
 
 use serde::Deserialize;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use wusel_menu::telling::{Change, Kind, Part, change};
 
 const HISTORY: &str = include_str!(concat!(env!("OUT_DIR"), "/history.json"));
 
@@ -18,13 +21,42 @@ pub struct Release {
     /// `2026-12-24`; empty: not known.
     #[serde(default)]
     pub date: String,
+    /// All of it as one text, a line for each point.
+    #[serde(default)]
     pub text: String,
     /// The same in other languages, by their tags (`de`), as far as somebody has translated it.
     #[serde(default)]
     pub words: BTreeMap<String, String>,
+    /// The same point by point; empty: only the text is known.
+    #[serde(default)]
+    pub lines: Vec<Line>,
     /// It came after the version the player last saw.
     #[serde(skip)]
     pub new: bool,
+}
+
+/// One point of what a release brought.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+pub struct Line {
+    /// In English. Without a `part` it begins with the game it is about, if it is about one.
+    text: String,
+    #[serde(default)]
+    words: BTreeMap<String, String>,
+    /// `wusel`, `s1` … `s4`, `wl`, `3d`
+    part: Option<String>,
+    /// `new`, `fixed`, `other`
+    kind: Option<String>,
+    /// In the language of the reader, once that is known.
+    #[serde(skip)]
+    said: Option<String>,
+}
+
+impl Line {
+    /// As the menu shows it. What it is about is found in the English words.
+    pub fn change(&self) -> Change {
+        let said = self.said.as_ref().unwrap_or(&self.text);
+        change(&self.text, said, self.part.as_deref().and_then(Part::of), self.kind.as_deref().and_then(Kind::of))
+    }
 }
 
 fn cache_file() -> PathBuf {
@@ -68,12 +100,26 @@ pub fn cache_notes(list: &serde_json::Value) {
 /// saw, `None` on the very first start (then nothing is new). `next`: a version
 /// that is ready to be installed.
 pub fn all(seen: Option<&str>, next: Option<&str>) -> Vec<Release> {
+    use crate::updater::{VERSION, newer as is_newer};
     let mut known: Vec<Release> = serde_json::from_str(HISTORY).unwrap_or_default();
+    known.iter_mut().for_each(|r| r.version = counted(&r.version, VERSION));
     let newer: Vec<Release> = std::fs::read(next_file()).ok().and_then(|d| serde_json::from_slice(&d).ok()).unwrap_or_default();
-    known.extend(newer.into_iter().filter(|r| crate::updater::newer(&r.version, crate::updater::VERSION)));
-    let mut all = together(known, load(), crate::updater::VERSION, seen, next);
+    known.extend(newer.into_iter().filter(|r| is_newer(&r.version, VERSION)));
+    // (older notes that were kept are in the collection)
+    let mut cached = load();
+    cached.retain(|v, _| is_newer(v, VERSION));
+    let mut all = together(known, cached, VERSION, seen, next);
     all.iter_mut().for_each(|r| r.speak(&crate::tr::language()));
     all
+}
+
+/// The name of something built in: the collection may already be called after the version that comes
+/// next. What is in it is here, so until then it goes by the number that counts now.
+fn counted(version: &str, current: &str) -> String {
+    if !crate::updater::newer(version, current) {
+        return version.into();
+    }
+    current.split(['.', '-']).take(2).collect::<Vec<_>>().join(".")
 }
 
 impl Release {
@@ -81,6 +127,9 @@ impl Release {
     fn speak(&mut self, language: &str) {
         if let Some(text) = self.words.remove(language) {
             self.text = text;
+        }
+        for line in &mut self.lines {
+            line.said = line.words.remove(language);
         }
     }
 }
@@ -224,6 +273,52 @@ mod tests {
     #[test]
     fn the_history_can_be_read() {
         serde_json::from_str::<Vec<Release>>(HISTORY).expect("history.json");
+    }
+
+    /// The collection of everything so far: in all languages, and every letter can be drawn.
+    #[test]
+    fn the_collection_is_whole() {
+        let file = include_str!("../changes.json");
+        let all: Vec<Release> = serde_json::from_str(file).unwrap();
+        let [one] = &all[..] else { panic!("one entry") };
+        let font = |b: &[u8]| fontdue::Font::from_bytes(b, fontdue::FontSettings::default()).unwrap();
+        let fonts = [font(include_bytes!("../../../assets/fonts/LiberationSans-Regular.ttf")), font(include_bytes!("../../../assets/fonts/NotoSansSC-Subset.otf"))];
+        let lacks: String = file.chars().filter(|c| !c.is_whitespace() && fonts.iter().all(|f| f.lookup_glyph_index(*c) == 0)).collect();
+        assert_eq!(lacks, "", "the fonts lack these");
+        for line in &one.lines {
+            assert!(line.part.as_deref().and_then(Part::of).is_some() && line.kind.as_deref().and_then(Kind::of).is_some(), "{line:?}");
+            for (language, _) in crate::tr::CATALOGS {
+                let said = if language == "en" { Some(&line.text) } else { line.words.get(language) };
+                assert!(said.is_some_and(|s| !s.trim().is_empty() && !s.contains(['\n', '*'])), "{language}: {}", line.text);
+            }
+        }
+        for part in ["wusel", "s1", "s2", "s3", "s4", "3d"] {
+            for kind in ["new", "fixed", "other"] {
+                assert!(one.lines.iter().any(|l| l.part.as_deref() == Some(part) && l.kind.as_deref() == Some(kind)), "{part}: nothing {kind}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_collection_goes_by_the_number_that_counts() {
+        assert_eq!(counted("0.6", "0.5.5540"), "0.5");
+        assert_eq!(counted("0.6", "0.5.5540-3"), "0.5");
+        assert_eq!(counted("0.6", "0.6.5600"), "0.6");
+        assert_eq!(counted("0.6.5600", "0.6.5600"), "0.6.5600");
+    }
+
+    #[test]
+    fn a_line_knows_what_it_is_about() {
+        let json = r#"[{"version": "0.6.1", "lines": [
+            {"text": "Settlers IV: towers no longer burn", "words": {"de": "Die Siedler IV: Türme brennen nicht mehr"}},
+            {"text": "Ships swim", "kind": "other"},
+            {"text": "Roads", "part": "s1", "kind": "new", "words": {"de": "Straßen"}}]}]"#;
+        let mut all: Vec<Release> = serde_json::from_str(json).unwrap();
+        all[0].speak("de");
+        let is = |part, kind, text: &str| Change { part, kind, text: text.into() };
+        use wusel_match::GameId::{S1, S4};
+        let told: Vec<Change> = all[0].lines.iter().map(Line::change).collect();
+        assert_eq!(told, [is(Part::Game(S4), Kind::Fixed, "Türme brennen nicht mehr"), is(Part::All, Kind::Other, "Ships swim"), is(Part::Game(S1), Kind::New, "Straßen")]);
     }
 
     #[test]

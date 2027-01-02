@@ -127,18 +127,16 @@ pub fn repair(n: usize, page: &mut Picture) {
     }
 }
 
-/// The first and the last [`MIXED`] rows of each hexagon become a mirror of those beside them: one row
-/// several times would be a smeared strip, easy to see from near.
+/// The first and the last row of each hexagon have something of the hexagon above or below in them: they
+/// become what is beside them. No row further in has any of it. A mirror of several rows would be worse
+/// than what it mends: where the picture has lines along its edge, there is a comb of them then.
 fn rows_of_their_own(page: &mut Picture) {
-    const MIXED: u32 = 3;
     let cell = page.height / 4;
     for top in (0..4).map(|c| c * cell) {
-        for d in 0..MIXED {
-            for x in 0..page.width {
-                for (to, from) in [(top + d, top + 2 * MIXED - 1 - d), (top + cell - 1 - d, top + cell - 2 * MIXED + d)] {
-                    let p = page.pixel(x, from);
-                    page.set_pixel(x, to, p);
-                }
+        for x in 0..page.width {
+            for (to, from) in [(top, top + 1), (top + cell - 1, top + cell - 2)] {
+                let p = page.pixel(x, from);
+                page.set_pixel(x, to, p);
             }
         }
     }
@@ -251,8 +249,8 @@ mod tests {
 
     #[test]
     fn hexagons_keep_nothing_of_the_next_one() {
-        // a colour for each row of cells, mixed over two pixels on both sides
-        let colour = |y: u32| if [0, 1, 14, 15].contains(&(y % 16)) { 200 } else { (y / 16) as u8 };
+        // a colour for each row of cells, mixed at both sides
+        let colour = |y: u32| if [0, 15].contains(&(y % 16)) { 200 } else { (y / 16) as u8 };
         let mut p = Picture::new(64, 64);
         (0..64).for_each(|y| (0..64).for_each(|x| p.set_pixel(x, y, [colour(y), 0, 0, 255])));
         repair(18, &mut p);
@@ -260,12 +258,13 @@ mod tests {
     }
 
     #[test]
-    fn rows_at_the_edge_are_no_smeared_strip() {
+    fn only_the_outermost_rows_change() {
         let mut p = Picture::new(128, 128);
         (0..128).for_each(|y| (0..128).for_each(|x| p.set_pixel(x, y, [(y % 32) as u8, 0, 0, 255])));
         repair(18, &mut p);
         let rows: Vec<u8> = (32..64).map(|y| p.pixel(16, y)[0]).collect();
-        assert_eq!((&rows[..7], &rows[25..]), (&[5, 4, 3, 3, 4, 5, 6][..], &[25, 26, 27, 28, 28, 27, 26][..]));
+        let want: Vec<u8> = (0..32).map(|y: u8| y.clamp(1, 30)).collect();
+        assert_eq!(rows, want);
     }
 
     #[test]

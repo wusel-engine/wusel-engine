@@ -200,7 +200,7 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
                 // (all of them are to be seen at once: see `Together`)
                 let send = send.clone();
                 std::thread::spawn(move || {
-                    let folder = wusel_match::files::folders(game).into_iter().next();
+                    let folder = super::look::with_name(game, language);
                     // (Widelands has only the one)
                     let made = folder.and_then(|f| {
                         let name = wusel_skin_original::name(game, &f, language, super::seen::name_or_make);

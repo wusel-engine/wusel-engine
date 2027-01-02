@@ -1,13 +1,95 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! What is new, by game. A line of the notes begins with the game it is about ("The Settlers IV: …",
-//! "《工人物语4》：…"); one about several games or none is about the program as a whole.
+//! What is new, by game, and there by kind: new, put right, other. A line of the notes begins with the game it is about ("The Settlers IV: …",
+//! "《工人物语4》：…"); one about several games or none is about the program as a whole. 3D is a part of its own.
 
-use crate::{words::plain, world::News};
+use crate::{
+    words::plain,
+    world::{News, tag},
+};
 use wusel_match::GameId;
 
-/// The order of the parts below what is about everything.
-const ORDER: [GameId; 5] = [GameId::S4, GameId::S3, GameId::S2, GameId::S1, GameId::Wl];
+/// What a change is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// The whole program, or several games.
+    All,
+    Game(GameId),
+    /// The view in 3D.
+    Deep,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    New,
+    Fixed,
+    Other,
+}
+
+/// One point of what a version brought, as it reads below a heading with its part and its kind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    pub part: Part,
+    pub kind: Kind,
+    pub text: String,
+}
+
+/// The order of the parts and of the kinds in each.
+const PARTS: [Part; 7] = [Part::All, Part::Game(GameId::S1), Part::Game(GameId::S2), Part::Game(GameId::S3), Part::Game(GameId::S4), Part::Game(GameId::Wl), Part::Deep];
+const KINDS: [Kind; 3] = [Kind::New, Kind::Fixed, Kind::Other];
+
+impl Part {
+    /// As the files call it: `wusel`, `s4`, `3d`.
+    pub fn of(name: &str) -> Option<Part> {
+        PARTS.into_iter().find(|p| match p {
+            Part::All => name == "wusel",
+            Part::Game(g) => name == tag(*g),
+            Part::Deep => name == "3d",
+        })
+    }
+}
+
+impl Kind {
+    pub fn of(name: &str) -> Option<Kind> {
+        KINDS.into_iter().find(|k| k.tag() == name)
+    }
+
+    pub fn tag(self) -> &'static str {
+        match self {
+            Kind::New => "new",
+            Kind::Fixed => "fixed",
+            Kind::Other => "other",
+        }
+    }
+}
+
+/// A line of the notes: what it is about and its kind, if nobody has said that, tell its English
+/// words; `said` is what the player reads.
+pub fn change(english: &str, said: &str, part: Option<Part>, kind: Option<Kind>) -> Change {
+    let text = match part {
+        Some(_) => said.to_string(),
+        None if is_deep(english) => match said.split_once([':', '：']) {
+            Some((front, rest)) if front.trim() == "3D" => capital(rest),
+            _ => said.to_string(),
+        },
+        None => about(said).1,
+    };
+    let guessed = || if is_deep(english) { Part::Deep } else { about(english).0.map_or(Part::All, Part::Game) };
+    let kind = kind.unwrap_or(if put_right(english) { Kind::Fixed } else { Kind::New });
+    Change { part: part.unwrap_or_else(guessed), kind, text }
+}
+
+/// Whether an English line is about the view in 3D.
+fn is_deep(line: &str) -> bool {
+    line.starts_with("3D") || [" in 3D", "3D view"].iter().any(|w| line.contains(w))
+}
+
+/// A text that stood behind a colon.
+fn capital(rest: &str) -> String {
+    let mut rest = rest.trim_start().chars();
+    rest.next().map(|c| c.to_uppercase().chain(rest).collect()).unwrap_or_default()
+}
+
 const ROMAN: [(&str, GameId); 4] = [("I", GameId::S1), ("II", GameId::S2), ("III", GameId::S3), ("IV", GameId::S4)];
 const CHINESE: &str = "工人物语";
 
@@ -35,18 +117,16 @@ fn about(line: &str) -> (Option<GameId>, String) {
     match games[..] {
         // (what stands beside the name, such as "on Windows", belongs to what is told)
         [game] if more => (Some(game), line.to_string()),
-        [game] => {
-            let mut rest = rest.trim_start().chars();
-            (Some(game), rest.next().map(|c| c.to_uppercase().chain(rest).collect()).unwrap_or_default())
-        }
+        [game] => (Some(game), capital(rest)),
         _ => whole(),
     }
 }
 
 /// What a line about something put right says, in the languages of the notes: that it is "no longer" so
 /// or right "again". Two pieces: the second comes after the first.
-const PUT_RIGHT: [(&str, &str); 24] = [
+const PUT_RIGHT: [(&str, &str); 29] = [
     ("no longer", ""),
+    ("no more ", ""),
     (" again", ""),
     ("any more", ""),
     ("Small fixes", ""),
@@ -65,6 +145,10 @@ const PUT_RIGHT: [(&str, &str); 24] = [
     (" ya no ", ""),
     ("de nuevo", ""),
     ("Pequeñas correcciones", ""),
+    ("już nie", ""),
+    ("znowu", ""),
+    ("znów", ""),
+    ("Drobne poprawki", ""),
     ("больше не", ""),
     ("снова", ""),
     ("Небольшие исправления", ""),
@@ -92,33 +176,36 @@ pub(crate) fn is_shown(line: &str, shown: impl Fn(GameId) -> bool) -> bool {
     about(line.trim_start_matches("• ")).0.is_none_or(shown)
 }
 
-/// The notes of some versions as one text for `Body::Story`: with a heading for each game, first the
-/// one whose menu this is, then what is about the whole program. `shown`: the games it speaks of,
-/// `name`: the heading of a part.
-pub(crate) fn told(news: &[&News], only: Option<GameId>, shown: impl Fn(GameId) -> bool, name: impl Fn(Option<GameId>) -> String) -> String {
-    let bullet = |l: &String| l.starts_with("• ");
+/// The notes of some versions as one text for `Body::Story`: with a heading for each kind of change of
+/// each part, first the game whose menu this is, then what is about the whole program. `shown`: the
+/// games it speaks of, `name`: the heading.
+pub(crate) fn told(news: &[&News], only: Option<GameId>, shown: impl Fn(GameId) -> bool, name: impl Fn(Part, Kind) -> String) -> String {
+    let point = |l: &String| l.strip_prefix("• ").map(|l| change(l, l, None, None));
     // (written by hand, with headings of its own)
-    let (listed, written): (Vec<&News>, Vec<&News>) = news.iter().copied().partition(|n| n.lines.iter().all(bullet));
-    let mut lines: Vec<&String> = Vec::new();
-    for l in listed.iter().flat_map(|n| &n.lines) {
-        if !lines.contains(&l) && is_shown(l, &shown) {
-            lines.push(l);
+    let (listed, written): (Vec<&News>, Vec<&News>) = news.iter().copied().partition(|n| !n.changes.is_empty() || n.lines.iter().all(|l| l.starts_with("• ")));
+    let mut changes: Vec<Change> = Vec::new();
+    for n in listed {
+        let all = if n.changes.is_empty() { n.lines.iter().filter_map(point).collect() } else { n.changes.clone() };
+        for c in all {
+            if !changes.contains(&c) && !matches!(c.part, Part::Game(g) if !shown(g)) {
+                changes.push(c);
+            }
         }
     }
-    let of: Vec<(Option<GameId>, String)> = lines.iter().map(|l| about(l.trim_start_matches("• "))).collect();
-    let mut order: Vec<Option<GameId>> = only.map(Some).into_iter().chain([None]).chain(ORDER.map(Some)).collect();
-    order.retain(|g| of.iter().any(|o| o.0 == *g));
-    let mut seen = Vec::new();
-    order.retain(|g| !seen.contains(g) && { seen.push(*g); true });
-    let mut parts = Vec::new();
-    if order.len() < 2 {
-        parts.extend((!lines.is_empty()).then(|| lines.iter().map(|l| plain(l)).collect::<Vec<_>>().join("\n")));
-    } else {
-        parts.extend(order.iter().map(|g| {
-            let points = of.iter().filter(|o| o.0 == *g).map(|o| format!("• {}", plain(&o.1)));
-            [format!("*{}*", plain(&name(*g)))].into_iter().chain(points).collect::<Vec<_>>().join("\n")
-        }));
+    let first = only.map(Part::Game);
+    let order = first.into_iter().chain(PARTS.into_iter().filter(|p| Some(*p) != first));
+    let mut groups = Vec::new();
+    for (part, kind) in order.flat_map(|p| KINDS.map(|k| (p, k))) {
+        let points: Vec<String> = changes.iter().filter(|c| (c.part, c.kind) == (part, kind)).map(|c| format!("• {}", plain(&c.text))).collect();
+        if !points.is_empty() {
+            groups.push((part, kind, points.join("\n")));
+        }
     }
+    let mut parts: Vec<String> = match &groups[..] {
+        // (nothing to keep apart)
+        [(Part::All, _, points)] => vec![points.clone()],
+        all => all.iter().map(|(part, kind, points)| format!("*{}*\n{points}", plain(&name(*part, *kind)))).collect(),
+    };
     let several = news.len() > 1;
     parts.extend(written.iter().map(|n| {
         let head = several.then(|| format!("*{}*", plain(&n.version)));
@@ -188,18 +275,43 @@ mod tests {
     }
 
     #[test]
+    fn a_change_has_a_part_and_a_kind() {
+        let is = |english: &str, said: &str, part: Part, kind: Kind, text: &str| assert_eq!(change(english, said, None, None), Change { part, kind, text: text.into() }, "{english}");
+        is("Settlers III: no more lines", "Die Siedler III: keine Linien mehr", Part::Game(GameId::S3), Kind::Fixed, "Keine Linien mehr");
+        is("One menu", "Ein Menü", Part::All, Kind::New, "Ein Menü");
+        is("3D: softer light", "3D：光线更柔和", Part::Deep, Kind::New, "光线更柔和");
+        // (which game it is about would be lost)
+        is("Settlers IV: houses stand on slopes in 3D", "Die Siedler IV: Häuser stehen in 3D am Hang", Part::Deep, Kind::New, "Die Siedler IV: Häuser stehen in 3D am Hang");
+        // whoever wrote it knew better than its words
+        assert_eq!(change("Roads no longer end", "Roads no longer end", Some(Part::Game(GameId::S1)), Some(Kind::Other)).kind, Kind::Other);
+        assert_eq!(["wusel", "s1", "s4", "wl", "3d", "s9"].map(Part::of), [Some(Part::All), Some(Part::Game(GameId::S1)), Some(Part::Game(GameId::S4)), Some(Part::Game(GameId::Wl)), Some(Part::Deep), None]);
+        assert_eq!(["new", "fixed", "other", ""].map(Kind::of), [Some(Kind::New), Some(Kind::Fixed), Some(Kind::Other), None]);
+    }
+
+    #[test]
     fn the_parts_and_their_order() {
         let news = |version: &str, lines: &[&str]| News { version: version.into(), lines: lines.iter().map(|l| l.to_string()).collect(), ..News::default() };
-        let name = |g: Option<GameId>| g.map_or("Wusel Engine".into(), |g| format!("{g:?}"));
-        let new = news("0.5.3", &["• Settlers III: smoke", "• One menu", "• Settlers IV: a * b"]);
+        let name = |p: Part, k: Kind| match p {
+            Part::All => format!("Wusel {k:?}"),
+            Part::Game(g) => format!("{g:?} {k:?}"),
+            Part::Deep => format!("3D {k:?}"),
+        };
+        let new = news("0.5.3", &["• Settlers IV: a * b", "• 3D: light", "• One menu", "• Settlers III: smoke", "• Settlers IV: towers no longer burn"]);
         let old = news("0.5.2", &["• Settlers IV: rings", "• One menu"]);
         // the newest first, and what two versions say only once
-        assert_eq!(told(&[&new, &old], None, |_| true, name), "*Wusel Engine*\n• One menu\n\n*S4*\n• A \\* b\n• Rings\n\n*S3*\n• Smoke");
-        assert!(told(&[&new, &old], Some(GameId::S3), |_| true, name).starts_with("*S3*\n• Smoke\n\n*Wusel Engine*"));
-        // one part needs no heading, and what was written by hand stays as it is
-        assert_eq!(told(&[&old, &news("0.5.1", &["All games", "• Settlers IV: all"])], Some(GameId::S1), |_| true, name), "*Wusel Engine*\n• One menu\n\n*S4*\n• Rings\n\n*0.5.1*\nAll games\n• Settlers IV: all");
-        assert_eq!(told(&[&news("0.5.0", &["• Settlers IV: rings"])], None, |_| true, name), "• Settlers IV: rings");
+        assert_eq!(
+            told(&[&new, &old], None, |_| true, name),
+            "*Wusel New*\n• One menu\n\n*S3 New*\n• Smoke\n\n*S4 New*\n• A \\* b\n• Rings\n\n*S4 Fixed*\n• Towers no longer burn\n\n*3D New*\n• Light"
+        );
+        assert!(told(&[&new, &old], Some(GameId::S3), |_| true, name).starts_with("*S3 New*\n• Smoke\n\n*Wusel New*"));
+        // what was written by hand stays as it is
+        assert_eq!(told(&[&old, &news("0.5.1", &["All games", "• Settlers IV: all"])], Some(GameId::S1), |_| true, name), "*Wusel New*\n• One menu\n\n*S4 New*\n• Rings\n\n*0.5.1*\nAll games\n• Settlers IV: all");
+        // nothing to keep apart: no heading
+        assert_eq!(told(&[&news("0.5.0", &["• One menu"])], None, |_| true, name), "• One menu");
         assert_eq!(told(&[], None, |_| true, name), "");
         assert!(!told(&[&new, &old], None, |g| g != GameId::S3, name).contains("Smoke"));
+        // one that comes with its parts
+        let sorted = News { changes: vec![Change { part: Part::Deep, kind: Kind::Other, text: "Cards".into() }], lines: vec!["Whatever".into()], ..News::default() };
+        assert_eq!(told(&[&sorted], None, |_| true, name), "*3D Other*\n• Cards");
     }
 }

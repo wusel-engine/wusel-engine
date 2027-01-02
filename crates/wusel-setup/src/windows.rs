@@ -134,7 +134,8 @@ fn types_changed() {
 pub(crate) fn sign_up(of: &Installed) -> Result<()> {
     let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(KEY)?;
     let program = of.program();
-    let size = program.metadata().map_or(0, |m| m.len() / 1024);
+    // (in KB; of the program alone: the games and savegames are not a part of it, and stay unless somebody says otherwise)
+    let size = crate::size(&of.folder).div_ceil(1024);
     let shown = |p: &Path| p.display().to_string();
     let remove = format!("\"{}\" {REMOVE}", shown(&program));
     let silent = format!("{remove} --silent");

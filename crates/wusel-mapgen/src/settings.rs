@@ -193,6 +193,10 @@ pub const SYMMETRIES: [(&str, &str); 15] = [
 ];
 const SIXTH: (&str, &str) = ("sixth_turns", "Sixths of a turn");
 
+/// Goods at the start that no file of a map knows: the map has few then, and only a match on it that is arranged right after
+/// it was made begins with less.
+pub const OF_A_MATCH: [&str; 2] = ["minimal", "minimal_plus"];
+
 /// How often the made land lies side by side and below each other. As many
 /// as there can be players: a copy without any would be of no use.
 fn tiles(game: Game) -> Vec<Setting> {
@@ -295,7 +299,10 @@ pub fn about(game: Game) -> Vec<Setting> {
         "spread".into(), "Where players begin");
     add("distance", Players, amount(30, 100, (70, 100)), 90.into(), "Distance between the starts, in percent of the largest possible");
     add("start_area", Players, if small { amount(5, 24, (8, 14)) } else { amount(16, 80, (24, 45)) }, if small { 10 } else { 30 }.into(), "Steps of open land around every start");
-    add("start_goods", Players, choice(&[("default", "Usual"), ("few", "Few"), ("medium", "Medium"), ("many", "Many")], &["default"]),
+    let mut goods = vec![("default", "Usual"), ("minimal", "Minimal"), ("minimal_plus", "Minimal, with a small reserve"), ("few", "Few"), ("medium", "Medium"), ("many", "Many")];
+    // (Widelands has starts of its own)
+    goods.retain(|(id, _)| !wl || !OF_A_MATCH.contains(id));
+    add("start_goods", Players, choice(&goods, &["default"]),
         "default".into(), "Goods and settlers to begin with");
 
     let half = |usual| amount(0, 100, usual);

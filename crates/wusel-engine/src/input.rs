@@ -12,6 +12,18 @@ pub enum PadFamily {
     SteamDeck,
 }
 
+/// For the pictures of its buttons that the other games show, too.
+impl From<PadFamily> for wusel_input::kind::PadKind {
+    fn from(family: PadFamily) -> Self {
+        match family {
+            PadFamily::Xbox => Self::Xbox,
+            PadFamily::PlayStation => Self::PlayStation5,
+            PadFamily::Nintendo => Self::SwitchPro,
+            PadFamily::SteamDeck => Self::SteamDeck,
+        }
+    }
+}
+
 impl PadFamily {
     /// From a controller's USB vendor (and product) id, when known.
     pub fn from_ids(vendor: u16, _product: u16) -> Option<PadFamily> {

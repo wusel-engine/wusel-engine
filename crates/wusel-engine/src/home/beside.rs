@@ -18,7 +18,7 @@ use wusel_menu::world::Keeping;
 
 /// What is made again by itself, or belongs to the program where it is. Our copies of the games are
 /// found where they are, too: gigabytes for nothing.
-pub(crate) const LEFT_OUT: [&str; 10] = ["cache", "lib-cache", "map-copies", "handed", "releases", "running", "updates", "portable", "games", MOVED];
+pub(crate) const LEFT_OUT: [&str; 9] = ["cache", "lib-cache", "handed", "releases", "running", "updates", "portable", "games", MOVED];
 
 /// In the new place, until somebody has been asked about the old one: which one it was.
 const MOVED: &str = "moved-from.txt";
@@ -267,7 +267,7 @@ mod tests {
         _ = std::fs::remove_dir_all(&top);
         let (from, program) = (top.join("usual"), top.join("Wusel Engine Größe"));
         std::fs::create_dir_all(&program).unwrap();
-        for f in ["settings.cfg", "saves/network/a.s4mp", "library/s4/own/x/map.map", "cache/big", "updates/pending.json", "running/1", "games/The Settlers II/DATA/a"] {
+        for f in ["settings.cfg", "saves/network/a.s4mp", "library/s4/own/x/map.map", "map-copies/x.map", "cache/big", "updates/pending.json", "running/1", "games/The Settlers II/DATA/a"] {
             std::fs::create_dir_all(from.join(f).parent().unwrap()).unwrap();
             std::fs::write(from.join(f), f).unwrap();
         }
@@ -277,7 +277,7 @@ mod tests {
         let to = program.join("portable");
         let mut there: Vec<String> = updater::walk(&to).iter().map(|f| f.strip_prefix(&to).unwrap().display().to_string().replace('\\', "/")).collect();
         there.sort();
-        assert_eq!(there, ["library/s4/own/x/map.map", MOVED, "saves/network/a.s4mp", "settings.cfg"]);
+        assert_eq!(there, ["library/s4/own/x/map.map", "map-copies/x.map", MOVED, "saves/network/a.s4mp", "settings.cfg"]);
         assert!(from.join("settings.cfg").is_file(), "it is a copy");
         assert!(!program.join("portable.new").exists());
         // never over what is there
@@ -313,11 +313,12 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(30));
         put(&from, "settings.cfg", "written when it ended");
         put(&from, "saves/late.s4save", "only here");
+        put(&from, "map-copies/x.map", "only here, too");
         put(&new, "saves/b.s4save", "played on");
         old.leave(&new).unwrap();
         let mut left: Vec<String> = updater::walk(&from).iter().map(|f| f.strip_prefix(&from).unwrap().display().to_string().replace('\\', "/")).collect();
         left.sort();
-        assert_eq!(left, ["games/The Settlers II/DATA/a", "releases/0.5.1/home/saves/r.s4save", "saves/late.s4save"]);
+        assert_eq!(left, ["games/The Settlers II/DATA/a", "map-copies/x.map", "releases/0.5.1/home/saves/r.s4save", "saves/late.s4save"]);
         assert_eq!(std::fs::read_to_string(new.join("saves/b.s4save")).unwrap(), "played on");
         std::fs::remove_dir_all(&top).unwrap();
     }

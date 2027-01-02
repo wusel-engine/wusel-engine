@@ -189,7 +189,7 @@ impl Ui {
                 }
                 continue;
             }
-            if matches!(e.local, Some(Local::Help | Local::Chains(_))) {
+            if e.local == Some(Local::Help) {
                 self.draw_question(device, queue, cache, batch, &e);
                 continue;
             }

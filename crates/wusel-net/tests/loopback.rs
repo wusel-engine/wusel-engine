@@ -1444,7 +1444,7 @@ fn stands_still(least_delay: u32) -> Option<u32> {
     let hub = Hub::new(40);
     let end = |id| Endpoint { id, hub: hub.clone() };
     let mut host = Host::new(end(1), Game::from_map(&map, rules()).unwrap(), 1, vec![2]);
-    host.least_delay = least_delay;
+    host.set_least_delay(least_delay);
     hub.borrow_mut().join(1, 2);
     let mut guest = GuestSession::new(end(2), 1, "test", rules());
     let (mut of_host, mut of_guest, mut stood) = (0, 0, 0);

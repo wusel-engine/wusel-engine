@@ -396,7 +396,7 @@ fn topics() -> Vec<(String, Vec<String>)> {
 }
 
 fn news() -> Vec<News> {
-    let of = |version: &str, new, lines: &[&str]| News { version: version.into(), date: "24.12.2026".into(), lines: lines.iter().map(|l| format!("• {l}")).collect(), new };
+    let of = |version: &str, new, lines: &[&str]| News { version: version.into(), date: "24.12.2026".into(), lines: lines.iter().map(|l| format!("• {l}")).collect(), new, ..News::default() };
     let long = "The Settlers III and IV: you can set how much of a good shall lie in stock, on the page of the goods in stock or in the window of the workshop; workshops pause while there is enough.";
     // (the one that comes next brings more than any page has room for)
     let coming = [
@@ -959,6 +959,7 @@ pub fn full() -> World {
             on_desktop: Some(false),
             ..Installing::default()
         }),
+        anew: Anew { games: vec!["s3".into(), "s4".into()], ..Anew::default() },
         own_copies: Some(OwnCopies {
             folder: "/home/anna/Wusel Engine/games".into(),
             free: Some(48 << 30),
@@ -1270,8 +1271,7 @@ pub fn first(name: &str) -> World {
         edition: "History Edition".into(),
         folder: Some(format!("/storage/emulated/0/WuselEngine/{folder}").into()),
         problem: problem.map(String::from),
-        intro: false,
-        manual: false,
+        ..GameFiles::default()
     };
     let why = "The file S4_Main.exe is missing. The names of buttons and texts are read from it. Copy it from the folder of the game into this one.";
     let state = match name {

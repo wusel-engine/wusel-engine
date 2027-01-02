@@ -55,7 +55,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-ui-s2`, `wusel-ui-s3` | The original interfaces of Settlers II and III |
 | `wusel-play-s2`, `-s3`, `-wl` | Rules, view, interface and input of one game put together, for one to twelve people at one screen |
 | `wusel-looks` | The graphics of one game for the rules of another |
-| `wusel-drawings` | Our own pictures of what a game does not have, and the mouse pointers of all games (`pointers`), made by the programs in `art/` |
+| `wusel-drawings` | Our own pictures of what a game does not have, and the mouse pointers of all games (`pointers`), made by the programs in `art/`. Those only seen when games are mixed (`packed!`) can lie in a pack that is loaded when needed (`pack.rs`, feature `pack`, `art/on-demand.py`); without it the match shows other pictures, so nothing but pictures may be in it |
 | `wusel-sound` | Sound and music of all games; `instruments/general.sf3` plays the notes of I and II (made by `make.py` there: commit it again only if it has to change, it is 5 MB) |
 | **Menus and settings** | |
 | `wusel-menu` | All pages outside a match, without a window, a file or a network: the client puts what there is into a `World` and carries out the `Out`s it gets back |
@@ -71,6 +71,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-net` | Lockstep multiplayer and its UDP transport |
 | `wusel-engine` | The game client. `src/home/` connects the menus, `src/table/` the matches of Settlers I to III and Widelands; Settlers IV is drawn here |
 | `wusel-setup` | What the program needs to install and remove itself on Windows and Linux |
+| `wusel-patch` | What has changed between two packages of the program, and the new one out of the old one and that: for the updater |
 | `wusel-tool` | Inspects and exports the files of Settlers IV; a download of its own (`wusel-tool-<version>-windows.zip`, `-linux.tar.gz`), in none of the players' packages |
 
 Besides: `android/` is the app around the client, `warpzone/` the layer for warpzone.gg
@@ -671,7 +672,9 @@ distribution:
   settings go through `home::written` and `home::read`, so that they move with a
   portable program. Two running programs may share the folder: write files with
   `wusel_files::replace`, and what has a fixed name with a name of
-  `home::instance`. Nothing is ever written into the folder of a game;
+  `home::instance`. Nothing is ever written into the folder of a game. What is made again by itself has one
+  folder, `home::cache`: deleting it loses nothing, so what people have made
+  never lies in it, not even for a while;
 - our own copies of the games lie in `home::copies`, each with a note that says
   where it is from (`wusel_files::carry`). A game has to be installed only while
   its copy is made, after the player has said that they have bought it
@@ -682,7 +685,12 @@ distribution:
   player's: nothing of ours replaces or deletes it. Files of two editions are
   never mixed to repair a copy. Only what we read of a game is copied:
   whoever makes the engine read another file or folder of a game adds it to
-  `read_of` in `wusel_match::copies`, or players with a copy do not have it;
+  `read_of` in `wusel_match::copies`, or players with a copy do not have it.
+  Where everything lies, and what moves there from earlier versions at a start, stands in
+  `home/tree.rs`: besides the games the HD graphics (`The Settlers IV/Plugins/HDPatch`) and the
+  add-ons of II (`The Settlers II/Add-ons`), which belong to no copy, come and go by themselves and
+  stay when a game is copied anew; `unfinished` is there only while something is being made, and a
+  new folder gets its place in one step (`carry::put`);
 - the program is its own setup (`setup.rs`, crate `wusel-setup`, the page
   `setup` of the menu): the same file with `-setup` in its name. With `--silent`
   it installs without a window, see the top of `setup.rs`. A new file in the
@@ -700,6 +708,10 @@ distribution:
   invitation. The option `auto_updates` has the other ways, `test_versions` says which versions count
   (below, "Test versions"). To try it with releases of your own:
   `WUSEL_RELEASES=http://127.0.0.1:<port>`, `.github/scripts/made-up-release.py`;
+- beside its packages a release has patches from the one before it, `wusel-engine-<new>-from-<old>-<system>.patch`
+  (`.github/scripts/patches.sh`, made with `wusel-tool patch <old> <new> <out>`). The updater takes one, or a few in a
+  row, where the program is exactly the one it was made from, and the whole package in all other cases; the crate
+  `wusel-patch` says what is in them. An AppImage and the app for Android are always loaded as a whole;
 - a package that updates the engine itself builds it with
   `WUSEL_UPDATES=off` (or its platform answers `manages_updates`);
 - a build without any online play tells of Warpzone with one small button where one
@@ -730,6 +742,8 @@ distribution:
   menus write "since December 2026" beside the names; 0 is "not known" and writes
   nothing. Whatever is kept about somebody goes by `Transport::peer_identity` (the
   number of the account), never by the name: people can change that;
+- how long orders wait in a match follows what a transport says about its line: `Transport::rtt_ms`
+  and, if it knows that, `Transport::rtt_spread_ms` (without it an eighth of the former is taken);
 - a platform with recordings in a form of its own keeps them through `Platform::replays` and says
   with `replay_reader` which files are its own, by their first bytes. They end in
   `replay::EXTENSION` as well, so a double click opens them, also where `replays` is `None`;
@@ -875,9 +889,23 @@ and the numbers of the rules.
 A later commit takes back a line that is not released yet with
 `Changelog-drop:` and the text it begins with.
 
-The game shows these lines ("What's new") in the player's language if there is a
-translation in `.github/release-notes/words/<language>.json`: the English line,
-without its dash, and beside it the same in that language, with the words the menus use.
+The program shows what is new by game (Wusel itself, Settlers I, II, III, IV, 3D), and there by kind: new,
+fixed, other. All of it is built in, nothing is fetched for it. A line says by its beginning what it is
+about: `Settlers IV: …`, `3D: …`, or nothing for the whole program. Its kind is found by its words ("no longer",
+"again": fixed; else new). Where that would be wrong, or for "other", write it behind the game:
+
+    Changelog: Settlers IV: Fixed: ships unload at the nearest landing place.
+
+The list is made by `.github/scripts/history.sh` when a release is built, from these lines in the history
+of git: nobody has to enter anything. At its end stands `crates/wusel-engine/changes.json`, one entry put
+together by hand in all languages for everything up to the commit in its `until`. The first release with the number
+of this entry (0.6) has it in front of its own notes, together with every line since that commit. Whoever
+puts later lines into it sets `until` to the commit up to which it is complete. Older releases stay on
+GitHub and are not shown in the program.
+
+The lines are shown in the player's language if there is a translation in
+`.github/release-notes/words/<language>.json`: the English line, without its dash and without the word for its
+kind, and beside it the same in that language, with the words the menus use.
 `release-notes.sh --missing [language]` lists what the next release has in English
 only; every branch and release says it as a hint. A line whose text changes needs its
 translation anew, because it is found by that text.

@@ -39,17 +39,17 @@ fn placed(vi: u32, i: Inst, more: f32) -> VsOut {
 
 @fragment
 fn fs(i: VsOut) -> @location(0) vec4<f32> {
-    // (a page may not have all its rows yet, see `Atlas`)
-    let c = textureSample(tex, samp, i.uv * 4096.0 / vec2<f32>(textureDimensions(tex))) * i.tint;
+    let c = ordinary(i.uv, i.edge, i.layer == WHOLE, dpdx(i.uv), dpdy(i.uv)) * i.tint;
     if (c.a <= 0.0) { discard; }
     return c;
 }
 
 /// An enlarged picture: every pixel of it is as large as the others, though they do not end where
 /// those of the screen do. Such a pixel of the screen has the mean of both.
-fn even(uv: vec2<f32>, edge: vec4<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+fn even(uv: vec2<f32>, edge: vec4<f32>, whole: bool, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
     let k = 4096.0 / vec2<f32>(textureDimensions(tex));
     let wide = (abs(dx) + abs(dy)) * 4096.0;
+    if (max(wide.x, wide.y) > SMALLER) { return smaller(uv, edge, whole, wide); }
     if (max(wide.x, wide.y) > 0.999) {
         return textureSampleGrad(tex, samp, uv * k, dx * k, dy * k);
     }
@@ -71,14 +71,14 @@ fn even(uv: vec2<f32>, edge: vec4<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f3
 
 @fragment
 fn fs_even(i: VsOut) -> @location(0) vec4<f32> {
-    let c = even(i.uv, i.edge, dpdx(i.uv), dpdy(i.uv)) * i.tint;
+    let c = even(i.uv, i.edge, i.layer == WHOLE, dpdx(i.uv), dpdy(i.uv)) * i.tint;
     if (c.a <= 0.0) { discard; }
     return c;
 }
 
 @fragment
 fn fs_soft(i: VsOut) -> @location(0) vec4<f32> {
-    let c = soft(i.uv, i.edge, i.layer == STRETCHED, dpdx(i.uv), dpdy(i.uv)) * i.tint;
+    let c = soft(i.uv, i.edge, i.layer, dpdx(i.uv), dpdy(i.uv)) * i.tint;
     if (c.a <= 0.0) { discard; }
     return c;
 }
@@ -93,7 +93,17 @@ fn fs_plain(i: VsOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_even_plain(i: VsOut) -> @location(0) vec4<f32> {
-    let c = even(i.uv, i.edge, dpdx(i.uv), dpdy(i.uv)) * i.tint;
+    let dx = dpdx(i.uv);
+    let dy = dpdy(i.uv);
+    let wide = (abs(dx) + abs(dy)) * 4096.0;
+    // (the mean of many pixels is too much work for a processor)
+    var c = vec4<f32>(0.0);
+    if (max(wide.x, wide.y) > SMALLER) {
+        c = textureLoad(tex, vec2<i32>(i.uv * 4096.0), 0);
+    } else {
+        c = even(i.uv, i.edge, i.layer == WHOLE, dx, dy);
+    }
+    c *= i.tint;
     if (c.a <= 0.0) { discard; }
     return c;
 }

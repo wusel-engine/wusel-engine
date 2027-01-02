@@ -1070,3 +1070,19 @@ fn a_map_that_was_added_is_shown() {
         assert_eq!(wusel_catalog::Text::Game(chosen), name);
     }
 }
+
+/// A map of an add-on that is not here: that is said, with the way to the files, and not as a mistake to report.
+#[test]
+fn a_map_of_an_absent_add_on() {
+    let mut d = desk(World { plans: Vec::new(), ..sample::original(GameId::S4) });
+    let m = d.menu.world.maps.iter_mut().find(|m| m.game == GameId::S4 && m.path().is_some() && m.single_player).expect("a map for one");
+    (m.needs, m.name) = (Some("The Add-on".into()), wusel_catalog::Text::Game("Far away".into()));
+    d.show("maps");
+    d.say("search", What::Text("Far away".into()));
+    d.wait(0.2);
+    d.say("take", What::Press);
+    d.wait(0.2);
+    assert_eq!(d.menu.page(), "maps");
+    assert!(d.ui.is_open("message"), "{:?}", d.texts());
+    assert!(d.reads("needs The Add-on") && !d.reads("That did not work") && !d.reads("report"), "{:?}", d.texts());
+}

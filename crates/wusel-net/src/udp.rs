@@ -237,6 +237,11 @@ impl Channel {
         self.srtt
     }
 
+    /// How much the round-trip time varies.
+    pub fn spread(&self) -> Option<Duration> {
+        self.srtt.map(|_| self.rttvar)
+    }
+
     /// Reliable messages not acknowledged yet.
     #[cfg(test)]
     pub fn backlog(&self) -> usize {
@@ -1120,6 +1125,10 @@ impl Transport for UdpTransport {
             .chan
             .rtt()
             .map(|d| d.as_millis() as u32)
+    }
+
+    fn rtt_spread_ms(&self, peer: PeerId) -> Option<u32> {
+        self.peers.get(&peer)?.chan.spread().map(|d| d.as_millis() as u32)
     }
 
     fn peer_identity(&self, peer: PeerId) -> Option<String> {

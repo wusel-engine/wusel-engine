@@ -349,7 +349,8 @@ fn info(plan: &Plan, set: &Values, recipe: &Recipe) -> Info {
         info.setups.push(Setup { name: "Everybody alone".into(), places: places(&|p| p as u8 + first) });
     }
     info.start_goods = match set.word("start_goods") {
-        "few" => StartGoods::Few,
+        // (a map cannot say less)
+        "few" | "minimal" | "minimal_plus" => StartGoods::Few,
         "medium" => StartGoods::Medium,
         "many" => StartGoods::Many,
         _ => StartGoods::Default,

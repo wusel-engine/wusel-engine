@@ -303,6 +303,7 @@ impl Home {
             Out::Rescan => {
                 super::folders::look_again();
                 self.games_changed();
+                self.look_at_files_again();
                 self.menu.games_found(&mut self.ui);
             }
 
