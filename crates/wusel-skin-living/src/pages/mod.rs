@@ -100,7 +100,12 @@ fn back(page: &Page) -> Option<Node> {
 /// The way back, the name of the page, and what there is to say about it, in
 /// about so much room. `flat`: both together are no higher than the name alone.
 fn heading(page: &Page, wide: f32, flat: bool) -> Node {
-    let name = if flat && !page.note.is_empty() { head(&page.title) } else { title(&page.title) };
+    let name = match () {
+        _ if flat && !page.note.is_empty() => head(&page.title),
+        // (a whole sentence as the name has two lines)
+        _ if !flat && about(&page.title, 40.0) > wide - 130.0 => head(&page.title).lines(2),
+        _ => title(&page.title),
+    };
     let mut names = vec![name];
     if !page.note.is_empty() {
         let long = about(&page.note, 25.0) > wide - 130.0;
