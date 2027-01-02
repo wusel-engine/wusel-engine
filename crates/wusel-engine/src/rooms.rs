@@ -6,7 +6,7 @@
 
 use wusel_game::beat::Beat;
 use crate::online::{self, HostMap, HostVis, RankedStatus, Target};
-use crate::replay::{self, Viewer};
+use crate::replay::{self, Viewer, matches};
 use crate::secret;
 use crate::session::Session;
 use anyhow::{Context, Result};
@@ -392,6 +392,8 @@ enum Connected {
     Room(Room),
     /// It starts right away: a savegame, a ranked match, watching.
     Started(Session, u32),
+    /// A match goes on in this file, from this tick.
+    Resumed(Session, u32, Option<(PathBuf, u32)>),
 }
 
 /// A network game to host again with its last settings.
@@ -508,7 +510,7 @@ impl Rooms {
         let save = save.to_path_buf();
         self.connect(move || {
             let (session, ts) = online::provider().host_resume(&save, online::rulebook(true)?)?;
-            Ok(Connected::Started(session, ts))
+            Ok(Connected::Resumed(session, ts, matches::take_next()))
         })
     }
 
@@ -643,6 +645,12 @@ impl Rooms {
                 News::Opened
             }
             Ok(Connected::Started(session, ts)) => News::Started(session, ts),
+            Ok(Connected::Resumed(session, ts, from)) => {
+                // (each thread has its own, and the match is played on this one)
+                let (file, tick) = from.unzip();
+                matches::goes_on(file, tick.unwrap_or_default());
+                News::Started(session, ts)
+            }
             Err(e) => {
                 log::warn!("{e:#}");
                 self.again = None;

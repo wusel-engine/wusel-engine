@@ -9,6 +9,7 @@ use crate::options::{self, Scope};
 use crate::platform::ToAccount;
 use crate::rooms::Room;
 use crate::session::Session;
+use crate::replay::{matches, space};
 use crate::{launch, outside, platform, remembered, replay, savegame, settings, updater, video};
 use anyhow::{Context, Result};
 use std::collections::BTreeSet;
@@ -30,7 +31,7 @@ pub(super) const SHOWN: u8 = 3;
 
 impl Home {
     pub(super) fn serve(&mut self, out: Out) {
-        if self.asks_first(&out) {
+        if self.asks_first(&out) || self.asks_limits(&out) {
             return;
         }
         match out {
@@ -138,11 +139,14 @@ impl Home {
             }
             Out::FetchSave(id) => self.acts.push(Act::Platform(MenuAction::Download(id))),
             Out::RenameSave { id, name } => {
-                let r = savegame::rename(Path::new(&id), &name);
+                let path = Path::new(&id);
+                let r = if matches::is_one(path) { replay::rename(path, &name) } else { savegame::rename(path, &name) };
                 self.files_changed(r);
             }
             Out::DeleteSave(id) => {
-                let r = std::fs::remove_file(&id).with_context(|| id);
+                // (a match goes with everything that was ever played of it)
+                let one = matches::is_one(Path::new(&id));
+                let r = if one { space::delete_match(Path::new(&id)) } else { std::fs::remove_file(&id).with_context(|| id) };
                 self.files_changed(r);
             }
             Out::RenameReplay { id, name } => {
@@ -160,6 +164,7 @@ impl Home {
                 self.connecting(r);
             }
             Out::WatchFrom(id, second) => self.acts.push(Act::WatchFrom(id.into(), second)),
+            Out::StartEarlier(id) => self.acts.push(Act::Earlier(id.into())),
             Out::ToReplay => self.acts.push(Act::ToReplay),
             Out::Rewatch(second) => self.acts.push(Act::Rewatch(second)),
             Out::KeepReplay { id, keep } => {

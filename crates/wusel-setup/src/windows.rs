@@ -89,10 +89,11 @@ pub(crate) fn renewed(_: &Installed) -> Vec<PathBuf> {
 
 /// Our files: how their names end, what Windows calls them itself, and what it shows as their type. Their
 /// symbols are in the program, in this order after its own (`packaging/windows/resources.rs`).
-const TYPES: [(&str, &str, &str); 3] = [
+const TYPES: [(&str, &str, &str); 4] = [
     (".wuselsave", "WuselEngine.Save", "Wusel Engine savegame"),
     (".wuselreplay", "WuselEngine.Replay", "Wusel Engine replay"),
     (".wuselmap", "WuselEngine.Map", "Wusel Engine map"),
+    (".wuselmatch", "WuselEngine.Match", "Wusel Engine match"),
 ];
 const CLASSES: &str = r"Software\Classes";
 

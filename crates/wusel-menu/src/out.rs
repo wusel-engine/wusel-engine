@@ -121,6 +121,8 @@ pub enum Out {
     WatchReplay(String),
     /// The same from this second on.
     WatchFrom(String, u32),
+    /// The same, standing still shortly before its end: they play on from an earlier point.
+    StartEarlier(String),
     /// The match behind the pages as a replay, from this second on (`Outcome::rewatch`).
     Rewatch(u32),
     /// Open a room in which everybody watches it together: show the page `loading` until it begins.

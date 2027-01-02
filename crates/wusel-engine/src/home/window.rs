@@ -148,7 +148,7 @@ pub fn advance(r: &mut Running, args: &Args, el: &ActiveEventLoop) {
 
 pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
     let since = std::time::Instant::now();
-    let opens = matches!(a, Act::Begin(_) | Act::Watch(_) | Act::WatchFrom(..) | Act::Load(_))
+    let opens = matches!(a, Act::Begin(_) | Act::Watch(_) | Act::WatchFrom(..) | Act::Earlier(_) | Act::Load(_))
         || matches!(a, Act::Platform(MenuAction::Watch(_) | MenuAction::Load(_) | MenuAction::Launch(_)));
     #[cfg(target_os = "android")]
     let _busy = opens.then(crate::android::Busy::new);
@@ -156,6 +156,7 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
         Act::Begin(b) => begin(r, args.zoom, *b),
         Act::Watch(path) | Act::Platform(MenuAction::Watch(path)) => watch(r, args, &path, None),
         Act::WatchFrom(path, second) => watch(r, args, &path, Some(second)),
+        Act::Earlier(path) => earlier(r, args, &path),
         Act::Load(path) | Act::Platform(MenuAction::Load(path)) => load(r, args, &path),
         Act::Platform(MenuAction::Launch(l)) => launch(r, args, &l),
         Act::Display => {
@@ -254,6 +255,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
             t.words = words;
             map_words::news(&title, &t.words).iter().for_each(|line| t.message(line));
         }
+        super::saving::let_go(r);
         r.views.clear();
         (r.table, r.scene, r.beside) = (Some(t), None, None);
         r.over = None;
@@ -293,6 +295,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
             }
             r.pad.seat(devices);
         }
+        super::saving::let_go(r);
         (r.scene, r.views, r.beside, r.table) = (Some(scene), views, beside, None);
         r.bar = bar;
         r.over = None;
@@ -317,6 +320,17 @@ fn watch(r: &mut Running, args: &Args, path: &Path, from: Option<u32>) -> Result
     Ok(())
 }
 
+/// Whoever wants to play on from an earlier point looks for it from the end on.
+fn earlier(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
+    watch(r, args, path, None)?;
+    if let Some(Session::Replay(v)) = super::over::session(r) {
+        let (_, end) = v.time();
+        v.go_to(end.saturating_sub(savegame::SHORT));
+        v.set_paused(true);
+    }
+    Ok(())
+}
+
 /// The people here see the match again that has ended for them, from this second on; in a replay
 /// they only go there.
 pub(super) fn rewatch(r: &mut Running, args: &Args, second: u32) -> Result<()> {
@@ -324,6 +338,7 @@ pub(super) fn rewatch(r: &mut Running, args: &Args, second: u32) -> Result<()> {
         v.show_second(second);
         return Ok(());
     }
+    super::saving::write_down(r);
     let recorder = r.table.as_mut().and_then(table::Play::take_recorder).or_else(|| r.scene.as_mut().and_then(|s| s.replay_rec.take()));
     let mut recorder = recorder.context("this match has not been recorded")?;
     recorder.finish();
@@ -368,9 +383,9 @@ fn load(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
 
 /// A savegame goes on, with the people who played it.
 pub(super) fn saved(saved: savegame::Loaded, path: &Path) -> Begin {
-    let (seats, texture_set) = (table::seats_of(&saved), saved.texture_set);
+    let (seats, texture_set, title) = (table::seats_of(&saved), saved.texture_set, saved.title(path));
     let session = Session::loaded(saved, seats[0].player.unwrap_or(1));
-    Begin { session, texture_set, title: savegame::display_name(path), map: None, seats, mission: None, trial: false }
+    Begin { session, texture_set, title, map: None, seats, mission: None, trial: false }
 }
 
 /// A match the platform wants, of Settlers IV.

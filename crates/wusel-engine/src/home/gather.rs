@@ -8,6 +8,7 @@ use crate::online::{self, Browser, HostVis};
 use crate::options::{self, Kind, Scope};
 use crate::signals;
 use crate::platform::RemoteSave;
+use crate::replay::matches::{self, Listed};
 use crate::savegame::Head;
 use crate::{dates, releases, replay, savegame, settings, updater, whatsnew};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -589,7 +590,28 @@ fn saves_in(folder: &Path) -> Vec<Save> {
             all.push(Save { network: true, ..one(&path, savegame::display_name(&path), dates::moment(seconds(at) as i64), at, head) });
         }
     }
+    let matches: Vec<Listed> = matches::list_in(&folder.join("matches")).into_iter().filter(|l| !l.older).collect();
+    all.retain(|s| !matches.iter().any(|m| has_as_well(m, s)));
+    for l in matches {
+        let (at, network) = (l.played().1, l.about.chapter.header.multiplayer);
+        let at_that = std::time::UNIX_EPOCH + std::time::Duration::from_secs(at.max(0) as u64);
+        all.push(Save { network, whole: true, auto: false, ..one(&l.path, l.name, dates::moment(at), at_that, l.about.note.head) });
+    }
     all
+}
+
+/// Whether a match that is listed has what one of these savegames has: the match has written that by itself,
+/// beside its own file. (They stay on the disk, and are shown again if the file is damaged.)
+fn has_as_well(m: &Listed, s: &Save) -> bool {
+    /// Until the thread that writes the savegame is done, in seconds.
+    const LATER: i64 = 180;
+    let (began, last) = m.played();
+    let head = &m.about.note.head;
+    (s.auto || s.unsaved)
+        && (began..=last + LATER).contains(&(s.written as i64))
+        && (&s.map, s.network, &s.games) == (&head.map, m.about.chapter.header.multiplayer, &head.listed_under())
+        && !matches::is_broken(&m.path)
+        && !matches::is_open(&m.path)
 }
 
 /// What "Continue" goes on with: the newest savegame that is here, and ours.
@@ -602,14 +624,14 @@ pub fn last(saves: &[Save]) -> Option<Last> {
 
 pub fn replays() -> Vec<Replay> {
     let one = |e: replay::Entry| Replay {
-        name: e.map.clone(),
+        name: if e.name.is_empty() { e.map.clone() } else { e.name },
         map: e.map,
         games: e.games,
         when: dates::moment(e.started),
         seconds: e.seconds,
         network: e.multiplayer,
         players: e.players,
-        kept: replay::is_kept(&e.path),
+        kept: e.kept || replay::is_kept(&e.path),
         needs: e.needs.map(|v| releases::needs(&v, true)),
         parent: e.parent.map(|(began, at)| (if began > 0 { dates::moment(began) } else { String::new() }, at)),
         still: match crate::secret::own().still(&e.path) {
@@ -850,6 +872,34 @@ mod tests {
         assert_eq!(from.iter().filter(|s| s.network).count(), 2);
         assert!(last(&list).and_then(|l| l.save).is_some_and(|id| Path::new(&id).starts_with(&own)));
         std::fs::remove_dir_all(&all).unwrap();
+    }
+
+    /// What a match has saved by itself beside its own file is in that one as well: there is one line for it, and the
+    /// others stay.
+    #[test]
+    fn a_match_is_listed_once() {
+        use crate::replay::matches::tests::{Folder, played};
+        let folder = Folder::new("listed");
+        let (then, game, path) = played(&folder.0.join("matches"));
+        for (name, map) in [("autosave", "Meadow"), ("autosave-2", "Hill"), ("By hand", "Meadow")] {
+            let desk = savegame::Desk { map: map.into(), ..Default::default() };
+            let crew = wusel_match::ai::Crew::default().to_bytes();
+            savegame::save_with(&folder.0.join(format!("{name}.{}", savegame::EXT)), &game, &crew, 0, &desk).unwrap();
+        }
+        let all = saves_in(&folder.0);
+        let mut names: Vec<_> = all.iter().map(|s| (&*s.name, s.whole, s.auto)).collect();
+        names.sort();
+        assert_eq!(names, [("By hand", false, false), ("Meadow", true, false), ("autosave-2", false, true)]);
+        let whole = all.iter().find(|s| s.whole).unwrap();
+        assert_eq!((Path::new(&whole.id), &*whole.map, whole.seconds, whole.network), (&*path, "Meadow", then.seconds(), false));
+        assert_eq!(whole.games, [GameId::S2]);
+        // as long as somebody plays it, all of them are there
+        let m = &matches::list_in(&folder.0.join("matches"))[0];
+        let save = |written: i64| Save { auto: true, written: written as u64, network: false, ..whole.clone() };
+        let (began, last) = m.played();
+        assert!(has_as_well(m, &save(last)) && has_as_well(m, &save(began)));
+        assert!(!has_as_well(m, &save(began - 1)) && !has_as_well(m, &save(last + 3600)), "that was another match");
+        assert!(!has_as_well(m, &Save { network: true, ..save(last) }));
     }
     use wusel_catalog::{Text, What};
 

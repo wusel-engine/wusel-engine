@@ -963,6 +963,9 @@ pub struct Save {
     pub players: u8,
     /// Of a match that was left without saving it: it stands before all others.
     pub unsaved: bool,
+    /// The match itself with all that was played of it, and not what somebody has saved of it once. What can be
+    /// watched of it is the [`Replay`] with the same id.
+    pub whole: bool,
     /// Seconds since 1970, to compare them.
     pub written: u64,
     /// What the rules of the match are called. (Older ones do not say it.)
@@ -994,6 +997,10 @@ pub struct Saving {
     pub name: String,
     /// What is lost when another one is loaded; empty: nothing worth a question.
     pub lost: String,
+    /// So long it has been played.
+    pub seconds: u64,
+    /// Id of the [`Save`] that it writes itself. Empty: it has none.
+    pub file: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1018,6 +1025,14 @@ pub struct Replay {
     pub still: Still,
     /// As in [`Save`].
     pub cheated: bool,
+}
+
+impl Replay {
+    /// The match itself can go on from it, whichever release made it. (With others it does so from its
+    /// savegame.)
+    pub fn goes_on(&self) -> bool {
+        !self.network && self.still == Still::Over
+    }
 }
 
 /// A replay shows what the match hides from its players.
