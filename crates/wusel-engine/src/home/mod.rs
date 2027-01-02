@@ -697,6 +697,7 @@ impl Home {
         world.welcome = ["auto_updates", "desktop_entry", "show_changelog", "crash_reports"].map(String::from).into();
         let kept = settings::get();
         world.last_map = kept.last_map;
+        world.maps_folder = gather::own_maps().into_iter().next();
         world.last_tribe = kept.last_tribe.unwrap_or_default();
         world
     }

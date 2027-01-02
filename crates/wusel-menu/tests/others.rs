@@ -362,3 +362,50 @@ fn loading_in_our_menus() {
         assert!(d.menu.shown().part("tabs").is_none(), "{game:?}");
     }
 }
+
+/// The list of maps shows those with a sea, those without, or those with a star, and only what lies in our own folder (or was
+/// loaded and came alone) can be deleted, after a question.
+#[test]
+fn maps_with_a_sea_a_star_or_no_future() {
+    let mut w = sample::drawn(sample::original(GameId::S4), true);
+    w.maps_folder = Some("/maps/mine".into());
+    let here = w.maps.iter().position(|m| m.game == GameId::S4 && m.path().is_some() && !m.single_player && m.needs.is_none()).expect("a map");
+    let mine = std::path::PathBuf::from("/maps/mine/valley.wuselmap");
+    (w.maps[here].what, w.maps[here].own, w.maps[here].name) = (wusel_catalog::What::File(mine.clone()), true, wusel_catalog::Text::Game("Mine".into()));
+    let theirs = w.maps.iter().find(|m| m.game == GameId::S4 && !m.own && !m.single_player && m.needs.is_none() && !w.origins.contains_key(m.path().unwrap_or(&mine))).cloned().expect("one of the game");
+    let mut d = desk(w);
+    d.show("maps");
+    d.say("folders", What::Choose(tabs(&d).iter().position(|t| t == "Multiplayer").unwrap_or(0)));
+    let all = rows(&d).len();
+    let mut count = |n: usize| {
+        d.say("map-sea", What::Choose(n));
+        rows(&d).len()
+    };
+    let (with, without, any) = (count(1), count(2), count(0));
+    assert!(with > 0 && without > 0 && with + without <= all && any == all, "{with} + {without} of {all}");
+
+    // the row is chosen, then "More …"
+    let behind = |d: &mut Desk, path: &std::path::Path, what: &str| {
+        let row = format!("map:{}", path.display());
+        if d.menu.shown().part("list").is_some_and(|b| matches!(b, Body::Items(l) if l.chosen.is_none_or(|n| l.items[n].id != wusel_ui::node::id(&row)))) {
+            d.say(&row, What::Press);
+        }
+        assert_eq!(d.menu.page(), "maps");
+        d.say("behind:map-rest", What::Press);
+        d.wait(0.3);
+        let there = d.at(what).is_some();
+        if there { d.click(what) } else { d.say_on("behind", "", What::Back) }
+        there
+    };
+    assert!(behind(&mut d, &mine, "star"));
+    d.say("map-from", What::Choose(5));
+    assert_eq!(rows(&d), ["Mine"]);
+    assert!(d.menu.world.memory.stars.contains("/maps/mine/valley.wuselmap"));
+    d.say("map-from", What::Choose(0));
+    assert!(!behind(&mut d, theirs.path().unwrap(), "delete"), "a map of the game can be deleted");
+    assert!(behind(&mut d, &mine, "delete"));
+    let asked = |d: &Desk| d.asked(|o| matches!(o, Out::DeleteMap(p) if *p == mine));
+    assert_eq!(asked(&d), 0, "without a question");
+    d.click("answer:1");
+    assert_eq!(asked(&d), 1);
+}

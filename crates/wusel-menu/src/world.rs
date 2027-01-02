@@ -58,6 +58,8 @@ pub struct World {
     pub maps_done: bool,
     /// Every map is in the list; what land some of them have may still be missing.
     pub maps_listed: bool,
+    /// The folder of ours where the maps of the player lie: these they can delete.
+    pub maps_folder: Option<PathBuf>,
     /// The map a new match begins with.
     pub last_map: Option<PathBuf>,
     /// The tribe somebody played last, `s4-1` ([`tribe_tag`]); empty: none yet.
@@ -905,6 +907,8 @@ pub struct Origin {
     pub source: String,
     pub people: Vec<String>,
     pub licence: Option<String>,
+    /// It is a copy of ours, and the map came alone: its id for [`Out::Forget`](crate::Out::Forget).
+    pub alone: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

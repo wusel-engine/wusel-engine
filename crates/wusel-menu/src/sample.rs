@@ -309,6 +309,7 @@ fn map(n: usize) -> MapEntry {
         height: if n % 5 == 0 { side / 2 } else { side },
         players: [2, 4, 3, 6, 1, 8, 7][n % 7],
         land: (n % 4 > 0).then_some(Land::ALL[n % 6]),
+        sea: (n % 4 > 0).then_some(n % 8 > 3),
         single_player: n % 7 == 4,
         coop: n % 19 == 0,
         asks: n % 14 == 0,
@@ -595,7 +596,7 @@ fn origin(tag: &str) -> Origin {
         "s3" => "archive",
         _ => "cup",
     };
-    Origin { source: source.into(), people: vec!["A. Player".into()], licence: None }
+    Origin { source: source.into(), people: vec!["A. Player".into()], licence: None, alone: None }
 }
 
 fn offers() -> Vec<Offer> {

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Reads the maps in the background. First every map's facts from the
-//! beginning of its file, which takes a moment; then the kind of land of those
-//! whose file has to be read whole for it. Both are kept in a small file, so
+//! beginning of its file, which takes a moment; then the kind of land and whether
+//! there is a sea, for which a file has to be read whole. Both are kept in a small file, so
 //! that the next start only looks at names, sizes and dates.
 
 use crate::files::Files;
@@ -59,7 +59,7 @@ enum Event {
     Maps(Vec<MapEntry>),
     /// That was the last of them.
     Listed,
-    Land(Vec<(PathBuf, Land)>),
+    Land(Vec<(PathBuf, Land, bool)>),
     Broken(PathBuf, String),
     Done(Stats),
 }
@@ -147,9 +147,10 @@ impl MapList {
                 }
             }
             Event::Land(lands) => {
-                for (path, land) in lands {
+                for (path, land, sea) in lands {
                     if let Some(&i) = self.by_path.get(&path) {
-                        self.maps[i].land = Some(land);
+                        let m = &mut self.maps[i];
+                        (m.land, m.sea) = (m.land.or(Some(land)), Some(sea));
                     }
                 }
             }
@@ -202,6 +203,8 @@ struct Known {
     players: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     land: Option<Land>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sea: Option<bool>,
     #[serde(default, skip_serializing_if = "is_false")]
     single_player: bool,
     #[serde(default, skip_serializing_if = "is_false")]
@@ -355,12 +358,12 @@ fn run(request: &Request, send: &Sender<Event>, stop: &AtomicBool) {
     stats.listed = begin.elapsed();
 
     let open: Vec<&File> =
-        files.iter().filter(|f| now.get(&f.path).is_some_and(|k| k.land.is_none() && k.broken.is_none())).collect();
+        files.iter().filter(|f| now.get(&f.path).is_some_and(|k| (k.land.is_none() || k.sea.is_none()) && k.broken.is_none())).collect();
     let lands = lands(&open, &request.formats, send, stop);
     changed |= !lands.is_empty();
-    for (path, land) in lands {
+    for (path, land, sea) in lands {
         if let Some(k) = now.get_mut(&path) {
-            k.land = Some(land);
+            (k.land, k.sea) = (k.land.or(Some(land)), Some(sea));
         }
     }
     // what was found so far is worth keeping even if nobody wants the rest
@@ -436,6 +439,7 @@ fn read(f: &File, formats: &[Format]) -> Option<Known> {
         height: head.height,
         players: head.players,
         land: head.land,
+        sea: None,
         single_player: head.single_player,
         coop: head.coop,
         asks: head.asks,
@@ -471,6 +475,7 @@ fn entry(f: &File, k: &Known, formats: &[Format], names: &HashMap<String, String
         height: k.height,
         players: k.players,
         land: k.land,
+        sea: k.sea,
         single_player: k.single_player,
         coop: k.coop,
         asks: k.asks,
@@ -480,9 +485,9 @@ fn entry(f: &File, k: &Known, formats: &[Format], names: &HashMap<String, String
     })
 }
 
-/// The land of maps that do not tell it at their beginning. A few threads, but
+/// The land of maps that do not tell it at their beginning, and whether it has a sea. A few threads, but
 /// not all of the computer: the menu is running meanwhile.
-fn lands(files: &[&File], formats: &[Format], send: &Sender<Event>, stop: &AtomicBool) -> Vec<(PathBuf, Land)> {
+fn lands(files: &[&File], formats: &[Format], send: &Sender<Event>, stop: &AtomicBool) -> Vec<(PathBuf, Land, bool)> {
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get() / 3).clamp(1, 3);
     let next = AtomicUsize::new(0);
     let all = Mutex::new(Vec::new());
@@ -497,7 +502,7 @@ fn lands(files: &[&File], formats: &[Format], send: &Sender<Event>, stop: &Atomi
                     let ground = format_of(&f.path, formats).map(|x| (x.ground)(&f.path, false));
                     match ground {
                         Some(Ok(g)) => {
-                            let land = (f.path.clone(), g.land());
+                            let land = (f.path.clone(), g.land(), g.sea());
                             _ = send.send(Event::Land(vec![land.clone()]));
                             all.lock().unwrap_or_else(|e| e.into_inner()).push(land);
                         }

@@ -1295,7 +1295,7 @@ impl Menu {
         let other = match e.what {
             What::Text(_) => name == "search",
             What::Press => name.starts_with("sort:"),
-            What::Choose(_) => ["map-from", "library-group", "library-players", "source-what"].contains(&&*name),
+            What::Choose(_) => ["map-from", "map-sea", "library-group", "library-players", "source-what"].contains(&&*name),
             _ => false,
         };
         if other {

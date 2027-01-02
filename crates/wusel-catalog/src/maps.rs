@@ -57,6 +57,8 @@ pub struct MapEntry {
     /// `None` until the background thread has looked at the land, and for
     /// random maps.
     pub land: Option<Land>,
+    /// There is a sea ([`crate::Ground::sea`]); `None` as with `land`.
+    pub sea: Option<bool>,
     /// For one person, against the computer or a task.
     pub single_player: bool,
     /// People together against computer players.
@@ -136,6 +138,7 @@ pub fn random_maps(game: GameId) -> MapEntry {
         players: *maps.players.end(),
         what: What::Random(maps),
         land: None,
+        sea: None,
         single_player: false,
         coop: false,
         asks: false,
