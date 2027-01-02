@@ -350,7 +350,7 @@ impl Game for Demo {
     }
 
     fn range(&self, of: Building) -> u16 {
-        [0, 0, 6, 8, 11][mix(of as u32, 6) as usize % 5]
+        [0, 0, 6, 8, 11][mix(of.number(), 6) as usize % 5]
     }
 
     fn build_order(&self) -> BuildOrder {

@@ -94,7 +94,7 @@ pub fn page_items(cx: &Ctx, people: bool) -> Vec<Kept> {
         let mut all: Vec<Kept> = JOBS.into_iter().map(Kept::Job).collect();
         // The donkeys are before the soldiers.
         all.insert(24, Kept::Donkey);
-        let there = |j: &Job| match j {
+        let there = |j: &Job| match *j {
             Job::CharBurner => rules.charburner,
             Job::Winegrower | Job::Vintner | Job::TempleServant => rules.wine,
             _ => rules.leather,
@@ -102,7 +102,7 @@ pub fn page_items(cx: &Ctx, people: bool) -> Vec<Kept> {
         all.extend(Job::EXTRA.into_iter().filter(there).map(Kept::Job));
         all
     } else {
-        let there = |g: &Good| if matches!(g, Good::Grapes | Good::Wine) { rules.wine } else { rules.leather };
+        let there = |g: &Good| if matches!(*g, Good::Grapes | Good::Wine) { rules.wine } else { rules.leather };
         GOODS.into_iter().chain(Good::EXTRA.into_iter().filter(there)).map(Kept::Good).collect()
     }
 }
