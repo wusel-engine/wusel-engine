@@ -298,7 +298,7 @@ impl Stage {
                 road::WATER => Some(RoadKind::Boat),
                 _ => None,
             });
-            if self.solid {
+            if self.solid && eyes.sees(p) {
                 // (there is no other picture of a bridge)
                 for way in eyes.bridges_of(p) {
                     land.roads[i][way].get_or_insert(RoadKind::Normal);
