@@ -338,7 +338,8 @@ mod tests {
     use super::*;
     use std::io::Cursor;
 
-    /// Something like a state: much of it is the same again and again, and some is not.
+    /// Something like a state: much of it is the same again and again, and some is not. What is in a match has
+    /// numbers and places of its own, and by these the same is found again where it has moved to.
     fn land(bytes: usize, seed: u32) -> Vec<u8> {
         let mut x = seed | 1;
         let mut next = || {
@@ -351,6 +352,9 @@ mod tests {
         while out.len() < bytes {
             let n = next();
             out.extend([0, 0, (n % 7) as u8, 0, 1, (n >> 8) as u8, 0, 0]);
+            if n % 16 == 0 {
+                out.extend(u64::from(next()).to_le_bytes());
+            }
         }
         out.truncate(bytes);
         out
@@ -418,6 +422,27 @@ mod tests {
         }
         // (the next state costs what is new in it)
         assert!(sizes[1] < sizes[0] / 10 && sizes[2] < sizes[0] / 10, "{sizes:?}");
+    }
+
+    /// The same with a match as it is played, two minutes later.
+    #[test]
+    fn a_real_state_costs_what_is_new() {
+        let Some(mut game) = crate::rewind::tests::small() else {
+            eprintln!("no game data: skipped");
+            return;
+        };
+        let first = game.to_bytes();
+        for _ in 0..super::super::KEYFRAME_TICKS {
+            game.step(&[]);
+        }
+        let second = game.to_bytes();
+        let [alone, next] = [None, Some(&first[..])].map(|before| {
+            let packed = pack_state(1, &second, before).unwrap();
+            assert!(unpack_state(&packed, before).unwrap() == second);
+            packed.len()
+        });
+        println!("{} bytes: {alone} alone, {next} after the one before", second.len());
+        assert!(next < alone / 2, "{next} of {alone}");
     }
 
     #[test]
