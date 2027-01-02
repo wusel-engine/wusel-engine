@@ -186,14 +186,6 @@ impl Menu {
         (tabs.len() > 1).then(|| Body::Pick(Pick { tabs: true, ..self.pick("folders", "", names.collect(), at) }))
     }
 
-    /// Another tab, from the page that loads maps: that is none of them.
-    pub(super) fn leave_for_folder(&mut self, ui: &mut Ui, n: usize) {
-        match self.map_tabs().get(n) {
-            Some(Tab::Random) => self.open_random(ui),
-            _ => self.take_folder(ui, n, true),
-        }
-    }
-
     /// Another tab. `random`: the page for random maps is open.
     pub(crate) fn take_folder(&mut self, ui: &mut Ui, n: usize, random: bool) {
         match self.map_tabs().get(n) {
@@ -617,10 +609,7 @@ impl Menu {
                 let from = chosen.and_then(|n| Some(self.origin(self.map_named(&n)?)?.source.clone()));
                 return from.into_iter().for_each(|id| self.show_source(ui, &id));
             }
-            (What::Press, "sources") if self.is_page_of_four() && self.world.can.library => {
-                (self.at.library.list, self.at.library.group) = (List::default(), String::new());
-                self.open(ui, "library");
-            }
+            (What::Press, "sources") if self.one_page() => self.open(ui, "map-sources"),
             (What::Press, "sources") => {
                 (self.at.sources.tab, self.at.sources.list) = (sources::Tab::Of(Group::Maps), List::default());
                 self.open(ui, "sources");

@@ -103,6 +103,7 @@ pub mod geom;
 pub mod gpu;
 pub mod input;
 pub mod item;
+pub mod kinds;
 pub mod layout;
 pub mod look;
 pub mod options;

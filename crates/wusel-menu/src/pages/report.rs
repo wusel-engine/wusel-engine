@@ -161,9 +161,15 @@ impl Menu {
 
         let send = Item { locked: !has || sending || r.collecting, ..self.main("report-send", if sending { "report-sending" } else if r.to_file { "report-write" } else { "report-send" }, Some(Sign::Check)) };
         let mut page = page.with("main", main).with("story", story).with("act", Body::Items(Items::new("report-act", vec![send])));
-        // (what could not be sent yet is in the options)
+        let mut more = Vec::new();
         if !r.parts.is_empty() {
-            page = page.with("more", self.small_items("report-more", vec![self.small("report-parts", "report-parts", Some(Sign::Search))]));
+            more.push(self.small("report-parts", "report-parts", Some(Sign::Search)));
+        }
+        if !r.mine.is_empty() {
+            more.push(self.small("my-reports", "my-reports", Some(Sign::Talk)));
+        }
+        if !more.is_empty() {
+            page = page.with("more", self.small_items("report-more", more));
         }
         page.first("report-text")
     }
@@ -266,16 +272,6 @@ impl Menu {
         }
     }
 
-    /// What could not be sent yet; somebody may think better of it.
-    pub(crate) fn report_waiting_sheet(&self) -> Option<Page> {
-        let waiting = &self.world.report.waiting;
-        if waiting.is_empty() {
-            return None;
-        }
-        let row = |w: &WaitingReport| Entry::new(self.id(&format!("drop:{}", w.id)), &Menu::line(&[&w.title, &self.megabytes(w.bytes)]), &self.t("report-waiting-help"), Value::Press(self.t("delete").into()));
-        Some(Page::new("behind", "behind", &self.t("report-waiting")).with("rules", Body::Options(waiting.iter().map(row).collect::<Vec<_>>().into())))
-    }
-
     pub(crate) fn on_report(&mut self, ui: &mut Ui, e: &Event, name: &str) {
         match (&e.what, name) {
             (What::Text(t), "report-text") => self.at.report.text = t.clone(),
@@ -288,6 +284,7 @@ impl Menu {
             (What::Press, "report-send") => self.send_report(),
             (What::Press, "report-again") => self.world.report.state = Reporting::Writing,
             (What::Press, "report-done") => self.back(ui),
+            (What::Press, "my-reports") => self.open(ui, "my-reports"),
             (What::Press, "report-issues") => self.out(Out::Web(format!("{OURS}/issues"))),
             (What::Press, "report-folder" | "report-path") => {
                 let Reporting::Written(file) = &self.world.report.state else { return };
@@ -316,10 +313,6 @@ impl Menu {
                 if let Some(p) = self.world.report.parts.iter().find(|p| p.name == part) {
                     self.over(ui, None, Place::Center, Over::ReportLook(p.name));
                 }
-            }
-            (What::Press, Some(("drop", id))) => {
-                self.world.report.waiting.retain(|w| w.id != id);
-                self.out(Out::DropReport(id.into()));
             }
             _ => {}
         }
@@ -422,6 +415,7 @@ impl Words {
 pub(crate) fn sample() -> Report {
     let part = |name, bytes, text: &str| ReportPart { name, bytes, text: Arc::from(text) };
     let log = (0..40).map(|n| format!("{:>8}.{:03} INFO  wusel_engine: line {n}", n / 3, n * 25 % 1000)).collect::<Vec<_>>().join("\n");
+    let mine = |number: &str, title: &str, state| MyReport { number: number.into(), title: title.into(), day: "20 December 2026".into(), version: "0.5.2100".into(), state, ..MyReport::default() };
     Report {
         parts: vec![
             part("picture", 1_400_000, ""),
@@ -432,7 +426,12 @@ pub(crate) fn sample() -> Report {
             part("measured", 140, "60.0 frames a second, worst 21 ms"),
         ],
         ratio: 16.0 / 9.0,
-        waiting: vec![WaitingReport { id: "1766650000".into(), title: "A carrier stands still".into(), bytes: 2_200_000 }],
+        mine: vec![
+            MyReport { title: "A carrier stands still".into(), day: "25 December 2026".into(), version: "0.5.4302".into(), waits: Some(("1766650000".into(), 2_200_000)), ..MyReport::default() },
+            mine("4802", "The fisher walks over the water", ReportState::Arrived),
+            mine("4711", "The music is silent after loading", ReportState::InWork),
+            mine("4630", "A button that shows all warehouses", ReportState::Released("0.5.2140".into())),
+        ],
         ..Report::default()
     }
 }

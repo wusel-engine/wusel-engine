@@ -19,6 +19,7 @@ wusel-input = { path = "../wusel-input" }
 wusel-looks = { path = "../wusel-looks" }
 wusel-players = { path = "../wusel-players" }
 wusel-s2 = { path = "../wusel-s2" }
+wusel-ui-s2 = { path = "../wusel-ui-s2" }
 wusel-view-s2 = { path = "../wusel-view-s2" }
 wusel-view-wl = { path = "../wusel-view-wl" }
 wusel-wl = { path = "../wusel-wl" }

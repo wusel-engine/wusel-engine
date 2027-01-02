@@ -1,7 +1,7 @@
 //! The table: complete, and what it promises holds for every option.
 
 use std::collections::BTreeSet;
-use wusel_options::{APART, BECAME, BUILTIN, CATEGORIES, Category, GENERAL, GROUPS, Game, Kind, MATCH, OPTIONS, Preset, RECOMMENDED, SCREEN, STEERING, Scope, TOGETHER, TOPICS, VANILLA, VANILLA_PLUS, find, list, of_game, renew_rules, search, shared, value_in};
+use wusel_options::{APART, BECAME, BUILTIN, CATEGORIES, Category, GENERAL, GROUPS, Game, Kind, MATCH, OPTIONS, Preset, RECOMMENDED, SCREEN, SOUND, STEERING, Scope, TOGETHER, TOPICS, VANILLA, VANILLA_PLUS, find, list, of_game, renew_rules, search, shared, value_in};
 
 #[test]
 fn keys_and_values() {
@@ -603,10 +603,8 @@ fn the_same_for_each_game() {
                 let like = find(shared(o.key)).unwrap();
                 assert!(o.games == [game] && o.kind == like.kind && o.presets == like.presets && o.name_key() == like.name_key(), "{}", o.key);
             }
-            if line.is_some() {
-                let with = GROUPS.iter().filter(|g| g.first.iter().any(|part| part.1.contains(name)));
-                assert_eq!(with.map(|g| g.name).collect::<Vec<_>>(), [game.name()], "{name}");
-            }
+            // (whose pictures: only the search finds them)
+            assert!(!GROUPS.iter().any(|g| g.first.iter().any(|part| part.1.contains(name))), "{name}");
         }
     }
     assert_eq!([shared("replays"), of_game("replays", Game::S1), of_game("look_goods", Game::S4)], ["replays", "replays", "look_goods"]);
@@ -625,7 +623,7 @@ fn groups_of_the_settings() {
             let o = find(key).unwrap_or_else(|| panic!("{}: no option {key}", g.name));
             assert!(!keys[..n].contains(key), "{}: {key} twice", g.name);
             match g.name {
-                GENERAL | SCREEN | STEERING => assert_eq!(o.games.len(), Game::ALL.len(), "{key} is not for all games"),
+                GENERAL | SCREEN | SOUND | STEERING => assert_eq!(o.games.len(), Game::ALL.len(), "{key} is not for all games"),
                 MATCH => {}
                 game => assert!(o.games.contains(&Game::from_name(game).unwrap()), "{key} does nothing in {game}"),
             }
@@ -636,7 +634,7 @@ fn groups_of_the_settings() {
     }
     let names: Vec<&str> = GROUPS.iter().map(|g| g.name).collect();
     let games = Game::ALL.iter().map(|g| g.name());
-    assert_eq!(names, [GENERAL, SCREEN, STEERING].into_iter().chain(games).chain([MATCH]).collect::<Vec<_>>());
+    assert_eq!(names, [GENERAL, SCREEN, SOUND, STEERING].into_iter().chain(games).chain([MATCH]).collect::<Vec<_>>());
     // one line can only set what has the same values in the same games
     for (name, all) in TOGETHER {
         let all: Vec<_> = all.iter().map(|key| find(key).unwrap()).collect();

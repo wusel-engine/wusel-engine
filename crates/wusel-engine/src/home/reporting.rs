@@ -5,7 +5,7 @@
 //! wherever people are by then.
 
 use super::{Act, Home, controls, over};
-use crate::report::{self, Parts, Playing, Raw, Words, crashed, queue, rings};
+use crate::report::{self, Parts, Playing, Raw, Words, became, crashed, queue, rings};
 use crate::scene::Scene;
 use crate::session::Session;
 use crate::{Running, options, replay, table};
@@ -17,7 +17,7 @@ use wusel_input::draw::Image;
 use wusel_input::key::Mods;
 use wusel_match::GameId;
 use wusel_menu::{Ring, Written};
-use wusel_menu::world::{Report, ReportPart, Reporting as State, WaitingReport};
+use wusel_menu::world::{MyReport, Report, ReportPart, ReportState, Reporting as State};
 use wusel_ui::draw::Pic;
 use winit::event::{ElementState, KeyEvent, WindowEvent};
 
@@ -38,7 +38,7 @@ pub(super) struct Reporting {
 
 /// What the pages know before anybody presses.
 pub(super) fn world() -> Report {
-    Report { to_file: !report::can_send(), to: crate::platform::get().reports_go_to(), account: has_account(), crashed: crashed::last().is_some(), waiting: waiting(), ..Report::default() }
+    Report { to_file: !report::can_send(), to: crate::platform::get().reports_go_to(), account: has_account(), crashed: crashed::last().is_some(), mine: mine(), ..Report::default() }
 }
 
 /// Whoever is known where the report goes is asked nothing about an answer.
@@ -46,8 +46,31 @@ fn has_account() -> bool {
     crate::platform::get().accounts().is_some_and(|a| !a.names.is_empty())
 }
 
-fn waiting() -> Vec<WaitingReport> {
-    queue::waiting().into_iter().map(|w| WaitingReport { id: w.id, title: w.title, bytes: w.bytes }).collect()
+/// What somebody has reported from here: first what waits, then the newest.
+fn mine() -> Vec<MyReport> {
+    let (waiting, mut arrived) = (queue::waiting(), queue::arrived());
+    arrived.reverse();
+    let day = |at: i64| crate::dates::day(crate::dates::day_at(at));
+    let not_there = waiting.iter().filter(|w| arrived.iter().all(|a| w.number.as_ref() != Some(&a.number)));
+    let first = not_there.map(|w| MyReport {
+        number: w.number.clone().unwrap_or_default(),
+        title: w.title.clone(),
+        idea: w.idea,
+        day: w.id.split_once('-').and_then(|i| i.0.parse().ok()).map_or_else(String::new, day),
+        version: w.version.clone(),
+        state: if w.number.is_some() { ReportState::Arrived } else { ReportState::Waiting },
+        waits: Some((w.id.clone(), w.bytes)),
+    });
+    let then = arrived.iter().map(|a| MyReport {
+        state: became::of(&a.number),
+        waits: waiting.iter().find(|w| w.number.as_ref() == Some(&a.number)).map(|w| (w.id.clone(), w.bytes)),
+        number: a.number.clone(),
+        title: a.title.clone(),
+        idea: a.idea,
+        day: day(a.at),
+        version: a.version.clone(),
+    });
+    first.chain(then).collect()
 }
 
 /// The window as it is now, without the pages over a match, and all there is to know of the match.
@@ -312,7 +335,7 @@ impl Home {
 
     pub(super) fn drop_report(&mut self, id: &str) {
         queue::drop(id);
-        self.menu.world.report.waiting = waiting();
+        self.menu.world.report.mine = mine();
         self.menu.refresh(&mut self.ui);
     }
 
@@ -341,7 +364,7 @@ impl Home {
         let of_ours = self.reporting.sent.as_deref().and_then(queue::take_news_of);
         if let Some(news) = of_ours {
             self.reporting.sent = None;
-            self.menu.world.report.waiting = waiting();
+            self.menu.world.report.mine = mine();
             if self.menu.page() == "report" {
                 self.menu.world.report.state = match news {
                     queue::News::Sent { number, later } => State::Sent { number, later },
@@ -359,6 +382,8 @@ impl Home {
         }
         for news in queue::take_news(self.reporting.sent.as_deref()) {
             self.ui.notify(&said(&news), 6.0);
+            self.menu.world.report.mine = mine();
+            changed = true;
         }
         changed
     }

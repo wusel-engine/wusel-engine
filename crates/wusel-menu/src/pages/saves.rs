@@ -85,6 +85,11 @@ impl Menu {
         self.open(ui, "saves");
     }
 
+    /// As Settlers IV has them, with its kinds and its maps beside the list. In our own menus the page is the same for every game.
+    fn saves_by_kind(&self) -> bool {
+        self.is_page_of_four() && !self.is_drawn()
+    }
+
     /// Savegames are shown map by map.
     pub(crate) fn by_map(&self) -> bool {
         self.switched("save_folders").unwrap_or(true)
@@ -101,7 +106,7 @@ impl Menu {
     /// Out of a folder, if somebody is in one.
     pub(crate) fn leave_save_folder(&mut self) -> bool {
         // (in Settlers IV the folders stand beside what is in them)
-        if self.is_page_of_four() {
+        if self.saves_by_kind() {
             return false;
         }
         let Some(map) = self.save_folder().map(folder_row) else { return false };
@@ -112,7 +117,7 @@ impl Menu {
 
     fn save_items(&self) -> Items {
         let l = &self.at.saves;
-        if self.is_page_of_four() {
+        if self.saves_by_kind() {
             return self.saves_in_folder();
         }
         self.kept("save-list", l, || {
@@ -305,7 +310,7 @@ impl Menu {
         let (l, items) = (&self.at.saves, self.save_items());
         let many = self.world.saves.iter().filter(|s| self.world.offers_any(&s.games)).count();
         let mut p = self.list_page("saves", l, &items, |t| self.world.saves.iter().any(|s| of_game(&s.games, t)), many);
-        if self.is_page_of_four() {
+        if self.saves_by_kind() {
             p.title = self.t("original-load").into();
             p = self.with_folders(p);
         } else if let Some(map) = self.save_folder() {
@@ -364,7 +369,7 @@ impl Menu {
             p = p.with("act", Body::Items(Items::new("save-act", act)));
         }
         // (the start page of one game has no other way to them)
-        if self.world.only.is_some() && self.tidy() && !self.is_page_of_four() {
+        if self.world.only.is_some() && self.tidy() && !self.saves_by_kind() {
             p = p.with("more", self.small_items("saves-more", vec![self.small("replays", "replays", Some(Sign::Play))]));
         }
         p
@@ -409,7 +414,7 @@ impl Menu {
         let (l, items, films) = (&self.at.replays, self.replay_items(), self.films());
         let there = |t: &str| films.iter().any(|r| of_game(&r.games, t));
         let mut p = self.list_page("replays", l, &items, there, films.iter().filter(|r| self.world.offers_any(&r.games)).count());
-        if self.is_page_of_four() {
+        if self.saves_by_kind() {
             p.title = self.t("original-load").into();
             p = p.with("tabs", self.kinds_of_saves(KINDS_OF_SAVES.len() - 1));
         }

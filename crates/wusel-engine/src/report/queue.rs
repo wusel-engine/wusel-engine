@@ -7,6 +7,7 @@
 use super::{Letter, Receipt, Refused};
 use crate::replay::unix_now;
 use anyhow::{Context, Result};
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -17,6 +18,9 @@ const MOST: usize = 5;
 /// Seconds that one waits.
 const OLD: i64 = 7 * 86_400;
 const WORDS: &str = "report.json";
+/// Beside the folders: what has arrived, the newest last, and so many of them.
+const ARRIVED: &str = "sent.json";
+const MOST_ARRIVED: usize = 50;
 
 /// What became of one.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,8 +35,25 @@ pub enum News {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Waiting {
     pub id: String,
+    /// The words have arrived with this number, files of it have not.
+    pub number: Option<String>,
+    pub idea: bool,
+    pub version: String,
     pub title: String,
     pub bytes: u64,
+}
+
+/// One that has arrived. It is remembered here, so that people can see what became of it without an account.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Arrived {
+    pub number: String,
+    pub title: String,
+    pub idea: bool,
+    /// Of the program that wrote it.
+    pub version: String,
+    /// When it was written, in seconds since 1970.
+    pub at: i64,
 }
 
 /// What the thread has to say, by the id of the report.
@@ -135,6 +156,10 @@ fn send_all(dir: &Path, send: &dyn Fn(&Letter) -> Result<Receipt, Refused>, mut 
                     _ = std::fs::remove_file(place.join(&f.0));
                 }
                 letter.number = Some(number.clone());
+                if !known {
+                    let at = when(&place).map_or(0, |w| w.0);
+                    note_down(dir, Arrived { number: number.clone(), title: letter.title.clone(), idea: letter.idea, version: letter.version.clone(), at });
+                }
                 let kept = later && serde_json::to_vec_pretty(&letter).is_ok_and(|t| wusel_files::replace(&place.join(WORDS), &t).is_ok());
                 if !kept {
                     _ = std::fs::remove_dir_all(&place);
@@ -161,6 +186,27 @@ fn send_all(dir: &Path, send: &dyn Fn(&Letter) -> Result<Receipt, Refused>, mut 
         }
     }
     waits
+}
+
+/// (no report is worth less because this could not be written)
+fn note_down(dir: &Path, new: Arrived) {
+    let mut all = arrived_in(dir);
+    all.retain(|a| a.number != new.number);
+    all.push(new);
+    all.drain(..all.len().saturating_sub(MOST_ARRIVED));
+    let written = serde_json::to_vec_pretty(&all).map_err(anyhow::Error::from).and_then(|t| Ok(wusel_files::replace(&dir.join(ARRIVED), &t)?));
+    if let Err(e) = written {
+        log::warn!("the list of reports is not written: {e:#}");
+    }
+}
+
+fn arrived_in(dir: &Path) -> Vec<Arrived> {
+    std::fs::read(dir.join(ARRIVED)).ok().and_then(|t| serde_json::from_slice(&t).ok()).unwrap_or_default()
+}
+
+/// What was sent from here and has arrived, the newest last.
+pub fn arrived() -> Vec<Arrived> {
+    arrived_in(&folder())
 }
 
 /// The way of this build and platform.
@@ -252,7 +298,7 @@ fn waiting_in(dir: &Path) -> Vec<Waiting> {
         let letter: Letter = serde_json::from_slice(&std::fs::read(p.join(WORDS)).ok()?).ok()?;
         let files = std::fs::read_dir(&p).ok()?.flatten().filter(|e| e.file_name() != WORDS);
         let bytes = files.filter_map(|e| Some(e.metadata().ok()?.len())).sum::<u64>() + letter.detail.len() as u64;
-        Some(Waiting { id: id(&p), title: letter.title, bytes })
+        Some(Waiting { id: id(&p), number: letter.number, idea: letter.idea, version: letter.version, title: letter.title, bytes })
     };
     all(dir).into_iter().filter_map(one).collect()
 }
@@ -324,7 +370,7 @@ mod tests {
         let dir = Folder::new("waits");
         assert!(waiting_in(&dir.0).is_empty());
         let id = keep(&dir.0, &letter(), 1000).unwrap();
-        assert_eq!(waiting_in(&dir.0), [Waiting { id: id.clone(), title: "It stopped".into(), bytes: 6010 + letter().detail.len() as u64 }]);
+        assert_eq!(waiting_in(&dir.0), [Waiting { id: id.clone(), number: None, idea: letter().idea, version: letter().version, title: "It stopped".into(), bytes: 6010 + letter().detail.len() as u64 }]);
         // no connection
         let (waits, news, seen) = tried(&dir.0, Err(Refused::Later("away".into())));
         assert_eq!((waits, news), (true, vec![News::Kept]));
@@ -335,15 +381,34 @@ mod tests {
         let some = Receipt { number: "4711".into(), missing: vec!["match.replay".into(), "picture.png".into()] };
         let (waits, news, _) = tried(&dir.0, Ok(some));
         assert_eq!((waits, news), (true, vec![News::Sent { number: "4711".into(), later: true }]));
+        let noted = Arrived { number: "4711".into(), title: "It stopped".into(), idea: letter().idea, version: letter().version, at: 1000 };
+        assert_eq!((arrived_in(&dir.0), waiting_in(&dir.0)[0].number.as_deref()), (vec![noted.clone()], Some("4711")));
         // then the rest, which nobody needs to hear of
         let (waits, news, seen) = tried(&dir.0, Ok(Receipt { number: "4711".into(), missing: vec![] }));
         assert_eq!((waits, news.len(), seen[0].files.len(), seen[0].number.as_deref()), (false, 0, 2, Some("4711")));
-        assert!(all(&dir.0).is_empty() && std::fs::read_dir(&dir.0).unwrap().next().is_none(), "nothing stays behind");
+        let left: Vec<_> = std::fs::read_dir(&dir.0).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert!(all(&dir.0).is_empty() && left == [ARRIVED], "only the list stays behind: {left:?}");
         // one that is refused does not wait
         keep(&dir.0, &letter(), 1000).unwrap();
         let (waits, news, _) = tried(&dir.0, Err(Refused::Never("no".into())));
         assert_eq!((waits, news), (false, vec![News::Refused("no".into())]));
         assert!(all(&dir.0).is_empty());
+        assert_eq!(arrived_in(&dir.0), [noted]);
+    }
+
+    #[test]
+    fn the_last_ones_are_remembered() {
+        let dir = Folder::new("remembered");
+        std::fs::create_dir_all(&dir.0).unwrap();
+        for n in 0..=MOST_ARRIVED {
+            note_down(&dir.0, Arrived { number: n.to_string(), ..Arrived::default() });
+        }
+        note_down(&dir.0, Arrived { number: "7".into(), ..Arrived::default() });
+        let all = arrived_in(&dir.0);
+        assert_eq!((all.len(), &*all[0].number, &*all[MOST_ARRIVED - 1].number), (MOST_ARRIVED, "1", "7"));
+        // (a list that cannot be read is begun anew)
+        std::fs::write(dir.0.join(ARRIVED), "{").unwrap();
+        assert!(arrived_in(&dir.0).is_empty());
     }
 
     #[test]

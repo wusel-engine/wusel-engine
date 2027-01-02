@@ -6,7 +6,9 @@
 use super::{Land, Mode, Out, Seat, Table, player_at};
 use crate::fingers::Button;
 use crate::gpu::Gpu;
-use crate::options::{may_ask_for_help, may_compare, may_open_chains, may_report, may_switch_pictures, on, value};
+use crate::options::{
+    has_touch_buttons, may_ask_for_help, may_compare, may_open_chains, may_open_settings, may_report, may_switch_pictures, on, value,
+};
 use crate::pulse::Pulse;
 use crate::savegame;
 use crate::session::Hearers;
@@ -47,13 +49,14 @@ pub struct Screen {
     left: bool,
 }
 
-/// The table alone.
+/// The table alone. `windows`: somebody sits there, and not only the land is wanted.
 pub(crate) fn open(
     gpu: &Gpu,
     format: wgpu::TextureFormat,
     m: &Match,
     seats: &[Seat],
     names: &BTreeMap<u8, String>,
+    windows: bool,
 ) -> Result<play::Table> {
     let state = m.wl().context("no match of Widelands")?;
     let own = files::widelands_with(m.scenario()).map_err(|e| anyhow!(e))?;
@@ -61,7 +64,9 @@ pub(crate) fn open(
     let others = Folders { two: files::folder(GameId::S2), three: files::folder(GameId::S3), four: files::folder(GameId::S4) };
     let beside = Beside { files: own.files.clone(), texts: own.texts.clone(), folder: m.scenario().into(), who, others, map: map_look(m, state.ground.size.count()) };
     let people = seats.iter().map(|s| wl::Seat { player: s.player, name: s.name.clone() }).collect();
-    let mut table = play::Table::new(gpu, format, state, beside, people, options())?;
+    let mut options = options();
+    options.second_windows.take_if(|_| !windows);
+    let mut table = play::Table::new(gpu, format, state, beside, people, options)?;
     table.input.set_phone(crate::touch::is_phone());
     table.set_finer(super::finer(m, seats.len()));
     Ok(table)
@@ -101,7 +106,7 @@ impl Screen {
         seats: &[Seat],
         names: &BTreeMap<u8, String>,
     ) -> Result<Self> {
-        let table = open(gpu, format, m, seats, names)?;
+        let table = open(gpu, format, m, seats, names, true)?;
         Ok(Self { table, people: seats.to_vec(), seen: m.tick(), told: Default::default(), open: false, speaker: None, levels_in: 0.0, goal_in: 0.0, alone: false, left: false })
     }
 
@@ -427,8 +432,7 @@ impl Table for Screen {
     }
 
     fn ask_to_load(&mut self, words: [String; 3]) -> bool {
-        self.table.ask_to_load(words);
-        true
+        self.table.ask_to_load(words)
     }
 
     fn take_back(&mut self, text: &str) {
@@ -535,6 +539,33 @@ fn guises() -> Vec<(String, Guise)> {
     tribes.into_iter().filter_map(|t| Some((t.into(), super::s2::guise(&format!("look_{t}"))?))).collect()
 }
 
+/// The windows of Settlers II, for whoever has it.
+fn second_windows() -> wl::second::Windows {
+    let ui = if on("window_comfort") { wusel_ui_s2::Options::plus() } else { wusel_ui_s2::Options::vanilla() };
+    wl::second::Windows {
+        language: crate::tr::language(),
+        ui: wusel_ui_s2::Options {
+            tips_rest: on("tips_rest"),
+            diplomacy: true,
+            soldier_health: on("soldier_health"),
+            ranges: on("building_ranges"),
+            look_switch: may_switch_pictures(),
+            settings: may_open_settings(),
+            touch_settings: has_touch_buttons(),
+            chains: may_open_chains(),
+            standing: may_compare(),
+            help: may_ask_for_help(),
+            report: may_report(),
+            // (the lists in their own windows know only savegames of Settlers II)
+            client_saves: true,
+            client_asks: crate::home::saving::asks(),
+            pointer_size: crate::cursor::percent_of(GameId::S2) as i32,
+            ..ui
+        },
+        key_help: crate::home::controls::help_in_second(),
+    }
+}
+
 /// What the active preset says about the picture and the interface.
 fn options() -> wl::Options {
     wl::Options {
@@ -572,6 +603,7 @@ fn options() -> wl::Options {
         look_switch: if may_switch_pictures() { tr!("ui-other-pictures") } else { String::new() },
         smooth: on("smooth_pixels"),
         pointer_size: crate::cursor::percent_of(GameId::Wl) as f32 / 100.0,
+        second_windows: Some(second_windows()),
         ..wl::Options::vanilla()
     }
 }

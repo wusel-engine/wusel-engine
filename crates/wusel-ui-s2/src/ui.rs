@@ -1485,6 +1485,8 @@ impl Ui {
             Key::Stock => return open(self, Window::Stock),
             Key::Keyboard => return open(self, Window::Keyboard),
             Key::ReadMe => return open(self, Window::ReadMe),
+            // (other rules' matches have no music of this game)
+            Key::Music if game.kinds().is_some() => return true,
             Key::Music => return open(self, Window::Music),
             Key::GameMenu => return open(self, Window::GameMenu),
             Key::Load | Key::Save | Key::Quit => {

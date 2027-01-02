@@ -473,7 +473,7 @@ pub fn open_land(gpu: &Gpu, format: wgpu::TextureFormat, m: &Match, views: usize
     match m.games().first() {
         Some(GameId::S1 | GameId::S2) => Ok(Box::new(s2::open(gpu, format, m, &nobody, &BTreeMap::new())?)),
         Some(GameId::S3) => Ok(Box::new(s3::open(gpu, format, m, &nobody, &BTreeMap::new())?)),
-        Some(GameId::Wl) => Ok(Box::new(wl::open(gpu, format, m, &nobody, &BTreeMap::new())?)),
+        Some(GameId::Wl) => Ok(Box::new(wl::open(gpu, format, m, &nobody, &BTreeMap::new(), false)?)),
         game => anyhow::bail!("{} has no land yet", game.copied().unwrap_or_default().title()),
     }
 }

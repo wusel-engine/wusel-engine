@@ -18,10 +18,14 @@ use crate::options::Options;
 use crate::out::{FULL, Heard, Out};
 use crate::pages;
 use crate::seat::{Around, Place, Seat};
+use crate::second::Second;
+use crate::second::answers::Stand;
+use crate::second::overlay::Above;
 use crate::window::Window;
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use wusel_formats_s2::terrain::Landscape;
 use wusel_formats_wl::Files;
 use wusel_formats_wl::po::Texts;
 use wusel_formats_wl::sheet::Picture;
@@ -58,6 +62,8 @@ struct Viewer {
     dressed: Option<Dressed>,
     /// In which everybody is seen: [`Table::wear`].
     colors: Vec<[u8; 3]>,
+    /// The ground as it is seen now, for the small maps in the windows of Settlers II.
+    terrain: Vec<[u8; 3]>,
 }
 
 /// What the table needs besides the state.
@@ -89,8 +95,18 @@ macro_rules! around {
             options: &$table.options,
             keys: &$table.keys,
             clock: $table.clock,
+            second: $table.second.as_ref().map(|s| {
+                let Viewer { eyes, marks, colors, terrain, .. } = &$table.viewers[$viewer];
+                Stand { book: &s.book, eyes, terrain, colors, index: &$table.index, marks, beat: beat(marks, $table.clock) }
+            }),
         }
     };
+}
+
+/// Another number whenever marks look different. (Rings grow: ten times a second; for lines only when
+/// there is more of them.)
+fn beat(marks: &[Mark], clock: f64) -> u32 {
+    if Mark::is_moving(marks) { 1 + (clock * 10.0) as u32 } else { marks.len() as u32 }
 }
 
 pub struct Table {
@@ -108,6 +124,8 @@ pub struct Table {
     view: View,
     closet: Closet,
     art: Art,
+    /// The windows of Settlers II, for the whole match.
+    second: Option<Second>,
     batch: Batch,
     cuts: Vec<Cut>,
     banner: Option<String>,
@@ -155,6 +173,11 @@ impl Table {
         let keys = Keys::new(options.keys, Default::default());
         let mut input = Input::new(Devices::simulated(), keys.bindings(options.pad, options.quick_orders, false), false);
         input.actions = keys.actions.clone();
+        let second = crate::second::wanted(&options.second_windows, &others.two, &folder).and_then(|(language, two)| {
+            let landscape = map.as_ref().map_or(Landscape::Greenland, |m| m.landscape);
+            let opened = Second::open(&gpu.device, format, &two, landscape, state, &language);
+            opened.inspect_err(|e| log::warn!("{e:#}")).ok()
+        });
         let mut closet = Closet::new(format, files.clone(), view.index(), others, map, state);
         closet.open(state, &options);
         let mut table = Self {
@@ -172,6 +195,7 @@ impl Table {
             art: Art::new(gpu, format, files, state.data.clone()),
             view,
             closet,
+            second,
             batch: Batch::default(),
             cuts: Vec::new(),
             banner: None,
@@ -229,7 +253,8 @@ impl Table {
             return n;
         }
         let colors = self.who.iter().map(|w| w.color).collect();
-        self.viewers.push(Viewer { player, eyes: Eyes::new(state, self.index.clone(), player), marks: Vec::new(), dressed: None, colors });
+        let (eyes, terrain) = (Eyes::new(state, self.index.clone(), player), self.view.colors().to_vec());
+        self.viewers.push(Viewer { player, eyes, marks: Vec::new(), dressed: None, colors, terrain });
         self.viewers.len() - 1
     }
 
@@ -237,12 +262,27 @@ impl Table {
     /// players, for each pair of eyes (`None`: somebody who only looks on). Lists and windows keep those
     /// of [`Who`].
     pub fn wear(&mut self, colors: impl Fn(Option<u8>) -> Vec<[u8; 3]>) {
+        let mut changed = false;
         for viewer in &mut self.viewers {
             let colors = colors(viewer.player);
-            if std::mem::replace(&mut viewer.colors, colors) != viewer.colors {
-                self.maps.clear();
-            }
+            changed |= std::mem::replace(&mut viewer.colors, colors) != viewer.colors;
         }
+        if changed {
+            self.forget_maps();
+        }
+    }
+
+    /// The small maps are drawn anew.
+    fn forget_maps(&mut self) {
+        self.maps.clear();
+        if self.second.is_none() {
+            return;
+        }
+        for v in &mut self.viewers {
+            let dressed = v.dressed.as_ref().filter(|_| !self.closet.is_plain());
+            v.terrain = dressed.and_then(Dressed::colors).unwrap_or_else(|| self.view.colors().to_vec());
+        }
+        self.places.iter().filter_map(|p| p.second.as_ref()).for_each(|p| p.minis.forget());
     }
 
     /// Of how many players the land is seen.
@@ -350,6 +390,7 @@ impl Table {
             asked::reset(place);
             place.windows.retain(|w| !matches!(w.topic, Topic::Building(_) | Topic::Attack(_) | Topic::Economy(_) | Topic::Ship(_) | Topic::Luggage(_) | Topic::Story(_)));
             place.worlds.values_mut().for_each(|w| w.follow = None);
+            place.second.iter_mut().for_each(|p| p.reset());
         }
     }
 
@@ -377,6 +418,9 @@ impl Table {
         let old = std::mem::replace(&mut self.options, options);
         if old == self.options {
             return;
+        }
+        if let Some(windows) = self.options.second_windows.as_ref().filter(|w| old.second_windows.as_ref() != Some(*w)) {
+            self.places.iter_mut().filter_map(|p| p.second.as_mut()).for_each(|p| p.set_options(windows));
         }
         self.keys.layout = self.options.keys;
         for (i, place) in self.places.iter().enumerate() {
@@ -412,12 +456,15 @@ impl Table {
     pub fn finish_looks(&mut self, gpu: &Gpu, state: &State) {
         let mut all: Vec<&mut Dressed> = self.viewers.iter_mut().filter_map(|v| v.dressed.as_mut()).collect();
         self.closet.finish(gpu, state, &self.options, &mut all);
-        self.maps.clear();
+        self.forget_maps();
     }
 
     /// Whoever has no other pictures yet gets them when they are needed.
     fn dress(&mut self, gpu: &Gpu, state: &State) {
         if !self.closet.is_needed() {
+            return;
+        }
+        if self.viewers.iter().all(|v| v.dressed.is_some()) {
             return;
         }
         for v in self.viewers.iter_mut().filter(|v| v.dressed.is_none()) {
@@ -429,13 +476,14 @@ impl Table {
                 Err(error) => log::warn!("other pictures: {error:#}"),
             }
         }
+        self.forget_maps();
     }
 
     /// After every picture, until the next pictures can be shown.
     fn go_on_dressing(&mut self, gpu: &Gpu, state: &State) {
         let mut all: Vec<&mut Dressed> = self.viewers.iter_mut().filter_map(|v| v.dressed.as_mut()).collect();
         if self.closet.go_on(gpu, state, &self.options, &mut all, !self.view.is_waiting()) {
-            self.maps.clear();
+            self.forget_maps();
         }
     }
 
@@ -446,9 +494,14 @@ impl Table {
     }
 
     /// Asks whether to load the game saved last: the question, what it is about, and the keys for
-    /// the answer. Yes is [`Out::LoadNow`].
-    pub fn ask_to_load(&mut self, words: [String; 3]) {
+    /// the answer. Yes is [`Out::LoadNow`]. `false`: the windows here have no such question, and it
+    /// is loaded at once.
+    pub fn ask_to_load(&mut self, words: [String; 3]) -> bool {
+        if self.second.is_some() {
+            return false;
+        }
         self.question = Some(words);
+        true
     }
 
     /// A message is no longer true.
@@ -654,6 +707,14 @@ impl Table {
     /// Makes all windows anew.
     fn desks(&mut self, state: &State) {
         let can_warp = self.input.can_warp;
+        if self.second.is_some() {
+            for i in 0..self.places.len() {
+                let a = around!(self, state, self.places[i].viewer);
+                self.places[i].with_second(a, |panel, place, h| panel.frame(place, h, can_warp));
+                self.take_pointer(i, can_warp);
+            }
+            return;
+        }
         for i in 0..self.places.len() {
             let a = around!(self, state, self.places[i].viewer);
             if let Some(words) = self.question.take() {
@@ -664,15 +725,19 @@ impl Table {
             let first = self.places[..i].iter().all(|p| p.seat.player != self.places[i].seat.player);
             guide::guide(&mut self.places[i], a, first);
             asked::follow(&mut self.places[i], a);
-            if let Some((x, y)) = self.places[i].warp.take() {
-                self.places[i].pointer = (x, y);
-                self.input.player_mut(i).pointer.place(x, y);
-                if i == 0 && can_warp {
-                    self.out.push(Out::Pointer { x, y });
-                }
-            }
+            self.take_pointer(i, can_warp);
         }
         self.small_maps(state);
+    }
+
+    /// To where a seat wants to have its pointer.
+    fn take_pointer(&mut self, i: usize, can_warp: bool) {
+        let Some((x, y)) = self.places[i].warp.take() else { return };
+        self.places[i].pointer = (x, y);
+        self.input.player_mut(i).pointer.place(x, y);
+        if i == 0 && can_warp {
+            self.out.push(Out::Pointer { x, y });
+        }
     }
 
     fn small_maps(&mut self, state: &State) {
@@ -685,9 +750,7 @@ impl Table {
             for w in place.windows.iter().filter(|w| w.topic == Topic::SmallMap && !w.minimal) {
                 open.push(w.id);
                 let marks = &self.viewers[place.viewer].marks;
-                // (rings grow: ten times a second; for lines only when there is more of them)
-                let beat = if Mark::is_moving(marks) { 1 + (self.clock * 10.0) as u32 } else { marks.len() as u32 };
-                let now = (state.time / pace, place.shown.layers, beat);
+                let now = (state.time / pace, place.shown.layers, beat(marks, self.clock));
                 if self.maps.insert(w.id, now) == Some(now) {
                     continue;
                 }
@@ -713,6 +776,9 @@ impl Table {
     /// window is in the whole one (x, y, width and height).
     pub fn house(&self, state: &State, seat: usize) -> Option<(String, [f32; 4])> {
         let place = self.places.get(seat)?;
+        if let Some(panel) = &place.second {
+            return Some((panel.open_kind(state)?, panel.on_screen(place, panel.house()?)));
+        }
         let (window, id) = place.windows.iter().rev().find_map(|w| if let Topic::Building(id) = w.topic { Some((w.id, id)) } else { None })?;
         let kind = state.as_building(id)?.meant();
         Some((state.data.buildings[kind.index()].object.name.clone(), place.on_screen(window)?))
@@ -814,7 +880,7 @@ impl Table {
                     self.out.push(Out::Pointer { x, y });
                 }
             }
-            input::Out::Text(text) => place.typed(&text),
+            input::Out::Text(text) => place.typed(a, &text),
             input::Out::Entry(what) => place.entered(a, what),
             input::Out::Hints(hints) => place.hints = hints,
             input::Out::Heard(_) | input::Out::Key { .. } => {}
@@ -968,7 +1034,10 @@ impl Table {
             let camera = self.places[i].camera();
             let area = [x, y, w, h];
             let ready = self.ready_world(gpu, state, i, camera, area);
-            if goes_on && i + 1 == self.places.len() {
+            let last = goes_on && i + 1 == self.places.len();
+            if last && self.second.is_some() {
+                self.second_interfaces(gpu, state);
+            } else if last {
                 self.interfaces(gpu, state);
                 from = self.cuts.first().map_or(self.batch.len(), |c| c.before);
             }
@@ -978,9 +1047,15 @@ impl Table {
                 if ready {
                     self.paint_world(&mut pass, i, area);
                 }
-                if from > 0 {
+                let second = self.second.as_ref().filter(|_| last);
+                if from > 0 || second.is_some() {
                     pass.set_viewport(0.0, 0.0, target.texture().width() as f32, target.texture().height() as f32, 0.0, 1.0);
                     pass.set_scissor_rect(0, 0, target.texture().width(), target.texture().height());
+                }
+                if let Some(second) = second {
+                    second.renderer.draw(&mut pass, 0);
+                }
+                if from > 0 {
                     self.art.draw(&mut pass, &self.batch, 0..from);
                 }
             }
@@ -988,6 +1063,10 @@ impl Table {
             load = wgpu::LoadOp::Load;
         }
         if self.bare {
+            return self.go_on_dressing(gpu, state);
+        }
+        if self.second.is_some() {
+            self.layers(gpu, target, state);
             return self.go_on_dressing(gpu, state);
         }
         let cuts = std::mem::take(&mut self.cuts);
@@ -1007,6 +1086,47 @@ impl Table {
         self.interface(gpu, target, from..self.batch.len());
         self.cuts = cuts;
         self.go_on_dressing(gpu, state);
+    }
+
+    /// The windows of Settlers II above the first layer, which is there already, and what the observation
+    /// windows show.
+    fn layers(&mut self, gpu: &Gpu, target: &wgpu::TextureView, state: &State) {
+        for layer in 0..self.second.as_ref().map_or(0, |s| s.renderer.layers()) {
+            let Some(second) = &self.second else { return };
+            if layer > 0 {
+                let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                second.renderer.draw(&mut pass(&mut encoder, target, wgpu::LoadOp::Load), layer);
+                gpu.queue.submit([encoder.finish()]);
+            }
+            let Some(world) = second.renderer.world(layer) else { continue };
+            let seen = self.places.get(world.player).and_then(|p| Some(p.worlds.get(&world.window)?.eye.camera(p.k)));
+            if let Some(camera) = seen
+                && self.ready_world(gpu, state, world.player, camera, world.area)
+            {
+                let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                self.paint_world(&mut pass(&mut encoder, target, wgpu::LoadOp::Load), world.player, world.area);
+                gpu.queue.submit([encoder.finish()]);
+            }
+        }
+    }
+
+    /// The same as [`Self::interfaces`] with the windows of Settlers II.
+    fn second_interfaces(&mut self, gpu: &Gpu, state: &State) {
+        let framed = self.places.len() > 1 || self.area.is_some();
+        let mut all = Vec::new();
+        for i in 0..self.places.len() {
+            let a = around!(self, state, self.places[i].viewer);
+            let above = Above { banner: self.banner.as_deref(), below: self.below, framed };
+            let draws = self.places[i].with_second(a, |panel, place, h| panel.paint(place, h, above)).unwrap_or_default();
+            let place = &self.places[i];
+            all.push((draws, (place.area.x, place.area.y), place.k as u32));
+        }
+        let Some(Second { renderer, .. }) = &mut self.second else { return };
+        renderer.begin();
+        for (draws, origin, scale) in &all {
+            renderer.add(&gpu.device, &gpu.queue, draws, *origin, *scale);
+        }
+        renderer.prepare(&gpu.device, &gpu.queue, self.size.0, self.size.1);
     }
 
     /// Prepares the interfaces of all seats.
@@ -1176,7 +1296,9 @@ fn plan(state: &State, place: &Place, eyes: &Eyes, _: &Options) -> HashMap<Pt, u
     };
     let kinds = if road.water.is_some() { [road::WATER; 2] } else { [road::BUSY, road::USUAL] };
     lay(road.nodes[0], &road.dirs, kinds[0]);
-    if !place.touch && place.item(place.local()).is_none() {
+    // (a window between its buttons is no place for a way with Settlers II's)
+    let covered = if place.second.is_some() { place.covers(place.local()) } else { place.item(place.local()).is_some() };
+    if !place.touch && !covered {
         let way = road.way(state, player, place.node(&eyes.land));
         lay(road.end(), &way.unwrap_or_default(), kinds[1]);
     }

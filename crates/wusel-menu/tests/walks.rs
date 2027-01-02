@@ -1699,7 +1699,7 @@ fn a_few_options_and_all_of_them() {
     d.show("options");
     let slots = |d: &Desk| d.menu.shown().parts.iter().map(|p| p.slot).collect::<Vec<_>>();
     assert_eq!(slots(&d), ["main", "search", "tabs", "more"]);
-    let few = ["opt:hints", "opt:updates", "opt:widelands", "news", "report-waiting", "changes"];
+    let few = ["opt:hints", "opt:updates", "opt:widelands", "news", "my-reports", "changes"];
     assert_eq!(entries(&d), few);
     assert_eq!(chosen_tab(&d), ("General".into(), 5));
     // what is about the player comes first, then each game, and it says so
@@ -1982,7 +1982,7 @@ fn every_option_can_be_reached() {
     for (n, g) in GROUPS.iter().enumerate().take(GROUPS.len() - 1) {
         d.say("category", What::Choose(n));
         let lines = entries(&d).iter().filter(|n| !n.starts_with("head:")).count();
-        assert!((1..=9).contains(&lines), "{lines} lines in {}: {:?}", g.name, entries(&d));
+        assert!((1..=10).contains(&lines), "{lines} lines in {}: {:?}", g.name, entries(&d));
         let here = keys(&d);
         assert!(here.iter().enumerate().all(|(n, k)| !here[..n].contains(k)), "{}: something stands there twice: {here:?}", g.name);
         assert!(!here.iter().any(|k| wusel_options::QUIET.contains(&k.as_str())), "{}: {here:?}", g.name);
@@ -2006,8 +2006,7 @@ fn every_option_can_be_reached() {
     }
 }
 
-/// Whose pictures one sees is chosen on the page of each game, for that game: in no other place, and no
-/// other game changes with it. Where no game stands above it, its sign says which one is meant.
+/// Whose pictures one sees is chosen for each game by itself: only the search finds it, and its sign says which game is meant.
 #[test]
 fn pictures_of_one_game() {
     let mut w = with_the_table();
@@ -2015,31 +2014,20 @@ fn pictures_of_one_game() {
     w.options.iter_mut().filter(|o| wusel_options::APART.iter().any(|a| a.0 == wusel_options::shared(&o.key))).for_each(|o| o.kind = whose.clone());
     let mut d = desk(w);
     d.show("options");
-    let line = |d: &Desk| {
-        let page = d.menu.shown();
-        let Some(Body::Options(all)) = page.part("main") else { panic!("no options") };
-        let of = |e: &wusel_ui::page::Entry| match &e.value {
-            Value::Choice { names, at } => names[*at].to_string(),
-            _ => panic!("no choice"),
-        };
-        all.iter().filter(|e| d.menu.name_of(e.id).starts_with("all:look")).map(|e| (d.menu.name_of(e.id).to_string(), of(e))).collect::<Vec<_>>()
-    };
-    let at = |d: &mut Desk, group: &str| {
-        let n = wusel_options::GROUPS.iter().position(|g| g.name == group).unwrap();
+    // no page has them
+    for n in 0..wusel_options::GROUPS.len() - 1 {
         d.say("category", What::Choose(n));
-        line(d)
-    };
-    let one = |name: &str, value: &str| vec![(format!("all:{name}"), value.to_string())];
-    assert_eq!(at(&mut d, "s2"), one("look", "Original"));
-    d.say("all:look", What::Choose(2));
-    assert_eq!(at(&mut d, "s2"), one("look", "III"));
-    for (group, name) in [("s1", "look_s1"), ("s3", "look_s3"), ("widelands", "look_widelands")] {
-        assert_eq!(at(&mut d, group), one(name, "Original"), "{group}");
+        assert!(!entries(&d).iter().any(|e| e.contains("look_")), "{:?}", entries(&d));
     }
-    assert!(["general", "s4"].iter().all(|g| at(&mut d, g).is_empty()));
-    at(&mut d, "s1");
-    d.say("all:look_s1", What::Choose(1));
-    assert_eq!((at(&mut d, "s1"), at(&mut d, "s2")), (one("look_s1", "IV"), one("look", "III")));
+    for o in wusel_options::OPTIONS.iter().filter(|o| o.key.starts_with("look_buildings")) {
+        d.say("search", What::Text(o.name_key()));
+        assert!(entries(&d).contains(&format!("opt:{}", o.key)), "{}: {:?}", o.key, entries(&d));
+    }
+    d.say("opt:look_buildings", What::Choose(2));
+    d.say("opt:look_buildings_s1", What::Choose(1));
+    let now = |d: &Desk, key: &str| d.menu.world.presets[d.menu.world.preset].values.get(key).copied();
+    assert_eq!(["look_buildings", "look_buildings_s1", "look_buildings_s3"].map(|k| now(&d, k)), [Some(2), Some(1), None]);
+    d.say("search", What::Text(String::new()));
     // what was changed, in words
     let own = format!("preset:{}", d.menu.world.presets[d.menu.world.preset].id);
     d.show("presets");
@@ -8595,12 +8583,13 @@ fn a_report_says_what_became_of_it() {
     // what waits can be thrown away
     let mut d = desk(sample::full());
     d.show("options");
-    d.say("report-waiting", What::Press);
+    d.say("my-reports", What::Press);
     d.wait(0.3);
-    let id = d.menu.world.report.waiting[0].id.clone();
-    d.click(&format!("drop:{id}"));
+    let id = d.menu.world.report.mine[0].waits.clone().unwrap().0;
+    d.click("report-drop");
+    d.wait(0.3);
+    d.click("answer:1");
     assert_eq!(d.asked(|o| *o == Out::DropReport(id.clone())), 1);
-    assert!(d.menu.world.report.waiting.is_empty());
 }
 
 /// Whoever has the file gets to it, and to the place where it is wanted.

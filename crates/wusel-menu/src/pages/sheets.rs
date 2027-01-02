@@ -364,7 +364,7 @@ impl Menu {
         if cell == "seen-as" {
             return Some((self.t("seen-as"), self.seen_items()?));
         }
-        let own = cell.starts_with("balance:") || ["filter:group", "filter:show", "map-from", "library-group", "category", "group", "tribe", "compare:peoples"].contains(&cell);
+        let own = cell.starts_with("balance:") || ["filter:group", "filter:show", "map-from", "library-group", "library-players", "source-what", "category", "group", "tribe", "compare:peoples"].contains(&cell);
         let page = match self.list_on(cell) {
             Some(p) => p,
             None if !own => return None,
@@ -857,6 +857,7 @@ impl Menu {
             Then::OddMaps => self.out(Out::AskReport),
             Then::Wrong(text) => self.report_wrong(ui, &text),
             Then::Source(id) => self.show_source(ui, &id),
+            Then::Graphics(source, step) => self.load_graphics(ui, source, step),
             Then::Update => self.take_update(ui),
             Then::Offer => self.offer_answered(ui, answer),
             Then::Experiments(wanted) => self.show_experiments(ui, wanted),

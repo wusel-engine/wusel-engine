@@ -117,22 +117,26 @@ const MILITARY: [Building; 4] =
     [Building::Barracks, Building::Guardhouse, Building::Watchtower, Building::Fortress];
 
 /// Pages of the build tab: picture, tip, buildings.
-fn pages(cx: &Ctx, site: Size, no_military: bool) -> Vec<(usize, usize, Vec<Building>)> {
-    let huts = (io::TAB_HUTS, 239, HUTS.to_vec());
-    let houses = (io::TAB_HOUSES, 240, HOUSES.to_vec());
+fn pages(cx: &Ctx, at: Point, site: Size, no_military: bool) -> Vec<(usize, usize, Vec<Building>)> {
+    let own = cx.game.kinds();
+    let huts = (io::TAB_HUTS, 239, own.map_or(HUTS.to_vec(), |k| k.huts.clone()));
+    let houses = (io::TAB_HOUSES, 240, own.map_or(HOUSES.to_vec(), |k| k.houses.clone()));
     let castles = |harbor| {
-        let all = CASTLES.into_iter().filter(|b| harbor || *b != Building::Harbor).collect();
+        let all = match own {
+            Some(k) => k.castles.iter().chain(k.harbors.iter().filter(|_| harbor)).copied().collect(),
+            None => CASTLES.into_iter().filter(|b| harbor || *b != Building::Harbor).collect(),
+        };
         (io::TAB_CASTLES, 241, all)
     };
     let mut pages = match site {
-        Size::Mine => vec![(io::TAB_MINES, 242, MINES.to_vec())],
+        Size::Mine => vec![(io::TAB_MINES, 242, own.map_or(MINES.to_vec(), |k| k.mines.clone()))],
         Size::Hut => vec![huts],
         Size::House => vec![huts, houses],
         Size::Castle => vec![huts, houses, castles(false)],
         Size::Harbor => vec![huts, houses, castles(true)],
     };
     for p in &mut pages {
-        p.2.retain(|b| exists(cx, *b) && cx.game.may_build(*b) && !(no_military && MILITARY.contains(b)));
+        p.2.retain(|b| exists(cx, *b) && cx.game.may_build(*b) && cx.game.fits(at, *b) && !(no_military && MILITARY.contains(b)));
     }
     pages.retain(|p| !p.2.is_empty());
     pages
@@ -176,7 +180,7 @@ pub fn first_state(cx: &Ctx, at: Point, s: &mut State) {
     if let Some(site) = n.site
         && cx.opt.largest_first
     {
-        s.sub = pages(cx, site, n.no_military).len().saturating_sub(1);
+        s.sub = pages(cx, at, site, n.no_military).len().saturating_sub(1);
     }
     // (0: the number the first game offers)
     s.count = i32::from(cx.look.first.is_none());
@@ -269,7 +273,7 @@ fn wide(l: &mut Layout, cx: &Ctx, pic: usize, tip: usize, act: Act) {
 }
 
 fn build(l: &mut Layout, cx: &Ctx, at: Point, n: &Node, state: &State) {
-    let pages = pages(cx, n.site.unwrap_or(Size::Hut), n.no_military);
+    let pages = pages(cx, at, n.site.unwrap_or(Size::Hut), n.no_military);
     let Some(page) = pages.get(state.sub.min(pages.len().saturating_sub(1))) else {
         return;
     };
@@ -308,6 +312,9 @@ fn flag(l: &mut Layout, cx: &Ctx, at: Point, n: &Node) {
     }
     if !f.headquarters {
         buttons.push((118, 234, and_close(Action::PullDownFlag(at))));
+    }
+    // (other rules send them from there, too)
+    if !f.headquarters || cx.game.kinds().is_some() {
         buttons.push((io::GEOLOGIST, 254, and_close(Action::CallGeologist(at))));
         buttons.push((io::SCOUT, 255, and_close(Action::SendScout(at))));
     }
@@ -348,6 +355,11 @@ fn attack(l: &mut Layout, cx: &Ctx, at: Point, most: u16, by_sea: bool, state: &
     }
     let act = and_close(Action::Attack { at, soldiers: count as u16, strong: !weak, by_sea });
     g.add(icon(rect(117, 38, 59, 32), Red, io::ATTACK, cx.t(271), act));
+    if let Some(choose) = cx.game.attackers(at) {
+        l.size.1 += 36;
+        let act = Act::All(vec![Act::Close, Act::Open(Window::Extra(choose.page))]);
+        l.group(11, 139, 180, 32).add(icon(rect(0, 0, 180, 32), Grey, choose.pic, &choose.name, act));
+    }
 }
 
 pub fn road(cx: &Ctx) -> Layout {

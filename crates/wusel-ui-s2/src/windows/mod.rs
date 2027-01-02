@@ -6,6 +6,7 @@
 pub mod extras;
 pub mod house;
 pub mod lesson;
+pub mod lines;
 pub mod map;
 pub mod menu;
 pub mod node;

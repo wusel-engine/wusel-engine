@@ -29,9 +29,9 @@ fn ui(options: Options, (w, h, seat): (u32, u32, Seat)) -> Ui {
     Ui::new(Arc::new(Look::plain()), options, w, h, seat)
 }
 
-/// Without and with addons.
-fn games() -> [Demo; 2] {
-    [Demo::new(), Demo::with_addons()]
+/// Without and with addons, and with other buildings and goods.
+fn games() -> [Demo; 3] {
+    [Demo::new(), Demo::with_addons(), Demo::foreign()]
 }
 
 /// Calls `check` for a window in every state its own buttons lead to.

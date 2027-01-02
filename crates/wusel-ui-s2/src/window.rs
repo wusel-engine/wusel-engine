@@ -2,7 +2,7 @@
 
 use crate::{
     first,
-    game::{Action, BuildOrder, Building, Cargo, Game, Good, Nation, Point, Road, Setting, Sought},
+    game::{Action, BuildOrder, Building, Cargo, Extra, Game, Good, Nation, Point, Road, Setting, Sought},
     geom::rect,
     item::{Act, Item, State, icon},
     layout::Layout,
@@ -62,6 +62,8 @@ pub enum Window {
     Lesson,
     /// Keys on the screen for a text field, for controllers.
     Letters,
+    /// What only the match knows.
+    Extra(Extra),
     /// What only the first game has.
     First(Leaf),
 }
@@ -142,7 +144,8 @@ impl Window {
             Economy => 31,
             Thoughts => 32,
             Asked => 33,
-            Lesson => 34,
+            Extra(_) => 34,
+            Lesson => 35,
         }
     }
 
@@ -269,6 +272,14 @@ pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {
     if cx.look.first.is_some() {
         return first::windows::build(window, cx, state);
     }
+    // What the country has other settings for.
+    let window = match (cx.game.kinds(), window) {
+        (Some(k), Window::Distribution) => Window::Extra(k.adjust[0].page),
+        (Some(k), Window::Transport) => Window::Extra(k.adjust[1].page),
+        (Some(k), Window::Tools) => Window::Extra(k.adjust[2].page),
+        (Some(k), Window::Military) => Window::Extra(k.adjust[3].page),
+        _ => window,
+    };
     match window {
         Window::MainMenu => menu::main(cx),
         Window::Distribution => settings::distribution(cx, state),
@@ -305,6 +316,7 @@ pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {
         Window::Road => node::road(cx),
         Window::House(at) => house::house(cx, at, state),
         Window::Demolish(at) => house::demolish(cx, at),
+        Window::Extra(page) => lines::window(cx, page, state),
         Window::First(_) => statistics::general(cx, state),
     }
 }
