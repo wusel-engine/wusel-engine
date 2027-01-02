@@ -70,7 +70,7 @@ pub const QUIET: [&str; 9] = [
 pub const OUR_MENU: i32 = 4;
 
 /// Settled for everybody. Presets, files and codes still carry a value, but nobody asks for it, and nobody is offered it.
-pub const SETTLED: [&str; 5] = ["river_mouths", "priests_apart", "replays", "archers_alike", "quarter_strength"];
+pub const SETTLED: [&str; 6] = ["river_mouths", "priests_apart", "replays", "archers_alike", "quarter_strength", "converted_beside"];
 
 /// Agreed for a match like its other rules, but chosen for each of them anew and seen on their own: a match
 /// with an hour of peace still has the rules of its preset.
@@ -737,6 +737,7 @@ pub const OPTIONS: &[Opt] = &[
     // (nobody is asked: `SETTLED`)
     rule("archers_alike", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("quarter_strength", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    rule("converted_beside", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     local("turn_back", C::Gameplay, ALL, Kind::Switch, [0, 0, 1]),
     local("after_match", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),

@@ -1309,6 +1309,32 @@ fn gift_and_convert_goods() {
     assert_eq!(g.entities.pile(pid).unwrap().good, gd("STONE"));
 }
 
+/// `Tweaks::converted_beside`: nothing changes inside a store.
+#[test]
+fn converted_goods_lie_beside_the_store() {
+    let Some(mut g) = game(ROMAN) else { return };
+    g.tweaks.converted_beside = true;
+    let (fish, stone) = (gd("FISH"), gd("STONE"));
+    let c = open_cell(&g, g.players[0].start);
+    let free = |g: &Game| cells_near(c, 6).find(|&q| g.world.free(q) && g.world.pile[g.world.idx(q)] == 0).unwrap();
+    for role in [PileRole::Storage, PileRole::Trade] {
+        let at = free(&g);
+        let pid = g.create_pile(at, fish, 4, role, 0).unwrap();
+        let before = anywhere_units(&g);
+        g.cast_spell_free(1, 1, at);
+        // (an empty slot of a marketplace has no good)
+        assert!(g.entities.pile(pid).is_none_or(|p| p.amount == 0 && p.good != stone), "{role:?}");
+        assert!(anywhere_units(&g) >= before + 4, "{role:?}");
+        let beside = |e: &&wusel_game::entity::Entity| matches!(&e.kind, Kind::Pile(p) if e.alive && p.good == stone && p.role == PileRole::Anywhere);
+        assert!(g.entities.iter().filter(beside).any(|e| e.pos != at && e.pos.dist(at) <= 8), "{role:?}");
+    }
+    // What lies about changes where it lies.
+    let at = free(&g);
+    let pid = g.create_pile(at, fish, 4, PileRole::Anywhere, 0).unwrap();
+    g.cast_spell_free(1, 1, at);
+    assert_eq!(g.entities.pile(pid).map(|p| (p.good, p.amount)), Some((stone, 4)));
+}
+
 #[test]
 fn food_spells() {
     // Roman: more fish

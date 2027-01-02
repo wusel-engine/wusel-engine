@@ -115,6 +115,7 @@ fn shared_or_personal() {
         "united_scripts",
         "archers_alike",
         "quarter_strength",
+        "converted_beside",
         "first_fog",
         "more_tribes",
         "handicap",

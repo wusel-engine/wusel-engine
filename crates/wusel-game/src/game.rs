@@ -580,6 +580,9 @@ pub struct Tweaks {
     /// Everybody begins with a fighting strength of 25 %, however many players there are. Off in
     /// missions; what a map says itself counts in any case.
     pub quarter_strength: bool,
+    /// What a spell turns into another good while it is in stock lies beside the store afterwards. In
+    /// the original a whole pile becomes the other good in its place.
+    pub converted_beside: bool,
     /// What the players have agreed on (`agreed.rs`).
     pub agreed: crate::agreed::Agreed,
 }

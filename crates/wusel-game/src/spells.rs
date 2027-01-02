@@ -165,8 +165,9 @@ impl Game {
     }
 
     /// Convert goods: whole piles of the source good in the radius, lying about or in stock,
-    /// become the destination good; about `limit` units, whoever owns them. A balance that wants more
-    /// than the original ever did means it to the unit ([`Game::spell_convert_all`]).
+    /// become the destination good; about `limit` units, whoever owns them. With
+    /// `Tweaks::converted_beside` what was in stock lies beside the store afterwards. A balance that
+    /// wants more than the original ever did means it to the unit ([`Game::spell_convert_all`]).
     fn spell_convert(&mut self, owner: u8, tribe: u8, at: Pos, r: i32, limit: usize) -> usize {
         let (src, dst) = self.converted_goods(tribe);
         if src == 0 || dst == 0 || dst as usize >= good::COUNT || src == dst {
@@ -185,7 +186,8 @@ impl Game {
             if p.good != src || !stock || n == 0 || done + n > most {
                 continue;
             }
-            if p.leaving == 0 && p.coming == 0 {
+            let moves = self.tweaks.converted_beside && p.role != PileRole::Anywhere;
+            if p.leaving == 0 && p.coming == 0 && !moves {
                 self.entities.pile_mut(pid).unwrap().good = dst;
             } else {
                 // (what carriers have been promised stays what it is)
