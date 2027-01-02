@@ -366,9 +366,12 @@ fn hd_faults(hd: &Path, watch: &Watch) -> Result<Vec<PathBuf>> {
     carry::look(hd, watch)
 }
 
-/// Folders beside our copies that somebody has put there, with a game that they have bought.
+/// Folders beside our copies that somebody has put there, with a game that they have bought. Never an installed game: nothing
+/// is written there, also if it lies in a folder of this name beside the program, or behind a link.
 fn finished() -> Vec<(GameId, PathBuf)> {
-    let is_there = |f: &PathBuf| !is_ours(f) && places().iter().any(|p| f.parent() == Some(p.as_path())) && std::fs::symlink_metadata(f).is_ok_and(|m| m.is_dir());
+    let is_folder = |f: &Path| std::fs::symlink_metadata(f).is_ok_and(|m| m.is_dir());
+    let is_beside = |f: &Path| is_folder(f) && places().iter().any(|p| f.parent() == Some(p.as_path()) && is_folder(p));
+    let is_there = |f: &PathBuf| !is_ours(f) && is_beside(f) && !wusel_formats::install::is_installed(f);
     let of = |g: GameId| files::folders(g).into_iter().filter(is_there).map(move |f| (g, f));
     COPIED.into_iter().filter(|g| !is_named(*g) && is_confirmed(*g)).flat_map(of).collect()
 }

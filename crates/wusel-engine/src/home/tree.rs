@@ -94,11 +94,12 @@ fn move_or_drop(old: &Path, to: &Path) -> Result<()> {
 
 // ---- the games ----
 
-/// The 10th Anniversary in a folder of its own beside the games, as some have it. An empty one goes.
+/// The 10th Anniversary in a folder of its own beside the games, as some have it. An empty one goes, and one that somebody has
+/// installed there stays.
 fn tenth(games: &Path) -> Option<(PathBuf, PathBuf)> {
     let old = games.join("The Settlers II 10th Anniversary");
     let place = store::ADD_ONS.iter().fold(games.to_path_buf(), |p, n| p.join(n)).join(store::TENTH);
-    if !is_folder(&old) {
+    if !is_folder(games) || !is_folder(&old) || wusel_formats::install::is_installed(&old) {
         return None;
     }
     if !files::is_tenth(&old) || !carry::is_free(&place, false) {
@@ -256,5 +257,13 @@ mod tests {
         // one that has its place already: both stay
         top.write(&inside.map(|f| format!("{old}/{f}")).each_ref().map(String::as_str));
         assert!(tenth(&games).is_none() && files::is_tenth(&top.0.join(old)));
+        // nothing moves behind a link
+        #[cfg(unix)]
+        {
+            std::fs::remove_dir_all(games.join("The Settlers II/Add-ons")).unwrap();
+            std::os::unix::fs::symlink(&games, top.0.join("link")).unwrap();
+            assert!(tenth(&top.0.join("link")).is_none() && files::is_tenth(&top.0.join(old)));
+            assert!(tenth(&games).is_some());
+        }
     }
 }
