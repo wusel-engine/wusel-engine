@@ -1733,6 +1733,7 @@ gave-up = { $name } se ha rendido.
 gave-up-yourself = Te has rendido. Puedes seguir mirando.
 ui-chains = Cadenas de producción
 ui-standing = Estadísticas de la partida
+ui-statistics-whole = Mostrar de nuevo toda la partida
 ui-simulation = Abrir la simulación…
 ui-simulation-tip = Avanzar, colocar cosas a mano, comparar cursos y trucos; una partida así no cuenta para ningún logro
 ui-help = Ayuda: todo lo que puedes consultar

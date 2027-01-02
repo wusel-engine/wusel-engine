@@ -1744,6 +1744,7 @@ gave-up = { $name } poddaje się.
 gave-up-yourself = Poddajesz się. Możesz oglądać dalej.
 ui-chains = Łańcuchy produkcji
 ui-standing = Statystyki rozgrywki
+ui-statistics-whole = Pokaż znowu całą rozgrywkę
 ui-simulation = Otwórz symulację …
 ui-simulation-tip = Przewijanie, ręczne stawianie rzeczy, porównywanie dróg i oszustwa; taka rozgrywka nie liczy się do osiągnięć
 ui-help = Pomoc: wszystko, co można sprawdzić

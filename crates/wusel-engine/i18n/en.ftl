@@ -1732,6 +1732,7 @@ gave-up = { $name } has given up.
 gave-up-yourself = You have given up. You can go on watching.
 ui-chains = Production chains
 ui-standing = Statistics of the match
+ui-statistics-whole = Show the whole match again
 ui-simulation = Open the simulation …
 ui-simulation-tip = Run ahead, place things by hand, compare ways, and cheats; such a match counts for no achievement
 ui-help = Help: everything you can look up

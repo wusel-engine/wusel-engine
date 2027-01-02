@@ -3,6 +3,7 @@
 //! images and by geometry (label below an icon), so the same code serves
 //! all four tribe layouts.
 
+use super::history::WHOLE;
 use super::plate::Look;
 use super::reasons::OnTheWay;
 use super::sites::Way;
@@ -2369,8 +2370,17 @@ impl Ui {
         for (i, &m) in ids.modes.iter().enumerate() {
             self.set_pressed(c, m, i as u8 == mode);
         }
+        let ours = crate::flat::is_ours();
+        if !ours && self.sel.stat_range == WHOLE {
+            // (the interface was changed in the match)
+            self.sel.stat_range = 0;
+        }
         for (i, &r) in ids.range.iter().enumerate() {
-            self.set_pressed(c, r, i as u8 == self.sel.stat_range);
+            let on = i as u8 == self.sel.stat_range;
+            self.set_pressed(c, r, on);
+            if let Some(k) = self.ctl(c, r) {
+                k.tip = (ours && on).then(|| tr!("ui-statistics-whole"));
+            }
         }
         if c == 76 {
             if self.sel.stat_good == 0 {
@@ -2441,13 +2451,14 @@ impl Ui {
         let (left, mid) = match self.sel.stat_range {
             0 => (self.text_id(925), " ".to_string()),
             1 => (self.text_id(927), self.text_id(928)),
+            WHOLE => self.whole_span(),
             _ => (self.text_id(926), self.text_id(929)),
         };
         self.set_text(c, ids.times[2], left);
         self.set_text(c, ids.times[1], mid);
         self.set_text(c, ids.times[0], "0".into());
         // chart
-        let cursor = self.sel.stat_cursor.min(15) as usize;
+        let cursor = usize::from(self.sel.stat_back);
         let mine = s.goods.get(usize::from(self.player.saturating_sub(1))).map_or(&[][..], |all| all);
         let own = c == wares::HISTORY && self.fill_ware(g, mine);
         if own {
@@ -2490,8 +2501,8 @@ impl Ui {
     /// Reset a statistics page when it opens.
     pub(super) fn open_statistics(&mut self, c: usize) {
         self.sel.stat_max = 100.0;
-        self.sel.stat_range = 0;
-        self.sel.stat_cursor = 15;
+        self.sel.stat_range = if crate::flat::is_ours() { WHOLE } else { 0 };
+        self.sel.stat_back = 0;
         self.sel.stat_hidden = Default::default();
         self.first_leaf();
         let own = usize::from(self.player.saturating_sub(1));
@@ -2503,7 +2514,16 @@ impl Ui {
             75 => self.sel.land_mode = 0,
             _ => self.sel.stat_good = wusel_game::ids::good::LOG,
         }
-        self.sel.stat_rescale = c != 76;
+        self.sel.stat_rescale = c != 76 || crate::flat::is_ours();
+    }
+
+    /// What stands below the chart of the whole match: how long it is, and below the line in the middle half of that.
+    fn whole_span(&self) -> (String, String) {
+        let n = self.history.minutes();
+        // ("15 min." as the game has it in its language)
+        let left = self.text_id(925).replace("15", &n.to_string());
+        let half = if n > 0 && (n % 2 == 0 || n > 20) { (n / 2).to_string() } else { " ".into() };
+        (left, half)
     }
 
     /// The first controls of the columns with players on a statistics page: names, switches, numbers.
@@ -2520,8 +2540,11 @@ impl Ui {
     pub(super) fn statistics_action(&mut self, c: usize, k: &Control) -> Option<UiEvent> {
         let (ids, rows) = Self::stat_ids(c)?;
         if let Some(i) = ids.range.iter().position(|&r| r == k.id) {
-            self.sel.stat_range = i as u8;
-            self.sel.stat_cursor = 15;
+            let (ours, i) = (crate::flat::is_ours(), i as u8);
+            // (the one that is chosen once more: the whole match again)
+            self.sel.stat_range = if ours && self.sel.stat_range == i { WHOLE } else { i };
+            self.sel.stat_back = 0;
+            self.sel.stat_rescale |= ours;
             return Some(UiEvent::Clicked);
         }
         if let Some(i) = ids.modes.iter().position(|&m| m == k.id) {
@@ -2536,8 +2559,11 @@ impl Ui {
         match k.id {
             id if id == ids.zoom_in => self.zoom_statistics(true),
             id if id == ids.zoom_out => self.zoom_statistics(false),
-            id if id == ids.fwd => self.sel.stat_cursor = (self.sel.stat_cursor + 1).min(15),
-            id if id == ids.back => self.sel.stat_cursor = self.sel.stat_cursor.saturating_sub(1),
+            id if id == ids.fwd => self.sel.stat_back = self.sel.stat_back.saturating_sub(1),
+            id if id == ids.back => {
+                let most = self.history.points(self.sel.stat_range).len().saturating_sub(1);
+                self.sel.stat_back = (self.sel.stat_back + 1).min(most as u8);
+            }
             _ => {
                 if c == 76 && k.kind == 2 {
                     if let Some(&g) = self.tip_good.get(&k.tooltip) {

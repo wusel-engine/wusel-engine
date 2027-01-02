@@ -1715,6 +1715,7 @@ gave-up = { $name } 认输了。
 gave-up-yourself = 你已认输，可以继续观看。
 ui-chains = 生产链
 ui-standing = 对局统计
+ui-statistics-whole = 重新显示整场对局
 ui-simulation = 打开模拟…
 ui-simulation-tip = 快进、手动放置物品、比较走向，以及作弊；这样的对局不计入任何成就
 ui-help = 帮助：所有可查阅的内容

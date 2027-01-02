@@ -71,7 +71,7 @@ impl History {
     fn known(&self, tick: u32) -> BTreeMap<u32, &[PlayerSample]> {
         let mut all = BTreeMap::new();
         let (then, rings) = match &self.start {
-            Some((then, rings)) => (*then, rings),
+            Some((then, rings, _)) => (*then, rings),
             None => (self.last_tick.unwrap_or(0), &self.rings),
         };
         // (the finest last: it takes the place of the others)

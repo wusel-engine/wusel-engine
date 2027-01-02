@@ -406,11 +406,11 @@ struct Sel {
     stat_hidden: wusel_players::Players,
     /// Which eight players the statistics and the chat page list, see `Ui::leaf`.
     leaf: usize,
-    /// Statistics time range: 0 = 15 minutes, 1 = one hour, 2 = four hours.
+    /// Statistics time range: 0 = 15 minutes, 1 = one hour, 2 = four hours, `history::WHOLE`.
     stat_range: u8,
-    /// Statistics chart: y scale, cursor sample (15 = newest), rescale due.
+    /// Statistics chart: y scale, cursor (so many samples before the newest), rescale due.
     stat_max: f32,
-    stat_cursor: u8,
+    stat_back: u8,
     stat_rescale: bool,
     /// Recruitment slot 0..9 (bar 48).
     recruit: u8,

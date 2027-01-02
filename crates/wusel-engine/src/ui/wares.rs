@@ -5,7 +5,7 @@
 //! lies in stock, what is free, what was made and what was used, and who takes it. A click on a
 //! good leads there.
 
-use super::history::{Graph, SLOTS};
+use super::history::{Graph, PlayerSample, SLOTS};
 use super::plate::Look;
 use super::{Extra, Local, Ui};
 use wusel_game::entity::{Kind, PileRole};
@@ -243,13 +243,15 @@ impl Ui {
     /// what there is `now`: in stock, free, and made since the beginning.
     fn ware_curves(&mut self, good: u8, now: [u32; 3]) {
         let me = usize::from(self.player.saturating_sub(1));
-        let ring = &self.history.rings[usize::from(self.sel.stat_range) % 3];
         let of = |all: &Vec<u32>| all.get(usize::from(good)).copied().unwrap_or(0);
-        let mut samples: Vec<Option<[u32; 3]>> = (0..SLOTS)
-            .map(|k| ring.at(k).and_then(|s| s.get(me)).map(|s| [of(&s.goods), of(&s.free), of(&s.made)]))
-            .collect();
-        samples[SLOTS - 1] = Some(now);
-        let points: Vec<[u32; 4]> = (0..SLOTS)
+        let known = self.history.points(self.sel.stat_range);
+        let xs: Vec<i32> = known.iter().map(|p| p.0).collect();
+        // (what the match itself remembers says nothing of goods)
+        let one = |s: &PlayerSample| (!s.goods.is_empty()).then(|| [of(&s.goods), of(&s.free), of(&s.made)]);
+        let mut samples: Vec<Option<[u32; 3]>> = known.iter().map(|p| p.1.and_then(|s| s.get(me)).and_then(one)).collect();
+        let Some(newest) = samples.last_mut() else { return };
+        *newest = Some(now);
+        let points: Vec<[u32; 4]> = (0..samples.len())
             .map(|k| {
                 let Some([stock, free, made]) = samples[k] else { return [0; 4] };
                 let before = k.checked_sub(1).and_then(|k| samples[k]);
@@ -261,8 +263,8 @@ impl Ui {
         if std::mem::take(&mut self.sel.stat_rescale) {
             self.sel.stat_max = (biggest as f32).max(10.0);
         }
-        let (max, cursor) = (self.sel.stat_max, usize::from(self.sel.stat_cursor.min(15)));
-        let place = |k: usize, v: u32| ((k as i32 * 299) / 15, (178.0 - v as f32 * 178.0 / max).trunc() as i32);
+        let (max, cursor) = (self.sel.stat_max, (xs.len() - 1).saturating_sub(self.sel.stat_back.into()));
+        let place = |k: usize, v: u32| (xs[k], (178.0 - v as f32 * 178.0 / max).trunc() as i32);
         // (what lies in stock above the others)
         let curve = |i: usize| (CURVES[i].1, points.iter().enumerate().map(|(k, p)| place(k, p[i])).collect());
         let graph = Graph { curves: [3, 2, 1, 0].map(curve).to_vec(), cursor: Some(place(cursor, 0).0), own: None };

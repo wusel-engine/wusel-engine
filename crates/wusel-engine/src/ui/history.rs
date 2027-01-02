@@ -1,8 +1,9 @@
 //! Statistics history and chart: three rings of 16 samples (15 minutes,
 //! one hour, four hours), sampled at tick 1 and every minute; the
 //! statistics pages (containers 28, 75, 76) draw them into a 300×180
-//! owner-drawn control. The history belongs to the screen, no rule asks for it; a savegame
-//! has it beside the match ([`crate::savegame::Desk::curves`]). Where it is missing (an old
+//! owner-drawn control. Our own interface shows the whole match there ([`Whole`]) until somebody
+//! chooses one of these periods, the original's begins with the last 15 minutes. The history belongs
+//! to the screen, no rule asks for it; a savegame has it beside the match ([`crate::savegame::Desk::curves`]). Where it is missing (an old
 //! savegame, a network match) the match's own chronicle knows a part of it.
 
 use super::Ui;
@@ -17,6 +18,12 @@ use wusel_match::{Match, chronicle::Number};
 pub const MINUTE: u32 = BEAT.minutes(1);
 /// Samples per ring.
 pub const SLOTS: usize = 16;
+/// The period after those of the three rings: everything since the match began.
+pub const WHOLE: u8 = 3;
+/// So many steps the whole match has at most; then each of them becomes twice as long.
+const STEPS: usize = 30;
+/// So far is the newest sample from the left edge of the chart.
+const LAST_X: i32 = 299;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PlayerSample {
@@ -73,16 +80,69 @@ impl Ring {
     }
 }
 
+/// The whole match, from its first minute to the last one.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Whole {
+    /// Minutes from one sample to the next, but for the newest, which is there from its own minute on.
+    step: u32,
+    kept: Vec<(u32, Vec<PlayerSample>)>,
+}
+
+impl Default for Whole {
+    fn default() -> Self {
+        Whole { step: 1, kept: Vec::new() }
+    }
+}
+
+impl Whole {
+    fn push(&mut self, minute: u32, now: &[PlayerSample]) {
+        // (the newest one stays only if it is a whole step after the one before)
+        if let [.., before, last] = &self.kept[..]
+            && last.0 - before.0 < self.step
+        {
+            self.kept.pop();
+        }
+        while self.kept.last().is_some_and(|k| k.0 >= minute) {
+            self.kept.pop();
+        }
+        self.kept.push((minute, now.to_vec()));
+        while self.kept.len() > STEPS + 1 {
+            self.step *= 2;
+            let (step, mut before) = (self.step, None);
+            self.kept.retain(|(at, _)| {
+                let stays = *at == minute || before.is_none_or(|b| at - b >= step);
+                if stays {
+                    before = Some(*at);
+                }
+                stays
+            });
+        }
+    }
+
+    /// So many minutes are over.
+    fn minutes(&self) -> u32 {
+        self.kept.last().map_or(0, |k| k.0)
+    }
+
+    /// Read from a savegame.
+    fn is_right(&self) -> bool {
+        self.step > 0 && self.kept.len() <= STEPS + 1 && self.kept.is_sorted_by(|a, b| a.0 < b.0)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct History {
     pub rings: [Ring; 3],
     pub(super) last_tick: Option<u32>,
+    /// (In a savegame it follows after all this: older versions, which do not know it, read what is before it.)
+    #[serde(skip)]
+    whole: Whole,
     /// All samples by their tick, for whoever goes back in the match.
     #[serde(skip)]
     pub(super) all: BTreeMap<u32, Vec<PlayerSample>>,
     /// The tick of the savegame the match goes on from, and what was known then.
     #[serde(skip)]
-    pub(super) start: Option<(u32, [Ring; 3])>,
+    pub(super) start: Option<(u32, [Ring; 3], Whole)>,
 }
 
 impl Default for History {
@@ -90,6 +150,7 @@ impl Default for History {
         History {
             rings: [Ring::new(0), Ring::new(3), Ring::new(15)],
             last_tick: None,
+            whole: Whole::default(),
             all: BTreeMap::new(),
             start: None,
         }
@@ -101,13 +162,21 @@ impl History {
     pub fn to_bytes(&self) -> Vec<u8> {
         match self.rings[0].head {
             -1 => Vec::new(),
-            _ => wusel_net::msg::compress(&bincode::serialize(self).unwrap_or_default()),
+            _ => {
+                let mut all = bincode::serialize(self).unwrap_or_default();
+                all.extend(bincode::serialize(&self.whole).unwrap_or_default());
+                wusel_net::msg::compress(&all)
+            }
         }
     }
 
-    /// That of a savegame made at this tick or just before.
+    /// That of a savegame made at this tick or just before. What an older version has kept lacks the whole match: see
+    /// [`Self::complete`].
     fn from_bytes(bytes: &[u8], tick: u32) -> Option<Self> {
-        let all: Self = bincode::deserialize(&wusel_net::msg::decompress(bytes)?).ok()?;
+        let bytes = wusel_net::msg::decompress(bytes)?;
+        let mut rest = &bytes[..];
+        let mut all: Self = bincode::deserialize_from(&mut rest).ok()?;
+        all.whole = bincode::deserialize(rest).ok().filter(Whole::is_right).unwrap_or_default();
         let whole = |r: &Ring| r.slots.len() == SLOTS && (-1..SLOTS as i32).contains(&r.head);
         let fits = all.last_tick.is_some_and(|t| t <= tick && tick - t < MINUTE);
         (fits && all.rings.iter().all(whole)).then_some(all)
@@ -119,8 +188,30 @@ impl History {
         then.get(player).map(|p| &p.goods[..])
     }
 
-    /// A minute is over.
-    fn push(&mut self, now: &[PlayerSample]) {
+    /// The period that is shown, from its beginning to now: how far from the left edge, and what was there then.
+    pub(super) fn points(&self, range: u8) -> Vec<(i32, Option<&Vec<PlayerSample>>)> {
+        match self.rings.get(usize::from(range)) {
+            Some(ring) => (0..SLOTS).map(|k| (k as i32 * LAST_X / (SLOTS as i32 - 1), ring.at(k))).collect(),
+            None => {
+                let last = self.whole.minutes();
+                let x = |at: u32| if last == 0 { LAST_X } else { (u64::from(at) * LAST_X as u64 / u64::from(last)) as i32 };
+                self.whole.kept.iter().map(|(at, s)| (x(*at), Some(s))).collect()
+            }
+        }
+    }
+
+    /// How many minutes the whole match has so far.
+    pub(super) fn minutes(&self) -> u32 {
+        self.whole.minutes()
+    }
+
+    /// This minute of the match is over.
+    fn push(&mut self, minute: u32, now: &[PlayerSample]) {
+        self.push_rings(now);
+        self.whole.push(minute, now);
+    }
+
+    fn push_rings(&mut self, now: &[PlayerSample]) {
         for r in &mut self.rings {
             r.sub += 1;
             if r.sub >= r.div || r.head == -1 {
@@ -133,30 +224,27 @@ impl History {
 
     /// The match is at this tick now. `false`: nothing is known of so long ago.
     fn go(&mut self, tick: u32) -> bool {
-        let (from, rings) = match &self.start {
+        let (from, rings, whole) = match &self.start {
             Some(start) if start.0 > tick => return false,
-            Some(start) => (start.0 + 1, start.1.clone()),
-            None => (0, Self::default().rings),
+            Some(start) => (start.0 + 1, start.1.clone(), start.2.clone()),
+            None => (0, Self::default().rings, Whole::default()),
         };
-        let mut then = History { rings, last_tick: Some(tick), ..History::default() };
+        let mut then = History { rings, whole, last_tick: Some(tick), ..History::default() };
         // (back at the savegame's own tick there is nothing after it: `from..=tick` would end before it begins)
-        self.all.range(from..).take_while(|(t, _)| **t <= tick).for_each(|(_, s)| then.push(s));
-        (self.rings, self.last_tick) = (then.rings, then.last_tick);
+        self.all.range(from..).take_while(|(t, _)| **t <= tick).for_each(|(t, s)| then.push(t / MINUTE, s));
+        (self.rings, self.whole, self.last_tick) = (then.rings, then.whole, then.last_tick);
         true
     }
 
-    /// What the match itself remembers: land, settlers, soldiers and the beaten of every player.
-    fn of_match(m: &Match, g: &Game) -> Self {
-        let mut all = Self::default();
-        let last = g.tick / MINUTE;
+    /// What the match itself remembers of each minute: land, settlers, soldiers and the beaten of every player.
+    fn told(m: &Match, g: &Game) -> impl Fn(u32) -> Vec<PlayerSample> + use<> {
         let shares = g.land_shares();
         // (the match counts points, the page shows percent: as many as they are now)
         let points: Vec<u32> = m.samples().iter().map(|s| s[Number::Land as usize]).collect();
         let known: Vec<_> = (1..=g.players.len() as u8)
             .map(|p| [Number::Land, Number::Settlers, Number::Soldiers, Number::Beaten].map(|n| m.chronicle().curve(p, n).collect::<Vec<_>>()))
             .collect();
-        // (no ring goes back farther than its sixteen steps)
-        for minute in last.saturating_sub(SLOTS as u32 * 15)..=last {
+        move |minute| {
             let at = |curve: &[(u32, u32)]| curve.iter().rev().find(|c| c.0 <= minute).map_or(0, |c| c.1);
             let of = |(p, [land, civilians, soldiers, kills]): (usize, &[Vec<(u32, u32)>; 4])| PlayerSample {
                 land: (u64::from(at(land)) * u64::from(shares.get(p).copied().unwrap_or(0)) / u64::from(points.get(p).copied().unwrap_or(0).max(1))) as u32,
@@ -165,10 +253,40 @@ impl History {
                 kills: at(kills),
                 ..PlayerSample::default()
             };
-            all.push(&known.iter().enumerate().map(of).collect::<Vec<_>>());
+            known.iter().enumerate().map(of).collect()
         }
-        all.last_tick = Some(g.tick);
+    }
+
+    /// All of it as far as the match itself remembers.
+    fn of_match(m: &Match, g: &Game) -> Self {
+        let (told, last) = (Self::told(m, g), g.tick / MINUTE);
+        let mut all = Self { last_tick: Some(g.tick), ..Self::default() };
+        // (no ring goes back farther than its sixteen steps)
+        (last.saturating_sub(SLOTS as u32 * 15)..=last).for_each(|minute| all.push_rings(&told(minute)));
+        (0..=last).for_each(|minute| all.whole.push(minute, &told(minute)));
         all
+    }
+
+    /// A savegame of an older version has the last four hours, in steps that get longer: the whole match is made of
+    /// them, and before them of what the match itself remembers.
+    fn complete(&mut self, told: impl Fn(u32) -> Vec<PlayerSample>) {
+        if !self.whole.kept.is_empty() {
+            return;
+        }
+        let last = self.last_tick.unwrap_or(0) / MINUTE;
+        let mut seen = BTreeMap::new();
+        for ring in &self.rings {
+            for k in 0..SLOTS {
+                if let (Some(s), Some(at)) = (ring.at(k).filter(|s| !s.is_empty()), last.checked_sub(ring.minutes_ago(k))) {
+                    seen.entry(at).or_insert(s);
+                }
+            }
+        }
+        let first = seen.keys().next().copied().unwrap_or(last + 1);
+        let mut whole = Whole::default();
+        (0..first).for_each(|minute| whole.push(minute, &told(minute)));
+        seen.into_iter().for_each(|(minute, s)| whole.push(minute, s));
+        self.whole = whole;
     }
 }
 
@@ -249,6 +367,11 @@ impl Ui {
             .collect()
     }
 
+    /// Whether a sample says anything about this page: what the match itself remembers is only a part.
+    fn sample_knows(s: &PlayerSample, c: usize, mode: u8) -> bool {
+        !s.goods.is_empty() || matches!((c, mode), (75, 0 | 1) | (28, 0 | 1))
+    }
+
     /// Value of statistics page `c` in `mode` from a player's sample.
     pub(super) fn sample_value(&self, s: &PlayerSample, c: usize, mode: u8) -> u32 {
         match (c, mode) {
@@ -270,11 +393,14 @@ impl Ui {
     /// The match goes on from a savegame, with what that had for the curves.
     pub fn recall_history(&mut self, m: &Match, g: &Game, kept: &[u8]) {
         self.history = match History::from_bytes(kept, g.tick) {
-            Some(kept) => kept,
+            Some(mut kept) => {
+                kept.complete(History::told(m, g));
+                kept
+            }
             None if g.tick >= MINUTE => History::of_match(m, g),
             None => return,
         };
-        self.history.start = Some((g.tick, self.history.rings.clone()));
+        self.history.start = Some((g.tick, self.history.rings.clone(), self.history.whole.clone()));
     }
 
     /// Another view of the same match has it already.
@@ -308,7 +434,7 @@ impl Ui {
         }
         let s = self.stats(g, 0, true);
         let smp = self.sample(g, &s);
-        self.history.push(&smp);
+        self.history.push(g.tick / MINUTE, &smp);
         self.history.all.insert(g.tick, smp);
     }
 
@@ -321,17 +447,19 @@ impl Ui {
     }
 
     /// The chart of page `c`/`mode` for those that are shown (the indexes of a player, or of all
-    /// in a team, and the colour): the curves, the values at the cursor and the largest drawn value.
+    /// in a team, and the colour): the curves, the values at the cursor (so many samples `back`) and the largest drawn
+    /// value.
     pub(super) fn graph(
         &self,
         c: usize,
         mode: u8,
         players: &[(Vec<usize>, [u8; 3])],
         max: f32,
-        cursor: usize,
+        back: usize,
     ) -> Option<(Graph, Vec<i32>, u32)> {
-        let ring = &self.history.rings[self.sel.stat_range as usize % 3];
-        ring.at(15)?;
+        self.history.rings[0].at(SLOTS - 1)?;
+        let points = self.history.points(self.sel.stat_range);
+        let cursor = points.len().checked_sub(1)?.saturating_sub(back);
         let mut g = Graph::default();
         let mut at_cursor = vec![0i32; players.len()];
         let mut biggest = 0u32;
@@ -339,9 +467,9 @@ impl Ui {
         let own = usize::from(self.player).checked_sub(1);
         g.own = players.iter().position(|(p, _)| own.is_some_and(|own| p[..] == [own]));
         for (pi, (p, col)) in players.iter().enumerate() {
-            let mut pts = Vec::with_capacity(SLOTS);
-            for k in 0..SLOTS {
-                let known = ring.at(k).filter(|s| p.iter().any(|p| s.get(*p).is_some()));
+            let mut pts = Vec::with_capacity(points.len());
+            for (k, (x, sample)) in points.iter().enumerate() {
+                let known = sample.filter(|s| p.iter().filter_map(|p| s.get(*p)).any(|s| !ours || Self::sample_knows(s, c, mode)));
                 // (in our own interface a curve begins where something is known)
                 if ours && known.is_none() {
                     continue;
@@ -352,20 +480,19 @@ impl Ui {
                 if k == cursor {
                     at_cursor[pi] = v as i32;
                 }
-                let x = (k as i32 * 299) / 15;
                 let y = (178.0 - v as f32 * 178.0 / max).trunc() as i32;
-                pts.push((x, y));
+                pts.push((*x, y));
             }
             g.curves.push((*col, pts));
         }
         if !players.is_empty() {
-            g.cursor = Some((cursor as i32 * 299) / 15);
+            g.cursor = Some(points[cursor].0);
         }
         Some((g, at_cursor, biggest))
     }
 
     /// The same in the look of our menus: a dark ground, few lines behind the curves, and a dot on each where the
-    /// numbers beside them are read. The player's own lies over the others, with its colour below it.
+    /// numbers beside them are read. The player's own lies over the others.
     fn draw_our_graph(graph: &Graph, r: [f32; 4], white: &SpriteRef, batch: &mut Batch) {
         let coat = crate::flat::of(Some(wusel_match::GameId::S4));
         let mut fill = |[x, y, w, h]: [f32; 4], c: [u8; 4]| batch.push_rect(white, [r[0] + x, r[1] + y, w, h], c);
@@ -385,15 +512,9 @@ impl Ui {
         for n in (0..graph.curves.len()).filter(|n| Some(*n) != own).chain(own) {
             let (color, pts) = &graph.curves[n];
             let color = bright(*color);
-            let line = pieces(pts, THICK);
-            if Some(n) == own {
-                for [x, y, w, h] in &line {
-                    fill([*x, y + h, *w, SIZE.1 - y - h], solid(color, 44));
-                }
-            }
             // (where two cross one sees which is above the other)
             pieces(pts, THICK + 2.0).into_iter().for_each(|p| fill(p, solid(ground, 150)));
-            line.into_iter().for_each(|p| fill(p, solid(color, 255)));
+            pieces(pts, THICK).into_iter().for_each(|p| fill(p, solid(color, 255)));
         }
         for n in (0..graph.curves.len()).filter(|n| Some(*n) != own).chain(own) {
             let (color, pts) = &graph.curves[n];
@@ -482,7 +603,7 @@ mod tests {
     fn a_savegame_has_the_curves() {
         let mut all = History::default();
         assert!(all.to_bytes().is_empty());
-        (0..=100).for_each(|n| all.push(&minute(n)));
+        (0..=100).for_each(|n| all.push(n, &minute(n)));
         all.last_tick = Some(100 * MINUTE + 7);
         let kept = all.to_bytes();
         assert_eq!(History::from_bytes(&kept, 100 * MINUTE + 7).as_ref(), Some(&all));
@@ -501,7 +622,7 @@ mod tests {
     #[test]
     fn back_in_time() {
         let record = |h: &mut History, n: u32| {
-            h.push(&minute(n));
+            h.push(n, &minute(n));
             h.last_tick = Some(n * MINUTE);
             h.all.insert(n * MINUTE, minute(n));
         };
@@ -513,20 +634,67 @@ mod tests {
         let mut h = upto(90);
         assert!(h.go(40 * MINUTE + 5));
         assert_eq!((&h.rings, h.last_tick), (&upto(40).rings, Some(40 * MINUTE + 5)));
+        assert_eq!(h.whole, upto(40).whole);
         // (the other way is still there)
         assert!(h.go(90 * MINUTE));
         assert_eq!(h.rings, upto(90).rings);
 
         let mut saved = History::from_bytes(&upto(30).to_bytes(), 30 * MINUTE).unwrap();
-        saved.start = Some((30 * MINUTE, saved.rings.clone()));
+        saved.start = Some((30 * MINUTE, saved.rings.clone(), saved.whole.clone()));
         (31..=50).for_each(|n| record(&mut saved, n));
         assert!(saved.go(45 * MINUTE));
-        assert_eq!(saved.rings, upto(45).rings);
+        assert_eq!((&saved.rings, &saved.whole), (&upto(45).rings, &upto(45).whole));
         assert!(saved.go(30 * MINUTE), "the very moment of the savegame");
         assert_eq!((&saved.rings, saved.last_tick), (&upto(30).rings, Some(30 * MINUTE)));
         assert!(saved.go(50 * MINUTE));
         assert_eq!(saved.rings, upto(50).rings);
         assert!(!saved.go(20 * MINUTE), "nothing is known of the time before the savegame");
+    }
+
+    /// It goes from the first minute to the last one, in few steps, however long the match is.
+    #[test]
+    fn the_whole_match_is_shown() {
+        let mut h = History::default();
+        for n in 0..=700 {
+            h.push(n, &minute(n));
+            let points = h.points(WHOLE);
+            let land: Vec<u32> = points.iter().map(|p| p.1.unwrap()[0].land).collect();
+            assert!(points.len() <= STEPS + 1 && (n < 30 || points.len() > STEPS / 2), "{n}: {land:?}");
+            assert_eq!((land[0], land.last(), h.minutes()), (0, Some(&n), n));
+            assert!(points.is_sorted_by(|a, b| a.0 < b.0) && points.last().unwrap().0 == LAST_X, "{n}");
+            assert!(n == 0 || points[0].0 == 0);
+            // (every step is as long as the others, but for the last one)
+            let steps: Vec<u32> = land.windows(2).map(|w| w[1] - w[0]).collect();
+            assert!(steps.iter().rev().skip(1).all(|s| *s == steps[0]), "{n}: {steps:?}");
+        }
+        // the other periods are as they were
+        let hour: Vec<i32> = h.points(1).iter().map(|p| p.0).collect();
+        assert_eq!((hour.len(), hour[0], hour[7], hour[15]), (SLOTS, 0, 139, 299));
+        let quarter: Vec<u32> = h.points(0).iter().map(|p| p.1.unwrap()[0].land).collect();
+        assert_eq!(quarter, (685..=700).collect::<Vec<_>>());
+    }
+
+    /// One of a version that kept only the three periods: what they do not reach the match tells.
+    #[test]
+    fn an_older_savegame_has_the_whole_match() {
+        let mut all = History::default();
+        (0..=300).for_each(|n| all.push(n, &minute(n)));
+        all.last_tick = Some(300 * MINUTE);
+        let old = wusel_net::msg::compress(&bincode::serialize(&all).unwrap());
+        let mut again = History::from_bytes(&old, 300 * MINUTE).unwrap();
+        assert_eq!((&again.rings, again.minutes()), (&all.rings, 0));
+        again.complete(|n| vec![PlayerSample { land: n, ..PlayerSample::default() }]);
+        let points = again.points(WHOLE);
+        let land: Vec<u32> = points.iter().map(|p| p.1.unwrap()[0].land).collect();
+        assert!(land[0] == 0 && *land.last().unwrap() == 300 && land.is_sorted() && land.len() > STEPS / 2, "{land:?}");
+        // what was made is known as far back as the savegame knew it
+        let knows = |p: &(i32, Option<&Vec<PlayerSample>>)| Ui::sample_knows(&p.1.unwrap()[0], 76, 0);
+        assert!(!knows(&points[0]) && knows(points.last().unwrap()));
+        // a newer one is read as it is, and an older version reads the part it knows
+        let new = History::from_bytes(&all.to_bytes(), 300 * MINUTE).unwrap();
+        assert_eq!(new, all);
+        let known: History = bincode::deserialize(&wusel_net::msg::decompress(&all.to_bytes()).unwrap()).unwrap();
+        assert_eq!((known.rings, known.last_tick), (all.rings, all.last_tick));
     }
 
     /// An old savegame has no curves: the match tells what it knows.
@@ -547,5 +715,6 @@ mod tests {
         assert!(own(SLOTS - 1).civilians > 0 && own(SLOTS - 3).civilians > 0, "{all:?}");
         assert_eq!(all.last_tick, Some(g.tick));
         assert!(all.rings[0].at(0).unwrap().is_empty(), "nothing before the match");
+        assert_eq!((all.minutes(), all.points(WHOLE).len()), (3, 4));
     }
 }

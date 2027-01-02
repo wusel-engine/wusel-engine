@@ -1732,6 +1732,7 @@ gave-up = { $name } hat aufgegeben.
 gave-up-yourself = Du hast aufgegeben. Du kannst weiter zuschauen.
 ui-chains = Warenketten
 ui-standing = Statistik der Partie
+ui-statistics-whole = Wieder die ganze Partie zeigen
 ui-simulation = Simulation öffnen …
 ui-simulation-tip = Vorspulen, Dinge von Hand setzen, Verläufe vergleichen und Cheats; so eine Partie zählt für keinen Erfolg
 ui-help = Hilfe: alles zum Nachschlagen
