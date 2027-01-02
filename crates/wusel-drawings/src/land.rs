@@ -17,6 +17,7 @@
 
 use crate::Picture;
 use crate::land_table::LAND;
+use crate::sheet::Frame;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Thing {
@@ -73,6 +74,11 @@ pub fn find(thing: Thing, stage: u8) -> (&'static Picture, &'static Picture) {
     (&pictures[at], &pictures[at + 1])
 }
 
+/// The same in the manner of The Settlers IV: `art/buildings/glb4.py`.
+pub fn in_four(thing: Thing, stage: u8) -> Frame {
+    crate::four_table::LAND.frame(thing as usize, usize::from(stage.min(thing.stages() - 1)))
+}
+
 /// What an immovable of Widelands with this name is, and its stage.
 pub fn of_widelands(name: &str) -> Option<(Thing, u8)> {
     if name == "dike" {
@@ -126,6 +132,16 @@ mod tests {
             }
         }
         assert_eq!(find(Thing::Pond, 9).0.origin, find(Thing::Pond, 2).0.origin);
+    }
+
+    #[test]
+    fn all_are_there_for_the_settlers_iv() {
+        for thing in Thing::ALL {
+            for stage in 0..thing.stages() {
+                let body = in_four(thing, stage).body.pixels;
+                assert!((12..160).contains(&body.width) && (8..120).contains(&body.height), "{thing:?} {stage}: {} x {}", body.width, body.height);
+            }
+        }
     }
 
     #[test]

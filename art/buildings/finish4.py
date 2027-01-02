@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
 """From a large rendering of `kit.py` to the picture of the game: seams between pieces darker, smaller, sharper,
 hard edges, fewer colours; and its shadow. finish4.py FOLDER NAME TIMES [key=value…]"""
+import os
 import sys
 import numpy as np
 from looks import LOOKS
@@ -22,7 +23,8 @@ def seams(ids, solid):
 
 def small(folder, name, times, seam=.45, sharp=.8, gain=1.0, gamma=1.0, color=1.1, black=0.0, bits=(5, 6, 5), warm=(1, 1, 1), edge=.55):
     a = np.array(Image.open(f"{folder}/{name}-x{times}.png").convert("RGBA")).astype(float)
-    ids = np.array(Image.open(f"{folder}/{name}-piece.png").convert("RGB")).astype(float)
+    pieces = f"{folder}/{name}-piece.png"     # what comes from `glb4.py` is in one piece
+    ids = np.array(Image.open(pieces).convert("RGB")).astype(float) if os.path.exists(pieces) else np.zeros(a.shape[:2] + (3,))
     h, w = a.shape[0] // times, a.shape[1] // times
     al = a[..., 3:] / 255
     rgb = a[..., :3] * (1 - seam * seams(ids, al[..., 0] > .5))[..., None]

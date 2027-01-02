@@ -31,9 +31,11 @@
 //! assert!(art(Kind::Charburner, Manner::S3Romans).is_none()); // that game has its own
 //! ```
 
+mod beasts4_table;
 pub mod emblems;
 pub mod folk;
 mod folk_table;
+mod four_table;
 pub mod land;
 mod land_table;
 mod large_table;

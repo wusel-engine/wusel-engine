@@ -6,7 +6,7 @@ use super::files::{Files, set};
 use crate::drawn::{self, Drawing};
 use crate::look::{Image, InFiles, PictureId};
 use crate::picture;
-use wusel_drawings::{HOUSE, Kind, Manner, Pixels, people, small};
+use wusel_drawings::{HOUSE, Kind, Manner, Pixels, folk, land, people, small, wares};
 use wusel_formats::gfx::is_player_colored;
 
 /// How dark shadows are: Settlers II takes 64, Settlers IV 128. Over the
@@ -154,8 +154,42 @@ pub fn own_small(sheet: usize, row: u32, frame: u32) -> Picture {
 /// And for the flag of Settlers I on a house with knights in it.
 const GARRISON: u8 = 251;
 
+/// And for what only Widelands has: wares, plants and ponds.
+const WIDELANDS: u8 = 250;
+/// Above the numbers of the wares.
+const PLANTS: u32 = 1 << 8;
+
 /// From here on no set is in the files.
-const OURS: u8 = GARRISON;
+const OURS: u8 = WIDELANDS;
+
+pub fn foreign_ware(ware: wares::Ware) -> Picture {
+    Picture::new(WIDELANDS, ware.number() as u32)
+}
+
+pub fn plant(thing: land::Thing, stage: u8) -> Picture {
+    Picture::new(WIDELANDS, PLANTS + ((thing as u32) << 4 | u32::from(stage.min(thing.stages() - 1))))
+}
+
+/// Above those of the plants.
+const BEASTS: u32 = 1 << 12;
+
+/// A pack animal, and where its back is.
+pub fn beast(which: folk::Beast, direction: u32, step: u32) -> (Picture, [f32; 2]) {
+    let picture = Picture::new(WIDELANDS, BEASTS + ((which as u32) << 8 | direction % 6 << 4 | step % 8));
+    (picture, which.back_in_four(direction as usize, step as usize).map(f32::from))
+}
+
+fn load_foreign(number: u32, shadow: bool) -> Option<Image> {
+    let part = |shift: u32| number as usize >> shift & 15;
+    let frame = if number >= BEASTS {
+        folk::Beast::ALL.get(part(8))?.in_four(part(4), part(0))
+    } else if number < PLANTS {
+        wares::Ware::all().nth(number as usize)?.in_four()
+    } else {
+        land::in_four(*land::Thing::ALL.get((number - PLANTS) as usize >> 4)?, (number & 15) as u8)
+    };
+    image(frame, shadow)
+}
 
 /// The flag on a house with knights in it, as Settlers I has it: `threat` 0 to 3 is its cross, `high` 0 to 3 how
 /// high it hangs. It stands on its origin and is twice as large as it should be on the land.
@@ -165,7 +199,10 @@ pub fn garrison(threat: u32, high: u32, step: u32) -> Picture {
 
 fn load_small(number: u32, shadow: bool) -> Option<Image> {
     let part = |shift: u32| number as usize >> shift & 0xff;
-    let frame = small::get(part(16))?.frame(part(8), part(0));
+    image(small::get(part(16))?.frame(part(8), part(0)), shadow)
+}
+
+fn image(frame: people::Frame, shadow: bool) -> Option<Image> {
     let cut = if shadow { frame.shadow } else { frame.body };
     let Pixels { width, height, mut rgba } = cut.pixels;
     if shadow {
@@ -242,6 +279,7 @@ pub fn own(id: PictureId) -> Option<Image> {
         BUILDINGS => load_building(picture.number, shadow),
         PEOPLE => load_figure(picture.number, shadow),
         SMALL => load_small(picture.number, shadow),
+        WIDELANDS => load_foreign(picture.number, shadow),
         GARRISON if !shadow => {
             let (which, step) = (picture.number / drawn::WAVES, picture.number % drawn::WAVES);
             picture::crop(&drawn::garrison(which / 4, which % 4, step))

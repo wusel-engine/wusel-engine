@@ -6,11 +6,12 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use wusel_formats::gfx::GfxFile;
-use wusel_drawings::Kind;
+use wusel_drawings::wares::Ware;
+use wusel_drawings::{Kind, folk, land};
 use wusel_formats_s2::content::{Building, Good, Job, Nation};
 use wusel_formats_s2::map::Resource;
 use wusel_formats_s2::terrain::Landscape;
-use wusel_looks::equals::{Tribe, building_s4};
+use wusel_looks::equals::{Tribe, building_s4, manner_s4};
 use wusel_looks::look::*;
 use wusel_looks::picture;
 use wusel_looks::s4::S4Look;
@@ -175,6 +176,49 @@ fn castles_of_the_first_game() {
         assert_eq!(drawn.list.iter().filter(|p| !p.shadow).count(), 1 + 7 + 2, "{who:?}");
         let Door::At([x, y]) = c.look.door_of(&castle) else { panic!("{who:?}") };
         assert!((0.0..20.0).contains(&x) && (-15.0..0.0).contains(&y), "{who:?}: {x} {y}");
+    }
+}
+
+/// What Widelands has and neither The Settlers II nor IV: houses, wares, plants, pack animals.
+#[test]
+fn what_only_widelands_has() {
+    for who in [Tribe::Roman, Tribe::Viking, Tribe::Mayan, Tribe::Trojan, Tribe::Dark] {
+        let Some(look) = open(Landscape::Greenland, who) else { return };
+        let mut c = Check::new(look);
+        let houses = Kind::ALL.into_iter().filter(|k| wusel_drawings::art(*k, manner_s4(who)).is_some());
+        for own in houses.filter(|k| !matches!(k, Kind::Castle | Kind::SiteStone)) {
+            for stage in [Stage::Finished, Stage::Construction { boards: 2, stones: 1, frame: 100, walls: 40 }] {
+                let info = BuildingInfo { stage, own: Some(own), ..BuildingInfo::new(Building::Mill, Nation::Romans) };
+                let what = format!("{who:?} {own:?} {stage:?}");
+                c.ask(&what, |l, o| l.building(&info, Moment::default(), o));
+                let Door::At([x, y]) = c.look.door_of(&info) else { panic!("{what}") };
+                assert!(x.abs() < 40.0 && y.abs() < 40.0, "{what}: {x} {y}");
+            }
+        }
+        for ware in Ware::all() {
+            for place in [GoodPlace::Ground, GoodPlace::Icon] {
+                c.ask(ware.name(), |l, o| l.foreign_good(ware, place, o));
+            }
+        }
+        for thing in land::Thing::ALL {
+            for stage in 0..thing.stages() {
+                c.ask(&format!("{thing:?} {stage}"), |l, o| l.nature(&NatureInfo::Drawn(thing, stage), Moment::default(), o));
+            }
+        }
+        for direction in Direction::ALL {
+            let clothes = folk::Beast::ALL.map(|b| Some(Clothes::Beast(b)));
+            for (person, clothes) in clothes.map(|c| (Person::Donkey, c)).into_iter().chain([(Person::Worker(Job::Helper), None), (Person::Worker(Job::Scout), None), (Person::Boat, None)]) {
+                for cycle in [0.0, 0.3, 0.6, 0.95, 1.4] {
+                    let pose = Pose::Walk { cycle };
+                    let mut info = SettlerInfo { person, nation: Nation::Romans, carrying: None, direction, pose, armored: false, clothes, load: None };
+                    let what = format!("{who:?} {person:?} {clothes:?} {direction:?}");
+                    let empty = c.ask(&what, |l, o| l.settler(&info, Moment::default(), o)).list.len();
+                    info.load = Ware::of_widelands("marble");
+                    let full = c.ask(&what, |l, o| l.settler(&info, Moment::default(), o)).list.len();
+                    assert!(full > empty, "{what}: the ware is to be seen");
+                }
+            }
+        }
     }
 }
 

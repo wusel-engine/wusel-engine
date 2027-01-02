@@ -14,7 +14,7 @@
 //! assert!(Ware::of_widelands("water").is_none()); // The Settlers II has it
 //! ```
 
-use crate::sheet::Cut;
+use crate::sheet::{Cut, Frame};
 use crate::wares_table::{NAMES, WARES};
 
 /// Where a ware is seen. The game has a picture of its own for each.
@@ -57,6 +57,11 @@ impl Ware {
         }
         cut
     }
+
+    /// One piece that lies on the ground, in the manner of The Settlers IV: `art/buildings/glb4.py`.
+    pub fn in_four(self) -> Frame {
+        crate::four_table::WARES.frame(self.0 as usize, 0)
+    }
 }
 
 #[cfg(test)]
@@ -68,6 +73,16 @@ mod tests {
         assert!(NAMES.windows(2).all(|w| w[0] < w[1]));
         assert!(Ware::all().all(|w| Ware::of_widelands(w.name()) == Some(w)));
         assert_eq!(WARES.rows(), NAMES.len());
+    }
+
+    #[test]
+    fn all_are_there_for_the_settlers_iv() {
+        assert_eq!(crate::four_table::WARES.rows(), NAMES.len());
+        for ware in Ware::all().filter(|w| w.name() != "buckets") {
+            let Frame { shadow, body, .. } = ware.in_four();
+            let size = body.pixels.width.max(body.pixels.height);
+            assert!((24..=52).contains(&size) && shadow.pixels.width > 0, "{}: {size}", ware.name());
+        }
     }
 
     #[test]

@@ -26,7 +26,7 @@ use pictures::Picture;
 use place::{Place, SCALE};
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
-use wusel_drawings::Kind;
+use wusel_drawings::{Kind, wares};
 use wusel_formats::defines;
 use wusel_formats_s2::content::{Building, Good, Nation};
 use wusel_formats_s2::terrain::Landscape;
@@ -263,6 +263,10 @@ impl Look for S4Look {
 
     fn good(&self, good: Good, place: GoodPlace, out: &mut Parts) -> bool {
         self.draw_good(good, place, out).is_some()
+    }
+
+    fn foreign_good(&self, ware: wares::Ware, place: GoodPlace, out: &mut Parts) -> bool {
+        self.foreign_ware(ware).and_then(|w| self.lay(w, place, out)).is_some()
     }
 
     fn nature(&self, what: &NatureInfo, at: Moment, out: &mut Parts) -> bool {

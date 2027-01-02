@@ -3,7 +3,7 @@
 //! Trees, stones, fields, animals, signs and what lies around.
 
 use super::files::{Frames, set};
-use super::pictures::{Paint, Picture};
+use super::pictures::{self, Paint, Picture};
 use super::place::{Place, SCALE, cell};
 use super::play::walk_frame;
 use super::{S4Look, number, on_node, put, tint_from};
@@ -73,10 +73,12 @@ impl S4Look {
                 self.vines(VINES[(*size).min(3) as usize], 1.0 - progress.fraction(), out)
             }
             NatureInfo::CutVine { .. } => self.vines("CUT", 1.0, out),
+            NatureInfo::Drawn(thing, stage) => {
+                put(out, &on_node(), pictures::plant(*thing, *stage), [0.0; 2]);
+                Some(())
+            }
             // An addon's piles are drawn as in Settlers II.
-            NatureInfo::Pile(_)
-            | NatureInfo::Ashes
-            | NatureInfo::Drawn(..) => None,
+            NatureInfo::Pile(_) | NatureInfo::Ashes => None,
         }
     }
 

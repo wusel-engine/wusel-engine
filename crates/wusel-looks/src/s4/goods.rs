@@ -11,6 +11,7 @@ use crate::equals::{Tribe, good_s4};
 use crate::look::*;
 use crate::picture;
 use wusel_drawings::small::{self, Small};
+use wusel_drawings::wares;
 use wusel_formats_s2::content::Good;
 
 /// Goods are a little smaller at flags, where up to eight lie side by side.
@@ -58,6 +59,15 @@ impl S4Look {
         own_drawing(good).map(Ware::Own)
     }
 
+    /// One piece of a ware that only Widelands has.
+    pub(super) fn foreign_ware(&self, ware: wares::Ware) -> Option<Ware> {
+        // (the bucket is there)
+        if ware.name() == "buckets" {
+            return self.ware(Good::WaterEmpty, self.tribes[0]);
+        }
+        Some(Ware::Files(pictures::foreign_ware(ware)))
+    }
+
     /// `at` in picture pixels.
     pub(super) fn put_ware(&self, ware: Ware, place: &Place, at: [f32; 2], out: &mut Parts) {
         match ware {
@@ -72,7 +82,10 @@ impl S4Look {
     }
 
     pub(super) fn draw_good(&self, good: Good, place: GoodPlace, out: &mut Parts) -> Option<()> {
-        let ware = self.ware(good, self.tribes[0])?;
+        self.lay(self.ware(good, self.tribes[0])?, place, out)
+    }
+
+    pub(super) fn lay(&self, ware: Ware, place: GoodPlace, out: &mut Parts) -> Option<()> {
         match place {
             GoodPlace::Ground => {
                 let place = Place { scale: AT_FLAG_SCALE, origin: [0.0; 2] };

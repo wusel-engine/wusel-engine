@@ -14,8 +14,9 @@
 
 use super::figure::{Figure, Strip};
 use super::files::{Frames, set};
-use super::pictures::{Paint, Picture};
-use super::place::Place;
+use super::goods::Ware;
+use super::pictures::{self, Paint, Picture};
+use super::place::{Place, SCALE};
 use super::play::walk_frame;
 use super::{S4Look, number, on_node, put};
 use crate::equals::{Equal, Tribe, good_s4, job_s4, load};
@@ -35,6 +36,11 @@ struct Act {
 }
 
 impl S4Look {
+    /// What somebody has with him.
+    fn burden(&self, what: &SettlerInfo, tribe: Tribe) -> Option<Ware> {
+        what.carrying.and_then(|good| self.ware(good, tribe)).or_else(|| self.foreign_ware(what.load?))
+    }
+
     fn animation(&self, tribe: Tribe, name: &str, direction: u32) -> Option<Frames> {
         let job = number(ANIMATIONS, name)?;
         let set = self.files().set(set::SETTLERS + tribe as u8)?;
@@ -68,14 +74,18 @@ impl S4Look {
             theirs => (theirs, tribe),
         };
         if let Some(job) = who.figure() {
-            return own_figure(Figure::of(job, tribe)?, what, out);
+            own_figure(Figure::of(job, tribe)?, what, out)?;
+            if let Some(ware) = what.load.and_then(|w| self.foreign_ware(w)) {
+                self.hold(ware, direction, out.list.len() - 1, out);
+            }
+            return Some(());
         }
         // The beginning of the job's animations, like "WC".
         let name = who.thing()?.strip_suffix("_WALK")?;
         let act = match what.pose {
             Pose::Stand | Pose::Walk { .. } => {
                 let cycle = if let Pose::Walk { cycle } = what.pose { Some(cycle) } else { None };
-                return self.walk(name, tribe, what.carrying, direction, cycle, out);
+                return self.walk(name, tribe, what, cycle, out);
             }
             Pose::Idle { number, progress } => {
                 // Reads, yawns, stretches; else stands.
@@ -101,11 +111,11 @@ impl S4Look {
         &self,
         name: &str,
         tribe: Tribe,
-        carrying: Option<Good>,
-        direction: u32,
+        what: &SettlerInfo,
         cycle: Option<f32>,
         out: &mut Parts,
     ) -> Option<()> {
+        let (carrying, direction) = (what.carrying, what.direction as u32);
         // With the good, if this settler has such pictures.
         let loaded = carrying.and_then(|good| {
             let good = good_s4(good, tribe).thing()?.strip_prefix("GOOD_")?;
@@ -126,28 +136,27 @@ impl S4Look {
         };
         let frame = cycle.map_or(0, |c| walk_frame(c * CYCLES, frames.count));
         let body = Picture::new(set::SETTLERS + tribe as u8, frames.first + frame).paint(paint);
-        let place = on_node();
-        // Otherwise the good is laid into its hands: behind the body if the
-        // settler shows us its back.
-        let ware = match (carrying, loaded) {
-            (Some(good), None) => self.ware(good, tribe),
-            _ => None,
-        };
-        let hands = HANDS[direction as usize];
-        let behind = matches!(direction, 4 | 5);
-        // Small, or it would hide the settler.
-        let held = Place { scale: place.scale * 0.72, origin: place.at(hands[0], hands[1]) };
-        if let Some(w) = ware.filter(|_| behind) {
-            self.put_ware(w, &held, [0.0; 2], out);
-            out.list.retain(|p| !p.shadow);
-        }
-        put(out, &place, body, [0.0; 2]);
-        if let Some(w) = ware.filter(|_| !behind) {
-            let from = out.list.len();
-            self.put_ware(w, &held, [0.0; 2], out);
-            out.list.remove(from);
+        put(out, &on_node(), body, [0.0; 2]);
+        // Otherwise the good is laid into its hands.
+        if let Some(ware) = loaded.is_none().then(|| self.burden(what, tribe)).flatten() {
+            self.hold(ware, direction, out.list.len() - 1, out);
         }
         Some(())
+    }
+
+    /// Lays a ware into the hands of who was just drawn: behind the `body` (its place in the list) if
+    /// the settler shows us its back.
+    fn hold(&self, ware: Ware, direction: u32, body: usize, out: &mut Parts) {
+        let hands = HANDS[direction as usize];
+        let place = on_node();
+        // Small, or it would hide the settler.
+        let held = Place { scale: place.scale * 0.72, origin: place.at(hands[0], hands[1]) };
+        let from = out.list.len();
+        self.put_ware(ware, &held, [0.0; 2], out);
+        out.list.remove(from); // its shadow
+        if matches!(direction, 4 | 5) {
+            out.list[body..].rotate_right(1);
+        }
     }
 
     fn work(
@@ -236,8 +245,20 @@ impl S4Look {
     }
 
     fn donkey(&self, what: &SettlerInfo, tribe: Tribe, out: &mut Parts) -> Option<()> {
+        if let Some(Clothes::Beast(beast)) = what.clothes {
+            let step = if let Pose::Walk { cycle } = what.pose { ((cycle * CYCLES).rem_euclid(1.0) * 8.0) as u32 } else { 0 };
+            let (picture, [x, y]) = pictures::beast(beast, what.direction as u32, step);
+            put(out, &on_node(), picture, [0.0; 2]);
+            if let Some(ware) = self.burden(what, tribe) {
+                let from = out.list.len();
+                let on_back = Place { scale: SCALE * 0.72, origin: on_node().at(x, y) };
+                self.put_ware(ware, &on_back, [0.0; 2], out);
+                out.list.remove(from); // its shadow
+            }
+            return Some(());
+        }
         let tribe = if tribe == Tribe::Dark { Tribe::Roman } else { tribe };
-        let full = what.carrying.is_some();
+        let full = what.carrying.is_some() || what.load.is_some();
         let name = if full { "DONKEY_WALK_FULLBASKET" } else { "DONKEY_WALK_EMPTYBASKET" };
         let frames = self.animation(tribe, name, what.direction as u32)?;
         let frame = match what.pose {
@@ -262,7 +283,7 @@ impl S4Look {
         let rock = (at.time as f32 / 420.0 + at.x as f32).sin() * 0.7;
         let place = Place { origin: [0.0, rock], ..on_node() };
         put(out, &place, boat.frame(frame), [0.0; 2]);
-        let Some(ware) = what.carrying.and_then(|good| self.ware(good, tribe)) else {
+        let Some(ware) = self.burden(what, tribe) else {
             return Some(());
         };
         let ([ahead, high], [right, down]) = (LOAD[sea as usize], AHEAD[direction as usize]);

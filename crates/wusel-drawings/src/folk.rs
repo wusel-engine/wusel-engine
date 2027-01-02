@@ -74,7 +74,7 @@
 //! ```
 
 use crate::folk_table::{BEASTS, LOADS, OUTFITS};
-use crate::sheet::{Cut, Sheet};
+use crate::sheet::{Cut, Frame, Sheet};
 use crate::works_table::WORKS;
 
 /// The rows of a trade's sheet from here on are what lies behind the person, a row for each direction like the first ones: east,
@@ -284,6 +284,16 @@ impl Beast {
     /// Where the foot of the ware in its basket is, from its point.
     pub fn load(self, direction: usize, step: usize) -> [i8; 2] {
         LOADS[self as usize][direction % 6][step % 8]
+    }
+
+    /// The same in the manner of The Settlers IV, `art/buildings/beasts4.py`.
+    pub fn in_four(self, direction: usize, step: usize) -> Frame {
+        crate::beasts4_table::BEASTS.frame(self as usize * 6 + direction % 6, step % 8)
+    }
+
+    /// Where its back is there, from its point.
+    pub fn back_in_four(self, direction: usize, step: usize) -> [i8; 2] {
+        crate::beasts4_table::BACKS[self as usize][direction % 6][step % 8]
     }
 
     pub fn of_widelands(name: &str) -> Option<Self> {
