@@ -1346,6 +1346,8 @@ own-spell-no-arrows = Zniszczenie strzał: wrodzy łucznicy przez chwilę nie mo
 own-spell-call-help = Wezwanie pomocy: własni żołnierze z celu przychodzą do kapłana
 players-back = Poprzednich ośmiu graczy
 players-next = Następnych ośmiu graczy
+task-back = Poprzednia strona
+task-next = Następna strona
 
 # Settlers II: pictures and interface
 opt-look = Wygląd

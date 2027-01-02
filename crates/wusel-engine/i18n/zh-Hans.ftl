@@ -1328,6 +1328,8 @@ own-spell-no-arrows = 摧毁箭矢：敌方弓箭手暂时无法射击
 own-spell-call-help = 召唤援军：目标处的己方士兵来到祭司身边
 players-back = 前八名玩家
 players-next = 后八名玩家
+task-back = 上一页
+task-next = 下一页
 
 # Settlers II: pictures and interface
 opt-look = 外观

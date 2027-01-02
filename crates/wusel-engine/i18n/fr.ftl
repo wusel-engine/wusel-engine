@@ -1337,6 +1337,8 @@ own-spell-no-arrows = Détruire les flèches : les archers ennemis ne tirent plu
 own-spell-call-help = Appel à l’aide : vos soldats à cet endroit rejoignent le prêtre
 players-back = Les huit joueurs précédents
 players-next = Les huit joueurs suivants
+task-back = La page précédente
+task-next = La page suivante
 
 # Settlers II: pictures and interface
 opt-look = Apparence

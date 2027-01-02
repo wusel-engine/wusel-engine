@@ -1346,6 +1346,8 @@ own-spell-no-arrows = Уничтожить стрелы: вражеские лу
 own-spell-call-help = Призыв: свои солдаты из указанного места оказываются у жреца
 players-back = Предыдущие восемь игроков
 players-next = Следующие восемь игроков
+task-back = Предыдущая страница
+task-next = Следующая страница
 
 # Settlers II: pictures and interface
 opt-look = Внешний вид

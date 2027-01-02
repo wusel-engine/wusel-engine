@@ -1336,6 +1336,8 @@ own-spell-no-arrows = Destroy arrows: enemy bowmen cannot shoot for a while
 own-spell-call-help = Call for help: own soldiers from the target come to the priest
 players-back = The eight players before
 players-next = The next eight players
+task-back = The page before
+task-next = The next page
 
 # Settlers II: pictures and interface
 opt-look = Look

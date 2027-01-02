@@ -56,6 +56,7 @@ mod stone;
 mod sites;
 pub(crate) mod tables;
 mod targets;
+mod task;
 mod told;
 mod units;
 mod vehicles;
@@ -662,6 +663,7 @@ impl Ui {
         };
         let (set, mut dat) = pages(folk::kin(tribe))?;
         leaves::add(&mut dat);
+        task::add(&mut dat);
         hospital::add(&mut dat);
         sites::add(&mut dat);
         settings_pages::add(&mut dat);

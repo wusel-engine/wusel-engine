@@ -1336,6 +1336,8 @@ own-spell-no-arrows = Pfeile zerstören: Feindliche Bogenschützen können eine 
 own-spell-call-help = Hilferuf: Eigene Soldaten am Zielort kommen zum Priester
 players-back = Die acht Spieler davor
 players-next = Die nächsten acht Spieler
+task-back = Die Seite davor
+task-next = Die nächste Seite
 
 # Settlers II: pictures and interface
 opt-look = Aussehen
