@@ -66,9 +66,6 @@ pub const QUIET: [&str; 9] = [
     "signals",
 ];
 
-/// The look of our own menu for all games, for whoever wants that one: a value of the option `menu`.
-pub const OUR_MENU: i32 = 4;
-
 /// Settled for everybody. Presets, files and codes still carry a value, but nobody asks for it, and nobody is offered it.
 pub const SETTLED: [&str; 3] = ["river_mouths", "priests_apart", "replays"];
 
@@ -223,25 +220,6 @@ pub const OPTIONS: &[Opt] = &[
     global("online_service", Kind::Switch),
     global("offer_warpzone", Kind::Switch),
     global("join_copies", Kind::Switch),
-    // whose main menu: no preset has another one than the game's own, whoever wants ours says so
-    personal(
-        "menu",
-        C::Interface,
-        ALL,
-        Kind::Choice(&[
-            ORIGINAL,
-            ("living", "opt-menu-living"),
-            ("storybook", "opt-menu-storybook"),
-            ("toybox", "opt-menu-toybox"),
-            ("village", "opt-menu-village"),
-            ("oak", "opt-menu-oak"),
-            ("stone", "opt-menu-stone"),
-        ]),
-        [0, 0, 0],
-    ),
-    // … and what the first page of ours is: the entries of a game's own menu, or a village whose houses
-    // lead on
-    personal("front_page", C::Interface, ALL, Kind::Choice(&[("plain", "opt-front-page-plain"), ("village", "opt-front-page-village")]), [0, 0, 0]),
     // the menu of one original game also has what the others have (of this machine, so that nobody
     // needs a preset of their own to have friends over)
     global("guests", Kind::Switch),
@@ -250,25 +228,12 @@ pub const OPTIONS: &[Opt] = &[
     global("experimental", Kind::Switch),
     // the free game, an add-on: without this no list of games has it, whatever is here
     global("widelands", Kind::Switch),
-    // … and has few entries, all campaigns behind one button and all maps in one list, not everything
-    // where that game had it
-    personal("menus_tidy", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
-    // … and is drawn by us, alike for all games, not cut out of its files (also in Settlers IV)
-    personal("menus_drawn", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     // (it was a switch: "on" is the first of them)
     personal(
         "menu_match",
         C::Interface,
         ALL,
         Kind::Choice(&[("off", "opt-menu-match-off"), ("still", "opt-menu-match-still"), ("moving", "opt-menu-match-moving")]),
-        [0, 1, 1],
-    ),
-    // of the menus that are a painted scene
-    personal(
-        "menu_hour",
-        C::Interface,
-        ALL,
-        Kind::Choice(&[("day", "opt-menu-hour-day"), ("clock", "opt-menu-hour-clock"), ("evening", "opt-menu-hour-evening")]),
         [0, 1, 1],
     ),
     personal("resizable_window", C::Display, ALL, Kind::Switch, [0, 1, 1]),
@@ -1197,14 +1162,14 @@ const fn of(name: &'static str, first: &'static [(&'static str, &'static [&'stat
 /// what is about all of them.
 pub const GROUPS: &[Group] = &[
     of(GENERAL, &[("", &["language", "auto_updates", "test_versions", "match_days", "match_room", "widelands"])]),
-    of(SCREEN, &[("", &["fullscreen", "menu_size", "panel_size", "menu", "front_page", "relation_colours"])]),
+    of(SCREEN, &[("", &["fullscreen", "menu_size", "panel_size", "relation_colours"])]),
     of(SOUND, &[("", &["music_volume", "fx_volume"])]),
     of(STEERING, &[("", &["keys", "zoom_to_pointer", "wasd_scroll", "pointer_size"])]),
-    of("s1", &[("", &["menu", "panel_size", "relation_colours", "view_3d", "view_3d_detail", "view_3d_days"])]),
-    of("s2", &[("", &["menu", "panel_size", "graphics_packs", "relation_colours", "cd_music", "view_3d", "view_3d_detail", "view_3d_days"])]),
-    of("s3", &[("", &["menu", "panel_size", "graphics_packs", "relation_colours", "view_3d", "view_3d_detail", "view_3d_days"])]),
-    of("s4", &[("", &["overview", "menu", "panel_size", "ground_set", "hd_graphics", "relation_colours", "unit_pictures", "view_3d", "view_3d_detail", "view_3d_days"])]),
-    of("widelands", &[("", &["menu", "panel_size", "smooth_pixels", "relation_colours"])]),
+    of("s1", &[("", &["panel_size", "relation_colours", "view_3d", "view_3d_detail", "view_3d_days"])]),
+    of("s2", &[("", &["panel_size", "graphics_packs", "relation_colours", "cd_music", "view_3d", "view_3d_detail", "view_3d_days"])]),
+    of("s3", &[("", &["panel_size", "graphics_packs", "relation_colours", "view_3d", "view_3d_detail", "view_3d_days"])]),
+    of("s4", &[("", &["overview", "panel_size", "ground_set", "hd_graphics", "relation_colours", "unit_pictures", "view_3d", "view_3d_detail", "view_3d_days"])]),
+    of("widelands", &[("", &["panel_size", "smooth_pixels", "relation_colours"])]),
     Group {
         name: MATCH,
         first: &[

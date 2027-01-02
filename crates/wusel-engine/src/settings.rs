@@ -1038,6 +1038,15 @@ crash_reports = 0
         assert_eq!(ground("own_hd_ground = off\n"), ["0", "", ""]);
         assert_eq!(ground("own_ground_set = first\nown_hd_ground = map\n"), ["1", "first", ""]);
         assert_eq!(ground("own_ground_set = first\nown_hd_ground = 0\n"), ["0", "first", ""], "as it is written now");
+        // (there is one main menu: what somebody had chosen of the former ones is kept, and counts nowhere)
+        let former = ["menu = original", "menu = living", "menu = storybook", "menu = toybox", "menu = village", "menu = oak", "menu = stone", "front_page = plain", "front_page = village"];
+        let former = former.into_iter().chain(["menus_tidy = 0", "menus_tidy = 1", "menus_drawn = 0", "menus_drawn = 1", "menu_hour = day", "menu_hour = clock", "menu_hour = evening"]);
+        for (was, vanilla) in former.flat_map(|was| [(was, ""), (was, "vanilla_")]) {
+            let old = Settings::parse(&format!("fx_volume = 7\nown_{vanilla}{was}\nmusic_volume = 8\n"));
+            let key = was.split(' ').next().unwrap();
+            assert!(wusel_options::find(key).is_none() && old.own.len() == 1, "{was}");
+            assert_eq!(Settings { own: Default::default(), ..old }, Settings::parse("fx_volume = 7\nmusic_volume = 8\n"), "{was}");
+        }
         // the size of the menus is a word, and an unknown one changes nothing
         assert_eq!(["small", "huge", "large"].map(|w| Settings::parse(&format!("menu_size = {w}\n")).menu_size), [0, 1, 2]);
     }

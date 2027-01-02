@@ -157,16 +157,11 @@ fn shared_or_personal() {
     // looks and handling of Settlers II: only what one player sees and how they give
     // orders the original allows as well; game speed: single player only
     let local = [
-        "menu",
-        "front_page",
-        "menus_tidy",
-        "menus_drawn",
         // only what is proposed to the host: the match has "peace_time"
         "random_peace",
         // the same with the goods at the start
         "usual_goods",
         "menu_match",
-        "menu_hour",
         "resizable_window",
         "pause_away",
         "fullscreen_key",

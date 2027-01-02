@@ -95,9 +95,6 @@ pub fn offered(o: &Opt) -> bool {
         "sound_output" => crate::outputs::offered(),
         "graphics" => choices(o) > 1,
         "look_tribes" => wusel_match::files::folder(GameId::S3).is_some(),
-        // there is one main menu, that of the game one is in, and what somebody has kept of the others counts no more
-        // (our pages ask for "menus_drawn", see `gather::options`, and show no line for it)
-        "menu" | "menus_tidy" | "front_page" | "menu_hour" => false,
         // (a Mac has nothing to keep a pointer in a window)
         "keep_pointer" => !cfg!(any(target_os = "android", target_os = "macos")),
         "pause_away" | "replay_film" => !cfg!(target_os = "android"),
@@ -279,10 +276,10 @@ fn with_active<T>(f: impl FnOnce(&Active) -> T) -> T {
 }
 
 /// Where the settings keep the player's own choice of an option while a preset made from this built-in
-/// one counts. Whoever chooses Vanilla gets its menu and the ground the map says, and what they had before
-/// when they come back.
+/// one counts. Whoever chooses Vanilla gets a menu without a land behind it and the ground the map says, and what they had
+/// before when they come back.
 fn place(o: &Opt, base: usize) -> String {
-    let vanilla = base == VANILLA && (o.key.starts_with("menu") || o.key == "ground_set");
+    let vanilla = base == VANILLA && ["menu_match", "ground_set"].contains(&o.key);
     if vanilla { format!("vanilla_{}", o.key) } else { o.key.into() }
 }
 
@@ -336,7 +333,7 @@ fn kept_for(old: &Active, new: &Preset) -> Vec<(String, String)> {
     personal().filter(differs).map(|o| (place(o, old.preset.base), written(o, old.look.value(o)))).collect()
 }
 
-/// What was made of a built-in preset only by choosing a menu or the like, as long as that made one,
+/// What was made of a built-in preset only by choosing something of the screen, as long as that made one,
 /// is that preset again.
 pub fn tidy() {
     let p = active();
@@ -1360,26 +1357,26 @@ mod tests {
         PLAIN.set(false);
     }
 
-    /// Another preset changes nothing that belongs to the screen, but Vanilla brings its own menu.
+    /// Another preset changes nothing that belongs to the screen, but Vanilla brings its own land behind the menu, and its ground.
     #[test]
-    fn a_menu_is_no_matter_of_presets() {
-        let menu = find("menu").unwrap();
+    fn the_screen_is_no_matter_of_presets() {
+        let menu = find("menu_match").unwrap();
         let fine = find("hd_graphics").unwrap();
-        assert_eq!([place(menu, 0), place(menu, 2), place(fine, 0)], ["vanilla_menu", "menu", "hd_graphics"]);
+        assert_eq!([place(menu, 0), place(menu, 2), place(fine, 0)], ["vanilla_menu_match", "menu_match", "hd_graphics"]);
         // (and the ground as the maps have it)
         let ground = find("ground_set").unwrap();
         assert_eq!([place(ground, 0), place(ground, 1), place(ground, 2)], ["vanilla_ground_set", "ground_set", "ground_set"]);
         let after = |old: &Active, base: usize| -> Vec<String> { kept_for(old, &Preset::builtin(base)).into_iter().map(|(k, v)| format!("{k}={v}")).collect() };
-        // nobody has chosen anything: only what Vanilla would switch off is kept, but not the menu
+        // nobody has chosen anything: only what Vanilla would switch off is kept, but not what is behind the menu
         let new = Active::new(Preset::builtin(2));
         let kept = after(&new, 0);
         assert!(kept.contains(&"hd_graphics=full".to_string()) && !kept.iter().any(|k| k.contains("menu")), "{kept:?}");
         assert!(after(&Active::new(Preset::builtin(0)), 2).iter().any(|k| k == "hd_graphics=off"));
-        // a preset of before that says which menu: it stays with the player, also on the way through Vanilla
+        // a preset of before that says what is behind the menu: it stays with the player, also on the way through Vanilla
         let mut old = Preset::own("Mine", 2);
-        old.set(menu, 3);
+        old.set(menu, 2);
         let old = Active { look: old.clone(), ..Active::new(old) };
-        assert!([0, 1, 2].iter().all(|base| after(&old, *base).contains(&"menu=toybox".to_string())));
+        assert!([0, 1, 2].iter().all(|base| after(&old, *base).contains(&"menu_match=moving".to_string())));
         assert!(after(&old, 2).len() == 1);
         for o in personal() {
             for v in o.presets {
