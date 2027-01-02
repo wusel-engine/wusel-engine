@@ -176,20 +176,36 @@ impl Open {
         if !here().insert(path.into()) {
             return None;
         }
-        let lock = File::create(lock_of(path)).map_err(|e| log::warn!("{}: {e}", path.display())).ok();
-        let taken = lock.as_ref().is_some_and(|l| matches!(l.try_lock(), Err(std::fs::TryLockError::WouldBlock)));
-        if taken {
-            here().remove(path);
-            return None;
+        const TRIES: u32 = 10;
+        let file = lock_of(path);
+        for n in 1..=TRIES {
+            match File::options().write(true).create(true).truncate(false).open(&file) {
+                Ok(lock) => {
+                    let free = !matches!(lock.try_lock(), Err(std::fs::TryLockError::WouldBlock));
+                    // (the one that somebody has just taken away with their match says nothing to others)
+                    if free && file.exists() {
+                        return Some(Open { path: path.into(), lock: Some(lock) });
+                    }
+                }
+                Err(e) if n == TRIES => {
+                    log::warn!("{}: {e}", file.display());
+                    return Some(Open { path: path.into(), lock: None });
+                }
+                Err(_) => {}
+            }
+            // (whoever looks whether it is open has it for a moment, too)
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        Some(Open { path: path.into(), lock })
+        here().remove(path);
+        None
     }
 }
 
 impl Drop for Open {
     fn drop(&mut self) {
-        self.lock = None;
+        // (as long as it is locked nobody else takes one that is about to go)
         _ = std::fs::remove_file(lock_of(&self.path));
+        self.lock = None;
         here().remove(&self.path);
     }
 }
