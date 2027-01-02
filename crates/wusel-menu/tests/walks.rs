@@ -2299,11 +2299,12 @@ fn which_games_somebody_has_bought() {
     assert_eq!(opening, "bought");
     d.menu.open(&mut d.ui, opening);
     d.wait(0.3);
-    // (nothing is ticked, so nothing can be confirmed)
+    // (all have a tick, but nobody has said that they have bought them)
     d.say("bought-ok", What::Press);
     assert_eq!(d.menu.page(), "bought");
+    d.say("bought-all", What::Switch(true));
+    d.say("bought:s4", What::Switch(false));
     d.say("bought:s4", What::Switch(true));
-    d.say("bought:s1", What::Switch(true));
     d.say("bought:s1", What::Switch(false));
     d.say("bought-ok", What::Press);
     assert_eq!((d.menu.page(), d.asked(|o| *o == Out::Confirmed(vec![GameId::S4]))), ("start", 1));
@@ -5829,11 +5830,34 @@ fn a_folder_that_lies_too_deep() {
     assert_eq!(d.asked(|o| *o == Out::Folder { tag: "setup".into(), folder: r"D:\Wusel Engine".into() }), 1);
 }
 
+/// Gigabytes of finer pictures for Settlers IV are loaded only after a yes, and it is asked once.
+#[test]
+fn the_finer_pictures_are_asked_about() {
+    let away = Settles { finer: Some(Fetch::Away), finer_bytes: 2_159_913_124, copy: None };
+    let yes = |d: &Desk| d.asked(|o| *o == Out::Fetch { finer: true, on: true });
+    for answer in [0, 1] {
+        let mut d = desk(World { only: Some(GameId::S4), unsettled: vec!["s4".into()], preset: 2, ..sample::full() });
+        d.menu.open(&mut d.ui, "landscape");
+        d.wait(0.3);
+        d.menu.settling(&mut d.ui, Some(away.clone()));
+        d.wait(0.4);
+        assert!(d.ui.is_open("message") && d.reads("2.2 GB"));
+        d.click(&format!("answer:{answer}"));
+        d.wait(0.3);
+        assert_eq!(yes(&d), answer);
+        // (the line with its button stays)
+        d.menu.settling(&mut d.ui, Some(Settles { copy: Some(Fetch::Coming(0.1)), ..away.clone() }));
+        d.wait(0.3);
+        assert!(!d.ui.is_open("message") && d.reads("HD patch"));
+    }
+}
+
 /// The first set-up asks in each game: the whole screen, or a window. It waits for the copy, and nothing leads past that.
 #[test]
 fn the_first_set_up_of_each_game() {
     for (g, t) in [(GameId::S1, "s1"), (GameId::S2, "s2"), (GameId::S3, "s3"), (GameId::S4, "s4")] {
         let mut w = World { only: Some(g), unsettled: vec![t.into()], preset: 2, ..sample::full() };
+        w.games.iter_mut().filter(|x| x.tag == t).for_each(|x| x.folder = Some("/games/it".into()));
         let any = w.options[0].clone();
         w.options.push(Opt { key: "fullscreen".into(), kind: OptKind::Switch, presets: None, value: 1, rule: false, off: None, ..any });
         let mut d = desk(w);

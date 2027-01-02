@@ -11,7 +11,11 @@
 //! they cannot be made that line is left out and each map stays as it is.
 
 use super::shelf::is_strict;
-use crate::{menu::Menu, out::Out, world::*};
+use crate::{
+    menu::{Menu, Over, Question, Then},
+    out::Out,
+    world::*,
+};
 use std::rc::Rc;
 use wusel_input::action::Action;
 use wusel_match::GameId;
@@ -20,7 +24,7 @@ use wusel_ui::{
     page::*,
     screen::Room,
     theme::{Plate, Role},
-    ui::{Event, Ui, What},
+    ui::{Event, Place, Ui, What},
 };
 
 /// The kind of the page.
@@ -238,11 +242,23 @@ impl Menu {
     /// How the program is with what it does meanwhile, or nothing of that any more.
     pub fn settling(&mut self, ui: &mut Ui, now: Option<Settles>) {
         if self.world.settling != now {
+            // (the one thing that is asked about: gigabytes, and the game can be played without)
+            let asks = self.page() == KIND && !self.world.can.phone && self.sheets.is_empty() && self.world.settling.is_none() && now.as_ref().is_some_and(|s| s.finer == Some(Fetch::Away));
             self.world.settling = now;
+            if asks {
+                self.ask_finer(ui);
+            }
             if self.page() == KIND {
                 self.refresh(ui);
             }
         }
+    }
+
+    fn ask_finer(&mut self, ui: &mut Ui) {
+        let bytes = self.world.settling.as_ref().map_or(0, |s| s.finer_bytes);
+        let text = self.tw("settle-finer-long", &[("size", &self.decimal(&format!("{:.1}", bytes as f64 / 1e9)))]);
+        let q = Question { text, ..self.question("settle-finer-ask", "", &["settle-finer-no", "settle-finer-yes"]) };
+        self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::Fetch { finer: true, on: true }])));
     }
 
     /// The answers; they are kept also if they are the usual ones, so nobody is asked again.

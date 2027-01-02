@@ -152,13 +152,10 @@ impl Home {
     /// Somebody opens the menu of this game for the first time.
     pub(super) fn settle(&mut self, game: GameId) {
         self.settling = Some(game);
-        if folders::phone() {
-            return;
+        // (the page asks about the finer pictures, nowhere else than on a computer)
+        if !folders::phone() {
+            self.fetch_copy(game, true);
         }
-        if game == GameId::S4 && !hd::there().is_some() {
-            self.fetch_finer(true);
-        }
-        self.fetch_copy(game, true);
     }
 
     /// The player has bought these: our copies of them are made, one after the other.
