@@ -31,8 +31,9 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use wusel_formats::home;
+use wusel_match::GameId;
 use wusel_menu::world::Installing;
-use wusel_setup::{Installed, Trouble, Wish};
+use wusel_setup::{Goes, Installed, Trouble, Wish};
 
 /// What the installed program is started with for the first time, and this one when somebody
 /// wants to play without installing anything.
@@ -257,7 +258,15 @@ pub fn state() -> Installing {
     let there = wusel_setup::installed();
     let folder = there.as_ref().map(|t| t.folder.clone()).or_else(wanted_folder).unwrap_or_else(wusel_setup::usual_folder);
     let (in_menu, on_desktop) = entries(there.as_ref());
+    let copies = there.as_ref().map(wusel_setup::copies_of).unwrap_or_default();
+    // (what was loaded can be loaded again)
+    let lost = |g: &GameId| copies.iter().any(|(c, o)| g.is_in(c) && !o.from.is_dir());
+    let only: Vec<String> = GameId::ALL.into_iter().filter(lost).map(|g| g.title().into()).collect();
     Installing {
+        program: there.as_ref().map_or(0, |t| wusel_setup::size(&t.folder)),
+        copies: copies.iter().map(|c| c.1.bytes).sum(),
+        drops_copies: !copies.is_empty() && only.is_empty(),
+        only,
         folder: shown(&folder),
         in_menu: Some(in_menu),
         // (where a desktop shows icons at all, it wants to be asked about each)
@@ -401,10 +410,14 @@ pub fn start(program: Option<&Path>, tried: bool) -> std::io::Result<()> {
 }
 
 /// Takes the installed program away. If it is this one, the last of it goes when it ends.
-pub fn remove(all: bool) -> Result<(), Trouble> {
+pub fn remove(goes: Goes) -> Result<(), Trouble> {
     let there = wusel_setup::installed().ok_or_else(|| Trouble::Other(std::io::ErrorKind::NotFound.into()))?;
-    log::info!("removing the program in {}{}", there.folder.display(), if all { " and all data" } else { "" });
-    if wusel_setup::remove(&there, &home::usual(), all)? {
+    log::info!("removing the program in {}: {goes:?}", there.folder.display());
+    let own = wusel_setup::remove(&there, &home::usual(), goes)?;
+    if goes.settings {
+        crate::whereabouts::drop_launcher_saves();
+    }
+    if own {
         wusel_setup::leave(&there.folder)?;
     }
     Ok(())
@@ -425,7 +438,7 @@ pub fn words(e: &Trouble) -> String {
 
 fn silent(mode: Mode) -> Result<()> {
     if mode == Mode::Remove {
-        remove(has("--all"))?;
+        remove(if has("--all") { Goes::ALL } else { Goes::default() })?;
         println!("removed");
         return Ok(());
     }

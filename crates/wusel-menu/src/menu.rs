@@ -205,8 +205,6 @@ pub(crate) enum Then {
     Desktop,
     /// Back from the page `free`: the first answer keeps the place in the room.
     Leave,
-    /// Take the program off the computer: with everything of the player's, or without it.
-    Remove,
     /// About the build for matches over the internet: never again, or its page.
     Offer,
     /// Leave the room, and then do these.

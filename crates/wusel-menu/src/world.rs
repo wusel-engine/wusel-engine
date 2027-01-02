@@ -358,6 +358,14 @@ pub struct Installing {
     pub done: Option<Settled>,
     /// Why it did not work, ready to read.
     pub failed: Option<String>,
+    /// For whoever removes it: how large the program is, the copies of games it has made, and which of these could not be made
+    /// again, as the original is gone.
+    pub program: u64,
+    pub copies: u64,
+    pub only: Vec<String>,
+    /// What goes with it.
+    pub drops_settings: bool,
+    pub drops_copies: bool,
 }
 
 /// Settings and savegames that are there already.

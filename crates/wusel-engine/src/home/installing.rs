@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
 use wusel_menu::{SetupStep, world::Settled};
-use wusel_setup::{Trouble, Wish};
+use wusel_setup::{Goes, Trouble, Wish};
 
 /// Seconds it takes at least: a page that only flashes by leaves people wondering what it did.
 const LEAST: f32 = 2.6;
@@ -64,10 +64,10 @@ impl Home {
                     Ok(Done::There(program, version, along::bring(&wish, !afresh, &hands)?))
                 });
             }
-            SetupStep::Remove { all } => self.install_with(move |tell| {
+            SetupStep::Remove { settings, copies } => self.install_with(move |tell| {
                 // (nobody can say how far that is)
                 tell(1.0);
-                setup::remove(all).map(|()| Done::Gone)
+                setup::remove(Goes { settings, copies }).map(|()| Done::Gone)
             }),
             SetupStep::Play => {
                 let program = self.installed.clone();

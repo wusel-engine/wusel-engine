@@ -5542,12 +5542,25 @@ fn the_program_sets_itself_up() {
     d.wait(0.3);
     assert!(!d.reads("There is nothing to do"));
     d.say("setup-remove", What::Press);
-    for (answer, step) in [(0, None), (1, Some(Remove { all: true })), (2, Some(Remove { all: false }))] {
-        d.say("setup-ok", What::Press);
-        assert_eq!(last(&mut d), None, "asked first");
-        d.click(&format!("answer:{answer}"));
-        assert_eq!(last(&mut d), step);
+    let s = d.menu.world.installing.as_mut().unwrap();
+    (s.program, s.copies, s.drops_copies) = (124 << 20, 4 << 30, true);
+    d.say("setup-ok", What::Press);
+    d.wait(0.3);
+    assert_eq!(last(&mut d), None, "first a page that says what goes and what stays");
+    assert!(d.reads("124.0 MB") && d.reads("4.0 GB") && d.reads("your games from Ubisoft and GOG"));
+    for (settings, copies) in [(true, true), (true, false), (false, true)] {
+        d.say("setup-stay-settings", What::Switch(!settings));
+        d.say("setup-stay-copies", What::Switch(!copies));
+        for (answer, step) in [(0, None), (1, Some(Remove { settings, copies }))] {
+            d.say("setup-ok", What::Press);
+            assert_eq!(last(&mut d), None, "asked first");
+            d.click(&format!("answer:{answer}"));
+            assert_eq!(last(&mut d), step);
+        }
     }
+    d.say("setup-stay-copies", What::Switch(true));
+    d.say("setup-ok", What::Press);
+    assert_eq!(last(&mut d), Some(Remove { settings: false, copies: false }), "nothing is lost: there is nothing to ask");
     // nothing twice
     d.menu.world.installing.as_mut().unwrap().part = Some(0.5);
     d.say("setup-ok", What::Press);

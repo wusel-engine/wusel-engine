@@ -12,13 +12,14 @@ use std::path::{Path, PathBuf};
 use wusel_files::carry;
 use wusel_formats::home;
 use wusel_menu::world::Lies;
-use wusel_setup::{Installed, PROGRAM, Trouble};
+use wusel_setup::{Goes, Installed, PROGRAM, Trouble};
 
 /// What the setup and "as on the first day" put aside.
 pub const OLD: &str = "wusel-engine-old-";
 const BEFORE: &str = "before-reset-";
 /// Our own folder for the data has one of these names.
-const DATA: [&str; 2] = ["wusel-engine", home::PORTABLE];
+const DATA: [&str; 2] = [OURS, home::PORTABLE];
+const OURS: &str = "wusel-engine";
 /// Made again by itself. (What is unpacked of the games, too: the next start does that.) Up to 0.5 there were three such folders
 /// among our data; now there is one, [`home::cache`], and `home/tree.rs` moves the others into it.
 pub const CACHES: [&str; 3] = ["cache", "lib-cache", "map-copies"];
@@ -187,7 +188,7 @@ impl Places {
             "installed" => {
                 let there = self.installed.as_ref().ok_or(Trouble::Running)?;
                 // (both have the same settings and savegames, and this one goes on with them)
-                if self.data == self.usual { wusel_setup::remove_second(there, &self.usual, self.turn)? } else { _ = wusel_setup::remove(there, &self.usual, false)? }
+                if self.data == self.usual { wusel_setup::remove_second(there, &self.usual, self.turn)? } else { _ = wusel_setup::remove(there, &self.usual, Goes::default())? }
             }
             _ => {}
         }
@@ -216,6 +217,31 @@ fn launcher() -> PathBuf {
     let set = std::env::var_os("WARPZONE_HOME").filter(|h| !h.is_empty()).map(PathBuf::from);
     let mac = || std::env::var_os("HOME").filter(|_| cfg!(target_os = "macos")).map(|h| PathBuf::from(h).join("Library/Application Support/warpzone"));
     set.or_else(mac).unwrap_or_else(|| home::usual().with_file_name("warpzone"))
+}
+
+/// Our settings and savegames among Warpzone's things, one folder for each of its accounts, go when somebody removes all of ours.
+/// Its accounts and everything else there are not ours: its launcher and other games go on with them. If that launcher has
+/// installed this game, too, that one goes on with the savegames.
+pub fn drop_launcher_saves() {
+    drop_saves(&launcher());
+}
+
+fn drop_saves(launcher: &Path) {
+    if launcher.join("games").join(OURS).exists() {
+        return log::info!("Warpzone's launcher has the game, too: its savegames stay");
+    }
+    let all = launcher.join("saves");
+    // (`inside`: never through a link)
+    for account in inside(&all) {
+        let ours = account.join(OURS);
+        if ours.is_dir() && !ours.is_symlink()
+            && let Err(e) = std::fs::remove_dir_all(&ours)
+        {
+            log::warn!("{}: {e}", ours.display());
+        }
+        _ = std::fs::remove_dir(&account);
+    }
+    _ = std::fs::remove_dir(all);
 }
 
 /// The program of another version. Beside it are savegames that were made with it.
@@ -401,6 +427,20 @@ mod tests {
         take_releases(&top).unwrap();
         assert!(top.join("releases/1/home/library/s4/own/mine.map").is_file());
         assert!(!top.join("releases/1/program").exists() && !top.join("releases/2").exists());
+        std::fs::remove_dir_all(&top).unwrap();
+    }
+
+    #[test]
+    fn warpzone_keeps_what_is_its_own() {
+        let files = ["saves/aa/wusel-engine/saves/a.s4save", "saves/bb/wusel-engine/settings.cfg", "saves/bb/other/x", "identity.key", "accounts/active"];
+        let top = made("warpzone", &files);
+        std::fs::create_dir_all(top.join("games/wusel-engine")).unwrap();
+        drop_saves(&top);
+        assert!(top.join(files[0]).is_file(), "its launcher has the game, too");
+        std::fs::remove_dir(top.join("games/wusel-engine")).unwrap();
+        drop_saves(&top);
+        assert!(!top.join("saves/aa").exists() && !top.join("saves/bb/wusel-engine").exists());
+        assert!(files[2..].iter().all(|f| top.join(f).is_file()));
         std::fs::remove_dir_all(&top).unwrap();
     }
 

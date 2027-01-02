@@ -7,7 +7,7 @@
 //! There is little to read and one large button. Whatever has a good answer already is behind "More".
 
 use crate::{
-    menu::{Menu, Over, Then},
+    menu::{Menu, Over, Question, Then},
     out::{Out, SetupStep},
     words::plain,
     world::*,
@@ -162,13 +162,17 @@ impl Menu {
         let of = |way: &str, part: &str| self.tw(&if back && (way, part) == ("setup-update", "desc") { "setup-older-desc".into() } else { format!("{way}-{part}") }, &with);
 
         let failed = s.failed.as_ref().map(|why| format!("*{}*\n", plain(&self.tw("setup-failed", &[("why", why)])))).unwrap_or_default();
-        let ok = Item { name: of(ways[at], "ok").into(), sign: Some(Sign::Check), ..self.main("setup-ok", "setup-install-ok", None) };
+        // (what goes with it is said on a page of its own, and that is where its button is)
+        let removes = ways[at] == "setup-remove";
+        let ok = if removes && self.at.setup.shown == Shown::More { "setup-remove-now".to_owned() } else { format!("{}-ok", ways[at]) };
+        let ok = Item { name: self.tw(&ok, &with).into(), sign: Some(if removes { Sign::Cross } else { Sign::Check }), ..self.main("setup-ok", "setup-install-ok", None) };
         let act = Body::Items(Items::new("setup-act", vec![ok]));
         let more = |key: &str, sign| self.small("setup-more", key, Some(sign));
         let small = |items| Body::Items(Items::new("setup-more", items));
         let page = Page::new("setup", "setup", &self.t("setup")).first("setup-ok");
         if self.at.setup.shown == Shown::More {
-            let story = Body::Story { title: name(ways[at]).into(), text: format!("{failed}{}", plain(&of(ways[at], "desc"))).into(), pic: None };
+            let (title, text) = if removes { (self.t("setup-remove-ask"), self.setup_goes(s)) } else { (name(ways[at]), of(ways[at], "desc")) };
+            let story = Body::Story { title: title.into(), text: format!("{failed}{}", plain(&text)).into(), pic: None };
             return page
                 .with("story", story)
                 .with("rules", Body::Options(self.setup_rules(s, ways[at], folder)))
@@ -200,11 +204,46 @@ impl Menu {
             .with("help", Body::Explain(2))
     }
 
+    /// What goes in any case, and what stays.
+    fn setup_goes(&self, s: &Installing) -> String {
+        let size = self.megabytes(s.program);
+        self.tw("setup-remove-text", &[("folder", &s.folder), ("size", &size)])
+    }
+
+    /// What goes only if somebody says so.
+    fn setup_stays(&self, s: &Installing) -> Vec<Entry> {
+        let mut all = vec![Entry::new(self.id("setup-stay-settings"), &self.t("setup-keep"), &self.t("setup-stay-settings-desc"), Value::Switch(!s.drops_settings))];
+        if s.copies > 0 {
+            let name = self.tw("own-game", &[("name", &self.t("setup-stay-copies")), ("size", &self.megabytes(s.copies))]);
+            let entry = Entry::new(self.id("setup-stay-copies"), &name, &self.t("setup-stay-copies-desc"), Value::Switch(!s.drops_copies));
+            let only = Some(s.only.join(", ")).filter(|o| !o.is_empty()).map(|o| self.tw("setup-stay-only", &[("games", &o)]));
+            all.push(Entry { note: only.unwrap_or_default().into(), ..entry });
+        }
+        all
+    }
+
+    /// It goes. Of what cannot be had again one is asked once more.
+    fn setup_remove(&mut self, ui: &mut Ui, s: &Installing) {
+        let (settings, copies) = (s.drops_settings, s.drops_copies && s.copies > 0);
+        let out = Out::Installing(SetupStep::Remove { settings, copies });
+        let what = match (settings, copies) {
+            (false, false) => return self.out(out),
+            (true, false) => self.t("setup-goes-settings"),
+            (false, true) => self.tw("setup-goes-copies", &[("size", &self.megabytes(s.copies))]),
+            (true, true) => format!("{}\n{}", self.t("setup-goes-settings"), self.tw("setup-goes-copies", &[("size", &self.megabytes(s.copies))])),
+        };
+        let q = Question { text: what, ..self.question("setup-goes-ask", "", &["setup-goes-no", "setup-goes-yes"]) };
+        self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![out])));
+    }
+
     /// What nobody has to decide: the folder, the entries, the language.
     fn setup_rules(&self, s: &Installing, way: &str, folder: &str) -> std::rc::Rc<[Entry]> {
         let with = [("folder", folder)];
         let entry = |name: &str, value| Entry::new(self.id(name), &self.t(name), &self.tw(&format!("{name}-desc"), &with), value);
         let mut rules = Vec::new();
+        if way == "setup-remove" {
+            rules.extend(self.setup_stays(s));
+        }
         if way == "setup-install" {
             // (the whole of it is in the explanation)
             rules.push(entry("setup-folder", Value::Press(short(folder).into())));
@@ -219,7 +258,7 @@ impl Menu {
         }
         rules.extend(self.setup_keep(s).filter(|_| way != "setup-remove"));
         let language = self.world.options.iter().find(|o| o.key == "language");
-        rules.extend(language.map(|o| self.option_entry(o, self.option_value(o))));
+        rules.extend(language.filter(|_| way != "setup-remove").map(|o| self.option_entry(o, self.option_value(o))));
         rules.into()
     }
 
@@ -256,6 +295,10 @@ impl Menu {
             (What::Switch(on), "setup-keep") => {
                 return self.world.installing.iter_mut().for_each(|s| s.afresh = !on);
             }
+            (What::Switch(on), "setup-stay-settings" | "setup-stay-copies") => {
+                let of = self.world.installing.as_mut().map(|s| if name == "setup-stay-settings" { &mut s.drops_settings } else { &mut s.drops_copies });
+                return of.into_iter().for_each(|v| *v = !on);
+            }
             (What::Press, "setup-folder") => SetupStep::Choose,
             (What::Press, OPEN) => SetupStep::Open,
             (What::Switch(on), "setup-newest") => {
@@ -266,10 +309,11 @@ impl Menu {
                 return of.into_iter().for_each(|v| *v = Some(*on));
             }
             (What::Press, "setup-ok") => match ways[at] {
-                "setup-remove" => {
-                    let q = self.question("setup-remove-ask", "setup-remove-text", &["no", "setup-remove-all", "setup-remove-program"]);
-                    return self.over(ui, None, Place::Center, Over::Ask(q, Then::Remove));
+                "setup-remove" if self.at.setup.shown == Shown::Ways => {
+                    self.at.setup.shown = Shown::More;
+                    return;
                 }
+                "setup-remove" => return self.setup_remove(ui, &s),
                 _ => SetupStep::Install,
             },
             _ => return self.on_options(ui, e, name),

@@ -416,8 +416,8 @@ pub enum SetupStep {
     Install,
     /// The installed one, as it is.
     Open,
-    /// `all`: with settings and savegames.
-    Remove { all: bool },
+    /// What goes with it: everything in the folder for data, and the copies of games.
+    Remove { settings: bool, copies: bool },
     /// It is installed: start it.
     Play,
     /// Nothing more to do.

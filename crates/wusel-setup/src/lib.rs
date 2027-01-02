@@ -251,18 +251,33 @@ fn ours() -> impl Iterator<Item = &'static str> {
     [PROGRAM, MARK].into_iter().chain(PAPERS.iter().map(|p| p.0)).chain(LIBRARY).chain(MORE)
 }
 
-/// Takes the program and its entries away; with `all` also everything of the player's that lies in
-/// `data` ([`home::usual`]). Without, what can be made again goes from there, and no more.
+/// What goes with the program, if somebody has said so. Its cache always does.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Goes {
+    /// Everything of the player's in the folder for data: savegames and recordings, too.
+    pub settings: bool,
+    /// The copies of games that we have made, with what belongs to them.
+    pub copies: bool,
+}
+
+impl Goes {
+    pub const ALL: Goes = Goes { settings: true, copies: true };
+}
+
+/// Takes the program and its entries away, the cache, and what else `goes` from `data` ([`home::usual`]) and from the folders
+/// with copies. Whatever is not ours stays where it is, and so do the games that somebody has installed.
 /// True if this very program was the one: its file goes when it ends ([`leave`]).
-pub fn remove(there: &Installed, data: &Path, all: bool) -> Result<bool, Trouble> {
+pub fn remove(there: &Installed, data: &Path, goes: Goes) -> Result<bool, Trouble> {
     if is_running(there, data, 0) {
         return Err(Trouble::Running);
     }
     let own = take_program(there)?;
-    for copies in [there.folder.join("games"), home::usual_copies()] {
+    for copies in places(there) {
         _ = carry::clear(&copies, &|_| false);
-        for (copy, _) in carry::all(&copies).iter().filter(|_| all) {
-            _ = carry::remove(&copies, copy);
+        for (copy, _) in carry::all(&copies).iter().filter(|_| goes.copies) {
+            if let Err(e) = carry::remove(&copies, copy) {
+                log::warn!("{}: {e}", copy.display());
+            }
         }
     }
     // (only if it is empty: what else is there is the player's)
@@ -272,8 +287,20 @@ pub fn remove(there: &Installed, data: &Path, all: bool) -> Result<bool, Trouble
         _ = std::fs::remove_dir_all(&cache);
         _ = cache.parent().map(std::fs::remove_dir);
     }
-    if all { remove_all(data)? } else { tidy(data) }
+    if goes.settings { remove_all(data)? } else { tidy(data) }
     Ok(own)
+}
+
+/// Where it may have put copies of games.
+fn places(there: &Installed) -> [PathBuf; 2] {
+    [there.folder.join("games"), home::usual_copies()]
+}
+
+/// The copies that [`remove`] can take with it. (Not those that somebody else has made: they stay.)
+pub fn copies_of(there: &Installed) -> Vec<(PathBuf, carry::Origin)> {
+    let [beside, usual] = places(there);
+    let second = Some(&usual).filter(|u| **u != beside).map(|u| carry::all(u)).unwrap_or_default();
+    carry::all(&beside).into_iter().chain(second).filter(|(_, o)| o.made).collect()
 }
 
 /// Takes the installed program away while another one goes on with the same `data`, the one that
@@ -320,7 +347,8 @@ pub fn take_away(folder: &Path) -> Result<(), Trouble> {
     Ok(())
 }
 
-/// Bytes of the program in this folder and what came beside it.
+/// Bytes of the program in this folder and what came beside it. Never with the games in it: they have a line of their own wherever
+/// this is shown.
 pub fn size(folder: &Path) -> u64 {
     ours().filter_map(|name| std::fs::metadata(folder.join(name)).ok()).map(|m| m.len()).sum()
 }

@@ -6,7 +6,7 @@ use super::computers::{as_allowed, builds, is_a_plan, is_hard, is_usual, only_tr
 use super::named;
 use crate::{
     menu::{COLORS_MORE, EXPERIMENTS, FOREIGN, Menu, PICTURES, Question, Then},
-    out::{Out, SetupStep},
+    out::Out,
     words::plain,
     world::*,
 };
@@ -858,7 +858,6 @@ impl Menu {
             Then::Offer => self.offer_answered(ui, answer),
             Then::Experiments(wanted) => self.show_experiments(ui, wanted),
             Then::OpenAnyway(campaign, mission) => self.open_anyway(ui, &campaign, &mission, answer == 1),
-            Then::Remove => self.out(Out::Installing(SetupStep::Remove { all: answer == 1 })),
             Then::Leave => {
                 self.at.leaving = true;
                 if answer > 1 {
