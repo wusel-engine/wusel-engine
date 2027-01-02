@@ -1,10 +1,11 @@
 //! Passes that go on as long as there are carriers, see `wusel_haul`: the balanced order of
-//! transports (`Tweaks::transport_order`), and the goods in turns (`Tweaks::transport_plus`).
+//! transports (`Tweaks::transport_order`), and the goods in turns (`Tweaks::transport_plus`), or just
+//! some more turns where goods are jammed (`Tweaks::limit_grows`).
 //!
 //! Everything a settlement has to carry in one pass is laid side by side: what the houses and
 //! sites ask for, and what lies in the way where it was made and could go to a storage.
 
-use crate::entity::{Id, JobRun, Kind, PileRole};
+use crate::entity::{Id, JobRun, Kind, Pile, PileRole};
 use crate::game::{Game, TICKS_PER_SECOND};
 use crate::grid::Pos;
 use crate::ids::{building, good, settler};
@@ -20,6 +21,9 @@ pub(crate) type Waits = BTreeMap<(Id, u8), (u32, u32)>;
 const MATERIAL: [u8; 3] = [good::BOARD, good::STONE, good::GOLDBAR];
 /// Whoever has not asked for so long does not wait any more (a pile asks every 31 ticks).
 const FORGOTTEN: u32 = 48;
+/// More pieces of a good than this that are wanted, lie ready and are not on their way are a jam
+/// (`Tweaks::limit_grows`).
+pub const JAM: u32 = 30;
 /// So long nobody is sent where there was no way.
 const PAUSE: u32 = 30 * TICKS_PER_SECOND;
 
@@ -42,6 +46,8 @@ struct Pass<'a> {
     jobs: &'a [Job],
     region: &'a Region,
     waits: &'a mut Waits,
+    /// How many pieces of each good may still go in this pass; `None`: as many as there are carriers.
+    left: Option<BTreeMap<u8, u32>>,
 }
 
 impl Town for Pass<'_> {
@@ -56,6 +62,9 @@ impl Town for Pass<'_> {
 
     fn send(&mut self, trip: Trip) -> bool {
         let (job, b) = (&self.jobs[trip.job], self.whose[trip.job]);
+        if self.left.as_ref().is_some_and(|l| l.get(&job.good).is_none_or(|n| *n == 0)) {
+            return false;
+        }
         let (source, carrier) = (self.region.piles[trip.source].1, self.region.carriers[trip.carrier].1);
         let to = if b == 0 {
             let from = self.g.entities.get(source).map(|e| e.pos);
@@ -79,6 +88,9 @@ impl Town for Pass<'_> {
             }
         }
         self.g.start_transport(carrier, source, to, job.good);
+        if let Some(n) = self.left.as_mut().and_then(|l| l.get_mut(&job.good)) {
+            *n -= 1;
+        }
         true
     }
 }
@@ -125,7 +137,7 @@ impl Game {
                     let sites = sites.get(&(*eco, owner)).unwrap_or(&no_sites);
                     self.balanced_region(owner, asked, sites, region, &mut waits);
                 } else {
-                    self.region_in_turns(owner, asked, region, &mut waits);
+                    self.region_in_turns(owner, asked, region, None, &mut waits);
                 }
             }
         }
@@ -133,9 +145,85 @@ impl Game {
         self.waits = waits;
     }
 
+    /// The pass of the original for the parts of the land where goods are jammed: every good has its turn
+    /// as always, and then those with a jam have some more. The other parts keep their requests, all
+    /// is as in the original there.
+    pub(crate) fn pass_of_jams(&mut self) {
+        let jams = self.jams();
+        if jams.is_empty() {
+            return;
+        }
+        let mut asked: BTreeMap<(u32, u8), Vec<(Id, u8)>> = BTreeMap::new();
+        for g in 0..self.requests.len() {
+            for b in std::mem::take(&mut self.requests[g]) {
+                let whose = self.entities.get(b).map(|e| (self.entity_eco(b), e.owner));
+                match whose.filter(|w| jams.contains_key(w)) {
+                    Some(w) => asked.entry(w).or_default().push((b, g as u8)),
+                    None => self.requests[g].push(b),
+                }
+            }
+        }
+        let mut waits = Waits::new();
+        for owner in jams.keys().map(|k| k.1).collect::<BTreeSet<_>>() {
+            let mut regions = self.regions(owner, &waits);
+            for (&(eco, _), turns) in jams.iter().filter(|(k, _)| k.1 == owner) {
+                let Some(region) = regions.get_mut(&eco) else { continue };
+                region.carriers.sort_unstable_by_key(|c| std::cmp::Reverse(c.0));
+                let asked = asked.get(&(eco, owner)).map_or(&[][..], |a| a);
+                self.region_in_turns(owner, asked, region, Some(turns), &mut waits);
+            }
+        }
+    }
+
+    /// Where more than [`JAM`] pieces of a good could be carried at once (part of the land, owner):
+    /// how many turns it gets in a pass. Two from there on, three above twice as many and so on, so
+    /// because of the limit nobody waits longer than about [`JAM`] passes.
+    fn jams(&self) -> BTreeMap<(u32, u8), BTreeMap<u8, u32>> {
+        let most = self.numbers().pile as u8;
+        let room = |p: &Pile| u32::from(most.saturating_sub(p.amount.saturating_add(p.coming)));
+        // (part of the land, owner, good) → pieces that are wanted, pieces that lie ready
+        let mut open: BTreeMap<(u32, u8, u8), (u32, u32)> = BTreeMap::new();
+        for owner in (1..=self.players.len() as u8).filter(|&p| !self.town_rests(p)) {
+            for e in self.entities.of(owner).filter(|e| e.alive) {
+                let Kind::Pile(p) = &e.kind else { continue };
+                if self.pile_offered(e.id) {
+                    open.entry((self.eco_of(e.pos), owner, p.good)).or_default().1 += u32::from(p.available());
+                } else if p.role == PileRole::Deliver && p.good != 0 && room(p) > 0 && self.takes_goods(p.building) {
+                    let (Some(of), Some(x)) = (self.entities.get(p.building), self.entities.building(p.building)) else { continue };
+                    if self.has_share(of.owner, p.good, building::canonical(x.btype)) {
+                        open.entry((self.entity_eco(of.id), of.owner, p.good)).or_default().0 += room(p);
+                    }
+                }
+            }
+        }
+        // (every site that lacks something asks in every pass)
+        for (k, &g) in MATERIAL.iter().enumerate() {
+            for b in self.requests[usize::from(g)].iter().copied().collect::<BTreeSet<_>>() {
+                let (Some(e), Some(x)) = (self.entities.get(b), self.entities.building(b)) else { continue };
+                let Some(site) = x.site.as_ref().filter(|_| self.has_share(e.owner, g, building::canonical(x.btype))) else { continue };
+                let places = self.entities.pile(site.piles[k]).map_or(0, room);
+                open.entry((self.entity_eco(b), e.owner, g)).or_default().0 += self.missing(site)[k].min(places);
+            }
+        }
+        for (&b, t) in self.veh.trade.iter().filter(|(b, _)| self.trade_open(**b)) {
+            let Some(owner) = self.entities.get(b).map(|e| e.owner) else { continue };
+            for (p, &n) in t.wanted.iter().filter_map(|(&p, n)| Some((self.entities.pile(p)?, n))) {
+                open.entry((self.entity_eco(b), owner, p.good)).or_default().0 += u32::from(n).min(room(p));
+            }
+        }
+        let mut jams: BTreeMap<(u32, u8), BTreeMap<u8, u32>> = BTreeMap::new();
+        for ((eco, owner, g), (wanted, ready)) in open {
+            let jobs = wanted.min(ready);
+            if eco != 0 && jobs > JAM {
+                jams.entry((eco, owner)).or_default().insert(g, jobs.div_ceil(JAM));
+            }
+        }
+        jams
+    }
+
     /// A carrier found no way to a pile that is there: nobody else is sent for now.
     pub(crate) fn no_way_for_goods(&mut self, run: &JobRun, carrying: u8) {
-        if self.tweaks.transport_order == 0 {
+        if !self.tweaks.balanced() {
             return;
         }
         let pile = if carrying == 0 { run.source } else { run.dest };
@@ -208,16 +296,18 @@ impl Game {
         }
         let sources: Vec<Source> = region.piles.iter().map(|p| p.0).collect();
         let carriers: Vec<_> = region.carriers.iter().map(|c| place(c.2)).collect();
-        wusel_haul::plan(&jobs, &sources, &carriers, &mut Pass { g: self, owner, whose, jobs: &jobs, region, waits });
+        wusel_haul::plan(&jobs, &sources, &carriers, &mut Pass { g: self, owner, whose, jobs: &jobs, region, waits, left: None });
     }
 
     /// Transport+: the pass of the original (one piece of each good in the player's order, of coal
     /// two) again and again, until there are no carriers left or nobody can get anything. (In the
     /// original each part of the land has one such round every 16 ticks: 105 pieces of coal in a
     /// minute at most and 52 of any other good, however many carriers stand idle.)
-    fn region_in_turns(&mut self, owner: u8, asked: &[(Id, u8)], region: &Region, waits: &mut Waits) {
+    /// With `turns` each good has only so many of them, one if it is not among them.
+    fn region_in_turns(&mut self, owner: u8, asked: &[(Id, u8)], region: &Region, turns: Option<&BTreeMap<u8, u32>>, waits: &mut Waits) {
         let order = &self.players[usize::from(owner) - 1].transport;
         let list: Vec<(u8, u32)> = order.iter().map(|&g| (g, if g == good::COAL { 2 } else { 1 })).collect();
+        let left: Option<BTreeMap<u8, u32>> = turns.map(|t| list.iter().map(|&(g, n)| (g, n * t.get(&g).copied().unwrap_or(1))).collect());
         let mut lies: BTreeMap<u8, (Near, Vec<Source>)> = BTreeMap::new();
         for &(g, _) in &list {
             let those: Vec<Source> = region.piles.iter().map(|p| p.0).filter(|s| s.good == g).collect();
@@ -253,7 +343,7 @@ impl Game {
         }
         let sources: Vec<Source> = region.piles.iter().map(|p| p.0).collect();
         let carriers: Vec<_> = region.carriers.iter().map(|c| (c.2.x, c.2.y)).collect();
-        wusel_haul::turns(&list, &jobs, &sources, &carriers, &mut Pass { g: self, owner, whose, jobs: &jobs, region, waits });
+        wusel_haul::turns(&list, &jobs, &sources, &carriers, &mut Pass { g: self, owner, whose, jobs: &jobs, region, waits, left });
     }
 
     /// Goods and free carriers of a player, by parts of the land.

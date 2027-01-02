@@ -12,7 +12,7 @@ use crate::{
     starts::{self, Starts},
 };
 use wusel_game::agreed::{Agreed, COMPUTERS_PLANT_PATHS, GOODS_EARLY, LEADER_AROUND, PATHS_PLANTED, TOWN_RESTS, TRADES_AT_ONCE};
-use wusel_game::game::Tweaks;
+use wusel_game::game::{LIMIT_GROWS, Tweaks};
 use wusel_options::{Game, find, value_in};
 use wusel_s2::settings::{
     CatapultLimit, Comparison, DefenderSetting, DemolitionBan, Exploration, GoldDeposits, MilitaryControl, MineBehavior, MineFallback, Objective, OnCapture,
@@ -382,7 +382,7 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
     Tweaks {
         // (the balanced order takes on every transport, too)
         transport_plus: v("transport_order") != 0,
-        transport_order: u8::from(v("transport_order") == BALANCED),
+        transport_order: u8::from(v("transport_order") == BALANCED) | if v("transport_limit_grows") != 0 { LIMIT_GROWS } else { 0 },
         settler_limit: v("settler_limit") as u8,
         big_selection: v("big_selection") != 0,
         make_way: v("make_way") != 0,
@@ -462,7 +462,8 @@ fn choice_of(list: &[u16], minutes: u16) -> i32 {
 /// The options a match of Settlers IV was begun with.
 pub fn of_s4(t: &Tweaks) -> Values {
     values([
-        ("transport_order", if t.transport_order != 0 { BALANCED } else { i32::from(t.transport_plus) * TRANSPORT_PLUS }),
+        ("transport_order", if t.balanced() { BALANCED } else { i32::from(t.transport_plus) * TRANSPORT_PLUS }),
+        ("transport_limit_grows", (t.transport_order & LIMIT_GROWS != 0).into()),
         ("settler_limit", t.settler_limit.into()),
         ("big_selection", t.big_selection.into()),
         ("make_way", t.make_way.into()),
@@ -580,6 +581,17 @@ mod tests {
             // a savegame of that time
             let kept = Tweaks { transport_plus: plus == 1, transport_order: order as u8, ..Tweaks::default() };
             assert_eq!(value_in(&of_s4(&kept), "transport_order"), now);
+            assert!(!t.limit_grows() && !kept.limit_grows() && value_in(&of_s4(&kept), "transport_limit_grows") == 0);
+        }
+    }
+
+    /// The limit that grows is one of the original's order; with the others it stays what was chosen and does nothing.
+    #[test]
+    fn only_the_original_order_has_a_limit() {
+        for (order, grows) in [(0, true), (BALANCED, false), (TRANSPORT_PLUS, false)] {
+            let t = s4(&[("transport_order".to_owned(), order), ("transport_limit_grows".to_owned(), 1)]);
+            assert_eq!((t.limit_grows(), t.balanced(), t.transport_plus), (grows, order == BALANCED, order != 0), "{order}");
+            assert_eq!([value_in(&of_s4(&t), "transport_order"), value_in(&of_s4(&t), "transport_limit_grows")], [order, 1]);
         }
     }
 

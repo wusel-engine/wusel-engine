@@ -653,6 +653,8 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 2, 1],
     ),
+    // (off everywhere: only the original's order of transports has a limit that could grow)
+    rule("transport_limit_grows", C::Gameplay, &[S4], Kind::Switch, [0, 0, 0]),
     // (where the original's memory ended; nobody has met such an end in the others)
     rule(
         "settler_limit",

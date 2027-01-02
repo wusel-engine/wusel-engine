@@ -137,19 +137,12 @@ impl Game {
             self.remove_pile(id);
             return;
         }
-        if role == PileRole::Deliver && space && good != 0 {
-            let early = self.tweaks.agreed.goods_early();
-            let ok = self
-                .entities
-                .building(bld)
-                .is_some_and(|b| b.working && (b.worker_inside || early || b.accept & STARTED != 0));
-            if ok {
-                self.requests[good as usize].push(bld);
-            }
+        if role == PileRole::Deliver && space && good != 0 && self.takes_goods(bld) {
+            self.requests[good as usize].push(bld);
         }
         let cleared = self.is_cleared(id);
         // hauling to storage (in the balanced order it waits with all others, `haul.rs`)
-        if self.tweaks.transport_order == 0 && ((role == PileRole::Production && avail >= 2) || ((role == PileRole::Anywhere || cleared) && avail >= 1)) {
+        if !self.tweaks.balanced() && ((role == PileRole::Production && avail >= 2) || ((role == PileRole::Anywhere || cleared) && avail >= 1)) {
             self.request_space(id);
         }
         if cleared || matches!(
@@ -158,6 +151,12 @@ impl Game {
         ) {
             self.sched.register(id, PILE_TICKS);
         }
+    }
+
+    /// Whether house `b` asks for what it works with.
+    pub(crate) fn takes_goods(&self, b: Id) -> bool {
+        let early = self.tweaks.agreed.goods_early();
+        self.entities.building(b).is_some_and(|b| b.working && (b.worker_inside || early || b.accept & STARTED != 0))
     }
 
     /// Input pile of building `b` for `good` (deliver pile or site material pile).
@@ -327,9 +326,12 @@ impl Game {
     /// Every 16 ticks: transports and recruitment for every eco-sector.
     pub fn economy_pass(&mut self) {
         self.rest_beaten();
-        if self.tweaks.transport_order != 0 || self.tweaks.transport_plus {
-            self.full_pass(self.tweaks.transport_order != 0);
+        if self.tweaks.balanced() || self.tweaks.transport_plus {
+            self.full_pass(self.tweaks.balanced());
             return self.recruit_specialists();
+        }
+        if self.tweaks.limit_grows() {
+            self.pass_of_jams();
         }
         // eco-sectors that have requests, with their owner
         let mut ecos: Vec<(u32, u8)> = Vec::new();
@@ -463,6 +465,12 @@ impl Game {
             Some((_, t)) => Share::Kind(t),
             None => Share::Nobody,
         }
+    }
+
+    /// Whether houses of this kind get any of a good, by what its player has set.
+    pub(crate) fn has_share(&self, owner: u8, g: u8, kind: u16) -> bool {
+        let Some(p) = self.players.get(usize::from(owner).wrapping_sub(1)) else { return true };
+        p.supply.get(&(kind, g)).is_some_and(|w| *w > 0) || !p.supply.iter().any(|(k, w)| k.1 == g && *w > 0)
     }
 
     pub(crate) fn count_share(&mut self, owner: u8, kind: u16, g: u8) {

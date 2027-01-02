@@ -543,7 +543,7 @@ pub struct Tweaks {
     /// a high number, too, but that of nearly every other building is higher by an overflow.)
     pub sites_first: bool,
     /// Which goods are carried first when there are not enough carriers: 0 as in the original,
-    /// 1 balanced (`haul.rs`).
+    /// 1 balanced (`haul.rs`). Beside it [`LIMIT_GROWS`].
     pub transport_order: u8,
     /// Whoever was cured at a healer's hut goes where its working area was moved to, and makes room
     /// for the next one. (In the original he stays, and the area says where the healer looks.)
@@ -576,6 +576,22 @@ pub struct Tweaks {
     pub united_scripts: bool,
     /// What the players have agreed on (`agreed.rs`).
     pub agreed: crate::agreed::Agreed,
+}
+
+/// Added to [`Tweaks::transport_order`] (a savegame has room for it there): of a good that many wait
+/// for more transports begin than in the original. Nothing for orders that have no such limit.
+pub const LIMIT_GROWS: u8 = 2;
+
+impl Tweaks {
+    /// The balanced order of transports.
+    pub fn balanced(&self) -> bool {
+        self.transport_order & !LIMIT_GROWS != 0
+    }
+
+    /// The transports of the original, but more of them where goods are jammed.
+    pub fn limit_grows(&self) -> bool {
+        self.transport_order & LIMIT_GROWS != 0 && !self.balanced() && !self.transport_plus
+    }
 }
 
 /// Units one order reaches in the original (`Tweaks::big_selection`: all of them).
