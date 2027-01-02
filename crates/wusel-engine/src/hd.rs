@@ -3,17 +3,25 @@
 //!
 //! [`Hd::get`] answers for one picture: with the HD one if it is on the card,
 //! else with nothing, and then the original is drawn as ever. What was asked
-//! for and is missing is loaded by worker threads, whole animations at a time
-//! so that a walk never mixes old and new pictures, and put on the card a few
-//! at a time ([`Hd::update`], once per frame). The main thread never waits.
+//! for and is missing is loaded by worker threads, whole animations at a time,
+//! and put on the card a few at a time ([`Hd::update`], once per frame). The
+//! main thread never waits.
+//!
+//! What is one thing for the eye is drawn from one kind of pictures: a house
+//! with everything that moves on it, somebody in all directions ([`Families`]).
+//! They are shown when all of them are there.
 //!
 //! The full pictures have twice the originals' detail and are drawn at every
 //! zoom that shows any of it. Where the card has no room for all of them, and
-//! farther out, small ones do: half the size, a quarter of the memory. They
+//! farther out, small ones do: half the size, a quarter of the memory. That is
+//! decided for all houses in the view at once, and for all people ([`Grades`]),
+//! so that nobody stands sharp beside a blurred one. Where not even the small
+//! ones have room (a phone), a whole kind stays as the originals are. The small ones
 //! are made here from the full ones, which is nearer to those than the
 //! installation's own small files are; these serve only where there is
 //! nothing else.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
@@ -24,7 +32,7 @@ use wusel_formats::gfx::{GfxFile, is_player_colored, player_color};
 use wusel_formats_hd::folder::{HdFolder, Size};
 use wusel_formats_hd::place::{Original, Placement, partner};
 use wusel_formats_hd::sprites::{Sprite, Sprites};
-use wusel_gpu::fine::{Fine, FineStore, Finer, Form, InFiles, LEVELS, Maker, Picture};
+use wusel_gpu::fine::{CELL, Fine, FineStore, Finer, Form, InFiles, LEVELS, Maker, PAGE, Picture};
 use wusel_gpu::sprite::{NO_PAGE, SpriteRef};
 use wusel_looks::s4::pictures::large;
 use wusel_match::{GameId, files};
@@ -34,6 +42,8 @@ use wusel_ui::text::Quickly;
 const UPLOAD: usize = 4 << 20;
 /// How long not to ask again for something there was no room for.
 const PAUSE: Duration = Duration::from_secs(2);
+/// What was drawn this recently still counts as being in the view.
+const RECENT: Duration = Duration::from_secs(3);
 /// With less free memory on the whole machine (MB) nothing more is loaded.
 const LITTLE: u32 = 300;
 /// With less than this HD graphics give back what they have, and the originals are drawn for the
@@ -208,6 +218,14 @@ fn sizes(form: Form) -> [Size; 2] {
     }
 }
 
+/// What has more pixels than this is not loaded as a whole, see [`LARGE`].
+fn most_at_once(form: Form) -> u64 {
+    match form {
+        Form::Blocks => u64::MAX,
+        Form::Pixels => LARGE,
+    }
+}
+
 /// The interface's sets stay the originals: they are drawn 1:1.
 fn drawn_in_hd(set: u32) -> bool {
     !matches!(set, 0 | 9 | 18 | 19 | 28 | 29 | 39 | 40)
@@ -257,9 +275,29 @@ struct Shown {
     coloured: bool,
 }
 
+/// What a loaded animation takes of a layer.
+struct On {
+    layer: u32,
+    age: u32,
+    pixels: u64,
+}
+
+struct Ready {
+    pictures: Vec<Option<Shown>>,
+    on: Vec<On>,
+    /// When it was drawn last.
+    seen: Instant,
+}
+
+impl Ready {
+    /// It has not been dropped from the card.
+    fn is_there(&self, store: &FineStore) -> bool {
+        self.on.iter().all(|o| store.holds(o.layer, o.age))
+    }
+}
+
 enum State {
-    /// The pictures, and the layers they lie on with their ages.
-    Ready(Vec<Option<Shown>>, Vec<(u32, u32)>),
+    Ready(Ready),
     /// There are no HD pictures of it.
     Absent,
     /// The card was full.
@@ -289,15 +327,204 @@ struct Shared {
 /// A set, and whether its pictures are the full ones; `None`: it has none.
 type Opened = Arc<OnceLock<Option<(Sprites, bool)>>>;
 
-/// What is missing of an animation.
-enum Found {
-    Picture(Shown),
-    /// The original has to be drawn, now or always.
-    Nothing,
-    /// Not loaded yet, or gone.
+/// What of a set is one thing for the eye: a house with its flag and all that moves on it, somebody in all
+/// directions. For everything else it is one animation.
+#[derive(Clone, Debug, PartialEq)]
+struct Family {
+    id: u32,
+    /// The first picture of each animation, and how many it has.
+    parts: Vec<(u32, u32)>,
+    /// About so many pixels its full pictures have.
+    pixels: u64,
+}
+
+impl Family {
+    /// A single picture that is drawn instead of one in the set.
+    fn alone(image: u32) -> Self {
+        Self { id: 1 << 31 | image, parts: vec![(image, 1)], pixels: 1 << 19 }
+    }
+}
+
+/// A card that cannot read compressed pictures has room for some thirty millions of pixels, as the full pictures
+/// count them. There what takes more than this (a ship in all directions) is loaded one animation at a time.
+const LARGE: u64 = 8 << 20;
+
+struct Families {
+    /// First pictures of the animations, in order.
+    starts: Vec<u32>,
+    /// So many pictures are in the set.
+    all: u32,
+    /// For each animation its place in `families`.
+    of: Vec<u32>,
+    families: Vec<Family>,
+}
+
+impl Families {
+    /// `most`: what has more pixels than this is not loaded as a whole.
+    fn read(gfx: &GfxFile, most: u64) -> Self {
+        let jobs = match gfx.number {
+            8 | 10..=14 | 20..=25 | 30..=34 => gfx.job_count(),
+            _ => 0,
+        };
+        let first = |slot| gfx.layer_frames(slot).map(|f| f.0 as u32);
+        let jobs = (0..jobs).filter_map(|j| gfx.building_layers(j)).map(|slots| slots.map(first).collect());
+        // (its frames are about as large as the one in the middle)
+        let pixels = |(first, count): (u32, u32)| {
+            let Some(o) = Original::read(gfx, (first + count / 2) as usize) else { return 0 };
+            let side = |v: u32| u64::from((v * if o.half { 1 } else { 2 } + 4).next_multiple_of(CELL));
+            side(o.width) * side(o.height) * u64::from(count)
+        };
+        Self::join(animation_starts(gfx), gfx.len() as u32, (10..=14).contains(&gfx.number), jobs, pixels, most)
+    }
+
+    /// `jobs`: the first pictures of what belongs together. `houses`: they begin with the scaffold, which nobody sees
+    /// any more when the house is there.
+    fn join(starts: Vec<u32>, all: u32, houses: bool, jobs: impl Iterator<Item = Vec<Option<u32>>>, pixels: impl Fn((u32, u32)) -> u64, most: u64) -> Self {
+        let mut families: Vec<Family> = Vec::new();
+        let mut of: Vec<Option<u32>> = vec![None; starts.len()];
+        let mut add = |parts: &[u32], whose: &[u32]| {
+            let mut parts: Vec<(u32, u32)> = parts.iter().filter_map(|&first| animation(&starts, all, first)).collect();
+            parts.sort_unstable();
+            parts.dedup();
+            let size: u64 = parts.iter().map(|p| pixels(*p)).sum();
+            if size > most && parts.len() > 1 {
+                return;
+            }
+            let id = families.len() as u32;
+            let mut new = false;
+            for at in whose.iter().filter_map(|first| starts.binary_search(first).ok()) {
+                // (some animations are in two jobs)
+                new |= of[at].is_none();
+                of[at].get_or_insert(id);
+            }
+            if new {
+                families.push(Family { id, pixels: size, parts });
+            }
+        };
+        for slots in jobs {
+            let parts: Vec<u32> = slots.iter().copied().flatten().collect();
+            match slots.first() {
+                Some(&Some(scaffold)) if houses => {
+                    add(&parts[1..], &parts[1..]);
+                    add(&parts, &[scaffold]);
+                }
+                _ => add(&parts, &parts),
+            }
+        }
+        for &first in &starts {
+            add(&[first], &[first]);
+        }
+        let of = of.into_iter().map(Option::unwrap_or_default).collect();
+        Self { starts, all, of, families }
+    }
+
+    /// The first picture of the animation that this one belongs to, and its family.
+    fn find(&self, image: u32) -> Option<(u32, Cow<'_, Family>)> {
+        let (first, count) = animation(&self.starts, self.all, image)?;
+        let known = self.starts.binary_search(&first).ok().and_then(|at| self.families.get(*self.of.get(at)? as usize));
+        let known = known.filter(|f| f.parts.iter().any(|p| p.0 == first));
+        Some((first, known.map_or_else(|| Cow::Owned(Family { id: 1 << 30 | first, parts: vec![(first, count)], pixels: 0 }), Cow::Borrowed)))
+    }
+}
+
+/// Which pictures something is drawn from.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Show {
+    Full,
+    Half,
+    Original,
+}
+
+/// How much is there of the pictures of a thing, of one size.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum There {
+    All,
+    /// Some are not loaded yet, or gone.
     Missing,
     /// The card was full a moment ago.
     NoRoom,
+}
+
+/// What a thing is drawn from as a whole, and which size is to be loaded (`Some(true)`: the full one). `wanted`: the
+/// full one is.
+fn choose(wanted: bool, full: There, half: There) -> (Show, Option<bool>) {
+    let other = if half == There::All { Show::Half } else { Show::Original };
+    match (wanted, full, half) {
+        (true, There::All, _) => (Show::Full, None),
+        // (the other size does meanwhile)
+        (true, There::Missing, _) => (other, Some(true)),
+        (true, There::NoRoom, There::Missing) => (other, Some(false)),
+        (true, There::NoRoom, _) | (false, _, There::All) => (other, None),
+        (false, There::All, _) => (Show::Full, Some(false).filter(|_| half == There::Missing)),
+        (false, ..) => (other, Some(false).filter(|_| half == There::Missing)),
+    }
+}
+
+/// A thing that was in the view a moment ago.
+struct Thing {
+    /// In which frame it was looked at last, and what it is drawn from in that one.
+    frame: u64,
+    show: Show,
+    seen: Instant,
+    pixels: u64,
+    kind: usize,
+}
+
+/// Houses (and what lies beside them), then everybody who walks, drives and sails, then what grows on the land.
+fn kind(set: u32) -> usize {
+    match set {
+        SLOW_SET => 2,
+        8 | 20..=25 | 30..=35 => 1,
+        _ => 0,
+    }
+}
+
+/// Which kinds of things have their full pictures, in the whole view: those there is room for, one after the other.
+#[derive(Default)]
+struct Grades {
+    full: [bool; 3],
+    /// Pixels of what is in the view.
+    need: [u64; 3],
+    /// So many were too many.
+    limit: Option<u64>,
+    /// Since when something did not fit any more, and when it was the last time.
+    refused: Option<(Instant, Instant)>,
+}
+
+impl Grades {
+    /// `room`: pixels for full pictures.
+    fn look(&mut self, room: u64, need: [u64; 3]) {
+        self.need = need;
+        // (a quite different view)
+        if self.limit.is_some_and(|l| need.iter().sum::<u64>() < l / 2) {
+            self.limit = None;
+        }
+        let mut room = self.limit.map_or(room, |l| l.min(room));
+        for (full, need) in self.full.iter_mut().zip(need) {
+            // (so that it does not go to and fro)
+            *full = need <= if *full { room } else { room / 5 * 4 };
+            if *full {
+                room -= need;
+            }
+        }
+    }
+
+    /// Something had no room. `true`: that has been so for a while, although what is not in the view any more has gone.
+    fn refuse(&mut self, now: Instant) -> bool {
+        let since = self.refused.filter(|r| now.duration_since(r.1) < PAUSE * 2).map_or(now, |r| r.0);
+        self.refused = Some((since, now));
+        let long = now.duration_since(since) > PAUSE * 2;
+        if long {
+            self.refused = None;
+        }
+        long
+    }
+
+    /// Less has to do.
+    fn lower(&mut self) {
+        let used: u64 = self.need.iter().zip(self.full).filter(|n| n.1).map(|n| n.0).sum();
+        self.limit = Some(self.limit.map_or(used, |l| l.min(used)) / 10 * 9);
+    }
 }
 
 pub struct Hd {
@@ -312,8 +539,14 @@ pub struct Hd {
     /// Taken by them, up to being on the card.
     taken: HashSet<Key>,
     arrived: VecDeque<Done>,
-    /// First pictures of each set's animations.
-    starts: HashMap<u32, Vec<u32>, Quickly>,
+    families: HashMap<u32, Arc<Families>, Quickly>,
+    /// By set and family.
+    things: HashMap<(u32, u32), Thing, Quickly>,
+    grades: Grades,
+    /// The same for the small pictures of all others: what has no room for these either stays as it was.
+    small: Grades,
+    frame: u64,
+    now: Instant,
     /// `None`: off. Else whether full pictures are wanted.
     full: Option<bool>,
     memory: Watch,
@@ -352,7 +585,12 @@ impl Hd {
             offered: HashSet::new(),
             taken: HashSet::new(),
             arrived: VecDeque::new(),
-            starts: HashMap::default(),
+            families: HashMap::default(),
+            things: HashMap::default(),
+            grades: Grades::default(),
+            small: Grades::default(),
+            frame: 0,
+            now: Instant::now(),
             full: Some(false),
             memory: Watch::default(),
         })
@@ -364,9 +602,10 @@ impl Hd {
         if self.full.is_none() || !may_be_finer(gfx.number, image) {
             return None;
         }
-        let starts = self.starts.entry(gfx.number).or_insert_with(|| animation_starts(gfx));
-        let animation = animation(starts, gfx.len() as u32, image as u32)?;
-        let Shown { mut fine, coloured } = self.shown(store, gfx.number, image as u32, animation)?;
+        let most = most_at_once(self.shared.form);
+        let families = self.families.entry(gfx.number).or_insert_with(|| Arc::new(Families::read(gfx, most))).clone();
+        let (first, family) = families.find(image as u32)?;
+        let Shown { mut fine, coloured } = self.shown(store, gfx.number, image as u32, first, &family)?;
         if coloured && is_player_colored(gfx.number) {
             let [r, g, b] = player_color(player as usize);
             fine.team = [r, g, b, 255];
@@ -382,49 +621,92 @@ impl Hd {
         })
     }
 
-    /// The HD picture, if it is there; `animation`: the first picture of the one it belongs to,
-    /// and how many.
-    fn shown(&mut self, store: &mut FineStore, set: u32, image: u32, animation: (u32, u32)) -> Option<Shown> {
-        let full = self.full?;
-        let (first, count) = animation;
-        let n = image - first;
-        let [wanted, other] = [full, !full].map(|full| Key { set, first, full });
-        let (shown, ask) = match self.look(store, wanted, n) {
-            Found::Picture(s) => (Some(s), None),
-            Found::Nothing => (None, None),
-            // the other size does meanwhile, for the small one even for good
-            Found::Missing => match self.look(store, other, n) {
-                Found::Picture(s) => (Some(s), Some(wanted).filter(|k| k.full)),
-                _ => (None, Some(wanted)),
-            },
-            Found::NoRoom => match self.look(store, other, n) {
-                Found::Picture(s) => (Some(s), None),
-                Found::Missing if full => (None, Some(other)),
-                _ => (None, None),
-            },
+    /// The HD picture, if it is there; `first`: the first one of its animation.
+    fn shown(&mut self, store: &mut FineStore, set: u32, image: u32, first: u32, family: &Family) -> Option<Shown> {
+        let full = self.full? && self.grades.full[kind(set)];
+        let full = match self.show(store, set, family, full) {
+            Show::Full => true,
+            Show::Half => false,
+            Show::Original => return None,
         };
-        if let Some(key) = ask.filter(|&k| self.asked.insert(k)) {
-            self.missing.push(Job { key, count });
+        match self.states.get(&Key { set, first, full }) {
+            Some(State::Ready(r)) => r.pictures.get((image - first) as usize).copied().flatten(),
+            _ => None,
         }
-        shown
     }
 
-    fn look(&mut self, store: &mut FineStore, key: Key, n: u32) -> Found {
-        match self.states.get(&key) {
-            None => Found::Missing,
-            Some(State::Absent) => Found::Nothing,
-            Some(State::Later(until)) if *until > Instant::now() => Found::NoRoom,
-            Some(State::Later(_)) => {
-                self.states.remove(&key);
-                Found::Missing
-            }
-            Some(State::Ready(pictures, layers)) => {
-                if !layers.iter().all(|&(layer, age)| store.alive(layer, age)) {
-                    self.states.remove(&key);
-                    return Found::Missing;
+    /// What a thing is drawn from in this frame. Keeps its pictures on the card, and asks for those that are missing.
+    fn show(&mut self, store: &mut FineStore, set: u32, family: &Family, wanted: bool) -> Show {
+        if let Some(t) = self.things.get(&(set, family.id)).filter(|t| t.frame == self.frame) {
+            return t.show;
+        }
+        let (show, ask) = match wanted || self.small.full[kind(set)] {
+            true => choose(wanted, self.there(store, set, family, true), self.there(store, set, family, false)),
+            false => (Show::Original, None),
+        };
+        for full in [true, false] {
+            let kept = ask == Some(full) || show == if full { Show::Full } else { Show::Half };
+            for &(first, count) in family.parts.iter().filter(|_| kept) {
+                let key = Key { set, first, full };
+                match self.states.get_mut(&key) {
+                    Some(State::Ready(r)) if r.is_there(store) => {
+                        r.seen = self.now;
+                        for o in &r.on {
+                            store.alive(o.layer, o.age);
+                        }
+                    }
+                    Some(State::Absent) => {}
+                    _ => {
+                        if self.asked.insert(key) {
+                            self.missing.push(Job { key, count });
+                        }
+                    }
                 }
-                pictures.get(n as usize).copied().flatten().map_or(Found::Nothing, Found::Picture)
             }
+        }
+        let thing = Thing { frame: self.frame, show, seen: self.now, pixels: family.pixels, kind: kind(set) };
+        self.things.insert((set, family.id), thing);
+        show
+    }
+
+    fn there(&self, store: &FineStore, set: u32, family: &Family, full: bool) -> There {
+        let mut there = There::All;
+        for &(first, _) in &family.parts {
+            match self.states.get(&Key { set, first, full }) {
+                Some(State::Ready(r)) if r.is_there(store) => {}
+                Some(State::Absent) => {}
+                Some(State::Later(until)) if *until > self.now => return There::NoRoom,
+                _ => there = There::Missing,
+            }
+        }
+        there
+    }
+
+    /// Pictures did not fit on the card: room is made where hardly anything of a layer is still in the view, or
+    /// small ones have to do for the full ones, and the originals for those.
+    fn no_room(&mut self, store: &mut FineStore, full: bool) {
+        let grades = if full { &mut self.grades } else { &mut self.small };
+        if !grades.refuse(self.now) {
+            return;
+        }
+        let mut alive: HashMap<u32, u64> = HashMap::new();
+        for state in self.states.values() {
+            let State::Ready(r) = state else { continue };
+            if self.now.duration_since(r.seen) < RECENT && r.is_there(store) {
+                for o in &r.on {
+                    *alive.entry(o.layer).or_default() += o.pixels;
+                }
+            }
+        }
+        let page = u64::from(PAGE) * u64::from(PAGE);
+        let mut empty = store.layers(full);
+        empty.retain(|l| alive.get(l).copied().unwrap_or(0) < page / 3);
+        log::debug!("HD graphics: no room for {:?} pixels (full: {full}), {} layers are nearly empty", grades.need, empty.len());
+        if empty.is_empty() {
+            grades.lower();
+        }
+        for layer in empty {
+            store.clear(layer);
         }
     }
 
@@ -433,6 +715,7 @@ impl Hd {
     /// screen pixels per game pixel of the nearest view.
     pub fn update(&mut self, store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue, scale: f32) {
         store.begin_frame();
+        (self.now, self.frame) = (Instant::now(), self.frame + 1);
         if self.memory.look(Instant::now(), wusel_map::memory::free) {
             log::warn!("HD graphics: less than {TOO_LITTLE} MB of memory are free, so the original pictures are drawn");
             self.give_back(store, device);
@@ -445,8 +728,22 @@ impl Hd {
             2 => Some(scale > NEAR && self.shared.form == Form::Blocks && self.shared.sizes.first() == Some(&Size::Full)),
             _ => Some(false),
         };
+        let now = self.now;
+        self.things.retain(|_, t| now.duration_since(t.seen) < RECENT);
+        let mut need = [0; 3];
+        for t in self.things.values() {
+            need[t.kind] += t.pixels;
+        }
+        // (between the pictures there are gaps)
+        self.grades.look(store.extra_pixels() / 10 * 7, need);
+        // (a quarter of the pixels, and what their borders take)
+        let sharp: [bool; 3] = self.grades.full.map(|full| full && self.full == Some(true));
+        let taken: u64 = need.iter().zip(sharp).filter(|n| n.1).map(|n| n.0).sum();
+        let rest = std::array::from_fn(|k| if sharp[k] { 0 } else { need[k] / 3 });
+        self.small.look((store.pixels() / 10 * 7).saturating_sub(taken), rest);
         self.arrived.extend(self.results.try_iter());
         let mut left = UPLOAD;
+        let mut refused = [false; 2];
         while let Some(done) = self.arrived.front() {
             let bytes: usize = done.pictures.iter().flatten().map(|l| l.picture.bytes()).sum();
             if bytes > left && left < UPLOAD {
@@ -456,8 +753,14 @@ impl Hd {
             let Some(done) = self.arrived.pop_front() else { break };
             self.offered.remove(&done.key);
             self.taken.remove(&done.key);
-            let state = put(store, device, queue, &done.pictures, done.key.full);
+            let state = put(store, device, queue, &done.pictures, done.key.full, now);
+            refused[usize::from(done.key.full)] |= matches!(state, State::Later(_));
             self.states.insert(done.key, state);
+        }
+        for full in [true, false] {
+            if refused[usize::from(full)] {
+                self.no_room(store, full);
+            }
         }
         // Only what was asked for in the last frame: things that have left
         // the view need not be loaded any more.
@@ -497,6 +800,7 @@ impl Hd {
         self.full = None;
         self.shared.stop();
         self.states.clear();
+        self.things.clear();
         self.arrived.clear();
         (self.missing, self.asked) = Default::default();
         store.give_back(device);
@@ -511,16 +815,16 @@ impl Drop for Hd {
 
 /// What has to be known of a set's own pictures to draw HD ones in their place.
 struct Known {
-    starts: Vec<u32>,
+    families: Families,
     /// For each picture: it is stored twice as large as it is drawn.
     half: Vec<bool>,
 }
 
 impl Known {
-    fn read(gfx: &Path, set: u32) -> Option<Self> {
+    fn read(gfx: &Path, set: u32, most: u64) -> Option<Self> {
         let gfx = GfxFile::open(gfx, set).ok()?;
         let half = (0..gfx.len()).map(|i| Original::read(&gfx, i).is_some_and(|o| o.half)).collect();
-        Some(Self { starts: animation_starts(&gfx), half })
+        Some(Self { families: Families::read(&gfx, most), half })
     }
 }
 
@@ -543,23 +847,24 @@ impl Finer for ForLooks {
             return None;
         }
         if large(which).is_some() {
-            return Some(self.hd.shown(store, set, number, (number, 1))?.fine);
+            return Some(self.hd.shown(store, set, number, number, &Family::alone(number))?.fine);
         }
         let gfx = &self.hd.shared.gfx;
         let known = self.sets.entry(set).or_insert_with(|| {
             let known = Arc::<OnceLock<_>>::default();
-            let (cell, gfx) = (known.clone(), gfx.clone());
-            let read = move || _ = cell.set(Known::read(&gfx, set));
+            let (cell, gfx, most) = (known.clone(), gfx.clone(), most_at_once(self.hd.shared.form));
+            let read = move || _ = cell.set(Known::read(&gfx, set, most));
             if let Err(e) = std::thread::Builder::new().name("hd-set".into()).spawn(read) {
                 log::warn!("HD graphics: {e}");
                 _ = known.set(None);
             }
             known
         });
+        let known = known.clone();
         let known = known.get()?.as_ref()?;
-        let animation = animation(&known.starts, known.half.len() as u32, number)?;
+        let (first, family) = known.families.find(number)?;
         let k = if *known.half.get(number as usize)? { 2.0 } else { 1.0 };
-        let Shown { fine, coloured } = self.hd.shown(store, set, number, animation)?;
+        let Shown { fine, coloured } = self.hd.shown(store, set, number, first, &family)?;
         let [r, g, b] = color;
         let team = if coloured && is_player_colored(set) { [r, g, b, 255] } else { fine.team };
         Some(Fine { size: fine.size.map(|v| v * k), offset: fine.offset.map(|v| v * k), team, ..fine })
@@ -608,27 +913,30 @@ fn animation_starts(gfx: &GfxFile) -> Vec<u32> {
     v
 }
 
-/// `extra`: the small ones do as well, at need.
-fn put(store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue, pictures: &[Option<Loaded>], extra: bool) -> State {
-    let mut layers: Vec<(u32, u32)> = Vec::new();
-    let mut shown = Vec::with_capacity(pictures.len());
-    for p in pictures {
-        let Some(p) = p else {
-            shown.push(None);
-            continue;
-        };
-        let Some(spot) = store.add(device, queue, &p.picture, extra) else {
-            return State::Later(Instant::now() + if extra { PAUSE * 5 } else { PAUSE });
-        };
-        if !layers.contains(&(spot.layer, spot.age)) {
-            layers.push((spot.layer, spot.age));
+/// A whole animation, or nothing of it. `extra`: the small ones do as well, at need.
+fn put(store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue, pictures: &[Option<Loaded>], extra: bool, now: Instant) -> State {
+    let there: Vec<&Picture> = pictures.iter().flatten().map(|p| &p.picture).collect();
+    if there.is_empty() {
+        return State::Absent;
+    }
+    let Some(spots) = store.add(device, queue, &there, extra) else { return State::Later(now + PAUSE) };
+    let mut on: Vec<On> = Vec::new();
+    for (p, spot) in there.iter().zip(&spots) {
+        let pixels = u64::from(p.size[0]) * u64::from(p.size[1]);
+        match on.iter_mut().find(|o| (o.layer, o.age) == (spot.layer, spot.age)) {
+            Some(o) => o.pixels += pixels,
+            None => on.push(On { layer: spot.layer, age: spot.age, pixels }),
         }
-        shown.push(Some(Shown {
+    }
+    let mut spots = spots.into_iter();
+    let shown = pictures.iter().map(|p| {
+        let (p, spot) = (p.as_ref()?, spots.next()?);
+        Some(Shown {
             fine: Fine { layer: spot.layer, uv: spot.uv(p.inner), size: p.size, offset: p.offset, team: [0; 4] },
             coloured: p.picture.mask.is_some(),
-        }));
-    }
-    if layers.is_empty() { State::Absent } else { State::Ready(shown, layers) }
+        })
+    });
+    State::Ready(Ready { pictures: shown.collect(), on, seen: now })
 }
 
 impl Shared {
@@ -763,6 +1071,76 @@ mod tests {
         assert_eq!([0, 3, 4, 9, 11, 12].map(of), [Some((0, 4)), Some((0, 4)), Some((4, 6)), Some((4, 6)), Some((10, 2)), None]);
         // a set without a list of them
         assert_eq!(animation(&[], 12, 5), Some((5, 1)));
+    }
+
+    /// A house is loaded with all that moves on it, somebody with every direction.
+    #[test]
+    fn things_are_loaded_whole() {
+        let count = |(_, count): (u32, u32)| u64::from(count);
+        // scaffold, house, a puppet; the second one has nothing to build; the last animation belongs to nobody
+        let starts = vec![0, 1, 2, 10, 11, 20];
+        let jobs = [vec![Some(0), Some(1), None, Some(2)], vec![None, Some(10), Some(11)]];
+        let houses = Families::join(starts.clone(), 25, true, jobs.clone().into_iter(), count, u64::MAX);
+        let parts = |f: &Families, image| f.find(image).map(|(first, f)| (first, f.parts.clone(), f.pixels));
+        assert_eq!(parts(&houses, 5), Some((2, vec![(1, 1), (2, 8)], 9)));
+        assert_eq!(parts(&houses, 1), Some((1, vec![(1, 1), (2, 8)], 9)));
+        assert_eq!(parts(&houses, 0), Some((0, vec![(0, 1), (1, 1), (2, 8)], 10)));
+        assert_eq!(parts(&houses, 19), Some((11, vec![(10, 1), (11, 9)], 10)));
+        assert_eq!(parts(&houses, 24), Some((20, vec![(20, 5)], 5)));
+        assert_eq!(parts(&houses, 25), None);
+        let people = Families::join(starts.clone(), 25, false, jobs.clone().into_iter(), count, u64::MAX);
+        assert_eq!(parts(&people, 0), Some((0, vec![(0, 1), (1, 1), (2, 8)], 10)));
+        assert_eq!(people.find(0).unwrap().1.id, people.find(9).unwrap().1.id);
+        assert_ne!(people.find(0).unwrap().1.id, people.find(10).unwrap().1.id);
+        // with little room only what is not too large; a scaffold without the rest then, too
+        let some = Families::join(starts, 25, true, jobs.into_iter(), count, 9);
+        assert_eq!(parts(&some, 5), Some((2, vec![(1, 1), (2, 8)], 9)));
+        assert_eq!(parts(&some, 0), Some((0, vec![(0, 1)], 1)));
+        assert_eq!(parts(&some, 19), Some((11, vec![(11, 9)], 9)));
+    }
+
+    #[test]
+    fn nothing_is_drawn_half_sharp() {
+        use There::{All, Missing, NoRoom};
+        for other in [All, Missing, NoRoom] {
+            assert_eq!(choose(true, All, other), (Show::Full, None));
+            assert_eq!(choose(false, other, All), (Show::Half, None));
+        }
+        assert_eq!(choose(true, Missing, All), (Show::Half, Some(true)));
+        assert_eq!(choose(true, Missing, Missing), (Show::Original, Some(true)));
+        assert_eq!(choose(true, NoRoom, All), (Show::Half, None));
+        assert_eq!(choose(true, NoRoom, Missing), (Show::Original, Some(false)));
+        assert_eq!(choose(true, NoRoom, NoRoom), (Show::Original, None));
+        assert_eq!(choose(false, All, Missing), (Show::Full, Some(false)));
+        assert_eq!(choose(false, All, NoRoom), (Show::Full, None));
+        assert_eq!(choose(false, Missing, Missing), (Show::Original, Some(false)));
+    }
+
+    /// All houses of a view have the same size of pictures, and so have all people.
+    #[test]
+    fn the_whole_view_is_as_sharp() {
+        let mut g = Grades::default();
+        let mut after = |need| {
+            g.look(100, need);
+            g.full
+        };
+        assert_eq!(after([0, 0, 0]), [true; 3]);
+        assert_eq!(after([60, 30, 5]), [true; 3]);
+        assert_eq!(after([60, 45, 5]), [true, false, true], "too many people");
+        assert_eq!(after([60, 35, 5]), [true, false, true], "they do not come back at once");
+        assert_eq!(after([60, 30, 5]), [true; 3]);
+        assert_eq!(after([101, 30, 5]), [false, true, true]);
+        assert_eq!(after([70, 0, 0]), [true; 3]);
+        // the card was full sooner than thought, for more than a moment
+        let start = Instant::now();
+        assert!(!g.refuse(start) && !g.refuse(start + PAUSE));
+        assert!(!g.refuse(start + PAUSE * 9), "another time");
+        assert!(!g.refuse(start + PAUSE * 10) && !g.refuse(start + PAUSE * 11) && g.refuse(start + PAUSE * 12));
+        g.lower();
+        g.look(100, [70, 0, 0]);
+        assert_eq!((g.limit, g.full), (Some(63), [false, true, true]));
+        g.look(100, [20, 0, 0]);
+        assert_eq!((g.limit, g.full), (None, [true; 3]));
     }
 
     #[test]

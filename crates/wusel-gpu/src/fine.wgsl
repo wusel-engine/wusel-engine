@@ -58,9 +58,7 @@ fn fs(i: VsOut) -> @location(0) vec4<f32> {
     let dx = dpdx(i.uv);
     let dy = dpdy(i.uv);
     if (i.layer >= ORDINARY) {
-        // (a page may not have all its rows yet, see `Atlas`)
-        let k = 4096.0 / vec2<f32>(textureDimensions(tex));
-        let c = textureSampleGrad(tex, samp, i.uv * k, dx * k, dy * k) * i.tint;
+        let c = ordinary(i.uv, i.edge, i.layer == WHOLE, dx, dy) * i.tint;
         if (c.a <= 0.0) { discard; }
         return c;
     }
@@ -69,9 +67,10 @@ fn fs(i: VsOut) -> @location(0) vec4<f32> {
 
 /// An enlarged picture: every pixel of it is as large as the others, though they do not end where
 /// those of the screen do. Such a pixel of the screen has the mean of both.
-fn even(uv: vec2<f32>, edge: vec4<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
+fn even(uv: vec2<f32>, edge: vec4<f32>, whole: bool, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
     let k = 4096.0 / vec2<f32>(textureDimensions(tex));
     let wide = (abs(dx) + abs(dy)) * 4096.0;
+    if (max(wide.x, wide.y) > SMALLER) { return smaller(uv, edge, whole, wide); }
     if (max(wide.x, wide.y) > 0.999) {
         return textureSampleGrad(tex, samp, uv * k, dx * k, dy * k);
     }
@@ -96,7 +95,7 @@ fn fs_even(i: VsOut) -> @location(0) vec4<f32> {
     let dx = dpdx(i.uv);
     let dy = dpdy(i.uv);
     if (i.layer >= ORDINARY) {
-        let c = even(i.uv, i.edge, dx, dy) * i.tint;
+        let c = even(i.uv, i.edge, i.layer == WHOLE, dx, dy) * i.tint;
         if (c.a <= 0.0) { discard; }
         return c;
     }
@@ -108,7 +107,7 @@ fn fs_soft(i: VsOut) -> @location(0) vec4<f32> {
     let dx = dpdx(i.uv);
     let dy = dpdy(i.uv);
     if (i.layer >= ORDINARY) {
-        let c = soft(i.uv, i.edge, i.layer == STRETCHED, dx, dy) * i.tint;
+        let c = soft(i.uv, i.edge, i.layer, dx, dy) * i.tint;
         if (c.a <= 0.0) { discard; }
         return c;
     }
@@ -118,16 +117,34 @@ fn fs_soft(i: VsOut) -> @location(0) vec4<f32> {
 fn finer(i: VsOut, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
     // The larger size as long as no pixel of it is skipped, that is down to half of its size, and
     // only then more and more of the next one: the mean of two sizes is soft.
-    let near = 0.5;
+    // From there on also four places of the pixel of the screen, or what is thin comes and goes with
+    // every step of the land. They begin in one, so nothing jumps. A weak card reads one place as
+    // ever, and takes the size in which no pixel is skipped.
+    let wide = (abs(dx) + abs(dy)) * vec2<f32>(textureDimensions(colours));
+    let far = clamp((max(wide.x, wide.y) - 2.1) * 2.5, 0.0, 1.0);
+    let weak = PLACES < 2.5;
+    let near = select(0.5, 0.5 + 0.5 * far, weak);
+    let apart = select(0.25 * far, 0.0, weak);
+    let places = select(1i, 4i, apart > 0.0);
     // The values are those shown on the screen, not linear light: mixed like that, as the
     // pictures' painters saw it, the dark lines between stones and planks stay dark.
-    let c = textureSampleGrad(colours, smooth_samp, i.uv, i.layer, dx * near, dy * near);
+    var sum = vec4<f32>(0.0);
+    var team = 0.0;
+    for (var n = 0; n < places; n++) {
+        let uv = i.uv + select(vec2<f32>(0.0), (dx * f32((n & 1) * 2 - 1) + dy * f32((n & 2) - 1)) * apart, places > 1);
+        let one = textureSampleGrad(colours, smooth_samp, uv, i.layer, dx * near, dy * near);
+        sum += vec4<f32>(one.rgb * one.a, one.a);
+        if (i.team.a > 0.0) {
+            team += textureSampleGrad(masks, smooth_samp, uv, i.layer, dx * near, dy * near).r * one.a;
+        }
+    }
+    let c = vec4<f32>(sum.rgb / max(sum.a, 0.0001), sum.a / f32(places));
     // "transparent" pixels of these files are not quite so
     if (c.a < 5.0 / 255.0) { discard; }
     var s = c.rgb;
     // The figures are painted for a white player. Darker pixels lose the same
     // amount of every channel of the player's colour, as in the originals.
-    let m = textureSampleGrad(masks, smooth_samp, i.uv, i.layer, dx * near, dy * near).r * i.team.a;
+    let m = team / max(sum.a, 0.0001) * i.team.a;
     s = mix(s, max(i.team.rgb - (1.0 - s.g), vec3<f32>(0.0)), m);
     // Shadows are half-transparent black, meant to be blended as shown.
     let dark = 1.0 - smoothstep(0.0, 0.1, max(s.r, max(s.g, s.b)));
@@ -146,7 +163,17 @@ fn fs_plain(i: VsOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_even_plain(i: VsOut) -> @location(0) vec4<f32> {
-    let c = even(i.uv, i.edge, dpdx(i.uv), dpdy(i.uv)) * i.tint;
+    let dx = dpdx(i.uv);
+    let dy = dpdy(i.uv);
+    let wide = (abs(dx) + abs(dy)) * 4096.0;
+    // (the mean of many pixels is too much work for a processor)
+    var c = vec4<f32>(0.0);
+    if (max(wide.x, wide.y) > SMALLER) {
+        c = textureLoad(tex, vec2<i32>(i.uv * 4096.0), 0);
+    } else {
+        c = even(i.uv, i.edge, i.layer == WHOLE, dx, dy);
+    }
+    c *= i.tint;
     if (c.a <= 0.0) { discard; }
     return c;
 }
