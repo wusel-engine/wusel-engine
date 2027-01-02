@@ -177,8 +177,15 @@ pub enum Command {
     /// brought and nobody builds there until the player turns it off again.
     LevelOnly { id: Id, on: bool },
     /// Ferries with somebody aboard sail to the shore nearest to a place and let them out there, on
-    /// the land it is on (`Tweaks::unload_there`).
+    /// the land it is on (`Tweaks::unload_there`). Manakopters of `Tweaks::dark_full` fly there.
     UnloadAt { player: u8, ids: Vec<Id>, to: Pos },
+    /// Dark gardeners look for work wherever there is some (`Command::DarkWork`: in a circle).
+    DarkRoam { player: u8, ids: Vec<Id> },
+    /// All swordsmen (slot 0) or bowmen (slot 1) of a Dark Tribe get to the next level, also those who
+    /// come later.
+    DarkUpgrade { player: u8, slot: u8 },
+    /// One of those aboard gets out of a docked manakopter.
+    DarkLeave { kopter: Id, id: Id },
 }
 
 /// What a player wants of the free people in one part of their land ([`Command::WantHere`]).
@@ -268,6 +275,8 @@ impl Command {
             | Command::UnloadAt { player, .. }
             | Command::DarkTempleOrder { player, .. }
             | Command::DarkWork { player, .. }
+            | Command::DarkRoam { player, .. }
+            | Command::DarkUpgrade { player, .. }
             | Command::DarkBoard { player, .. }
             | Command::Screen { player, .. }
             | Command::WantHere { player, .. }
@@ -285,6 +294,7 @@ impl Command {
             | Command::SendOff { id } => g.entities.get(id).map(|e| e.owner),
             Command::DarkFly { kopter: id, .. }
             | Command::DarkUnload { kopter: id }
+            | Command::DarkLeave { kopter: id, .. }
             | Command::DarkShamanCast { shaman: id, .. } => g.entities.get(id).map(|e| e.owner),
             Command::SetAlliance { .. }
             | Command::SetFightingStrength { .. }
@@ -608,6 +618,9 @@ pub struct Tweaks {
     /// Ferries can be told where to let people out ([`Command::UnloadAt`]). In the original they only do
     /// it where they are.
     pub unload_there: bool,
+    /// Who plays the Dark Tribe has the rules of `dark/full.rs`, and not those with towers and a slave camp of
+    /// the matches before (`dark/play.rs`). Settled when the match begins: `DarkPlayer::full`.
+    pub dark_full: bool,
     /// What the players have agreed on (`agreed.rs`).
     pub agreed: crate::agreed::Agreed,
 }
@@ -698,15 +711,15 @@ impl Game {
         ai_slots: bool,
         starts: &[Option<Pos>],
     ) -> wusel_formats::Result<Self> {
-        let (tribes, united) = (setup.tribes.clone(), setup.united);
+        let (tribes, united, dark_full) = (setup.tribes.clone(), setup.united, setup.dark_full);
         // who has chosen the Dark Tribe (a map that prescribes it means that of the campaigns)
         let played: Vec<crate::dark::DarkPlayer> = map
             .players()?
             .iter()
             .enumerate()
-            .map(|(i, p)| crate::dark::DarkPlayer {
-                playable: p.tribe > 4 && tribes.get(i) == Some(&crate::military::DARK_TRIBE),
-                ..Default::default()
+            .map(|(i, p)| {
+                let playable = p.tribe > 4 && tribes.get(i) == Some(&crate::military::DARK_TRIBE);
+                crate::dark::DarkPlayer { playable, full: playable && dark_full, ..Default::default() }
             })
             .collect();
         let world = World::from_map(map)?;
@@ -787,7 +800,7 @@ impl Game {
             veh: Default::default(),
             dark: Default::default(),
             explore: None,
-            tweaks: Tweaks { united_scripts: united, ..Tweaks::default() },
+            tweaks: Tweaks { united_scripts: united, dark_full, ..Tweaks::default() },
             forbidden: Vec::new(),
             revealed: Vec::new(),
             guest_eyes: Vec::new(),
@@ -1026,7 +1039,7 @@ impl Game {
     /// just there.)
     pub fn work_center(&self, id: Id, at: Pos) -> Option<Pos> {
         let home = self.entities.building(id).and(self.entities.get(id))?.pos;
-        if self.numbers().work_anywhere != 0 {
+        if self.numbers().work_anywhere != 0 || self.dark_trains(id) {
             return self.world.inside(at).then_some(at);
         }
         let near = crate::grid::Spiral::get().up_to(4).iter().map(|e| at.offset(e.dx as i32, e.dy as i32));
@@ -1324,7 +1337,7 @@ impl Game {
             Command::SetTarget { player, good, amount } => self.set_stock_target(player, good, amount),
             Command::SetWorkArea { id, at } => {
                 let pos = self.entities.get(id).map(|e| e.pos);
-                let anywhere = self.numbers().work_anywhere != 0 && self.world.inside(at);
+                let anywhere = (self.numbers().work_anywhere != 0 || self.dark_trains(id)) && self.world.inside(at);
                 if let (Some(pos), Some(b)) = (pos, self.entities.building_mut(id)) {
                     if anywhere || pos.dist(at) < WORK_AREA_REACH {
                         b.work_center = (at.x - pos.x, at.y - pos.y);
@@ -1393,6 +1406,9 @@ impl Game {
             | Command::SendOff { .. } => self.apply_vehicle(cmd),
             Command::DarkTempleOrder { .. }
             | Command::DarkWork { .. }
+            | Command::DarkRoam { .. }
+            | Command::DarkUpgrade { .. }
+            | Command::DarkLeave { .. }
             | Command::DarkBoard { .. }
             | Command::DarkFly { .. }
             | Command::DarkUnload { .. }

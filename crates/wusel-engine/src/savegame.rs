@@ -1085,7 +1085,7 @@ mod tests {
     }
 
     /// One table of soldiers for all matches, also after they were loaded, whatever the rules they are read with; only the
-    /// missions that are played like Classic have their own. What earlier versions have saved with the other table loads,
+    /// missions that are played like Original have their own. What earlier versions have saved with the other table loads,
     /// has the right one from then on, and goes on: missions in Wusel, and free matches that were loaded once before.
     #[test]
     fn one_table_of_soldiers() {

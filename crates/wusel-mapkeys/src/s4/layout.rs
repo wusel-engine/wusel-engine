@@ -17,6 +17,8 @@ pub const RIVER: u8 = 103;
 pub const WOOD: u8 = 104;
 pub const STONES: u8 = 105;
 pub const DESERT: u8 = 106;
+/// Land that another part of the map has drawn already (only on maps of our own parts).
+pub const EDGE: u8 = 107;
 
 pub type Cell = (i32, i32);
 
@@ -34,7 +36,9 @@ pub struct Layout {
     pub cells: Vec<u8>,
     /// Points of the map in a cell of the fine grid.
     pub scale: Real,
-    /// Cell of the coarse grid where each player begins.
+    /// Points before the first cell.
+    pub edge: i32,
+    /// Cell of the coarse grid where each player begins (none on maps of our own parts).
     pub starts: Vec<Cell>,
     /// The mountain near each player, in the fine grid.
     pub mountains: Vec<Cell>,
@@ -50,14 +54,19 @@ impl Layout {
     pub fn new(key: &Key) -> Layout {
         let mut chance = Chance::new(key.seed);
         let size = i32::from(key.size);
-        let half_root = size.isqrt() / 2;
-        let n = if size <= 512 { half_root / 4 * 4 } else { (half_root + 3) / 4 * 4 };
+        let n = Self::row(size);
         let land = i32::from(key.land) + 9;
         let (coarse, starts) = coarse(n / 2, land, key, &mut chance);
         let scale = Real::from(size - 100) / n;
-        let mut out = Layout { n, cells: vec![SEA; (n * n) as usize], scale, starts, mountains: Vec::new(), land };
+        let mut out = Layout { n, cells: vec![SEA; (n * n) as usize], scale, edge: 50, starts, mountains: Vec::new(), land };
         out.refine(&coarse, key, &mut chance);
         out
+    }
+
+    /// Cells of the fine grid in a row.
+    pub fn row(size: i32) -> i32 {
+        let half_root = size.isqrt() / 2;
+        if size <= 512 { half_root / 4 * 4 } else { (half_root + 3) / 4 * 4 }
     }
 
     pub fn inside(&self, (x, y): Cell) -> bool {
@@ -84,13 +93,13 @@ impl Layout {
 
     /// The upper left corner of a cell on the map.
     pub fn corner(&self, (x, y): Cell) -> Cell {
-        let at = |c: i32| (self.scale * c + 50).cut();
+        let at = |c: i32| (self.scale * c + self.edge).cut();
         (at(x), at(y))
     }
 
     /// The point where a player begins.
     pub fn start(&self, player: usize) -> Cell {
-        let at = |c: i32| (self.scale * c * 2 + 50 + self.scale).cut();
+        let at = |c: i32| (self.scale * c * 2 + self.edge + self.scale).cut();
         let (x, y) = self.starts[player];
         (at(x), at(y))
     }

@@ -86,6 +86,7 @@ impl Game {
         }
         // 3. resolution in spiral order around (x, y); what guests hold is theirs
         let guests = self.has_guests();
+        let full = self.any_dark_full();
         let mut changed = Vec::new();
         let mut burn = Vec::new();
         // fields, by who had them and who has them now
@@ -97,6 +98,10 @@ impl Game {
             let Some(a) = area(c) else { continue };
             let i = self.world.idx(c);
             if guests && self.world.flags[i] & flag::MILITARY != 0 && self.is_guest(self.world.owner[i]) {
+                continue;
+            }
+            // (no tower wins land from the Dark Tribe that is a tribe of its own: gardeners do)
+            if full && self.world.flags[i] & flag::DARK != 0 && self.dark_full(self.world.owner[i]) {
                 continue;
             }
             let b = best[a];

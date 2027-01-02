@@ -4,7 +4,7 @@
 //!
 //! Every option is made with [`local`], [`personal`] or [`rule`]: a new one has to be put in
 //! one of them. When in doubt, `rule`. The three numbers at the end are its
-//! values in Vanilla (always 0, the original), Classic and Wusel; what
+//! values in Vanilla (always 0, the original), Original and Wusel; what
 //! these presets stand for is in `AGENTS.md`.
 //!
 //! An option names the games in which it does something; what belongs to the
@@ -43,7 +43,7 @@ const fn amount(unit: Unit, original: i32, (min, max): (i32, i32), step: i32) ->
 
 /// The options that work, but are still being tried out. Without the option `experimental` nobody is
 /// offered them, and a new match does not have them. (Not all of them are rules.)
-pub const EXPERIMENTAL: [&str; 4] = ["dark_tribe", "more_tribes", "view_3d", "test_versions"];
+pub const EXPERIMENTAL: [&str; 3] = ["more_tribes", "view_3d", "test_versions"];
 
 /// What this program adds to the interface of Settlers IV and nobody has approved yet: a match of that game looks and
 /// works as in the original there until somebody asks for experimental things (option `experimental`), whatever their
@@ -71,7 +71,7 @@ pub const SETTLED: [&str; 4] = ["river_mouths", "priests_apart", "replays", "uni
 
 /// Agreed for a match like its other rules, but chosen for each of them anew and seen on their own: a match
 /// with an hour of peace still has the rules of its preset.
-pub const BESIDE: [&str; 11] = [
+pub const BESIDE: [&str; 12] = [
     "start_kind",
     "start_choose",
     "start_time",
@@ -83,7 +83,11 @@ pub const BESIDE: [&str; 11] = [
     "peace_machines",
     "same_tribes",
     "more_tribes",
+    "tribes",
 ];
+
+/// As in the original in every new match, whatever a preset says: the host chooses it for that one match.
+pub const ANEW: [&str; 1] = ["tribes"];
 
 /// What is decided for every new match of a game, in "Original" as in "Wusel": nobody is asked for it and nobody finds it
 /// there. Presets, files and codes still carry a value, other games have the option as before, and a match that has begun
@@ -122,6 +126,8 @@ pub const DECIDED: &[(Game, &[(&str, i32)])] = &[(
         ("level_first", 1),
         ("seats_count", 1),
         ("unload_there", 1),
+        // (from here on the Dark Tribe has the rules of a tribe of its own)
+        ("dark_full", 1),
         ("paths_planted", 0),
         ("same_tribes", 0),
         // (the wall, `peace_wall`, is the same rule, and people see it)
@@ -148,7 +154,7 @@ pub(crate) const WAS: &[(Game, &[(&str, [i32; 3])])] = &[(
         ("level_first", [0; 3]),
         ("seats_count", [0; 3]),
         ("unload_there", [0; 3]),
-        ("dark_tribe", [0, 0, 1]),
+        ("dark_full", [0; 3]),
         ("stone_mine", [0, 0, 1]),
         ("transport_order", [0, 2, 1]),
         ("transport_limit_grows", [0; 3]),
@@ -421,6 +427,14 @@ pub const OPTIONS: &[Opt] = &[
     local("look_mayans_s4", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("romans", "opt-look-s4-romans"), ("vikings", "opt-look-s4-vikings"), ("trojans", "opt-look-s4-trojans")]), [0, 0, 0]),
     local("look_trojans_s4", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("romans", "opt-look-s4-romans"), ("vikings", "opt-look-s4-vikings"), ("mayans", "opt-look-s4-mayans")]), [0, 0, 0]),
     local("look_switch", C::Display, &[S1, S2, S3, S4, Widelands], Kind::Switch, [0, 1, 1]),
+    // (what is chosen with that counts for so long)
+    personal(
+        "keep_look",
+        C::Display,
+        &[S1, S2, S3, S4, Widelands],
+        Kind::Choice(&[("ask", "opt-keep-look-ask"), ("match", "opt-keep-look-match"), ("always", "opt-keep-look-always")]),
+        [0, 0, 0],
+    ),
     personal("view_3d", C::Display, &[S1, S2, S3, S4], Kind::Switch, [0, 0, 0]),
     personal(
         "view_3d_detail",
@@ -563,7 +577,7 @@ pub const OPTIONS: &[Opt] = &[
         [0, 0, 0],
     ),
     // all three boxes below the panel; the gem of the overview folds it
-    local("overview", C::Interface, &[S4], Kind::Choice(&[("classic", "opt-original"), ("modern", "opt-overview-modern"), ("folded", "opt-overview-folded")]), [0, 1, 1]),
+    local("overview", C::Interface, &[S4], Kind::Choice(&[("classic", "opt-overview-classic"), ("modern", "opt-overview-modern"), ("folded", "opt-overview-folded")]), [0, 1, 1]),
     local("second_view", C::Interface, &[S4], Kind::Choice(&[ORIGINAL, ("off", "sp-off"), ("folded", "opt-second-view-folded")]), [0, 0, 0]),
     // everybody and the ten control groups, between the overview and the second view
     local("soldiers_box", C::Interface, &[S4], Kind::Choice(&[("off", "sp-off"), ("open", "opt-soldiers-box-open"), ("folded", "opt-second-view-folded")]), [0, 0, 1]),
@@ -613,7 +627,7 @@ pub const OPTIONS: &[Opt] = &[
     local("take_back", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
     // (ordinary orders, which anybody could give by hand)
     local("strongest_in", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
-    // (Classic keeps the right button that leads to them)
+    // (Original keeps the right button that leads to them)
     local("unit_pictures", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
     // (a box takes soldiers without their priests, and a spell is chosen for one time only)
     local("priests_apart", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
@@ -761,8 +775,8 @@ pub const OPTIONS: &[Opt] = &[
         Kind::Choice(&[ORIGINAL, ("computers", "opt-paths-planted-computers"), ("all", "opt-paths-planted-all")]),
         [0, 1, 1],
     ),
-    // (a tribe more to choose: nothing changes for whoever does not)
-    rule("dark_tribe", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    // (whom people may play, a bit for each tribe: see [`crate::tribes`]. The host chooses it for each match, see [`ANEW`])
+    rule("tribes", C::Gameplay, &[S4], amount(Unit::Pieces, crate::tribes::OWN, (1, crate::tribes::ALL), 1), [0; 3]),
     rule("archers_retreat", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     // (before there was a third way, 0 and 1 were off and on)
     rule(
@@ -817,6 +831,7 @@ pub const OPTIONS: &[Opt] = &[
     rule("level_first", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("seats_count", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("unload_there", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    rule("dark_full", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     local("turn_back", C::Gameplay, ALL, Kind::Switch, [0, 0, 1]),
     local("after_match", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
@@ -825,8 +840,8 @@ pub const OPTIONS: &[Opt] = &[
     rule("first_fog", C::Gameplay, &[S1], Kind::Switch, [0, 0, 0]),
     rule("first_pace", C::Gameplay, &[S1], Kind::Choice(&[ORIGINAL, ("quick", "opt-first-pace-quick")]), [0, 0, 0]),
     rule("pace", C::Gameplay, &[S2], Kind::Choice(&[ORIGINAL, ("roots", "opt-pace-roots")]), [0, 0, 0]),
-    // (tribes to choose besides the game's own: nothing changes for whoever does not)
-    rule("more_tribes", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 1]),
+    // (tribes to choose besides the game's own: nothing changes for whoever does not. Settlers IV has "tribes")
+    rule("more_tribes", C::Gameplay, &[S3], Kind::Switch, [0, 0, 1]),
     // (something to set for each player: nothing changes for whoever does not)
     rule("handicap", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 0]),
     rule("open_map", C::Gameplay, &[S2, S3], Kind::Switch, [0, 0, 0]),
@@ -1295,7 +1310,7 @@ const fn of(name: &'static str, first: &'static [(&'static str, &'static [&'stat
 /// what is about all of them.
 pub const GROUPS: &[Group] = &[
     of(GENERAL, &[("", &["language", "auto_updates", "test_versions", "match_days", "match_room", "widelands"])]),
-    of(SCREEN, &[("", &["fullscreen", "menu_size", "panel_size", "relation_colours"])]),
+    of(SCREEN, &[("", &["fullscreen", "menu_size", "panel_size", "keep_look", "relation_colours"])]),
     of(SOUND, &[("", &["music_volume", "fx_volume"])]),
     of(STEERING, &[("", &["keys", "zoom_to_pointer", "wasd_scroll", "pointer_size"])]),
     of("s1", &[("", &["panel_size", "relation_colours", "view_3d", "view_3d_detail", "view_3d_days"])]),
@@ -1309,7 +1324,7 @@ pub const GROUPS: &[Group] = &[
             ("start", &["start_kind", "start_choose", "usual_goods"]),
             ("goal", &["goal", "goal_time"]),
             ("peace", &["peace_time", "peace_wall", "peace_machines", "match_speed"]),
-            ("players", &["guests", "dark_tribe", "more_tribes", "same_tribes", "cheats"]),
+            ("players", &["guests", "more_tribes", "same_tribes", "cheats"]),
         ],
         more: &[
             "random_peace",

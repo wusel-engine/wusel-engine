@@ -701,6 +701,35 @@ fn everybody_chooses_a_tribe() {
 }
 
 /// The random maps of the originals have no file and stand in no list.
+/// The tribes that a host allows are for one match: the next new one begins with those of Settlers IV. A match that has not
+/// begun yet keeps them, and so does the one that is played once more.
+#[test]
+fn tribes_for_one_match() {
+    use wusel_options::tribes::{DARK, OWN, allowed};
+    let with_option = |mut w: World| {
+        let like = w.options.iter().find(|o| o.key == "start_secret").unwrap().clone();
+        let kind = OptKind::Amount { from: 1, to: wusel_options::tribes::ALL, step: 1, unit: String::new() };
+        w.options.push(Opt { key: "tribes".into(), kind, games: vec![GameId::S4], presets: Some([0; 3]), ..like });
+        w
+    };
+    let mut d = desk(with_option(later(&arranged())));
+    let now = |d: &Desk| allowed(&setup(d).options);
+    d.show("free");
+    assert_eq!(now(&d), OWN);
+    d.say("allow:3", What::Press);
+    assert_eq!(now(&d), OWN | DARK);
+    let mut d = desk(with_option(later(&d)));
+    d.show("free");
+    assert_eq!(now(&d), OWN | DARK, "it has not begun yet");
+    d.say("begin", What::Press);
+    assert_eq!(d.asked(|o| matches!(o, Out::Start(_))), 1, "{:?}", d.texts());
+    let last = d.menu.world.memory.last.as_ref().and_then(|p| p.setup.as_ref()).expect("the last match");
+    assert_eq!(allowed(&last.options), OWN | DARK);
+    let mut d = desk(with_option(later(&d)));
+    d.show("free");
+    assert_eq!(now(&d), OWN);
+}
+
 #[test]
 fn a_map_from_a_key() {
     let mut d = desk(fresh());

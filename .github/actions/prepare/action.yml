@@ -29,8 +29,12 @@ runs:
       shell: bash
       run: |
         .github/scripts/rules.sh check
-        .github/scripts/rules.sh stamps > stamps.txt && cat stamps.txt
-        .github/scripts/rules.sh data > rules.txt && cat rules.txt
+        .github/scripts/rules.sh stamps > stamps.txt
+        cat stamps.txt
+        .github/scripts/rules.sh data > rules.txt
+        cat rules.txt
+        # (without them nobody could be told what this release can play)
+        [ -s stamps.txt ] || { echo "::error::the rules gave no answer"; exit 1; }
     - uses: actions/upload-artifact@v7
       with:
         name: notes

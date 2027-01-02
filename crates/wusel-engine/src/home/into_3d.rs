@@ -6,7 +6,8 @@
 //! match needs, is asked the same as soon as it begins.
 
 use super::{library, over, sources};
-use crate::{Running, options, remembered, solid};
+use crate::options::{self, Pictures, Shown};
+use crate::{Running, remembered, solid};
 use wusel_library::{Library, State, Versions};
 use wusel_match::{GameId, Match, files};
 use wusel_menu::Solid;
@@ -18,6 +19,9 @@ const MEGABYTES: u32 = 61;
 /// The newest pack that somebody with an older one has been asked about by itself, in `remembered.json`: nobody is
 /// asked twice.
 const RENEW: &str = "view_3d_renew";
+
+/// Somebody has read what 3D is and wanted it, in `remembered.json`: nobody has to read that again.
+const KNOWN: &str = "view_3d_known";
 
 /// What it takes to see the land in 3D.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,6 +88,19 @@ pub(crate) fn is_ready(games: &[GameId]) -> bool {
     is_able(games) && options::wants_solid() && solid::suits(games)
 }
 
+/// Nothing but the switch is missing, and the player knows what comes.
+pub(crate) fn is_known(games: &[GameId]) -> bool {
+    Needs::now(games) == Some(Needs::Nothing) && remembered::get(KNOWN) == true
+}
+
+/// It is switched on, for as long as the player wants the graphics they choose.
+fn switch_on() {
+    match options::keeps_look() {
+        Some(false) => options::show_pictures([(Pictures::Solid, Shown::Others)]),
+        _ => options::choose([("view_3d", 1)]),
+    }
+}
+
 /// The [`kind`] of the match.
 pub(crate) fn games(r: &Running) -> Vec<GameId> {
     let table = r.table.as_ref().map(|t| t.session.running());
@@ -108,7 +125,8 @@ pub(super) fn answered(r: &mut Running, yes: bool) {
         return;
     }
     let needs = Needs::now(&games(r));
-    options::choose([("view_3d", 1)]);
+    remembered::set(KNOWN, true.into());
+    switch_on();
     match needs {
         Some(Needs::Pack | Needs::NewPack) => r.fetch = Some(Fetch::new(PACK, Some(solid::FREE))),
         _ => tell(r, None, Some(&tr!("look-now-3d"))),
@@ -213,7 +231,7 @@ pub(super) fn look(r: &mut Running) {
             // (the match was flat until now)
             tidy(&fetch.library);
             // (it has changed what the match can show)
-            options::choose([("view_3d", 1)]);
+            switch_on();
             tell(r, None, Some(&tr!("look-now-3d")));
         }
         Some(Step::Failed(why)) => {

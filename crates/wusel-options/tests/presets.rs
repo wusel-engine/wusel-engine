@@ -336,8 +336,8 @@ fn the_same_rules_in_settlers_iv() {
     assert_eq!(differ.collect::<BTreeSet<&str>>(), BTreeSet::from(["trade_first", "transport_limit_grows", "transport_order"]));
     assert_eq!([&original, &wusel].map(|r| ["transport_order", "transport_limit_grows", "trade_first"].map(|key| value_in(r, key))), [[0, 1, 0], [1, 0, 1]]);
     for rules in [&original, &wusel] {
-        let all = ["make_way", "coop_campaign", "shared_tribes", "host_speed", "dark_tribe", "settler_limit", "paths_planted", "same_tribes", "start_choose", "handicap", "goods_early"];
-        assert_eq!(all.map(|key| value_in(rules, key)), [1, 1, 1, 1, 1, 3, 0, 0, 0, 0, 0]);
+        let all = ["make_way", "coop_campaign", "shared_tribes", "host_speed", "tribes", "settler_limit", "paths_planted", "same_tribes", "start_choose", "handicap", "goods_early"];
+        assert_eq!(all.map(|key| value_in(rules, key)), [1, 1, 1, 1, 0, 3, 0, 0, 0, 0, 0]);
     }
     for (key, v) in of(0, Game::S4) {
         let o = find(&key).unwrap();
@@ -376,12 +376,65 @@ fn what_an_own_preset_says_about_it() {
     assert_eq!(value_in(&other, "trade_first"), 1);
 }
 
+/// Whatever a preset says, a new match has the tribes of Settlers IV only: its host allows others.
+#[test]
+fn the_tribes_are_chosen_anew() {
+    use wusel_options::tribes::{ALL, OWN, allowed};
+    let mut p = Preset::own("Mine", RECOMMENDED);
+    set(&mut p, "tribes", ALL);
+    let (same, _) = from_text(&p.to_text("1")).unwrap();
+    assert_eq!((value(&same, "tribes"), allowed(&same.rules(&[Game::S4]))), (ALL, OWN));
+    for base in 0..BUILTIN.len() {
+        let rules = Preset::builtin(base).rules(&[Game::S4]);
+        assert_eq!((value_in(&rules, "tribes"), allowed(&rules)), (0, OWN));
+        assert!(!rules.iter().any(|r| r.0 == "more_tribes"), "that is for Settlers III");
+    }
+    // and the match with others has the rules of its preset
+    let mut rules = Preset::builtin(RECOMMENDED).rules(&[Game::S4]);
+    rules.iter_mut().filter(|r| r.0 == "tribes").for_each(|r| r.1 = ALL);
+    assert_eq!(most_like(&rules, Game::S4), (RECOMMENDED, 0));
+    // a preset of an older release had a switch for the Dark Tribe: it is read, and nobody is told
+    let old = json!({ "name": "Old", "base": BUILTIN[RECOMMENDED], "values": { "dark_tribe": true } });
+    let f = Folder::new("dark");
+    std::fs::write(f.file("my-dark"), old.to_string()).unwrap();
+    let (old, now) = (f.0.load("my-dark").unwrap(), Preset::builtin(RECOMMENDED));
+    assert!(old.unknown().is_empty() && old.rules(&[Game::S4]) == now.rules(&[Game::S4]));
+}
+
+/// Matches, savegames and recordings of older releases have two switches instead of the choice.
+#[test]
+fn the_switches_of_before_are_tribes() {
+    use wusel_options::{renew_rules, tribes::{ALL, DARK, OF_THREE, OWN, allowed}};
+    let of = |all: &[(&str, i32)]| all.iter().map(|(k, v)| (k.to_string(), *v)).collect::<Vec<_>>();
+    for (rules, want) in [
+        (of(&[]), OWN),
+        (of(&[("dark_tribe", 0), ("more_tribes", 0)]), OWN),
+        (of(&[("dark_tribe", 1)]), OWN | DARK),
+        (of(&[("more_tribes", 1)]), OWN | OF_THREE),
+        (of(&[("dark_tribe", 1), ("more_tribes", 1)]), ALL),
+        // (what is said today counts)
+        (of(&[("dark_tribe", 1), ("more_tribes", 1), ("tribes", 0)]), OWN),
+        (of(&[("more_tribes", 1), ("tribes", 1)]), 1),
+        // (somebody has to be there to play, and the Dark Tribe alone is not enough)
+        (of(&[("tribes", DARK)]), OWN | DARK),
+        (of(&[("tribes", OF_THREE)]), OF_THREE),
+        (of(&[("tribes", 5000)]), ALL),
+    ] {
+        assert_eq!(allowed(&rules), want, "{rules:?}");
+        let mut new = rules.clone();
+        renew_rules(&mut new);
+        assert_eq!(allowed(&new), want, "{new:?}");
+        assert!(!new.iter().any(|r| r.0 == "dark_tribe"));
+        assert_eq!(value_in(&new, "more_tribes"), value_in(&rules, "more_tribes"), "a match of Settlers III has it still");
+    }
+}
+
 /// A match of an older release, as its savegame has it, is still called by the preset it began with.
 #[test]
 fn older_matches_are_like_their_preset() {
     // (what no release had yet, and what only Wusel had)
-    let new = ["archers_alike", "quarter_strength", "converted_beside", "lasting_ground", "level_first", "seats_count", "unload_there", "transport_limit_grows"];
-    let other = ["dark_tribe", "stone_mine"];
+    let new = ["archers_alike", "quarter_strength", "converted_beside", "lasting_ground", "level_first", "seats_count", "unload_there", "dark_full", "transport_limit_grows"];
+    let other = ["stone_mine"];
     for base in [0, 1, RECOMMENDED] {
         let then = |key: &str, v: i32| match key {
             _ if new.contains(&key) => 0,
@@ -529,14 +582,14 @@ fn text_and_back() {
     }
 }
 
-/// Players read Classic and Wusel. Files, codes and savegames keep the names they always had, and what
-/// somebody writes by hand may have either, also the name that Wusel had before.
+/// Players read Original and Wusel. Files, codes and savegames keep the names they always had, and what
+/// somebody writes by hand may have either, also the names that the two had before.
 #[test]
 fn both_names_of_a_preset() {
     assert_eq!(BUILTIN, ["vanilla", "vanilla-plus", "recommended"], "these are in files: they stay");
     let f = Folder::new("names");
-    for (n, shown) in ["Strict-Vanilla", "Classic", "Wusel"].into_iter().enumerate() {
-        let before = if n == 2 { "Modern" } else { shown };
+    for (n, shown) in ["Strict-Vanilla", "Original", "Wusel"].into_iter().enumerate() {
+        let before = [shown, "Classic", "Modern"][n];
         for name in [BUILTIN[n], shown, &shown.to_lowercase(), before, &before.to_lowercase()] {
             assert_eq!(f.0.load(name).map(|p| p.id), Some(BUILTIN[n].to_string()), "{name}");
             let code = encode(Kind::Preset, "0.6.0", &json!({ "name": "By hand", "base": name, "values": {} }));
@@ -548,8 +601,8 @@ fn both_names_of_a_preset() {
     }
     assert!(f.0.load("nothing").is_none());
     // somebody's own may be called like that
-    let own = f.0.add(Preset::own("Classic", RECOMMENDED)).unwrap();
-    assert_eq!((f.0.load(&own.id).unwrap().custom, f.0.load("classic").unwrap().custom), (true, false));
+    let own = f.0.add(Preset::own("Original", RECOMMENDED)).unwrap();
+    assert_eq!((f.0.load(&own.id).unwrap().custom, f.0.load("original").unwrap().custom), (true, false));
 }
 
 /// A code has a personal option only if it differs from the preset it was made from. Any release reads

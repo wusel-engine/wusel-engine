@@ -97,9 +97,11 @@ impl Menu {
         s.rules() == GameId::S4 && !s.campaign && s.show.is_none() && !self.experiments()
     }
 
-    /// Whether the hard one can play here: with a tribe left to chance it can, and plays Romans then ([`Menu::hard_ones_are_roman`]).
+    /// Whether the hard one can play here: with a tribe left to chance it can, and plays Romans then ([`Menu::hard_ones_are_roman`]),
+    /// unless the host has excluded them.
     pub(crate) fn can_be_hard(&self, s: &Setup, n: u8) -> bool {
-        let fits = |p: &wusel_match::setup::Place| p.tribe.map_or_else(|| p.guise.is_none_or(|g| ROMANS.can_look_like(g)), |t| t == ROMANS);
+        let drawn = || !s.chooses_tribes() || s.offered().contains(&ROMANS);
+        let fits = |p: &wusel_match::setup::Place| p.tribe.map_or_else(|| drawn() && p.guise.is_none_or(|g| ROMANS.can_look_like(g)), |t| t == ROMANS);
         !self.hard_is_roman(s) || s.place(n).is_none_or(fits)
     }
 

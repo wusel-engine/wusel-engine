@@ -159,6 +159,8 @@ pub(super) enum Local {
     ShamanCast(u8),
     /// Pick the trade destination of this building on the map.
     TradePick(Id),
+    /// Choose on the map where those go who are done in this building.
+    Area(Id),
     /// The choice of graphics opens or closes.
     SwitchLook,
     /// All settings, over the match.
@@ -1473,6 +1475,11 @@ impl Ui {
                     let on = self.trade_pick != Some(id);
                     self.leave_modes();
                     self.trade_pick = on.then_some(id);
+                }
+                Some(Local::Area(id)) => {
+                    let on = self.work_area != Some(id);
+                    self.leave_modes();
+                    self.work_area = on.then_some(id);
                 }
                 Some(Local::Target { good, amount }) => self.set_target(good, amount),
                 Some(Local::Targets) => self.wares.target = !self.wares.target,
