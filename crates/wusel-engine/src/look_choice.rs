@@ -4,7 +4,8 @@
 //! graphics and marks the next ones, a click marks others. Only a button or Enter switches to them, softly
 //! ([`crate::fade`]); Escape, the cross, a press beside it or time leave everything as it was.
 //! Another key opens and closes the one of the sizes, and two more go on to the next size and to the one before without
-//! it. A click takes one of those, and the match goes on below; a cross in the corner closes it. Only what is possible here stands in it
+//! it. On a controller the arrows or the left stick mark another one, one button takes it and another closes: whose
+//! device that is hands it over ([`takes_pads`], [`pad`]). A click takes one of those, and the match goes on below; a cross in the corner closes it. Only what is possible here stands in it
 //! ([`crate::pictures`], [`crate::panel_size`]). It looks like all else over a match ([`crate::flat`]).
 
 use crate::camera::Camera;
@@ -12,11 +13,19 @@ use crate::fade::{Asked, Who};
 use crate::flat::{self, Boxes};
 use crate::gpu::Gpu;
 use crate::pictures::{self, Look};
-use crate::sprite::{Atlas, Batch, SpritePipeline};
+use crate::sprite::{Atlas, Batch, SpritePipeline, SpriteRef};
 use crate::text::TextRenderer;
 use crate::{Running, home, options, panel_size, signals};
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
-use wusel_input::action::Action;
+use wusel_input::action::{Action, Context};
+use wusel_input::bindings::Slot;
+use wusel_input::chord::Chord;
+use wusel_input::icon;
+use wusel_input::input::MenuSigns;
+use wusel_input::key::Labels;
+use wusel_input::kind::PadKind;
+use wusel_input::mapper::{Act, Phase};
 use winit::event::{ElementState, MouseButton, TouchPhase, WindowEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
 
@@ -38,6 +47,8 @@ const TITLE: f32 = 28.0;
 /// The cross in the upper right corner, and how far it is from the edges.
 const CROSS: f32 = 26.0;
 const CORNER: f32 = 6.0;
+/// How high the picture of a controller's button is.
+const SIGN: f32 = 22.0;
 /// So far from the upper edge it begins at least: the peace and up to two lines for the people there stand above it.
 const TOP: f32 = 66.0;
 /// In Widelands there is nothing above, and its messages begin a little below.
@@ -114,6 +125,8 @@ pub(crate) struct Choice {
     /// The button or finger that is still down began on it.
     pressed: bool,
     finger: Option<u64>,
+    /// What somebody who uses a controller presses for it.
+    signs: Option<MenuSigns>,
     pane: Option<Pane>,
 }
 
@@ -186,6 +199,30 @@ impl Choice {
             return Some(pick);
         }
         self.marked = self.list.all.iter().position(|l| l.0 == pick).unwrap_or(self.marked);
+        None
+    }
+
+    /// The next one is marked, or the one before; after the last comes the first.
+    fn step(&mut self, back: bool) {
+        let n = self.list.all.len().max(1);
+        self.marked = (self.marked + if back { n - 1 } else { 1 }) % n;
+    }
+
+    /// What somebody does with a controller: what is to be taken then, if anything.
+    fn steer(&mut self, act: &Act) -> Option<Pick> {
+        if !matches!(act.phase, Phase::Down | Phase::Repeat) {
+            return None;
+        }
+        self.stay();
+        match act.action {
+            Action::Left | Action::Up => self.step(true),
+            Action::Right | Action::Down => self.step(false),
+            // (that of the sizes stays open, as after a click)
+            Action::Confirm if self.list.take.is_none() => return self.list.all.get(self.marked).map(|l| l.0),
+            Action::Confirm => return self.confirm(),
+            Action::Back => self.close(),
+            _ => {}
+        }
         None
     }
 
@@ -343,6 +380,43 @@ pub(crate) fn event(r: &mut Running, event: &WindowEvent) -> bool {
     true
 }
 
+/// Whether the controllers of these people are for the choice now.
+pub(crate) fn takes_pads(r: &Running, who: Who) -> bool {
+    r.choice.open.is_some_and(|o| o.0 == who) && !home::over::is_open(r)
+}
+
+/// In Settlers IV, before its controllers are read: what they mean in so many views.
+#[cfg(not(target_os = "android"))]
+pub(crate) fn lend_pads(r: &mut Running, views: usize) {
+    // (whoever writes needs the buttons for that)
+    if takes_pads(r, Who::Scene) && crate::entering::field(r).is_none() {
+        let menu: &'static [Context] = &[Context::Menu];
+        r.pad.before = vec![menu; views];
+    }
+}
+
+/// Somebody does this with a controller while the choice is open.
+pub(crate) fn pad(r: &mut Running, act: &Act) {
+    let Some((who, _)) = r.choice.open else { return };
+    if let Some(pick) = r.choice.steer(act) {
+        take(r, who, pick);
+    }
+    r.window.request_redraw();
+}
+
+/// The buttons whoever chooses there presses on a controller.
+fn signs(r: &Running, who: Who) -> Option<MenuSigns> {
+    match who {
+        Who::Table => r.table.as_ref()?.menu_signs(),
+        Who::Beside => r.beside.as_ref()?.play.menu_signs(),
+        Who::Scene => {
+            let crate::input::Hints::Pad(family) = r.mode.hints() else { return None };
+            let of = |a| r.known.keys().and_then(|k| k.bindings.hint(Context::Menu, a, Slot::Pad));
+            Some(MenuSigns { kind: family.into(), take: of(Action::Confirm), back: of(Action::Back) })
+        }
+    }
+}
+
 fn confirm(r: &mut Running, who: Who) {
     if let Some(pick) = r.choice.confirm() {
         take(r, who, pick);
@@ -375,6 +449,7 @@ pub(crate) fn draw(r: &mut Running, view: &wgpu::TextureView, top: f32) {
             None => return r.choice.close(),
         }
     }
+    r.choice.signs = signs(r, who);
     let wl = r.table.as_ref().is_some_and(|t| t.session.running().games().first() == Some(&wusel_match::GameId::Wl));
     paint(&mut r.choice, &r.gpu, r.format, view, size, (top, if wl { TOP_OF_WL } else { TOP }));
 }
@@ -400,9 +475,12 @@ fn paint(c: &mut Choice, gpu: &Gpu, format: wgpu::TextureFormat, view: &wgpu::Te
     let k = signals::scale(size.1 as f32).max(1.0);
     let title = pane.text.wide(&c.list.title, (HEAD * k).round(), true) / k;
     let wide: Vec<f32> = c.list.all.iter().map(|l| pane.text.wide(&l.1, (LETTERS * k).round(), true) / k).collect();
+    let drawn = c.signs.map(|s| [s.take, s.back].map(|chord| chord.map(|chord| pane.button(gpu, chord, s.kind, (SIGN * k).round() as u32))));
+    let [sign, back] = drawn.unwrap_or_default();
     let take = c.list.take.as_ref().map_or(0.0, |words| pane.text.wide(words, (LETTERS * k).round(), true) / k);
+    let take = take + sign.filter(|_| take > 0.0).map_or(0.0, |s| s.size[0] / k + INNER[1]);
     c.laid = laid(&wide, title, take, size.0 as f32, top.max(least * k), k);
-    pane.draw(gpu, view, size, k, &c.laid, (&c.list, c.marked), c.pointer, share);
+    pane.draw(gpu, view, size, k, &c.laid, (&c.list, c.marked), c.pointer, [sign, back], share);
 }
 
 /// What it is drawn with.
@@ -412,21 +490,33 @@ struct Pane {
     batch: Batch,
     text: TextRenderer,
     boxes: Boxes,
+    /// Pictures of a controller's buttons, by how high they are.
+    buttons: HashMap<(Chord, PadKind, u32), SpriteRef>,
 }
 
 impl Pane {
     fn new(gpu: &Gpu, format: wgpu::TextureFormat) -> anyhow::Result<Self> {
         let atlas = Atlas::new(&gpu.device);
         let pipe = SpritePipeline::new(&gpu.device, format, &atlas);
-        Ok(Pane { atlas, pipe, batch: Batch::default(), text: TextRenderer::new()?, boxes: Boxes::default() })
+        Ok(Pane { atlas, pipe, batch: Batch::default(), text: TextRenderer::new()?, boxes: Boxes::default(), buttons: HashMap::new() })
+    }
+
+    /// What is pressed on a controller, as a picture.
+    fn button(&mut self, gpu: &Gpu, chord: Chord, kind: PadKind, high: u32) -> SpriteRef {
+        let atlas = &mut self.atlas;
+        *self.buttons.entry((chord, kind, high)).or_insert_with(|| {
+            let image = icon::render_row(&icon::icons(&chord, &Labels::default(), &|_| None), kind, high, icon::Theme::Dark);
+            atlas.add(&gpu.device, &gpu.queue, image.w, image.h, &image.rgba, [0.0; 2])
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, (w, h): (u32, u32), k: f32, laid: &Laid, (list, marked): (&List, usize), pointer: (f32, f32), share: f32) {
+    fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, (w, h): (u32, u32), k: f32, laid: &Laid, (list, marked): (&List, usize), pointer: (f32, f32), [sign, back]: [Option<SpriteRef>; 2], share: f32) {
         let (dev, q) = (&gpu.device, &gpu.queue);
         let [x, y, wide, _] = laid.all;
         self.batch.clear();
         self.boxes.draw((dev, q), &mut self.atlas, &mut self.batch, flat::larger(flat::SIGN, k), laid.all, flat::ALL);
+        let told = list.take.as_ref().map_or(0.0, |words| self.text.wide(words, (LETTERS * k).round(), true));
         let mut say = |words: &str, px: f32, colour: [u8; 3], [x, y, w, h]: Rect, batch: &mut Batch, atlas: &mut Atlas| {
             let px = (px * k).round();
             let at = [x + (w - self.text.wide(words, px, true)) / 2.0, y + ((h - px) / 2.0).round()];
@@ -447,12 +537,25 @@ impl Pane {
         if let Some(words) = &list.take {
             let look = if on(laid.take, pointer) { flat::OVER } else { flat::BUTTON };
             self.boxes.draw((dev, q), &mut self.atlas, &mut self.batch, flat::larger(look, k), laid.take.map(f32::round), flat::ALL);
-            say(words, LETTERS, flat::INK, laid.take, &mut self.batch, &mut self.atlas);
+            // (the sign of the button stands before the words)
+            let [x, y, w, h] = laid.take;
+            let before = sign.map_or(0.0, |s| s.size[0] + INNER[1] * k);
+            say(words, LETTERS, flat::INK, [x + before, y, w - before, h], &mut self.batch, &mut self.atlas);
+            if let Some(s) = sign {
+                self.batch.push(&s, [x + (w - told - before) / 2.0, y + (h - s.size[1]) / 2.0].map(f32::round), [255; 4]);
+            }
         }
         if on(laid.cross, pointer) {
             self.boxes.draw((dev, q), &mut self.atlas, &mut self.batch, flat::larger(flat::OVER, k), laid.cross.map(f32::round), flat::ALL);
         }
-        say("×", CROSS, flat::INK, laid.cross, &mut self.batch, &mut self.atlas);
+        match back {
+            Some(s) => {
+                let [x, y, w, h] = laid.cross;
+                // (a row of several buttons ends where the cross would)
+                self.batch.push(&s, [x + w - (w - s.size[1]) / 2.0 - s.size[0], y + (h - s.size[1]) / 2.0].map(f32::round), [255; 4]);
+            }
+            None => say("×", CROSS, flat::INK, laid.cross, &mut self.batch, &mut self.atlas),
+        }
         self.batch.fade(share);
         let view = Camera { center: [w as f32 / 2.0, h as f32 / 2.0], zoom: 1.0 }.matrix(w, h);
         self.pipe.prepare(dev, q, &self.batch, view);
@@ -543,6 +646,30 @@ mod tests {
         // sizes come at once
         let mut sizes = Choice { list: List { take: None, ..list(0) }, ..open() };
         assert_eq!(sizes.chosen(Pick::Size(75)), Some(Pick::Size(75)));
+    }
+
+    /// A controller marks with its arrows, takes with one button and leaves everything as it is with another.
+    #[test]
+    fn a_controller_chooses() {
+        let looks = [Look::Land(Shown::Originals), Look::Solid, Look::Land(Shown::Game(1))].map(Pick::Look);
+        let list = |take: Option<&str>| List { all: looks.map(|l| (l, String::new())).into(), take: take.map(Into::into), ..List::default() };
+        let open = |kind, take| Choice { open: Some((Who::Table, kind)), list: list(take), ..Choice::default() };
+        let act = |action, phase| Act { context: Context::Menu, action, phase, amount: 1.0 };
+        let mut c = open(Kind::Looks, Some("Switch"));
+        let mut marked = |action, phase| (c.steer(&act(action, phase)), c.marked);
+        assert_eq!(marked(Action::Right, Phase::Down), (None, 1));
+        assert_eq!(marked(Action::Right, Phase::Up), (None, 1));
+        assert_eq!(marked(Action::Down, Phase::Repeat), (None, 2));
+        assert_eq!(marked(Action::Right, Phase::Down), (None, 0));
+        assert_eq!(marked(Action::Left, Phase::Down), (None, 2));
+        assert_eq!((c.steer(&act(Action::Confirm, Phase::Down)), c.is_open()), (Some(looks[2]), false));
+        let mut c = open(Kind::Looks, Some("Switch"));
+        c.step(false);
+        assert_eq!((c.steer(&act(Action::Back, Phase::Down)), c.is_open()), (None, false));
+        // the sizes stay open for another one
+        let mut c = open(Kind::Sizes, None);
+        c.step(false);
+        assert_eq!((c.steer(&act(Action::Confirm, Phase::Down)), c.is_open()), (Some(looks[1]), true));
     }
 
     #[test]

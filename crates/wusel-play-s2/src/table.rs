@@ -941,6 +941,11 @@ impl Table {
         self.entry.clone()
     }
 
+    /// What confirms and goes back in the menus of the client, for a seat that uses a controller now.
+    pub fn menu_signs(&self, seat: usize) -> Option<input::MenuSigns> {
+        self.input.menu_signs(seat)
+    }
+
     /// Something of the client goes before what the devices of each seat do here, such as the bar
     /// of a replay: [`Out::Before`]. (Not while somebody writes.)
     pub fn set_before(&mut self, all: Vec<&'static [wusel_input::action::Context]>) {
