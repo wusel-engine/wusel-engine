@@ -106,8 +106,9 @@ pub fn told() {
 impl Crash {
     /// Who played then, as far as that is known.
     pub(super) fn names(&self) -> Vec<String> {
-        let recorded = self.replay.as_ref().filter(|p| p.is_file()).and_then(|p| replay::open(p).ok());
-        recorded.map(|r| r.header.names()).unwrap_or_default()
+        // (the file of a secret match says that, too)
+        let header = |p: &PathBuf| replay::open(p).map(|r| r.header).ok().or_else(|| Some(replay::matches::glance(p)?.chapter.header));
+        self.replay.as_ref().filter(|p| p.is_file()).and_then(header).map(|h| h.names()).unwrap_or_default()
     }
 
     /// The match of then, if there was one.

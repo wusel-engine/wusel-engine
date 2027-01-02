@@ -14,7 +14,6 @@ use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
-use wusel_match::Match;
 
 /// Nobody plays a match for longer without a break. (One that is loaded has another number.)
 const LONGEST: Duration = Duration::from_secs(48 * 3600);
@@ -167,13 +166,6 @@ impl Drop for Guard {
     fn drop(&mut self) {
         here().remove(&self.path);
     }
-}
-
-/// Somebody has won, or all who are left are on the same side.
-pub fn is_over(m: &Match) -> bool {
-    let all = || (1..=m.players()).filter(|p| m.plays(*p));
-    let left: Vec<u8> = all().filter(|p| !m.defeated(*p)).collect();
-    all().any(|p| m.won(p)) || left.iter().all(|a| left.iter().all(|b| a == b || m.are_allies(*a, *b)))
 }
 
 #[cfg(test)]

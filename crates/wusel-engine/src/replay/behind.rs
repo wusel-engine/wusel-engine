@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::JoinHandle;
 use wusel_match::{Match, Order};
+use wusel_net::keys::Secret;
 use wusel_net::show::Film;
 
 /// What there is to write about a tick.
@@ -32,6 +33,8 @@ enum Work {
     Turn(u32, Arc<Film>),
     /// See [`Pack::whole`].
     Whole(Box<Whole>),
+    /// See [`Pack::keys`].
+    Keys(Box<Secret>),
 }
 
 /// Whoever knows how the file looks. All of it happens on the recording's own thread, in the order
@@ -46,6 +49,10 @@ pub trait Pack: Send + 'static {
     /// Everything there is of the match after the tick before, from a caller who decides when
     /// ([`Behind::by_hand`]).
     fn whole(&mut self, _whole: Whole) -> Result<()> {
+        Ok(())
+    }
+    /// More is known of the keys of a secret match than before: its end, or that of a team.
+    fn keys(&mut self, _secret: &Secret) -> Result<()> {
         Ok(())
     }
     /// Nothing comes any more. The recording's length in ticks.
@@ -95,6 +102,7 @@ impl Behind {
                         pack.whole(*whole)?;
                         let _ = done.send(());
                     }
+                    Work::Keys(secret) => pack.keys(&secret)?,
                 }
             }
             pack.finish()
@@ -135,6 +143,11 @@ impl Behind {
     pub fn whole(&mut self, whole: Whole) -> Result<()> {
         self.packs();
         self.send(Work::Whole(Box::new(whole)))
+    }
+
+    /// See [`Pack::keys`].
+    pub fn keys(&mut self, secret: &Secret) -> Result<()> {
+        self.send(Work::Keys(Box::new(secret.clone())))
     }
 
     /// Another state is to be packed. One at a time, or a fast-forwarded match would pile them up. (It is

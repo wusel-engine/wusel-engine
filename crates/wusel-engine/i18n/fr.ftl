@@ -28,6 +28,7 @@ replay-still-here = Tu joues encore cette partie. Tu pourras regarder son enregi
 match-other-rules = Cette partie a été jouée avec la version { $version }. Elle continue avec les règles d’aujourd’hui.
 match-goes-on-before = La partie reprend { $time } avant sa fin : ce qui a suivi n’était pas sauvegardé en entier.
 match-is-open = Cette partie est en train d’être jouée.
+secret-closed = Cette partie est secrète. Son fichier s’ouvre dès que quelqu’un de chaque équipe est là, ou quand la partie est décidée.
 match-favourites-full = Les favorites peuvent occuper { $most } Mo, un dixième de la place pour les parties de ce jeu. Elles occupent { $taken } Mo, et cette partie demande { $needs } Mo. Retire d’abord l’étoile à une autre, ou donne plus de place aux parties dans les réglages.
 match-old = Combien de temps garder les parties ?
 match-old-text = Chaque partie est sauvegardée toute seule. Les tiennes occupent { $size } Go, et la plus ancienne est du { $date }. À partir de quand Wusel peut-il supprimer les anciennes ? Si les parties d’un jeu occupent plus de { $room } Go, les plus anciennes partent plus tôt. Une favorite reste toujours. Tu peux changer les deux dans les réglages.

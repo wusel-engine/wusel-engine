@@ -27,6 +27,7 @@ replay-still-here = Diese Partie läuft hier noch. Die Aufzeichnung kannst du an
 match-other-rules = Diese Partie wurde mit Version { $version } gespielt. Sie geht mit den Regeln von heute weiter.
 match-goes-on-before = Die Partie geht { $time } vor ihrem Ende weiter: Was danach kam, war nicht vollständig gespeichert.
 match-is-open = Diese Partie wird gerade gespielt.
+secret-closed = Diese Partie ist geheim. Ihre Datei öffnet sich, sobald aus jedem Team jemand da ist, oder wenn die Partie entschieden ist.
 match-favourites-full = Favoriten dürfen { $most } MB belegen, ein Zehntel vom Platz für die Partien dieses Spiels. Sie belegen { $taken } MB, und diese Partie braucht { $needs } MB. Nimm zuerst einer anderen den Stern weg, oder gib den Partien in den Einstellungen mehr Platz.
 match-old = Wie lange sollen Partien bleiben?
 match-old-text = Jede Partie wird von selbst gespeichert. Deine belegen jetzt { $size } GB, und die älteste ist vom { $date }. Ab wann darf Wusel alte löschen? Belegen die Partien eines Spiels mehr als { $room } GB, gehen die ältesten früher. Ein Favorit bleibt immer. Beides kannst du in den Einstellungen ändern.

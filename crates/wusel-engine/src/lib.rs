@@ -72,6 +72,7 @@ mod kept;
 mod secret;
 mod signals;
 mod pencil;
+pub mod keyring;
 pub mod keys;
 pub mod neighbours;
 pub mod netui;
@@ -4233,11 +4234,11 @@ fn game_housekeeping(r: &mut Running, el: &ActiveEventLoop) -> bool {
 
 pub fn quick_save(r: &mut Running) {
     let Some(sc) = r.scene.as_mut() else { return };
-    if let Some(roster) = sc.session.roster() {
+    if sc.session.roster().is_some() {
         // network game: a save any of its players can host again
         let path = savegame::network_path_of(&savegame::slot("quicksave"), sc.session.running());
         let desk = split::desk(sc, &r.views, r.beside.as_mut());
-        match savegame::save_network_with(&path, sc.session.running(), &sc.session.crew_memory(), sc.texture_set, &desk, &roster) {
+        match savegame::save_whole(&path, &sc.whole(desk)) {
             Ok(()) => {
                 sc.saved_at = sc.session.running().seconds();
                 log::info!("saved {}", path.display());
@@ -4258,10 +4259,7 @@ pub fn save_as(r: &mut Running, name: &str) -> String {
     let path = savegame::path_of(name, sc.session.running());
     let result = match sc.session.roster() {
         // network game: with its seats, resumable by any of its players
-        Some(roster) => {
-            let p = savegame::network_path_of(name, sc.session.running());
-            savegame::save_network_with(&p, sc.session.running(), &sc.session.crew_memory(), sc.texture_set, &desk, &roster)
-        }
+        Some(_) => savegame::save_whole(&savegame::network_path_of(name, sc.session.running()), &sc.whole(desk)),
         None => savegame::save_with(&path, &sc.session.to_save(), &sc.session.crew_memory(), sc.texture_set, &desk),
     };
     let well = result.is_ok();

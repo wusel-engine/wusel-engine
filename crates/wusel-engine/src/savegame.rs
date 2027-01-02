@@ -954,9 +954,30 @@ pub fn save_network_with(
     Ok(())
 }
 
+/// What a match is saved as by whoever does not know which kind it is: with its seats if others take part, and closed
+/// as long as it is a secret ([`matches::Closed`]).
+pub fn save_whole(path: &Path, whole: &matches::Whole) -> Result<()> {
+    if whole.kept.secret.as_ref().is_some_and(|s| !s.open) {
+        wusel_files::replace(path, &matches::closed_save(whole)?)?;
+        has_written();
+        return Ok(());
+    }
+    let matches::Whole { kept, texture_set, desk, roster } = whole;
+    let crew = kept.crew()?;
+    match roster {
+        Some(roster) => save_network_with(path, &kept.game, &crew, *texture_set, desk, roster),
+        None => save_with(path, &kept.game, &crew, *texture_set, desk),
+    }
+}
+
 pub fn load_network(path: &Path, book: impl Into<Rulebook>) -> Result<(Loaded, wusel_net::msg::Roster)> {
+    load_network_with(path, book, None)
+}
+
+/// `key`: what the teams of a secret match have put together to open it. Without it the error is [`matches::Closed`].
+pub fn load_network_with(path: &Path, book: impl Into<Rulebook>, key: Option<&wusel_net::keys::Key>) -> Result<(Loaded, wusel_net::msg::Roster)> {
     if matches::is_one(path) {
-        let (loaded, roster) = matches::load(path).with_context(|| path.display().to_string())?;
+        let (loaded, roster) = matches::load_with(path, key).with_context(|| path.display().to_string())?;
         return Ok((loaded, roster.context("nobody else took part in this match")?));
     }
     let d = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;

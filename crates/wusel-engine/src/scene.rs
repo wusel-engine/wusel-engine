@@ -1432,7 +1432,7 @@ impl Scene {
     }
 
     /// The match as it is now, for its file.
-    fn whole(&self, desk: crate::savegame::Desk) -> crate::replay::matches::Whole {
+    pub fn whole(&self, desk: crate::savegame::Desk) -> crate::replay::matches::Whole {
         crate::replay::matches::Whole { kept: self.session.kept(), texture_set: self.texture_set, desk, roster: self.session.roster() }
     }
 

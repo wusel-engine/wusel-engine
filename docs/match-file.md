@@ -35,6 +35,11 @@ out, too. So a later version can add kinds, and a file never has to be converted
 | 2 | state | the whole match at one tick |
 | 3 | turns | what was ordered in some ticks |
 | 4 | note | JSON: what lists show of the match. The last one counts |
+| 5 | lock | JSON: whose keys a secret match needs. The last one counts |
+| 6 | closed | another part, of a secret match: its kind (1 byte), and its content, which needs the key |
+| 7 | key | JSON: that key, once it is for everybody |
+
+The last three are only in the files of secret matches, see below.
 
 ### Chapter
 
@@ -94,9 +99,40 @@ Kind 0: the orders of the tick in the order in which they were carried out (`bin
 all in it), `beginning` (numbers for how the match began: the first for the size of the land and the tribes, then one for each of the
 first five minutes). There is one behind every state.
 
+### Secret matches
+
+Players can agree before a match that nobody sees more of it than their own team until it is over ("Secret match"). Then the states and
+the turns are closed parts, and the note says nothing but the map, the time played and who took part. Everything else is as in any other file.
+
+```
+closed:  kind      1 byte: what it is
+         nonce     24 bytes, random
+         the rest  XChaCha20-Poly1305 of: length of the content (u64), content, zeros up to the next full step
+                   (256 bytes; of more than 4 KB a sixteenth, rounded up to a power of two)
+                   with the number of the match (`id` of the lock, as text) and the kind as additional data
+```
+
+**The key** is 32 random bytes and in no file as long as the match is a secret. There is a share of it for every team with people
+in it: all but one are random, too, and the last one is the key XOR all others. All shares XOR each other are the key; if one is missing, the others say
+nothing about it. Each team's share lies with the players of that team, in `keys/<id>.json` in the folder with their settings (and with
+their account, where there is one that keeps such things). `wusel_net::keys` does all of this.
+
+- `lock`: `id` of the match, 32 hexadecimal digits; `teams`, each with `number`, `people` (place and name), `check` and, once the team is beaten, its
+  share as `given`; `check` of the key. A check value is the SHA-256 of the lengths (`u32`) and the letters of `wusel secret match`, the `id` and `file` or
+  `team <n>` (counted from 0), and then the 32 bytes. It says whether a key is the right one, and nothing about the key.
+- `key`: the 32 bytes as hexadecimal digits. It is in the file as soon as the match is decided, or when all teams have agreed to end it. What is written
+  afterwards is not closed. Whoever has opened one file of the match can open all copies of it that were made before.
+
+To go on with a match that is not over, somebody of every team has to be there: the machines put their shares together, and the host loads the match with
+the key. If a team never comes back, the file stays closed; nobody has a second key. The same holds for an ordinary savegame (`.wuselsave`) of such a match: it has this form,
+with one state and a chapter without `id`.
+
+While the match is played every machine has all shares in its memory, as each of them calculates and writes down all of it. So this protects against
+looking into the files, and not against a program that somebody has changed.
+
 ## What is written when
 
-- At the beginning: chapter, state, note.
+- At the beginning: chapter, (lock,) state, note.
 - Once a second: turns, not packed.
 - Every two minutes, when somebody leaves the match, when the program closes and when a phone puts it away: the turns of the last
   seconds are replaced by one packed part, and behind it come a state and a note. Then the file is on the

@@ -27,6 +27,7 @@ replay-still-here = Ta rozgrywka jeszcze trwa. Powtórkę obejrzysz po jej zako�
 match-other-rules = Ta rozgrywka toczyła się w wydaniu { $version }. Idzie dalej według dzisiejszych zasad.
 match-goes-on-before = Rozgrywka idzie dalej { $time } przed końcem: tego, co było później, nie zapisano w całości.
 match-is-open = Ta rozgrywka właśnie trwa.
+secret-closed = Ta rozgrywka jest tajna. Jej plik otworzy się, gdy będzie ktoś z każdej drużyny albo gdy rozgrywka się rozstrzygnie.
 match-favourites-full = Ulubione mogą zajmować { $most } MB, jedną dziesiątą miejsca na rozgrywki tej gry. Zajmują { $taken } MB, a ta rozgrywka potrzebuje { $needs } MB. Najpierw zabierz gwiazdkę innej albo daj rozgrywkom więcej miejsca w ustawieniach.
 match-old = Jak długo mają zostawać rozgrywki?
 match-old-text = Każda rozgrywka zapisuje się sama. Twoje zajmują teraz { $size } GB, a najstarsza jest z { $date }. Od kiedy Wusel może usuwać stare? Jeśli rozgrywki jednej gry zajmą więcej niż { $room } GB, najstarsze znikną wcześniej. Ulubiona zostaje zawsze. Jedno i drugie możesz zmienić w ustawieniach.

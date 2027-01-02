@@ -758,20 +758,21 @@ impl Play {
     /// Write a savegame. That of a network game can be hosted again by
     /// everybody in it.
     pub fn save(&mut self, name: &str) -> Result<PathBuf> {
-        let (desk, crew) = (self.desk(), self.session.crew_memory());
-        let m = self.session.running();
         // (Settlers III and Widelands do not ask for a name)
         let name = if name.is_empty() { savegame::suggest(&self.title) } else { name.into() };
-        let Some(roster) = self.session.roster() else {
+        if self.session.roster().is_none() {
+            let (desk, crew) = (self.desk(), self.session.crew_memory());
+            let m = self.session.running();
             let path = savegame::path_of(&name, m);
             savegame::save_with(&path, &self.session.to_save(), &crew, self.texture_set, &desk)?;
             self.saved_at = m.seconds();
             crate::platform::get().saved(&path);
             return Ok(path);
-        };
-        let path = savegame::network_path_of(&name, m);
-        savegame::save_network_with(&path, m, &crew, self.texture_set, &desk, &roster)?;
-        self.saved_at = m.seconds();
+        }
+        let whole = self.whole();
+        let path = savegame::network_path_of(&name, &whole.kept.game);
+        savegame::save_whole(&path, &whole)?;
+        self.saved_at = whole.kept.game.seconds();
         Ok(path)
     }
 

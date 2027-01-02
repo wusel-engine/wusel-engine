@@ -28,6 +28,7 @@ replay-still-here = Todavía estás jugando esta partida. Podrás ver su repetic
 match-other-rules = Esta partida se jugó con la versión { $version }. Sigue con las reglas de hoy.
 match-goes-on-before = La partida sigue { $time } antes de su final: lo que vino después no se guardó entero.
 match-is-open = Esta partida se está jugando ahora mismo.
+secret-closed = Esta partida es secreta. Su archivo se abre en cuanto haya alguien de cada equipo, o cuando la partida esté decidida.
 match-favourites-full = Las favoritas pueden ocupar { $most } MB, una décima parte del espacio para las partidas de este juego. Ocupan { $taken } MB, y esta partida necesita { $needs } MB. Quita antes la estrella a otra, o da más espacio a las partidas en los ajustes.
 match-old = ¿Cuánto tiempo deben quedarse las partidas?
 match-old-text = Cada partida se guarda sola. Las tuyas ocupan ahora { $size } GB, y la más antigua es del { $date }. ¿A partir de cuándo puede Wusel borrar las antiguas? Si las partidas de un juego ocupan más de { $room } GB, las más antiguas se van antes. Una favorita se queda siempre. Puedes cambiar ambas cosas en los ajustes.

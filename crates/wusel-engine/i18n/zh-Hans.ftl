@@ -27,6 +27,7 @@ replay-still-here = 这场对局还在进行。结束后才能观看录像。
 match-other-rules = 这场对局是用版本 { $version } 进行的，现在按今天的规则继续。
 match-goes-on-before = 对局从结束前 { $time } 继续：之后的部分没有完整保存。
 match-is-open = 这场对局正在进行。
+secret-closed = 这是一场秘密对局。每个队伍都有人在场时，或者胜负已定之后，文件才会打开。
 match-favourites-full = 收藏的对局最多可占 { $most } MB，即这款游戏对局空间的十分之一。现在已占 { $taken } MB，而这场对局需要 { $needs } MB。请先取消另一场的收藏，或在设置中给对局更多空间。
 match-old = 对局要保留多久？
 match-old-text = 每场对局都会自动保存。你的对局现在占用 { $size } GB，最早的一场是 { $date }。Wusel 可以从什么时候起删除旧对局？如果一款游戏的对局超过 { $room } GB，最旧的会更早删除。收藏的对局会一直保留。两项都可以在设置中更改。

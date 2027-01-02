@@ -14,10 +14,15 @@
 //! What is there stays when the file is written to, but for the orders since the last state: once a second they are
 //! put behind it as they are, and with the next state all of them take less room. So a crash, or a machine
 //! that goes out in the middle, costs what came after the last state at most.
+//!
+//! A **secret match** is written in the same way, but until it is over its states and orders are closed: all teams together
+//! have the key ([`wusel_net::keys`]), and up to then the file shows only the map, how long it was played and who plays. Then
+//! the key is put into the file, and it is one like all others.
 
 use super::behind::{Behind, Pack, Tick};
-use super::file::{self, CHAPTER, CHECKSUM, CREW, CURVES, DESK, MATCH, NOTE, ORDERS, Parts, Place, ROSTER, STATE, TURNS, Turns};
-use super::{Entry, Header, Recording, SHELF, Writer, marks, onward, rulebook, seconds};
+use super::file::{self, CHAPTER, CHECKSUM, CLOSED, CREW, CURVES, DESK, KEY, MATCH, NOTE, ORDERS, Opener, Parts, Place, ROSTER, STATE, TURNS, Turns};
+use super::{Entry, Header, Recording, SHELF, SeatInfo, Writer, marks, onward, rulebook, seconds};
+use crate::keyring;
 use crate::savegame::{self, Desk, Head, Loaded, SHORT};
 use crate::session::Kept;
 use anyhow::{Context, Result, ensure};
@@ -33,6 +38,7 @@ use wusel_match::ai::Crew;
 use wusel_match::chronicle::Number;
 use wusel_match::setup::Tribe;
 use wusel_match::{Match, Order};
+use wusel_net::keys::{Key, Lock, Secret};
 use wusel_net::lockstep::is_same_match;
 use wusel_net::msg::{Roster, compress};
 use wusel_net::show::{Film, Shelf};
@@ -78,6 +84,14 @@ pub struct Note {
     pub token: Option<u64>,
     /// How the match began, see [`beginning`]. Empty: an earlier version did not say.
     pub beginning: Vec<u64>,
+}
+
+impl Note {
+    /// What everybody may see of a secret match.
+    fn outside(&self) -> Note {
+        let head = Head { cheated: false, ..self.head.clone() };
+        Note { head, debug: Vec::new(), beginning: Vec::new(), ..self.clone() }
+    }
 }
 
 /// A match at one moment, with all that belongs to it.
@@ -191,6 +205,71 @@ pub fn is_one(path: &Path) -> bool {
 fn begins_with(path: &Path, mark: &[u8; 8]) -> bool {
     let mut first = [0; 8];
     File::open(path).and_then(|mut f| f.read_exact(&mut first)).is_ok() && first == *mark
+}
+
+// ---------------------------------------------------------------- secret matches
+
+/// Why such a file cannot be read: it waits for its teams.
+#[derive(Clone, Debug)]
+pub struct Closed(pub Lock);
+
+impl std::fmt::Display for Closed {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&tr!("secret-closed"))
+    }
+}
+
+impl std::error::Error for Closed {}
+
+/// The key for this lock, if there is one in the file, or if the player has got it otherwise.
+fn key_for(parts: &mut Parts<File>, lock: &Lock, inside: &[Place]) -> Option<Key> {
+    let ring = keyring::own();
+    if let Some(key) = last_of::<Key>(parts, inside).filter(|k| lock.fits(k)) {
+        // (then it opens the other files of the match as well)
+        ring.release(lock, &key);
+        return Some(key);
+    }
+    ring.of(&lock.id).key.filter(|k| lock.fits(k))
+}
+
+/// What opens the file, if it has a lock. `given`: a key from its teams.
+fn opener_for(parts: &mut Parts<File>, given: Option<&Key>) -> Result<Option<Opener>> {
+    let (mut locks, mut keys) = (Vec::new(), Vec::new());
+    while let Some(place) = parts.next_one()? {
+        match place.kind {
+            _ if place.closed => {}
+            file::LOCK => locks.push(place),
+            KEY => keys.push(place),
+            _ => {}
+        }
+    }
+    parts.go_to(file::MAGIC.len() as u64);
+    let Some(lock) = last_of::<Lock>(parts, &locks) else { return Ok(None) };
+    let given = given.filter(|k| lock.fits(k)).cloned();
+    let Some(key) = given.or_else(|| key_for(parts, &lock, &keys)) else { return Err(Closed(lock).into()) };
+    Ok(Opener::with(lock, key))
+}
+
+/// The savegame of a secret match: a file like that of the match, with nothing but this moment of it. (Its chapter has no
+/// number.)
+pub(crate) fn closed_save(whole: &Whole) -> Result<Vec<u8>> {
+    let secret = whole.kept.secret.as_ref().context("this match is no secret")?;
+    let m = &whole.kept.game;
+    let name = |p: u8| secret.lock.teams.iter().flat_map(|t| &t.people).find(|q| q.0 == p).map(|q| q.1.clone());
+    let seats: Vec<SeatInfo> = (1..=m.players()).map(|p| (p, name(p), name(p).is_none())).collect();
+    let chapter = Chapter { header: Header::of(m, true, whole.texture_set, &whole.desk.map, &seats), ..Chapter::default() };
+    let state = file::pack_state(m.tick(), &whole.sections()?, None)?;
+    let parts = [
+        (CHAPTER, serde_json::to_vec(&chapter)?),
+        (file::LOCK, serde_json::to_vec(&secret.lock)?),
+        (CLOSED, Opener::of(secret).close(STATE, &state)),
+        (NOTE, serde_json::to_vec(&whole.note().outside())?),
+    ];
+    let mut out = file::MAGIC.to_vec();
+    for (kind, content) in &parts {
+        out.extend(file::part(*kind, content)?);
+    }
+    Ok(out)
 }
 
 // ---------------------------------------------------------------- whose turn it is
@@ -339,13 +418,18 @@ pub(super) fn begin(folder: &Path, from: Option<PathBuf>, header: Header, whole:
 fn known(folder: &Path, whole: &Whole) -> Option<Listed> {
     // (nobody has played one that has just begun)
     let token = whole.token().filter(|_| whole.kept.game.seconds() > 0)?;
+    let secret = whole.kept.secret.as_ref().map(|s| s.lock.id.as_str());
     let writes = !here().is_empty();
     if writes {
         savegame::finish();
     }
     let began = beginning(&whole.kept.game);
-    let same = |n: &Note| n.token.is_some_and(|t| is_same_match(t, token)) && began_alike(&n.beginning, &began);
-    all_in(folder).into_iter().find(|l| same(&l.about.note) && !is_open(&l.path))
+    let alike = |n: &Note| n.token.is_some_and(|t| is_same_match(t, token)) && began_alike(&n.beginning, &began);
+    let same = |g: &Glance| match (secret, &g.lock) {
+        (Some(id), lock) => lock.as_ref().is_some_and(|l| l.id == id),
+        (None, _) => !g.closed && alike(&g.note),
+    };
+    all_in(folder).into_iter().find(|l| same(&l.about) && !is_open(&l.path))
 }
 
 /// Whether the file is one of ours. Nobody writes to those of others (another build's, one that a friend has sent).
@@ -462,6 +546,10 @@ impl Writer for MatchWriter {
         self.behind.turn(tick, film.clone()).map(|()| true)
     }
 
+    fn keys(&mut self, secret: &Secret) -> Result<()> {
+        self.behind.keys(secret)
+    }
+
     fn path(&self) -> &Path {
         &self.path
     }
@@ -502,13 +590,15 @@ struct MatchPack {
     before: Option<Vec<u8>>,
     chain: usize,
     note: Note,
+    /// Of a secret match, also when that is over.
+    opener: Option<Opener>,
 }
 
 impl MatchPack {
     fn new(path: PathBuf, file: File, header: &Header, whole: &Whole) -> MatchPack {
         let tick = whole.kept.game.tick();
         let (since, small, states) = (Vec::new(), Vec::new(), Vec::new());
-        MatchPack { path, file, rules: header.rules.clone(), states, since, small, small_from: tick, begun: tick, last: tick, before: None, chain: 0, note: whole.note() }
+        MatchPack { path, file, rules: header.rules.clone(), states, since, small, small_from: tick, begun: tick, last: tick, before: None, chain: 0, note: whole.note(), opener: whole.kept.secret.as_ref().map(Opener::of) }
     }
 
     /// `id`: of the match, if there is a file of it already.
@@ -525,8 +615,11 @@ impl MatchPack {
 
     /// Another chapter of a match that was loaded from this file, or that the host has sent (`sent`).
     fn go_on(path: PathBuf, file: File, header: Header, whole: Whole, sent: bool) -> Result<MatchPack> {
-        let Found { chapter, mut states, first, damaged, .. } = Found::read(&path, false)?;
+        let key = whole.kept.secret.as_ref().map(Secret::key);
+        let Found { chapter, mut states, first, damaged, .. } = Found::read(&path, false, key.as_ref())?;
         let mut pack = Self::new(path, file, &header, &whole);
+        // (what was a secret once still has its closed parts)
+        pack.opener = pack.opener.take().or_else(|| states.opener.clone());
         let end = states.last_readable()?;
         let raw = whole.sections()?;
         let same = file::section(&end.raw, MATCH).is_some() && file::section(&end.raw, MATCH) == file::section(&raw, MATCH);
@@ -560,7 +653,31 @@ impl MatchPack {
     fn put(&mut self, kind: u8, content: &[u8]) -> Result<Place> {
         let at = self.file.stream_position()?;
         self.file.write_all(&file::part(kind, content)?)?;
-        Ok(Place { kind, at, length: content.len() as u32 })
+        Ok(Place { kind, at, length: content.len() as u32, closed: false })
+    }
+
+    /// Nobody may look into the file.
+    fn is_closed(&self) -> bool {
+        self.opener.as_ref().is_some_and(|o| !o.open)
+    }
+
+    /// The same for what only those in the match may know.
+    fn hide(&mut self, kind: u8, content: &[u8]) -> Result<Place> {
+        let Some(opener) = self.opener.as_ref().filter(|o| !o.open) else { return self.put(kind, content) };
+        let closed = opener.close(kind, content);
+        Ok(Place { kind, closed: true, ..self.put(CLOSED, &closed)? })
+    }
+
+    /// The shares that were given away, and the key if it is for everybody. (What comes after the last state is written anew
+    /// again and again.)
+    fn write_keys(&mut self) -> Result<()> {
+        let Some(Opener { lock, open, .. }) = &self.opener else { return Ok(()) };
+        let lock = lock.teams.iter().any(|t| t.given.is_some()).then(|| serde_json::to_vec(lock)).transpose()?;
+        let key = self.opener.as_ref().filter(|_| *open).map(|o| serde_json::to_vec(o.key())).transpose()?;
+        for (kind, content) in lock.map(|l| (file::LOCK, l)).into_iter().chain(key.map(|k| (KEY, k))) {
+            self.put(kind, &content)?;
+        }
+        Ok(())
     }
 
     fn cut(&mut self, at: u64) -> Result<()> {
@@ -570,11 +687,13 @@ impl MatchPack {
     }
 
     fn chapter(&mut self, chapter: &Chapter) -> Result<()> {
-        self.put(CHAPTER, &serde_json::to_vec(chapter)?).map(drop)
+        self.put(CHAPTER, &serde_json::to_vec(chapter)?)?;
+        let lock = self.opener.as_ref().map(|o| serde_json::to_vec(&o.lock)).transpose()?;
+        lock.map_or(Ok(()), |l| self.put(file::LOCK, &l).map(drop))
     }
 
     fn write_note(&mut self) -> Result<Place> {
-        let note = serde_json::to_vec(&self.note)?;
+        let note = if self.is_closed() { serde_json::to_vec(&self.note.outside())? } else { serde_json::to_vec(&self.note)? };
         self.put(NOTE, &note)
     }
 
@@ -584,9 +703,10 @@ impl MatchPack {
         let before = self.before.take().filter(|_| self.chain < CHAIN);
         let packed = file::pack_state(tick, &raw, before.as_deref())?;
         self.chain = if before.is_some() { self.chain + 1 } else { 1 };
-        let place = self.put(STATE, &packed)?;
+        let place = self.hide(STATE, &packed)?;
         self.note = whole.note();
         let after = self.write_note()?.end();
+        self.write_keys()?;
         // (the system may keep it in its memory until then)
         self.file.sync_data()?;
         self.states.push(StateAt { tick, needs: before.is_some(), place, after });
@@ -600,7 +720,7 @@ impl MatchPack {
     fn flush(&mut self) -> Result<()> {
         if self.last > self.small_from {
             let turns = Turns { first: self.small_from + 1, last: self.last, records: std::mem::take(&mut self.small) };
-            self.put(TURNS, &turns.pack(false)?)?;
+            self.hide(TURNS, &turns.pack(false)?)?;
             self.since.extend(turns.records);
             self.small_from = self.last;
         }
@@ -628,7 +748,9 @@ impl Pack for MatchPack {
             self.flush()?;
             let (cheated, debug) = marks.split_first().context("no marks")?;
             (self.note.head.cheated, self.note.debug) = (*cheated != 0, debug.to_vec());
-            self.write_note()?;
+            if !self.is_closed() {
+                self.write_note()?;
+            }
         }
         Ok(())
     }
@@ -646,7 +768,7 @@ impl Pack for MatchPack {
         self.since.append(&mut self.small);
         let turns = Turns { first: from + 1, last: tick, records: std::mem::take(&mut self.since) }.pack(true)?;
         self.cut(after)?;
-        self.put(TURNS, &turns)?;
+        self.hide(TURNS, &turns)?;
         self.state(&whole, raw)
     }
 
@@ -661,6 +783,7 @@ impl Pack for MatchPack {
         let at = self.states[n];
         let mut records = Vec::new();
         let mut parts = Parts::new(File::open(&self.path)?)?;
+        parts.opens_with(self.opener.clone());
         parts.go_to(at.after);
         'all: while let Some(place) = parts.next_one()? {
             if place.kind != TURNS {
@@ -681,7 +804,25 @@ impl Pack for MatchPack {
         self.cut(at.after)?;
         (self.before, self.since) = (None, Vec::new());
         (self.small, self.small_from, self.last) = (records, at.tick, film.end.max(tick));
-        self.flush()
+        self.flush()?;
+        self.write_keys()
+    }
+
+    fn keys(&mut self, secret: &Secret) -> Result<()> {
+        self.flush()?;
+        let closed = self.is_closed();
+        // (what has been open stays open)
+        let open = secret.open || self.opener.as_ref().is_some_and(|o| o.open);
+        let mut opener = Opener::of(secret);
+        opener.open = open;
+        self.opener = Some(opener);
+        self.write_keys()?;
+        if closed && open {
+            self.write_note()?;
+            self.file.sync_data()?;
+            savegame::has_written();
+        }
+        Ok(())
     }
 
     fn finish(&mut self) -> Result<u64> {
@@ -700,6 +841,8 @@ struct States {
     all: Vec<StateAt>,
     /// The one that was unpacked last, by its number.
     at_hand: Option<(usize, Vec<u8>)>,
+    /// If they are those of a secret match.
+    opener: Option<Opener>,
 }
 
 /// The last state of a file.
@@ -725,6 +868,7 @@ impl States {
             _ => alone,
         };
         let mut parts = Parts::new(File::open(&self.path)?)?;
+        parts.opens_with(self.opener.clone());
         while next <= n {
             let place = Some(self.all[next].place).filter(|p| *p != LOST);
             let packed = place.map(|p| parts.read(&p)).transpose()?.flatten().context("a state is damaged")?;
@@ -753,7 +897,7 @@ impl States {
 }
 
 /// Here is no state.
-const LOST: Place = Place { kind: 0, at: 0, length: 0 };
+const LOST: Place = Place { kind: 0, at: 0, length: 0, closed: false };
 
 /// What is in a file.
 struct Found {
@@ -776,10 +920,13 @@ struct Found {
 }
 
 impl Found {
-    /// `film`: also what was ordered. (Whoever goes on does not need that.)
-    fn read(path: &Path, film: bool) -> Result<Found> {
+    /// `film`: also what was ordered. (Whoever goes on does not need that.) `key`: what the teams of a secret match have put
+    /// together; without it only one that is over can be read, else the error is [`Closed`].
+    fn read(path: &Path, film: bool, key: Option<&Key>) -> Result<Found> {
         let mut parts = Parts::new(File::open(path)?)?;
-        let states = States { path: path.into(), all: Vec::new(), at_hand: None };
+        let opener = opener_for(&mut parts, key)?;
+        parts.opens_with(opener.clone());
+        let states = States { path: path.into(), all: Vec::new(), at_hand: None, opener };
         let (orders, checksums) = (BTreeMap::new(), BTreeMap::new());
         let mut found = Found { chapter: Chapter::default(), states, first: 0, orders, checksums, bytes: 0, end: 0, damaged: None, last: 0 };
         // (a chapter has begun with its first state: before that, a crash may have come in between)
@@ -870,7 +1017,7 @@ impl Found {
 /// To be watched.
 pub(super) fn open(path: &Path) -> Result<Recording> {
     settled(path);
-    let Found { chapter, mut states, first, orders, checksums, end, damaged, .. } = Found::read(path, true)?;
+    let Found { chapter, mut states, first, orders, checksums, end, damaged, .. } = Found::read(path, true, None)?;
     let to = damaged.unwrap_or(states.all.len());
     ensure!(first < to, "the beginning of the match is damaged");
     let start = states.all[first].tick;
@@ -899,7 +1046,16 @@ pub fn is_broken(path: &Path) -> bool {
 
 /// To go on with: from its last whole state, with the seats if others take part.
 pub(crate) fn load(path: &Path) -> Result<(Loaded, Option<Roster>)> {
-    let done = last_state(path);
+    load_with(path, None)
+}
+
+/// The same, where its teams may have put a key together.
+pub(crate) fn load_with(path: &Path, key: Option<&Key>) -> Result<(Loaded, Option<Roster>)> {
+    let done = last_state(path, key);
+    if done.as_ref().is_err_and(|e| e.is::<Closed>()) {
+        // (there is nothing wrong with it)
+        return done;
+    }
     let mut broken = BROKEN.lock().unwrap_or_else(|e| e.into_inner());
     let changed = if done.is_ok() { broken.remove(path) } else { broken.insert(path.into()) };
     if changed {
@@ -909,9 +1065,9 @@ pub(crate) fn load(path: &Path) -> Result<(Loaded, Option<Roster>)> {
     done
 }
 
-fn last_state(path: &Path) -> Result<(Loaded, Option<Roster>)> {
+fn last_state(path: &Path, key: Option<&Key>) -> Result<(Loaded, Option<Roster>)> {
     settled(path);
-    let Found { chapter, mut states, last, .. } = Found::read(path, false)?;
+    let Found { chapter, mut states, last, .. } = Found::read(path, false, key)?;
     let header = &chapter.header;
     let book = rulebook(header)?;
     let mut loaded = None;
@@ -943,7 +1099,9 @@ fn last_state(path: &Path) -> Result<(Loaded, Option<Roster>)> {
     }
     savegame::right_table(&mut game, desk.mission.is_some())?;
     let notice = onward::notice((!ours).then_some(&header.version), seconds(last.saturating_sub(game.tick()).into(), &header.rules));
-    let file = Some(path.to_path_buf());
+    // (the savegame of a secret match is none that goes on)
+    let goes_on = states.opener.is_none() || !chapter.id.is_empty();
+    let file = goes_on.then(|| path.to_path_buf());
     Ok((Loaded { game, crew, texture_set: header.texture_set, desk, notice, file }, roster))
 }
 
@@ -952,19 +1110,28 @@ fn last_state(path: &Path) -> Result<(Loaded, Option<Roster>)> {
 pub struct Glance {
     pub chapter: Chapter,
     pub note: Note,
+    /// Of a secret match.
+    pub lock: Option<Lock>,
+    /// It opens only when all teams are there.
+    pub closed: bool,
 }
 
 pub fn glance(path: &Path) -> Option<Glance> {
     let mut parts = Parts::new(File::open(path).ok()?).ok()?;
-    let (mut chapters, mut notes) = (Vec::new(), Vec::new());
+    let (mut chapters, mut notes, mut locks, mut keys) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     while let Ok(Some(place)) = parts.next_one() {
         match place.kind {
+            _ if place.closed => {}
             CHAPTER => chapters.push(place),
             NOTE => notes.push(place),
+            file::LOCK => locks.push(place),
+            KEY => keys.push(place),
             _ => {}
         }
     }
-    Some(Glance { chapter: last_of(&mut parts, &chapters)?, note: last_of(&mut parts, &notes)? })
+    let lock: Option<Lock> = last_of(&mut parts, &locks);
+    let closed = lock.as_ref().is_some_and(|l| key_for(&mut parts, l, &keys).is_none());
+    Some(Glance { chapter: last_of(&mut parts, &chapters)?, note: last_of(&mut parts, &notes)?, lock, closed })
 }
 
 /// Whether there is not one state in a file that was begun here. (A disk that does not answer says nothing about it.)
@@ -1133,6 +1300,7 @@ pub(crate) mod tests {
     use super::super::onward::tests::{meadow, meadow_of};
     use super::super::{KEYFRAME_TICKS, Recorder, SeatInfo};
     use super::*;
+    use wusel_net::keys::Bunch;
 
     /// A folder that goes at the end.
     pub(crate) struct Folder(pub PathBuf);
@@ -1230,13 +1398,174 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read_dir(&folder.0).unwrap().count(), 1);
     }
 
+    /// Ann against Cora.
+    fn secret() -> Secret {
+        Secret::new(vec![(1, vec![(1, "Ann".into())]), (2, vec![(2, "Cora".into())])]).unwrap()
+    }
+
+    /// As [`whole`], with these keys.
+    fn secretly(game: &Match, secret: &Secret) -> Whole {
+        let mut whole = Whole { roster: Some(Roster { token: 77 << 32 | 1, ..Roster::default() }), ..whole(game) };
+        whole.kept.secret = Some(secret.clone());
+        whole
+    }
+
+    fn start_secretly(folder: &Path, from: Option<PathBuf>, game: &Match, secret: &Secret) -> Recorder {
+        let seats: [SeatInfo; 2] = [(1, Some("Ann".to_owned()), false), (2, Some("Cora".to_owned()), false)];
+        Recorder::in_folder(folder, from, Header::of(game, true, 0, "Meadow", &seats), secretly(game, secret)).unwrap()
+    }
+
+    fn play_secretly(rec: &mut Recorder, game: &mut Match, ticks: u64, secret: &Secret) {
+        for _ in 0..ticks {
+            game.step(&[]);
+            rec.tick(&[], game);
+            rec.settle();
+            if rec.wants(game.tick()) {
+                rec.whole(secretly(game, secret));
+            }
+        }
+    }
+
+    /// The kinds of all parts, and whether they are closed.
+    fn kinds(path: &Path) -> Vec<(u8, bool)> {
+        let mut parts = Parts::new(File::open(path).unwrap()).unwrap();
+        std::iter::from_fn(|| parts.next_one().unwrap()).map(|p| (p.kind, p.closed)).collect()
+    }
+
+    fn is_closed<T>(r: Result<T>) -> bool {
+        r.is_err_and(|e| e.is::<Closed>())
+    }
+
+    /// Anybody who plays has the file. If one of them could open it, all others would play against somebody who sees their
+    /// towns.
+    #[test]
+    fn nobody_opens_a_secret_match_alone() {
+        let (folder, s) = (Folder::new("secret"), secret());
+        let mut game = meadow();
+        let mut rec = start_secretly(&folder.0, None, &game, &s);
+        play_secretly(&mut rec, &mut game, KEYFRAME_TICKS + 100, &s);
+        let path = rec.path.clone();
+        drop(rec);
+        assert!(kinds(&path).iter().all(|(kind, closed)| *closed == matches!(*kind, STATE | TURNS)), "{:?}", kinds(&path));
+        // who plays, where and how long is to be seen, and nothing that says more
+        let about = glance(&path).unwrap();
+        assert!(about.closed && about.lock.as_ref() == Some(&s.lock) && about.note.beginning.is_empty());
+        assert_eq!((&*about.note.head.map, about.note.tick), ("Meadow", meadow().tick() + KEYFRAME_TICKS as u32));
+        assert!(is_network(&path) && !is_bare(&path) && list_in(&folder.0).len() == 1);
+
+        // alone there is no way in, neither to play nor to watch; and the file is not called damaged for that
+        assert!(is_closed(load(&path)) && is_closed(open(&path)) && !is_broken(&path));
+        assert!(is_closed(savegame::load(&path, wusel_match::Rulebook::default())));
+        for share in [0, 1] {
+            let share = s.share(share).unwrap();
+            let mut bunch = Bunch::new(about.lock.clone().unwrap());
+            assert!(bunch.add(share) && bunch.key().is_none());
+            assert!(is_closed(load_with(&path, Some(share))));
+        }
+        assert!(is_closed(load_with(&path, Some(&secret().key()))), "that of another match");
+
+        // with one of each team it goes on, in the same file and as the same secret
+        let mut bunch = Bunch::new(about.lock.unwrap());
+        assert!(bunch.add(s.share(1).unwrap()) && bunch.add(s.share(0).unwrap()));
+        let (saved, roster) = load_with(&path, bunch.key().as_ref()).unwrap();
+        assert!(roster.is_some() && saved.file.as_ref() == Some(&path));
+        let (mut game, again) = (saved.game, bunch.secret().unwrap());
+        let mut rec = start_secretly(&folder.0, saved.file, &game, &again);
+        assert_eq!(rec.path, path);
+        play_secretly(&mut rec, &mut game, KEYFRAME_TICKS + 20, &again);
+        rec.whole(secretly(&game, &again));
+        drop(rec);
+        assert!(is_closed(open(&path)) && glance(&path).unwrap().closed);
+        assert_eq!(load_with(&path, Some(&s.key())).unwrap().0.game.state_hash(), game.state_hash());
+    }
+
+    /// After the victory everything is for everybody: the whole recording, and every copy that somebody has made before.
+    #[test]
+    fn the_end_opens_a_secret_match() {
+        let (folder, mut s) = (Folder::new("victory"), secret());
+        let mut game = meadow();
+        let mut rec = start_secretly(&folder.0, None, &game, &s);
+        play_secretly(&mut rec, &mut game, KEYFRAME_TICKS + 40, &s);
+        let path = rec.path.clone();
+        let save = folder.0.join(format!("autosave.{}", savegame::EXT));
+        savegame::save_whole(&save, &secretly(&game, &s)).unwrap();
+        let (then, copy) = (game.clone(), folder.0.join(format!("copy.{EXTENSION}")));
+        std::fs::copy(&path, &copy).unwrap();
+        assert!(is_closed(savegame::load_network(&save, wusel_match::Rulebook::default())) && is_closed(open(&copy)));
+        assert_eq!((savegame::kind_of(&save), savegame::head_at(&save).unwrap().map), (Some(savegame::Kind::Network), "Meadow".into()));
+
+        // a team is beaten: its share is in the file, and nobody waits for it from now on
+        s.lock.teams[1].given = s.share(1).cloned();
+        rec.keys(&s);
+        rec.settle();
+        play_secretly(&mut rec, &mut game, KEYFRAME_TICKS, &s);
+        assert_eq!(Bunch::new(glance(&path).unwrap().lock.unwrap()).missing(), [0]);
+        assert!(is_closed(open(&path)));
+
+        // the match is decided, and goes on for whoever wants
+        s.open = true;
+        rec.keys(&s);
+        play_secretly(&mut rec, &mut game, KEYFRAME_TICKS + 30, &s);
+        rec.whole(secretly(&game, &s));
+        drop(rec);
+        let r = open(&path).unwrap();
+        assert_eq!((r.film.start, r.film.end), (meadow().tick(), game.tick()), "it is there from the beginning");
+        assert_eq!(watched(&r).state_hash(), game.state_hash());
+        let about = glance(&path).unwrap();
+        assert!(!about.closed && !about.note.beginning.is_empty());
+        assert!(kinds(&path).iter().rev().take_while(|k| k.0 != CHAPTER).any(|k| *k == (STATE, false)));
+
+        // whoever has seen that can open what was saved before
+        let (saved, _) = savegame::load_network(&save, wusel_match::Rulebook::default()).unwrap();
+        assert_eq!((saved.game.state_hash(), saved.file), (then.state_hash(), None));
+        assert!(open(&copy).is_ok() && !glance(&copy).unwrap().closed);
+
+        // and the file still opens after somebody has gone on with it
+        let (saved, _) = load(&path).unwrap();
+        let mut game = saved.game;
+        let mut rec = start(&folder.0, saved.file, &game);
+        play(&mut rec, &mut game, 30);
+        drop(rec);
+        assert!(kinds(&path).iter().any(|k| *k == (KEY, false)));
+        assert!(open(&path).is_ok());
+    }
+
+    /// A crash may come at any place of it.
+    #[test]
+    fn a_secret_match_that_is_cut_off_goes_on_from_its_last_state() {
+        let (folder, s) = (Folder::new("secret-cut"), secret());
+        let mut game = meadow();
+        let mut rec = start_secretly(&folder.0, None, &game, &s);
+        play_secretly(&mut rec, &mut game, KEYFRAME_TICKS + 50, &s);
+        let path = rec.path.clone();
+        drop(rec);
+        let bytes = std::fs::read(&path).unwrap();
+        let states = Found::read(&path, false, Some(&s.key())).unwrap().states.all;
+        assert_eq!(states.len(), 2);
+        for (at, wanted) in [(states[1].place.end(), states[1].tick), (states[1].place.end() - 1, states[0].tick), (bytes.len() as u64 - 3, states[1].tick)] {
+            std::fs::write(&path, &bytes[..at as usize]).unwrap();
+            assert_eq!(load_with(&path, Some(&s.key())).unwrap().0.game.tick(), wanted);
+            assert!(is_closed(load(&path)));
+        }
+    }
+
+    /// Nobody who does not play like that is to find anything new in the files.
+    #[test]
+    fn ordinary_matches_are_written_as_before() {
+        let folder = Folder::new("ordinary");
+        let (_, _, path) = played(&folder.0);
+        assert!(kinds(&path).iter().all(|(kind, closed)| *kind <= NOTE && !closed));
+        let about = glance(&path).unwrap();
+        assert!(about.lock.is_none() && !about.closed);
+    }
+
     /// Wherever a crash cuts it off: the match up to the last whole state is there, and nothing falls over.
     #[test]
     fn a_file_that_is_cut_off_goes_on_from_its_last_state() {
         let folder = Folder::new("cut");
         let (_, _, path) = played(&folder.0);
         let bytes = std::fs::read(&path).unwrap();
-        let states = Found::read(&path, true).unwrap().states.all;
+        let states = Found::read(&path, true, None).unwrap().states.all;
         assert_eq!(states.len(), 3);
         let near = states.iter().flat_map(|s| [s.place.at, s.place.end(), s.after]).flat_map(|at| (at - 2)..(at + 3));
         let all: BTreeSet<usize> = (0..bytes.len()).step_by(bytes.len() / 60).chain(near.map(|n| n as usize)).chain([0, 7, 8, 9, bytes.len()]).collect();
@@ -1271,7 +1600,7 @@ pub(crate) mod tests {
         let path = rec.path.clone();
         drop(rec);
         let bytes = std::fs::read(&path).unwrap();
-        let states = Found::read(&path, true).unwrap().states.all;
+        let states = Found::read(&path, true, None).unwrap().states.all;
         assert!(states[1].needs && !states[CHAIN].needs);
         let end = states.last().unwrap();
         for (at, lost) in [(states[1].place.at + 9, CHAIN - 1), (states[1].after + 9, 0)] {
@@ -1281,7 +1610,7 @@ pub(crate) mod tests {
             let (saved, _) = load(&path).unwrap();
             assert_eq!((saved.game.state_hash(), saved.notice), (game.state_hash(), None));
             // (those that need a damaged state are gone, and no others)
-            let mut found = Found::read(&path, false).unwrap().states;
+            let mut found = Found::read(&path, false, None).unwrap().states;
             assert_eq!((0..found.all.len()).filter(|n| found.raw(*n).is_err()).count(), lost);
             let film = open(&path).unwrap();
             assert!(film.film.end >= states[0].tick && film.film.end < states[2].tick);
@@ -1317,10 +1646,10 @@ pub(crate) mod tests {
         of_another_release(&path);
         let before = open(&path).unwrap();
         let (saved, _) = load(&path).unwrap();
-        let at = Found::read(&path, true).unwrap().states.all.last().unwrap().after as usize;
+        let at = Found::read(&path, true, None).unwrap().states.all.last().unwrap().after as usize;
         drop(start(&folder.0, saved.file, &saved.game));
         let bytes = std::fs::read(&path).unwrap();
-        let first = Found::read(&path, true).unwrap().states.all.pop().unwrap().place;
+        let first = Found::read(&path, true, None).unwrap().states.all.pop().unwrap().place;
         let cut = folder.0.join("cut.wuselmatch");
         let near = (first.at as usize - 2..first.at as usize + 3).chain([first.end() as usize - 1, first.end() as usize, bytes.len()]);
         for length in (at..bytes.len()).step_by((bytes.len() - at) / 20).chain(near) {
@@ -1492,7 +1821,7 @@ pub(crate) mod tests {
         let folder = Folder::new("broken");
         let (_, _, path) = played(&folder.0);
         let whole = std::fs::read(&path).unwrap();
-        let first = Found::read(&path, true).unwrap().states.all[0].place;
+        let first = Found::read(&path, true, None).unwrap().states.all[0].place;
         std::fs::write(&path, &whole[..first.at as usize]).unwrap();
         assert!(!is_broken(&path) && load(&path).is_err() && is_broken(&path) && is_bare(&path));
         std::fs::write(&path, &whole).unwrap();

@@ -318,12 +318,12 @@ pub fn keep_running_game(r: &Running) {
 pub fn keep_scene(sc: &wusel_engine::scene::Scene) {
     match sc.session.roster() {
         None => crate::platform::keep_for_warp(sc),
-        Some(roster) => {
+        Some(_) => {
             if !crate::warp::active() || sc.finished() || sc.flow.ended.is_some() {
                 return;
             }
             let path = wusel_engine::savegame::network_dir().join(ONLINE_SAVE);
-            match wusel_engine::savegame::save_network(&path, sc.session.running(), &sc.session.crew_memory(), sc.texture_set, &roster) {
+            match wusel_engine::savegame::save_whole(&path, &sc.whole(Default::default())) {
                 Ok(()) => {
                     log::info!("warp: online match kept in {}", path.display());
                     crate::warp::record_online_save(&path);

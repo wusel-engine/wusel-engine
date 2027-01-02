@@ -27,6 +27,7 @@ replay-still-here = You are still playing this match. You can watch its replay w
 match-other-rules = This match was played with version { $version }. It goes on by the rules of today.
 match-goes-on-before = The match goes on { $time } before its end: what came after that was not saved whole.
 match-is-open = This match is being played right now.
+secret-closed = This match is secret. Its file opens as soon as somebody from every team is there, or once the match is decided.
 match-favourites-full = Favourites may take { $most } MB, a tenth of the room for the matches of this game. They take { $taken } MB, and this match needs { $needs } MB. Take the star from another one first, or give the matches more room in the settings.
 match-old = How long should matches stay?
 match-old-text = Every match is saved by itself. Yours take { $size } GB now, and the oldest is from { $date }. From when on may Wusel delete old ones? If the matches of one game take more than { $room } GB, the oldest go earlier. A favourite always stays. You can change both in the settings.

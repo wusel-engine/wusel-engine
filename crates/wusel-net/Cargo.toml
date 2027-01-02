@@ -22,8 +22,13 @@ path = "tests/other_games.rs"
 [dependencies]
 anyhow.workspace = true
 bincode = "1"
+# (without the source of random numbers of its own: that is `rand`'s)
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+hex = "0.4"
 log.workspace = true
 miniz_oxide = "0.9.1"
+rand = "0.9"
+sha2 = "0.10"
 wusel-formats = { path = "../wusel-formats" }
 wusel-game = { path = "../wusel-game" }
 wusel-match = { path = "../wusel-match" }

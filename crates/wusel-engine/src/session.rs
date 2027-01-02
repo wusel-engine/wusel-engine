@@ -10,6 +10,7 @@ use wusel_match::cheats::{Said, Trick};
 use wusel_match::live::Live;
 use wusel_match::typed::{self, NoHearer};
 use wusel_match::{GameId, Match, Order};
+use wusel_net::keys::Secret;
 use wusel_net::loading::Loading;
 use wusel_net::lockstep::{GuestSession, Host, Line};
 use wusel_net::show::Present;
@@ -72,12 +73,14 @@ pub struct Kept {
     pub game: Arc<Match>,
     /// Nothing if no computer players run here.
     crew: Option<Receiver<Vec<u8>>>,
+    /// The keys of a secret match: what is written of it is closed with them.
+    pub secret: Option<Secret>,
 }
 
 impl Kept {
     /// Of a match without computer players here.
     pub fn alone(game: Arc<Match>) -> Kept {
-        Kept { game, crew: None }
+        Kept { game, crew: None, secret: None }
     }
 
     /// What the computer players remembered ([`Crew::to_bytes`]); waits until they have written it
@@ -262,7 +265,7 @@ impl Session {
             Session::Guest(g) => (g.game.as_ref().expect("guest has a game").shared(), None),
             Session::Replay(v) => (v.game().shared(), None),
         };
-        Kept { game, crew }
+        Kept { game, crew, secret: None }
     }
 
     /// What the computer players have on their minds. Only where nobody else could be given away.

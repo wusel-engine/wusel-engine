@@ -305,6 +305,9 @@ pub trait Platform: Send + Sync {
     }
     /// A savegame was written (quick save, autosave, save page).
     fn saved(&self, _path: &std::path::Path) {}
+    /// The player has got a key of this secret match, which is kept in the engine's own folder: an account may keep it,
+    /// too, and give back what another machine of the player knows with [`crate::keyring::Keyring::add`].
+    fn keys_changed(&self, _match_id: &str, _known: &crate::keyring::Known) {}
     /// A game started from the menus or the command line.
     fn game_started(&self, _launch: Option<&launch::Launch>) {}
     /// The scene's game came to its end (`network`: a network game).

@@ -4,6 +4,7 @@
 //! beside it ([`Raw::parts`]), without anything that is nobody's business ([`super::private`]).
 
 use super::{crashed::Crash, measured, notes, private, rings};
+use crate::replay::matches::Closed;
 use crate::replay::{self, Header, Recording};
 use anyhow::{Context, Result};
 use std::path::PathBuf;
@@ -153,6 +154,12 @@ impl Playing {
             std::thread::sleep(Duration::from_millis(300));
         }
         let recorded = self.replay.as_ref().map(|p| replay::open(p));
+        if let Some(Err(e)) = &recorded
+            && e.is::<Closed>()
+        {
+            // (whoever reads the report may be one of the others in it)
+            return Ok(Part::text("match", facts));
+        }
         let recording = match (recorded, self.film) {
             (Some(Ok(r)), _) => r,
             (_, Some((film, shelf))) => Recording { header: self.header.clone(), id: None, film, shelf },

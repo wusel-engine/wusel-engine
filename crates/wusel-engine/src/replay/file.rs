@@ -9,6 +9,9 @@
 //! anywhere has all of its parts up to that place. A kind that nobody knows is left out, which is how later
 //! versions can add something.
 //!
+//! In the file of a secret match some parts are closed ([`CLOSED`]): only all teams together can read what is in them
+//! ([`wusel_net::keys`]), until the match is over and the key is in the file, too.
+//!
 //! Whole states are packed with the one before them as dictionary, as two of them, a few minutes
 //! apart, are almost the same.
 
@@ -16,6 +19,7 @@ use crate::savegame::sum;
 use anyhow::{Context, Result, ensure};
 use lzma_rust2::{LzmaOptions, LzmaReader, LzmaWriter};
 use std::io::{Read, Seek, SeekFrom, Write};
+use wusel_net::keys::{Key, Lock, Secret};
 
 pub const MAGIC: &[u8; 8] = b"WUSELMT1";
 
@@ -27,6 +31,12 @@ pub const STATE: u8 = 2;
 pub const TURNS: u8 = 3;
 /// What lists show of it: JSON, [`super::matches::Note`]. The last one counts.
 pub const NOTE: u8 = 4;
+/// Who has which keys of a secret match: JSON, [`Lock`]. The last one counts.
+pub const LOCK: u8 = 5;
+/// A part that needs the key: its kind, and its content as [`Key::close`] has made it.
+pub const CLOSED: u8 = 6;
+/// The key, once it is for everybody: JSON, [`Key`].
+pub const KEY: u8 = 7;
 
 /// Before and after the content of a part.
 const BEFORE: u64 = 5;
@@ -46,13 +56,55 @@ pub fn part(kind: u8, content: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// The lock of a file with the key to it.
+#[derive(Clone, Debug)]
+pub struct Opener {
+    pub lock: Lock,
+    key: Key,
+    /// The match is over: what is written from now on is not closed any more.
+    pub open: bool,
+}
+
+impl Opener {
+    /// Of a match that is played.
+    pub fn of(secret: &Secret) -> Opener {
+        Opener { lock: secret.lock.clone(), key: secret.key(), open: secret.open }
+    }
+
+    /// For somebody who has the key of a file. Nothing: it is that of another one.
+    pub fn with(lock: Lock, key: Key) -> Option<Opener> {
+        lock.fits(&key).then(|| Opener { lock, key, open: true })
+    }
+
+    pub fn key(&self) -> &Key {
+        &self.key
+    }
+
+    /// (Whose match it is as well: so no part can be put into the file of another.)
+    fn about(&self, kind: u8) -> Vec<u8> {
+        [self.lock.id.as_bytes(), &[kind]].concat()
+    }
+
+    /// The content of a [`CLOSED`] part.
+    pub fn close(&self, kind: u8, content: &[u8]) -> Vec<u8> {
+        [&[kind][..], &self.key.close(&self.about(kind), content)].concat()
+    }
+
+    fn open(&self, closed: &[u8]) -> Option<Vec<u8>> {
+        let (kind, content) = closed.split_first()?;
+        self.key.open(&self.about(*kind), content)
+    }
+}
+
 /// Where a part is in the file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place {
+    /// Also of one that is closed.
     pub kind: u8,
     pub at: u64,
-    /// Of its content.
+    /// Of its content, as it is in the file.
     pub length: u32,
+    pub closed: bool,
 }
 
 impl Place {
@@ -67,6 +119,7 @@ pub struct Parts<R> {
     file: R,
     next: u64,
     end: u64,
+    opener: Option<Opener>,
 }
 
 impl<R: Read + Seek> Parts<R> {
@@ -75,7 +128,12 @@ impl<R: Read + Seek> Parts<R> {
         let mut first = [0; MAGIC.len()];
         file.rewind()?;
         file.read_exact(&mut first).ok().filter(|()| first == *MAGIC).context("not the file of a match")?;
-        Ok(Self { file, next: MAGIC.len() as u64, end })
+        Ok(Self { file, next: MAGIC.len() as u64, end, opener: None })
+    }
+
+    /// Parts that are closed can be read from now on.
+    pub fn opens_with(&mut self, opener: Option<Opener>) {
+        self.opener = opener;
     }
 
     /// Goes on with the part that begins there.
@@ -93,15 +151,20 @@ impl<R: Read + Seek> Parts<R> {
         self.file.seek(SeekFrom::Start(at))?;
         self.file.read_exact(&mut head)?;
         let [kind, length @ ..] = head;
-        let place = Place { kind, at, length: u32::from_le_bytes(length) };
+        let mut place = Place { kind, at, length: u32::from_le_bytes(length), closed: false };
         if place.length as usize > LONGEST || place.end() > self.end {
             return Ok(None);
         }
         self.next = place.end();
+        if kind == CLOSED && place.length > 0 {
+            let mut inside = [0];
+            self.file.read_exact(&mut inside)?;
+            (place.kind, place.closed) = (inside[0], true);
+        }
         Ok(Some(place))
     }
 
-    /// What is in a part. Nothing: it is damaged.
+    /// What is in a part. Nothing: it is damaged. (A closed one without the key is an error.)
     pub fn read(&mut self, place: &Place) -> Result<Option<Vec<u8>>> {
         let mut all = vec![0; (place.end() - place.at) as usize];
         self.file.seek(SeekFrom::Start(place.at))?;
@@ -113,6 +176,9 @@ impl<R: Read + Seek> Parts<R> {
             return Ok(None);
         }
         all.drain(..BEFORE as usize);
+        if place.closed {
+            return Ok(self.opener.as_ref().context("the match is closed")?.open(&all));
+        }
         Ok(Some(all))
     }
 }
@@ -399,6 +465,33 @@ mod tests {
             let whole = ends.iter().filter(|e| **e <= at).count() - 1;
             assert_eq!(read(&odd).len(), whole, "{at}");
         }
+    }
+
+    /// Who finds a closed part has to see what it is (the lists count states), and nothing of what is in it.
+    #[test]
+    fn a_closed_part_needs_its_key() {
+        let secret = || Secret::new(vec![(1, vec![(1, "Ann".into())]), (2, vec![(2, "Cora".into())])]).unwrap();
+        let (own, other) = (Opener::of(&secret()), Opener::of(&secret()));
+        let closed = own.close(STATE, b"the match");
+        let all = file(&[(NOTE, b"{}"), (CLOSED, &closed), (TURNS, b"open")]);
+        let read = |opener: Option<Opener>| {
+            let mut parts = Parts::new(Cursor::new(&all[..])).unwrap();
+            parts.opens_with(opener);
+            let places: Vec<Place> = std::iter::from_fn(|| parts.next_one().unwrap()).collect();
+            assert_eq!(places.iter().map(|p| (p.kind, p.closed)).collect::<Vec<_>>(), [(NOTE, false), (STATE, true), (TURNS, false)]);
+            assert_eq!(parts.read(&places[2]).unwrap().as_deref(), Some(&b"open"[..]), "what is not closed needs no key");
+            parts.read(&places[1])
+        };
+        assert!(read(None).is_err());
+        assert_eq!(read(Some(own.clone())).unwrap().as_deref(), Some(&b"the match"[..]));
+        // that of another match, also if somebody has changed the lock to fit
+        assert!(read(Some(other.clone())).unwrap().is_none());
+        assert!(read(Some(Opener { lock: other.lock, ..own.clone() })).unwrap().is_none());
+        // and a part cannot pass for one of another kind
+        let mut odd = closed.clone();
+        odd[0] = TURNS;
+        assert!(own.open(&odd).is_none() && own.open(&[]).is_none());
+        assert!(!closed.windows(9).any(|w| w == b"the match"));
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! In-game chat and pause (multiplayer; pause also in single player).
 
+use crate::replay::matches::Whole;
 use crate::session::{Hearers, Session};
 use crate::text::{Align, TextRenderer};
 use std::time::{Duration, Instant};
@@ -164,13 +165,13 @@ impl NetUi {
         let Some(roster) = session.roster() else {
             return;
         };
-        let kept = session.kept();
+        let whole = Whole { kept: session.kept(), texture_set, desk, roster: Some(roster) };
         self.saving = Some(std::thread::spawn(move || {
-            let path = crate::savegame::network_path_of(&crate::savegame::slot("autosave"), &kept.game);
+            let path = crate::savegame::network_path_of(&crate::savegame::slot("autosave"), &whole.kept.game);
             crate::savegame::keep_older(&path);
-            match kept.crew().and_then(|crew| crate::savegame::save_network_with(&path, &kept.game, &crew, texture_set, &desk, &roster)) {
+            match crate::savegame::save_whole(&path, &whole) {
                 Ok(()) => {
-                    by_itself.done(kept.game.seconds());
+                    by_itself.done(whole.kept.game.seconds());
                     log::info!("autosaved {}", path.display());
                 }
                 Err(e) => log::warn!("autosave failed: {e:#}"),

@@ -32,6 +32,7 @@ use wusel_input::action::Action;
 use wusel_match::live::Live;
 use wusel_match::setup::{Map, Setup};
 use wusel_match::{GameId, Match, Order, Rulebook};
+use wusel_net::keys::Secret;
 use wusel_net::release::Rules;
 use crate::again::Choice;
 use crate::along::Along;
@@ -332,6 +333,10 @@ pub trait Writer: Send {
     fn whole(&mut self, _whole: Whole) -> Result<()> {
         Ok(())
     }
+    /// More is known of the keys of a secret match. Only the file of a match is closed.
+    fn keys(&mut self, _secret: &Secret) -> Result<()> {
+        Ok(())
+    }
     /// Waits until the last of them is written.
     fn settle(&mut self) {}
     /// It would have to wait for that now.
@@ -501,6 +506,13 @@ struct Own {
     stream: Option<Box<dyn Writer>>,
     /// There is to be such a stream.
     streams: bool,
+    /// What the file says of the keys of a secret match: see [`known_of`].
+    told: Option<(bool, usize)>,
+}
+
+/// Whether the match is over, and how many teams have given their share away.
+fn known_of(secret: &Secret) -> (bool, usize) {
+    (secret.open, secret.lock.teams.iter().filter(|t| t.given.is_some()).count())
 }
 
 impl Recorder {
@@ -520,11 +532,11 @@ impl Recorder {
 
     /// The same in this folder.
     fn in_folder(folder: &Path, from: Option<PathBuf>, header: Header, whole: Whole) -> Result<Recorder> {
-        let due = next_state(&whole);
+        let (due, told) = (next_state(&whole), whole.kept.secret.as_ref().map(known_of));
         let writer = matches::begin(folder, from, header.clone(), whole)?;
         let path = writer.path().to_path_buf();
         log::info!("the match is written to {}", path.display());
-        let own = Own { folder: folder.into(), header, due, stream: None, streams: false };
+        let own = Own { folder: folder.into(), header, due, stream: None, streams: false, told };
         Ok(Recorder { writer: Some(Box::new(writer)), path, own: Some(own), secret: None, over: false, well: false })
     }
 
@@ -566,7 +578,16 @@ impl Recorder {
             self.stops(e);
         }
         if self.secret.is_some() && game.tick() % TICK_RATE == 0 {
-            self.over |= secret::is_over(game);
+            self.over |= wusel_net::keys::is_over(game);
+        }
+    }
+
+    /// The file of a secret match gets what is known of its keys after the ticks up to now: with its end it opens.
+    pub fn keys(&mut self, secret: &Secret) {
+        let Some(own) = self.own.as_mut().filter(|o| o.told != Some(known_of(secret))) else { return };
+        own.told = Some(known_of(secret));
+        if let Some(Err(e)) = self.writer.as_mut().map(|w| w.keys(secret)) {
+            self.stops(e);
         }
     }
 
