@@ -24,6 +24,8 @@ const SIDE: f32 = 12.0;
 /// The line below: how large its letters are, how high it is with what is free below it, and what is between its two
 /// halves.
 const SMALL: f32 = 18.0;
+/// (and a name in it at least)
+const LEAST: u32 = 12;
 const LOW: f32 = 22.0;
 const BELOW: f32 = 4.0;
 const APART: f32 = 14.0;
@@ -174,11 +176,15 @@ impl Ui {
         let slow = self.pulse.pace.as_ref().and_then(|p| p.slow.clone());
         let low = self.pulse_brake().map(|b| {
             let (colour, whose, speed, why) = below(b);
-            let why = slow.unwrap_or(why);
-            let mut wide = |px: f32| [self.text.wide(&whose, px, true), self.speed_place(&speed, (px, true)), self.text.wide(&why, px, false)];
+            let mut wide = |px: f32, why: &str| [self.text.wide(&whose, px, true), self.speed_place(&speed, (px, true)), self.text.wide(why, px, false)];
             let room = right - left - 2.0 * SIDE - NEAR - APART;
-            let px = (8..=SMALL as u32).rev().map(|px| px as f32).find(|px| wide(*px).iter().sum::<f32>() <= room).unwrap_or(8.0);
-            let [a, b, c] = wide(px);
+            let mut fits = |why: &str, least: u32| (least..=SMALL as u32).rev().map(|px| px as f32).find(|px| wide(*px, why).iter().sum::<f32>() <= room);
+            // (who it is may be long: where that cannot be read there are fewer words, and the box has the names)
+            let (px, why) = match slow.and_then(|slow| Some((fits(&slow, LEAST)?, slow))) {
+                Some(named) => named,
+                None => (fits(&why, 8).unwrap_or(8.0), why),
+            };
+            let [a, b, c] = wide(px, &why);
             (colour, px, [(whose, a), (speed, b), (why, c)])
         });
         if let Some((_, _, [a, b, c])) = &low {
