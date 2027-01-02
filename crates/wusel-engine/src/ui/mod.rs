@@ -64,6 +64,7 @@ mod wares;
 pub mod zoom;
 
 pub use dark::{titles as dark_titles, titles_of_numbers as dark_titles_of_numbers};
+pub(crate) use crush::turn_asking;
 pub(crate) use dark::smaller;
 pub use edges::WIDTH as PANEL_WIDTH;
 pub use own_names::own_titles;
@@ -520,6 +521,8 @@ pub struct Ui {
     map_size: map_size::MapSize,
     /// What the panel asks before it pulls a building down.
     question: Option<crush::Question>,
+    /// It was a yes to building it again, which is not done yet.
+    anew: bool,
     /// Current tooltip: (text id, extended text id) or a replacement.
     tip: Option<(u16, u16, Option<String>)>,
     /// How hard the mission is that is played.
@@ -623,6 +626,8 @@ pub struct Ui {
     pub trade_pick: Option<Id>,
     /// So many houses are chosen together, with the one whose window is open.
     pub houses: usize,
+    /// Those beside the one whose window is open.
+    pub others: Vec<Id>,
     /// The building clicked last cannot be that destination, and why.
     pub trade_refused: Option<wusel_game::trade::NoTrade>,
     /// Shaman cast chosen in the side bar: the next map click casts it.
@@ -797,6 +802,7 @@ impl Ui {
             trp_slots: None,
             context: Context::None,
             question: None,
+            anew: false,
             pulse: Default::default(),
             pulse_hidden: false,
             pulse_at: None,
@@ -896,6 +902,7 @@ impl Ui {
             relief: [None; 2],
             trade_pick: None,
             houses: 1,
+            others: Vec::new(),
             trade_refused: None,
             shaman_cast: None,
             shut: Vec::new(),

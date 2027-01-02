@@ -497,10 +497,29 @@ impl Scene {
     }
 
     /// The house whose page is open and all that are chosen with it are torn down and built again
-    /// in their places, with the same settings.
+    /// in their places, with the same settings. The panel asks first as it does before it pulls one down.
     pub(super) fn build_again(&mut self) -> bool {
+        let all: Vec<Id> = self.for_anew().into_iter().map(|h| h.0).collect();
+        // (none of them is the last tower, but all of them together may be the last ones)
+        let last = self.session.game().last_towers(&all);
+        !all.is_empty() && (self.ui.ask_anew(last) || self.tear_down_anew())
+    }
+
+    /// Without asking, or after the yes.
+    pub(super) fn tear_down_anew(&mut self) -> bool {
+        let all = self.for_anew();
+        let done = !all.is_empty();
+        for (id, w) in all {
+            self.hand.back.waiting.push(w);
+            self.send_order(Command::Demolish { id });
+        }
+        done
+    }
+
+    /// Those of the chosen houses that can be built again, and how they are.
+    fn for_anew(&self) -> Vec<(Id, Waiting)> {
         if !crate::options::on("take_back") || self.looked.is_some() {
-            return false;
+            return Vec::new();
         }
         let (g, mut all) = (self.session.game(), Vec::new());
         for id in self.chosen_houses() {
@@ -511,12 +530,7 @@ impl Scene {
                 all.push((id, Waiting::new(g, place, e.uid, Box::new(set))));
             }
         }
-        let done = !all.is_empty();
-        for (id, w) in all {
-            self.hand.back.waiting.push(w);
-            self.send_order(Command::Demolish { id });
-        }
-        done
+        all
     }
 }
 

@@ -510,6 +510,21 @@ fn search_and_filter() {
         assert!(keys(search(&word, &[], |k| text(&texts, k))).contains(&"cheats"), "{lang}");
     }
     assert!(keys(search("mogeln", &[], |k| text(&de, k))).contains(&"cheats"));
+    // (whoever wants to be asked before a building goes)
+    for (lang, words) in [
+        ("en", &["destroy", "demolish", "confirm", "confirmation", "delete"][..]),
+        ("de", &["zerstör", "Zerstören", "Bestätigung", "bestätigen", "abreißen", "Abriss", "löschen"]),
+        ("fr", &["détruire", "démolir", "confirmer", "confirmation"]),
+        ("es", &["destruir", "derribar", "demoler", "confirmar"]),
+        ("pl", &["zniszczyć", "zburzyć", "rozbiórka", "potwierdzenie"]),
+        ("ru", &["уничтожить", "снести", "снос", "подтверждение"]),
+        ("zh-Hans", &["摧毁", "拆除", "确认"]),
+    ] {
+        let texts = catalog(lang);
+        for word in words {
+            assert!(keys(search(word, &[Game::S4], |k| text(&texts, k))).contains(&"ask_crush"), "{lang}: {word}");
+        }
+    }
     // by game
     assert!(keys(search("woodcutter", &[Game::S2], |k| text(&en, k))).contains(&"woodcutter_range"));
     assert!(!keys(search("woodcutter", &[Game::S4], |k| text(&en, k))).contains(&"woodcutter_range"));

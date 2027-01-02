@@ -151,7 +151,8 @@ impl Scene {
 
     /// Before the page is filled.
     pub(super) fn count_houses(&mut self) {
-        self.ui.houses = self.others().len() + 1;
+        self.ui.others = self.others();
+        self.ui.houses = self.ui.others.len() + 1;
     }
 
     /// After its orders went out: whoever is gone is not chosen any more, and nobody is if another
@@ -427,6 +428,29 @@ pub(super) mod tests {
             assert_eq!(like(&g, from, to), [], "it is like it now");
         }
     }
+
+    /// Of several towers each may be one of many, and with all of them goes the land.
+    #[test]
+    fn the_last_towers_go_together() {
+        let tower = wusel_game::military::bt::SMALL_TOWER;
+        let Some((mut g, ids)) = with(&[(building::WOODCUTTERHUT, true), (tower, true), (tower, true)]) else { return };
+        let [hut, x, y] = ids[..] else { unreachable!() };
+        for _ in 0..500 {
+            g.step(&[]);
+        }
+        // only these two have soldiers
+        for (id, t) in g.mil.towers.iter_mut() {
+            t.occupied = [x, y].contains(id);
+        }
+        assert_eq!(g.occupied_towers(1), 2);
+        assert!(!g.last_tower(x) && !g.last_tower(y));
+        assert!([&[][..], &[hut], &[x], &[y], &[hut, x]].iter().all(|ids| !g.last_towers(ids)));
+        assert!(g.last_towers(&[x, y]) && g.last_towers(&[hut, y, x]));
+        // one is left, and it is not the first of those that are chosen
+        g.mil.towers.get_mut(&x).unwrap().occupied = false;
+        assert!(g.last_tower(y) && g.last_towers(&[hut, x, y]) && !g.last_towers(&[hut, x]));
+    }
+
     /// No pearl of a ring lies on the house, and none far from it.
     #[test]
     fn a_ring_goes_round_the_house() {

@@ -325,6 +325,7 @@ action-match-s4-paste-house = Вставить настройки здания
 action-match-s4-take-back = Отменить последний приказ
 action-match-s4-give-again = Вернуть отменённый приказ
 action-match-s4-build-again = Снести и построить заново
+action-match-s4-ask-crush = Подтверждение сноса вкл/выкл
 action-match-s4-next-site = Следующая стройка
 action-match-s4-previous-site = Предыдущая стройка
 action-match-s4-all-sites = Все стройки
