@@ -963,9 +963,9 @@ pub struct Scene {
     house_signs: house_signs::Signs,
     damage: damage::Damage,
     stuck: stuck::Sites,
-    /// Who stands in front of whom in the picture, and the vehicles in it.
     /// Milliseconds that the wind has blown: what sways in it does not run with the speed of the match.
     wind: f64,
+    /// Who stands in front of whom in the picture, and the vehicles in it.
     depth: depth::Depth,
     hulls: Vec<hulls::Hull>,
     /// Dots for places to build, with the colours they were made for.
