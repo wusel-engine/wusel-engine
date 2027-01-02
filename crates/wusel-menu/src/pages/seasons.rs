@@ -91,9 +91,11 @@ impl Menu {
             let sign = if e.checked { Some(Sign::Check) } else { (e.own && !at.tries).then_some(Sign::Person) };
             let of = |n: usize| e.armies.map_or_else(String::new, |a| a[n].might.to_string());
             let cells: Vec<Rc<str>> = vec![of(0).into(), of(1).into(), e.result.to_string().into()];
-            Item { badge: badge.into(), sign, cells: cells.into(), ..Item::new(self.id(&format!("{ROW}{n}")), &name) }
+            // (where there is no room for columns)
+            let note = format!("{} {}", self.t("seasons-might"), e.result).into();
+            Item { badge: badge.into(), sign, note, cells: cells.into(), ..Item::new(self.id(&format!("{ROW}{n}")), &name) }
         };
-        let mut items = Items::new("season-list", rows.iter().enumerate().map(item).collect());
+        let mut items = Items::new("season-rows", rows.iter().enumerate().map(item).collect());
         items.chosen = self.chosen_at(&items, &self.season_chosen());
         let head = |id: &str, name: String| Head { id: self.id(&format!("head:{id}")), name: name.into(), wide: 0.0, short: false, sorts: false, falls: false };
         let [first, second] = at.list.minutes();

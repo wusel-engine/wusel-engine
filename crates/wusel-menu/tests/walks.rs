@@ -8288,6 +8288,7 @@ fn best_lists() {
     for text in ["Ann", "Ben", "Cleo", "2872"] {
         assert!(d.reads(text), "{text}: {:?}", d.texts());
     }
+    assert!(!d.ui.problems().iter().any(|p| p.contains("twice")), "{:?}", d.ui.problems());
     // the own place is the one that is told about
     let own = sample::season().rows[1].clone();
     d.say("season-watch", What::Press);

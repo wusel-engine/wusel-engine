@@ -20,10 +20,12 @@ fn known(board: Board) -> Season {
         Some(_) => Lists::Closed,
     };
     let b = season::book();
+    let mut tries = b.tries(SEASON, &board.map, board.list);
+    tries.retain(|e| board.tribe.is_none_or(|t| t == e.tribe));
     let state = if lists == Lists::Open { Net::Busy } else { Net::Ready };
     Season {
         rows: b.best(SEASON, &board.map, board.list, board.tribe),
-        tries: b.tries(SEASON, &board.map, board.list),
+        tries,
         enter: b.enter,
         lists,
         state,
