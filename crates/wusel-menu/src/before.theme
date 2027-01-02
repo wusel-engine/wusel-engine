@@ -50,6 +50,8 @@ down.fill = none
 down.ink = none
 down.note = none
 
+quiet.ink = f4f6f8
+quiet.note = c4c9cf
 look.small = quiet
 look.small.radius = 11
 look.small.line = 1.3
@@ -150,8 +152,6 @@ main.fill2 = 3f68b8ff
 main.line_color = 829dd1
 main.ink = f4f6f8
 main.note = f4f6f8
-quiet.ink = f4f6f8
-quiet.note = c4c9cf
 strip.ink = f4f6f8
 strip.note = c4c9cf
 page.ink = f4f6f8

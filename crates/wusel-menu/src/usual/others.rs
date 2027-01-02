@@ -97,7 +97,9 @@ fn briefing(b: &Blocks, parts: &mut Parts, out: &mut Vec<Node>) {
     let mut right = Vec::new();
     let mut high = b.below(out);
     if let Some(p) = parts.take("main") {
+        // (lower where the buttons below it leave less)
         let (w, h) = b.land_size();
+        let h = h.min((high - b.stays(parts) - 28.0).max(120.0));
         high -= h + 12.0;
         let land = match &p.body {
             Body::Own(f) => f(&Room { w, h, ..*b.room }),
@@ -162,9 +164,14 @@ fn profile(b: &Blocks, parts: &mut Parts, out: &mut Vec<Node>) {
     if let Some(Body::Items(l)) = parts.take("honours").map(|p| &p.body) {
         right.extend(l.items.iter().map(|i| line(i, false)));
     }
+    let more: Vec<&Item> = parts.take("more").into_iter().flat_map(|p| if let Body::Items(l) = &p.body { l.items.iter() } else { [].iter() }).collect();
+    let mut buttons = (!more.is_empty()).then(|| b.pairs(&more, |i| b.button(i)));
+    // (so many that they leave no room for the words: they move with them)
+    if b.pairs_high(&more) > b.below(out) * 0.6 {
+        right.extend(buttons.take());
+    }
     let right = scroll(b.page.id.at(5), column(right).gap(10.0));
-    let more = parts.take("more").and_then(|p| if let Body::Items(l) = &p.body { Some(b.pairs(&l.items.iter().collect::<Vec<_>>(), |i| b.button(i))) } else { None });
-    let right = column([right].into_iter().chain(more).collect()).gap(12.0).width(Len::Units(b.side)).tall();
+    let right = column([right].into_iter().chain(buttons).collect()).gap(12.0).width(Len::Units(b.side)).tall();
     out.push(b.two(column(left).gap(10.0), right));
 }
 

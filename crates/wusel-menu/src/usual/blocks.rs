@@ -66,6 +66,8 @@ const ACTS: f32 = 10.0;
 /// What the sign of a button takes of its width, and the picture of the key that presses it.
 const SIGNED: f32 = 44.0;
 const KEYED: f32 = 46.0;
+/// "More …" is at least so wide.
+const MORE: f32 = 135.0;
 
 /// How small buttons stand in the column at the right.
 #[derive(Clone, Copy, PartialEq)]
@@ -159,29 +161,71 @@ impl<'a> Blocks<'a> {
             let deletes = |i: &Item| ["remove", "delete", "report-drop"].iter().any(|n| i.id == id(n));
             kids.push(self.pairs(&small, |i| if deletes(i) { self.warning(i) } else { self.button(i) }));
         }
+        let (how, _) = self.beside_more(&main, &more);
         let mut last: Vec<Node> = main.into_iter().map(|i| self.button(i).width(Len::Fill(1.0))).collect();
         // (several of a kind stand below each other)
         while last.len() > 1 {
             kids.push(last.remove(0));
         }
-        last.extend(more.into_iter().map(|i| self.button(i).least(135.0, self.high)));
+        if let (Halves::Names, Some(n)) = (how, last.last_mut()) {
+            n.kids.retain(|k| !matches!(k.kind, Kind::Sign(..)));
+        }
+        let more = more.into_iter().map(|i| self.button(i).least(MORE, self.high));
+        if how == Halves::None {
+            kids.extend(more.map(Node::wide));
+            kids.extend(last);
+            return column(kids).gap(ACTS).wide();
+        }
+        last.extend(more);
         if !last.is_empty() {
             kids.push(row(last).gap(BESIDE_IT).wide());
         }
         column(kids).gap(ACTS).wide()
     }
 
+    /// How the button a page is about has room beside "More …", and what that takes of the line.
+    fn beside_more(&self, main: &[&Item], more: &[&Item]) -> (Halves, f32) {
+        let pad = 2.0 * self.theme.look(Plate::Button).pad_x;
+        let w: f32 = more.iter().map(|i| (front::wide(&i.name, Role::Label, self.theme) + pad).max(MORE) + BESIDE_IT).sum();
+        let how = main.last().map_or(Halves::Signs, |i| match () {
+            _ if more.is_empty() || self.can_be(i, self.side - w, true) => Halves::Signs,
+            _ if self.can_be(i, self.side - w, false) => Halves::Names,
+            _ => Halves::None,
+        });
+        (how, w)
+    }
+
+    /// Whether the name of a button can be read in one of this width, in its smallest letters.
+    fn can_be(&self, i: &Item, w: f32, signs: bool) -> bool {
+        let look = &self.theme.texts[Role::Label as usize];
+        let wide = |s: &str| front::wide(s, Role::Label, self.theme) * look.min / look.size;
+        let word = i.name.split_whitespace().map(wide).fold(0.0, f32::max);
+        // (the first of two lines is full up to the word that did not fit)
+        let name = if i.name.chars().count() > TURNS { word.max((wide(&i.name) + word) / 2.0) } else { wide(&i.name) };
+        name <= self.name_in(i, w, signs)
+    }
+
     /// How high [`Self::acts`] are.
     fn acts_high(&self, l: &Items) -> f32 {
         let (more, rest): (Vec<&Item>, Vec<&Item>) = l.items.iter().partition(|i| i.name.ends_with('…') && i.rank == Rank::Small);
         let (main, small): (Vec<&Item>, Vec<&Item>) = rest.into_iter().partition(|i| i.rank == Rank::Main);
-        let beside = if more.is_empty() { 0.0 } else { 135.0 + BESIDE_IT };
+        let (how, beside) = self.beside_more(&main, &more);
+        let alone = how == Halves::None;
         let last = main.len().saturating_sub(1);
-        let mut high: f32 = main.iter().enumerate().map(|(n, i)| self.button_high(i, self.side - if n == last { beside } else { 0.0 }, true) + ACTS).sum();
+        let w = |n: usize| self.side - if n == last && !alone { beside } else { 0.0 };
+        let mut high: f32 = main.iter().enumerate().map(|(n, i)| self.button_high(i, w(n), n != last || how != Halves::Names) + ACTS).sum();
         if main.is_empty() && !more.is_empty() {
-            high += self.high + ACTS;
+            high += self.pressed() + ACTS;
+        }
+        if alone {
+            high += more.len() as f32 * (self.pressed() + ACTS);
         }
         high + self.pairs_high(&small)
+    }
+
+    /// How high a button with a name in one line is.
+    fn pressed(&self) -> f32 {
+        self.high.max(self.theme.target)
     }
 
     /// What is left of the height below these lines of a page.
@@ -190,7 +234,7 @@ impl<'a> Blocks<'a> {
         let look = &self.theme.texts[Role::Note as usize];
         let rows = (front::wide(&self.page.note, Role::Note, self.theme) / self.room.w).ceil().clamp(1.0, 2.0);
         let said = lines.iter().filter(|n| skin::says_below(n)).count() as f32 * (rows * look.size * look.line + 4.0);
-        self.room.h - lines.len() as f32 * (self.high + self.gap) - said
+        self.room.h - lines.len() as f32 * (self.pressed() + self.gap) - said
     }
 
     /// What the name of a button may take of `w`.
@@ -203,21 +247,14 @@ impl<'a> Blocks<'a> {
     fn button_high(&self, i: &Item, w: f32, signs: bool) -> f32 {
         let look = &self.theme.texts[Role::Label as usize];
         if i.name.chars().count() <= TURNS || front::wide(&i.name, Role::Label, self.theme) <= self.name_in(i, w, signs) {
-            return self.high;
+            return self.pressed();
         }
-        self.high.max(2.0 * (look.size * look.line + self.theme.look(Plate::Button).pad_y) + 2.0)
+        self.pressed().max(2.0 * (look.size * look.line + self.theme.look(Plate::Button).pad_y) + 2.0)
     }
 
     /// How these have room in the column at the right.
     fn halves(&self, all: &[&Item]) -> Halves {
-        let look = &self.theme.texts[Role::Label as usize];
-        let wide = |s: &str| front::wide(s, Role::Label, self.theme) * look.min / look.size;
-        let fits = |i: &Item, signs: bool| {
-            let word = i.name.split_whitespace().map(wide).fold(0.0, f32::max);
-            // (the first of two lines is full up to the word that did not fit)
-            let name = if i.name.chars().count() > TURNS { word.max((wide(&i.name) + word) / 2.0) } else { wide(&i.name) };
-            name <= self.name_in(i, (self.side - ACTS) / 2.0, signs)
-        };
+        let fits = |i: &Item, signs: bool| self.can_be(i, (self.side - ACTS) / 2.0, signs);
         // (the last of an odd number has a line of its own)
         let two = &all[..all.len() / 2 * 2];
         match () {
@@ -244,7 +281,7 @@ impl<'a> Blocks<'a> {
     }
 
     /// How high [`Self::pairs`] are, with what is between them and the next.
-    fn pairs_high(&self, all: &[&Item]) -> f32 {
+    pub(super) fn pairs_high(&self, all: &[&Item]) -> f32 {
         let how = self.halves(all);
         let high = |line: &[&Item]| {
             let w = if line.len() > 1 { (self.side - ACTS) / 2.0 } else { self.side };
@@ -362,7 +399,11 @@ impl<'a> Blocks<'a> {
     /// The picture of a map: nothing of it is cut off. A press shows it as large as the screen, if the page has that.
     /// Without one its place is there, with a question mark if the map is to be a surprise.
     pub fn land(&self, pic: Option<Pic>, covered: bool) -> Node {
-        let (w, h) = self.land_size();
+        self.land_of(pic, covered, self.land_size().1)
+    }
+
+    fn land_of(&self, pic: Option<Pic>, covered: bool, h: f32) -> Node {
+        let w = self.side;
         let pic = match pic {
             Some(p) => picture(p, w, h).fitted(Fit::Land),
             None if covered => column(vec![title("?").times(2.0).centered()]).align(Align::Center, Align::Center).plate(Plate::Card).width(Len::Units(w)).height(Len::Units(h)),
@@ -479,23 +520,29 @@ impl<'a> Blocks<'a> {
         let mut buttons = if let Some(Body::Items(l)) = act.map(|p| &p.body) { Some(l.clone()) } else { None };
         // (so many that they leave no room for the words: the small ones move with them)
         let mut moved = None;
-        if let Some(l) = buttons.as_mut().filter(|l| self.acts_high(l) > h * 0.6) {
+        let some = 2.0 * self.room.finger.max(self.theme.target) + 12.0;
+        let choices = self.choices_high(chosen.len());
+        if let Some(l) = buttons.as_mut().filter(|l| self.acts_high(l) > (h * 0.6).min(h - choices - some)) {
             let (stay, small): (Vec<Item>, Vec<Item>) = l.items.iter().cloned().partition(|i| i.rank == Rank::Main || i.name.ends_with('…'));
             if !stay.is_empty() && !small.is_empty() {
                 moved = Some(Items { items: small.into(), ..l.clone() });
                 l.items = stay.into();
             }
         }
-        let acts = buttons.as_ref().map_or(0.0, |l| self.acts_high(l)) + chosen.len().div_ceil(2) as f32 * (self.high + 40.0);
+        let acts = buttons.as_ref().map_or(0.0, |l| self.acts_high(l)) + choices;
         let mut kids = Vec::new();
         let mut words = vec![space()];
         if let Some(Body::Story { title, text, pic }) = parts.take("story").map(|p| &p.body) {
+            // (two lines of a name, and a few of what is said)
+            let says = if title.is_empty() { 0.0 } else { 2.0 * self.letters(Role::Head) + 12.0 } + if text.is_empty() { 12.0 } else { some };
+            let land = if pictured { self.land_size().1 } else { 0.0 };
+            let least = land + 16.0 + says + acts;
+            // (with little room the picture is a little lower, and with less all of it moves, but for the buttons)
+            let lower = if least - h <= land * 0.25 { (least - h).max(0.0) } else { 0.0 };
             if pictured {
-                kids.push(self.land(*pic, covered && pic.is_none()));
+                kids.push(self.land_of(*pic, covered && pic.is_none(), land - lower));
             }
-            // (with little room all of it moves, but for the buttons: two lines of a name, and a few of what is said)
-            let least = if pictured { self.land_size().1 } else { 0.0 } + 100.0 + 2.0 * self.room.finger.max(64.0) + acts;
-            if least > h || moved.is_some() {
+            if least - lower > h || moved.is_some() {
                 kids.extend((!title.is_empty()).then(|| head(title).lines(2)));
                 kids.extend((!text.is_empty()).then(|| rich(text)));
                 kids.extend(moved.take().map(|l| self.acts(&l)));
@@ -513,6 +560,24 @@ impl<'a> Blocks<'a> {
         kids.extend(moved.map(|l| self.acts(&l)));
         kids.extend(act.map(|p| buttons.as_ref().map_or_else(|| skin::part(&p.body, self.room), |l| self.acts(l))));
         column(kids).gap(12.0).width(Len::Units(self.side)).tall()
+    }
+
+    /// How high so many choices above the buttons are, with what is between them and the next.
+    fn choices_high(&self, n: usize) -> f32 {
+        n.div_ceil(2) as f32 * (self.high + self.letters(Role::Note) + 16.0)
+    }
+
+    /// What [`Self::beside`] needs of the height for what never moves.
+    pub(super) fn stays(&self, parts: &Parts) -> f32 {
+        let chosen = parts.0.iter().filter(|p| ["level", "difficulty", "preset"].contains(&p.slot) && matches!(p.body, Body::Pick(_))).count();
+        let acts = parts.0.iter().find(|p| p.slot == "act").map_or(0.0, |p| if let Body::Items(l) = &p.body { self.acts_high(l) } else { 0.0 });
+        self.choices_high(chosen) + acts
+    }
+
+    /// How high a line of such letters is.
+    fn letters(&self, r: Role) -> f32 {
+        let look = &self.theme.texts[r as usize];
+        look.size * look.line
     }
 
     pub(super) fn two(&self, left: Node, right: Node) -> Node {

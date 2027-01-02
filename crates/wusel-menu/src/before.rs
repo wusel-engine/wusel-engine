@@ -533,7 +533,8 @@ fn here(i: &Item, last: bool, size: &Size, (w, h): (f32, f32)) -> Node {
 /// One that is not: how to get it.
 fn missing(i: &Item, ways: &[&Item], size: &Size, (w, h): (f32, f32)) -> Node {
     let pad = size.px(18.0).min(w * 0.06);
-    let inside = w - 2.0 * pad;
+    // (whole pixels may be a little more, and then the tiles had no room beside each other)
+    let inside = w - 2.0 * pad - 3.0;
     let (shops, other): (Vec<&Item>, Vec<&Item>) = ways.iter().copied().partition(|x| !x.note.is_empty());
     let mut kids = vec![
         size.times(title(&i.name), 0.65).lines(1).brief().centered().wide(),
@@ -547,7 +548,7 @@ fn missing(i: &Item, ways: &[&Item], size: &Size, (w, h): (f32, f32)) -> Node {
         // (the words before them say what they do)
         kids.push(row(shops.iter().map(|x| size.button(x, each)).collect()).gap(10.0));
     }
-    column(kids).gap(if size.framed { size.px(3.0) } else { 5.0 }).align(Align::Stretch, Align::Start).plate(Plate::Panel).rim(Sides::of(pad, (h * 0.05).min(14.0))).id(i.id)
+    column(kids).gap(if size.framed { size.px(3.0) } else { 5.0 }).align(Align::Center, Align::Start).plate(Plate::Panel).rim(Sides::of(pad, (h * 0.05).min(14.0))).id(i.id)
 }
 
 /// How high the tile of one that is not here has to be where there is no frame.
