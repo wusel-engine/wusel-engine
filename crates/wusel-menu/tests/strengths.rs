@@ -212,6 +212,27 @@ fn hard_for_all() {
     assert_eq!(names(&d), (2, 1), "normal, as they are");
 }
 
+/// How many soldiers a hard one has until the peace is over is chosen at its place; without a peace, and for the others, there is
+/// nothing to choose. It is said below who plays there, where guests read it, too.
+#[test]
+fn the_soldiers_of_a_hard_one_in_the_peace() {
+    let mut d = arranged(0);
+    tribe(&mut d, 2, Some(ROMANS));
+    strength(&mut d, 2, 3);
+    d.say("opt:peace_time", What::Choose(0));
+    assert!(!has(&mut d, 2, "most-soldiers"));
+    d.say("opt:peace_time", What::Choose(1));
+    assert!(has(&mut d, 2, "most-soldiers") && !has(&mut d, 3, "most-soldiers"));
+    at(&mut d, 2, "most-soldiers", What::Slide(120.0));
+    assert_eq!(setup(&d).most_soldiers(2), Some(120));
+    d.say("who:2", What::Press);
+    d.wait(0.4);
+    assert!(d.reads("Most soldiers until the peace ends: 120"), "{:?}", d.texts());
+    seat(&mut d, "", What::Back);
+    strength(&mut d, 2, 2);
+    assert!(!has(&mut d, 2, "most-soldiers") && setup(&d).most_soldiers(2).is_none());
+}
+
 /// Easy and normal begin like a person until the host gives them the bonus; a hard one never has it.
 #[test]
 fn a_bonus_is_chosen() {

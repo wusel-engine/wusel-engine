@@ -946,6 +946,68 @@ fn the_hard_one_trains_its_own_soldiers() {
     assert!(original[0] > 0, "the original's: {original:?}");
 }
 
+/// With a limit a hard one has no more soldiers until the peace is over, and no heap of weapons that makes an army of them in the next
+/// minute; then it goes on. Without one it would stand there with all it could make in the meantime.
+#[test]
+fn a_hard_one_keeps_to_its_limit_while_there_is_peace() {
+    use wusel_game::ai::mil::weight;
+    use wusel_game::ids::{building::WEAPONSMITH, good};
+    const PEACE: u16 = 15;
+    let soldiers = |g: &Game| g.entities.iter().filter(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Settler(s) if weight(s.stype) > 0)).count();
+    // above those it begins with: when the peace ends, and as long after it; and the weapons made in the peace
+    let run = |more: Option<usize>| {
+        let mut g = game(RUSH)?;
+        (g.tweaks.make_way, g.tweaks.sturdy_computers, g.tweaks.agreed.peace) = (true, true, PEACE);
+        let barracks = arm(&mut g, 1, 12);
+        give(&mut g, WEAPONSMITH);
+        // (the map's script gives everybody two in the first moment)
+        g.step(&[]);
+        g.set_ai(1, 3);
+        let first = soldiers(&g);
+        if let Some(more) = more {
+            g.set_ai_soldier_limit(1, (first + more) as u16);
+        }
+        let smith = g.entities.iter().find(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Building(b) if b.btype == WEAPONSMITH)).unwrap().id;
+        let all = [0; 2].map(|_| {
+            for _ in 0..u32::from(PEACE) * 840 {
+                for id in [barracks, smith] {
+                    for pid in g.entities.building(id).map(|b| b.piles.clone()).unwrap_or_default() {
+                        let pile = g.entities.pile_mut(pid).unwrap();
+                        if [good::GOLDBAR, good::COAL, good::IRONBAR].contains(&pile.good) {
+                            pile.amount = 8;
+                        }
+                    }
+                }
+                g.step(&[]);
+            }
+            soldiers(&g).saturating_sub(first)
+        });
+        let made = [good::SWORD, good::BOW].map(|k| g.players[0].produced[usize::from(k)]);
+        Some((all, made))
+    };
+    let Some(([held, after], made)) = run(Some(1)) else { return };
+    let ([free, later], made_free) = run(None).unwrap();
+    eprintln!("more soldiers at the end of the peace and as long after it: with a limit {held}, {after}, weapons {made:?}; without {free}, {later}, weapons {made_free:?}");
+    // (one more may come if all of them sit in towers)
+    assert!(held <= 2 && free > 2, "in the peace: {held} with a limit, {free} without");
+    assert!(after > 2, "afterwards: {after}");
+}
+
+/// Only the hard level has the limit, and savegames from before there was one get it without losing what their scripts have set.
+#[test]
+fn the_limit_of_soldiers_is_for_hard_ones() {
+    use wusel_game::ai::{VARS, var};
+    let Some(mut g) = game(RUSH) else { return };
+    g.set_ai(1, 2);
+    g.ai_set_var(1, "AttackDelay", [7, 8, 9]);
+    g.ai.players[0].vars.truncate(var::SOLDIER_LIMIT_IN_PEACE);
+    assert_eq!(g.ai.players[0].var(var::SOLDIER_LIMIT_IN_PEACE), 0);
+    g.set_ai_soldier_limit(1, 50);
+    assert_eq!((g.ai.players[0].vars.len(), g.ai.players[0].var(var::SOLDIER_LIMIT_IN_PEACE), g.ai.players[0].var(var::ATTACK_DELAY)), (VARS.len(), 0, 8));
+    g.set_ai(1, 3);
+    assert_eq!((g.ai.players[0].var(var::SOLDIER_LIMIT_IN_PEACE), g.ai.players[0].var(var::ATTACK_DELAY)), (50, 9));
+}
+
 /// Computer players of a savegame from before they had soldiers of their own level and patience
 /// (format 14) go on with that: an hour later both have more of everything.
 #[test]

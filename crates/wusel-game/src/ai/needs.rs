@@ -134,8 +134,12 @@ fn meals(mine: u16, [fish, meat, bread]: [Food; 3], stones: Stones) -> [u8; 3] {
 }
 
 impl Game {
-    /// A sturdy computer player makes no soldiers of its last carriers.
+    /// A sturdy computer player makes no soldiers of its last carriers, and a hard one not more than somebody said
+    /// (`set_ai_soldier_limit`).
     pub(crate) fn ai_spares_a_soldier(&self, player: u8) -> bool {
+        if self.ai_has_its_soldiers(player) {
+            return false;
+        }
         let sturdy = self.ai.players.get(usize::from(player).wrapping_sub(1)).filter(|p| self.ai_level(player) > 0 && p.sturdy(self));
         sturdy.is_none_or(|p| self.carriers_left(player, None) > EcoAi::carriers_needed(p))
     }

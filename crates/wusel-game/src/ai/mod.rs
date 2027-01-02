@@ -74,10 +74,12 @@ pub mod var {
     pub const DT_MANAKOPTER_HALL_DELAY: usize = 19;
     pub const DT_MANAKOPTER_DELAY: usize = 20;
     pub const DT_ATTACK_CHECK_DELAY: usize = 22;
-    pub const COUNT: usize = 23;
+    /// Ours: savegames from before end here.
+    pub const SOLDIER_LIMIT_IN_PEACE: usize = 23;
+    pub const COUNT: usize = 24;
 }
 
-/// (name, min, max, defaults for levels 1/2/3) of the 23 variables.
+/// (name, min, max, defaults for levels 1/2/3) of the variables.
 pub const VARS: [(&str, i32, i32, [i32; 3]); var::COUNT] = [
     ("AttackMode", 0, 3, [2, 2, 2]),
     ("AttackDelay", 1, 600, [75, 45, 30]),
@@ -102,6 +104,7 @@ pub const VARS: [(&str, i32, i32, [i32; 3]); var::COUNT] = [
     ("DTManakopterDelay", 0, 3600, [600, 300, 150]),
     ("DTManakopterLimit", 1, 1, [1, 1, 1]),
     ("DTAttackCheckDelay", 1, 1000, [10, 5, 1]),
+    ("SoldierLimitInPeace", 0, 10000, [0, 0, 0]),
 ];
 
 /// Highest difficulty level (the game assigns 1 and 2; 3 = "hard"
@@ -152,6 +155,12 @@ impl PlayerAi {
             vars: VARS.iter().map(|v| v.3).collect(),
             ..Default::default()
         }
+    }
+
+    /// The variables that are not there yet: all of one that has never played, and of older savegames those that came later.
+    fn complete_vars(&mut self) {
+        let has = self.vars.len().min(var::COUNT);
+        self.vars.extend(VARS[has..].iter().map(|v| v.3));
     }
 
     /// Active value of variable `i` (level 0 → 0).
@@ -380,9 +389,7 @@ impl Game {
             self.ai.eco_flags = 0x10;
         }
         let i = player as usize - 1;
-        if self.ai.players[i].vars.len() != var::COUNT {
-            self.ai.players[i].vars = VARS.iter().map(|v| v.3).collect();
-        }
+        self.ai.players[i].complete_vars();
         if level == 0 {
             let p = &mut self.ai.players[i];
             p.level = 0;
@@ -450,9 +457,7 @@ impl Game {
         let Some(p) = usize::from(player).checked_sub(1).and_then(|i| self.ai.players.get_mut(i)) else {
             return;
         };
-        if p.vars.len() != var::COUNT {
-            p.vars = VARS.iter().map(|v| v.3).collect();
-        }
+        p.complete_vars();
         p.patience = if aggressive { grudge::SOON } else { grudge::LATE };
         if !aggressive {
             p.vars[var::ATTACK_MODE] = [0; 3];
@@ -468,6 +473,50 @@ impl Game {
         }
     }
 
+    /// A computer player of the hard level has no more soldiers than this until the peace everybody agreed on is over (0: as many as
+    /// it can). Once, when the match begins, like its temper.
+    pub fn set_ai_soldier_limit(&mut self, player: u8, most: u16) {
+        if player > 0 {
+            self.ai_set_var(player, VARS[var::SOLDIER_LIMIT_IN_PEACE].0, [0, 0, most.into()]);
+        }
+    }
+
+    /// That limit, as long as it counts.
+    pub(crate) fn ai_soldier_limit(&self, player: u8) -> Option<usize> {
+        let p = self.ai.players.get(usize::from(player).wrapping_sub(1))?;
+        usize::try_from(p.var(var::SOLDIER_LIMIT_IN_PEACE)).ok().filter(|n| *n > 0 && self.peace())
+    }
+
+    /// It has all the soldiers it may have for now, with those on their way to the barracks. (One more comes when
+    /// all of them sit in towers: otherwise nobody could go into the next one, and its land would not grow.)
+    pub(crate) fn ai_has_its_soldiers(&self, player: u8) -> bool {
+        self.ai_soldier_limit(player).is_some_and(|most| {
+            let (all, free) = self.ai_soldiers(player);
+            all >= most && free > 0
+        })
+    }
+
+    /// And its smiths have made the weapons for those it still may have: with a heap of them it would have twice as many soldiers
+    /// a minute after the peace.
+    pub(crate) fn ai_has_its_weapons(&self, player: u8) -> bool {
+        self.ai_soldier_limit(player).is_some_and(|most| {
+            let special = crate::production::special_weapon(self.tribe_of(player));
+            let is_weapon = |k: u8| [good::SWORD, good::BOW].contains(&k) || Some(k) == special;
+            let weapons = self.entities.of(player).filter(|e| e.alive).map(|e| match &e.kind {
+                Kind::Pile(p) if is_weapon(p.good) => usize::from(p.amount),
+                _ => 0,
+            });
+            let (all, free) = self.ai_soldiers(player);
+            all + weapons.sum::<usize>() >= most + usize::from(free == 0)
+        })
+    }
+
+    /// Soldiers of a player with those who are to become some, and how many of them are in no building.
+    fn ai_soldiers(&self, player: u8) -> (usize, usize) {
+        let fights = |(_, u, s): &(&Entity, &Unit, &Settler)| u.recruit.is_some() || mil::weight(s.stype) > 0;
+        self.units_of(player).filter(fights).fold((0, 0), |(all, free), (_, u, _)| (all + 1, free + usize::from(!u.inside)))
+    }
+
     /// Set a script variable (`AI.SetPlayerVar`) for levels 1/2/3;
     /// `player` 0 = all players. Unknown names are ignored.
     pub fn ai_set_var(&mut self, player: u8, name: &str, values: [i32; 3]) {
@@ -481,9 +530,7 @@ impl Game {
         let (lo, hi) = (VARS[k].1, VARS[k].2);
         for (i, p) in self.ai.players.iter_mut().enumerate() {
             if player == 0 || i + 1 == player as usize {
-                if p.vars.len() != var::COUNT {
-                    p.vars = VARS.iter().map(|v| v.3).collect();
-                }
+                p.complete_vars();
                 for l in 0..3 {
                     p.vars[k][l] = values[l].clamp(lo, hi);
                 }
