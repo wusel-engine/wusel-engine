@@ -10,6 +10,7 @@ use crate::show;
 use crate::transport::{NetEvent, PeerId, Transport};
 use wusel_game::game::Game;
 use wusel_game::rules::Rules;
+use wusel_match::cheats::Trick;
 use wusel_match::live::Live;
 use wusel_match::setup::{Setup, Wish};
 use wusel_match::starts::{No, Spots};
@@ -1186,6 +1187,20 @@ impl<T: Transport> Host<T> {
         self.paused == 0 && !self.guests.values().any(holds)
     }
 
+    /// Somebody has asked for cheats: where nobody sits nobody can say no, so that place says yes. That is an order
+    /// like any other: every machine and every recording counts it, also those of older releases. Whoever
+    /// sits down there later is asked anew.
+    fn answer_for_nobody(&mut self, now: u32) {
+        let Some(asked) = self.game.asked_for_cheats() else { return };
+        for (p, yes) in asked.people {
+            let answer = (p, Order::Cheat(Trick::Agree(true)));
+            let sent = self.pending.contains(&answer) || self.bundles.range(now + 1..).any(|b| b.1.contains(&answer));
+            if !yes && !sent && self.occupants(p) == 0 {
+                self.pending.push(answer);
+            }
+        }
+    }
+
     /// Run one tick (call as often as [`Match::beat`] says when `can_tick`).
     pub fn tick(&mut self) {
         // what the computer players have thought of since the last tick; it goes to everybody
@@ -1214,6 +1229,7 @@ impl<T: Transport> Host<T> {
         self.last_step = cmds;
         self.thinking = self.pending.len();
         self.game.think();
+        self.answer_for_nobody(t);
         if let Some((of, made)) = self.hashing.take_if(|(of, made)| made.is_ready() || t >= *of + HASH_WAIT) {
             self.hashes.insert(of, made.get());
             // keep a few seconds of history

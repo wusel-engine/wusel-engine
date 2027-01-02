@@ -1126,13 +1126,13 @@ fn people_agree_on_cheats_everywhere() {
     let map = MapFile::open(&d.join("Map/Multiplayer/SixPack.map")).unwrap();
     let mut start: Match = Game::from_map(&map, rules()).unwrap().into();
     start.play_alone(false);
-    // (nobody but the two of them)
-    for p in 3..=start.players() {
+    // (nobody but the two of them; the third place is free, and nobody asks it)
+    for p in 4..=start.players() {
         let ai = wusel_match::ai::stand_in(start.tribe(p));
         start.set_computer(p, ai);
     }
     let hub = Hub::new(60);
-    let mut host = Host::new(Endpoint { id: 1, hub: hub.clone() }, start.clone(), 1, vec![2]);
+    let mut host = Host::new(Endpoint { id: 1, hub: hub.clone() }, start.clone(), 1, vec![2, 3]);
     hub.borrow_mut().join(1, 2);
     let mut guest = GuestSession::new(Endpoint { id: 2, hub: hub.clone() }, 1, "test", rules());
     let (mut acc, tick_ms) = (0.0, host.game.beat().length());
@@ -1150,7 +1150,11 @@ fn people_agree_on_cheats_everywhere() {
         match ms {
             3_000 => guest.command(cheat(Trick::Switch(true))),
             5_000 => guest.command(cheat(Trick::Ask)),
-            8_000 => assert!(!host.game.cheats().used() && host.game.asked_for_cheats().is_some_and(|a| a.by == 2)),
+            8_000 => {
+                assert!(!host.game.cheats().used());
+                let asked = host.game.asked_for_cheats().unwrap();
+                assert_eq!((asked.by, asked.people), (2, vec![(1, false), (2, true), (3, true)]));
+            }
             10_000 => host.command(cheat(Trick::Agree(true))),
             13_000 => guest.command(cheat(Trick::Switch(true))),
             15_000 => guest.command(cheat(Trick::Sight(true))),
@@ -1177,7 +1181,7 @@ fn people_agree_on_cheats_everywhere() {
         for t in 0..600 {
             m.step(&match t {
                 100 => vec![(2, cheat(Trick::Ask))],
-                300 => vec![(1, cheat(Trick::Agree(true)))],
+                300 => vec![(3, cheat(Trick::Agree(true))), (1, cheat(Trick::Agree(true)))],
                 400 => vec![(1, cheat(Trick::Switch(true)))],
                 _ => Vec::new(),
             });
