@@ -2,8 +2,9 @@
 
 //! A Dark Tribe as the enemy ([`crate::dark::full`]): it has no towers anybody could take, its temple and its fortress
 //! fall only to gardeners, and as long as mushroom farms stand near them they throw fire. So an army goes for the farms
-//! first, and while it holds the place the gardeners of its player turn the land around the house green. Where the fire
-//! would burn the army it waits as near as it can: gardeners are not struck.
+//! first, and while it holds the place the gardeners of its player turn the land around the house green. The fire burns
+//! soldiers on dark land, but no gardeners: where it reaches they make a green way to the house, and the army comes after
+//! them.
 //!
 //! Without such a player in the match nothing of this does anything.
 
@@ -17,7 +18,7 @@ use crate::entity::{Entity, Id, Kind};
 use crate::game::{Command, Game};
 use crate::grid::{Pos, Spiral};
 use crate::ids::good;
-use crate::specialists::GARDENER;
+use crate::specialists::{GARDENER, Phase};
 
 /// Gardeners it calls against a Dark Tribe, by level: one works for a minute at a farm, and some never arrive.
 const CALLED: [usize; 3] = [2, 4, 6];
@@ -30,8 +31,9 @@ const AT_HOME: usize = 24;
 const SAFE: i32 = 20;
 /// and no temple or fortress with its fire.
 const FIRE_REACH: i32 = 26;
-/// An army needs so much room around the place it waits at.
-const ROOM: i32 = 5;
+/// An army needs so much green land around the place it waits at, and goes on by so many cells when there is more.
+const ROOM: usize = 5;
+const ONWARD: i32 = 4;
 /// So much of the strength of a castle without soldiers a temple has without fire, and with each farm that feeds it, up to
 /// so many.
 const SEAT: i64 = 4;
@@ -89,26 +91,34 @@ impl MilAi {
     /// Where an army goes that attacks `target`: to the door of a tower, or to the next house of a Dark Tribe, as near as
     /// the fire there lets it.
     pub(super) fn way_to(g: &Game, player: u8, target: Id) -> Option<Pos> {
-        if g.dark_trains(target) { Self::falls_at(g, player, target).map(|to| Self::beside_fire(g, player, to)) } else { Self::door(g, target) }
+        if g.dark_trains(target) { Self::falls_at(g, player, target).map(|to| Self::through_fire(g, player, to).0) } else { Self::door(g, target) }
     }
 
-    /// In front of the house of a Dark Tribe that is to fall next: there its gardeners go.
+    /// In front of the house of a Dark Tribe that is to fall next.
     fn falls_at(g: &Game, player: u8, seat: Id) -> Option<Pos> {
         g.ai_before(g.ai_falls_next(player, seat))
     }
 
-    /// `to`, or the nearest place on the way from there to its own start that no fire reaches: on dark land it strikes
-    /// soldiers.
-    fn beside_fire(g: &Game, player: u8, to: Pos) -> Pos {
+    /// How far an army gets on its way to `to` without being struck, and where its gardeners go on from there: both are
+    /// `to` when nothing strikes it.
+    fn through_fire(g: &Game, player: u8, to: Pos) -> (Pos, Pos) {
         let fires = g.dark_fires(player);
-        let burns = |c: Pos| fires.iter().any(|f| f.0.dist(c) <= f.1 + ROOM);
-        let Some(start) = g.players.get(usize::from(player).wrapping_sub(1)).map(|p| p.start).filter(|_| burns(to)) else { return to };
-        let (way, sector) = (to.dist(start), g.tiling().sector(&g.world, to));
-        let stands = |c: &Pos| g.world.inside(*c) && !g.world.blocked(*c) && !burns(*c) && g.tiling().sector(&g.world, *c) == sector;
-        let on_way = (1..=way).map(|k| Pos::new(to.x + (start.x - to.x) * k / way, to.y + (start.y - to.y) * k / way));
-        // (water or a mountain may lie there)
-        let mut places = on_way.filter(|&c| !burns(c)).step_by(4).take(8);
-        places.find_map(|c| Spiral::get().up_to(6).iter().map(|e| c.offset(e.dx.into(), e.dy.into())).find(stands)).unwrap_or(start)
+        let start = g.players.get(usize::from(player).wrapping_sub(1)).map(|p| p.start);
+        let Some(start) = start.filter(|_| !fires.is_empty()) else { return (to, to) };
+        let sector = g.tiling().sector(&g.world, to);
+        let walks = |c: &Pos| g.world.inside(*c) && !g.world.blocked(*c) && g.tiling().sector(&g.world, *c) == sector;
+        let struck = |c: &Pos| fires.iter().any(|f| f.0.dist(*c) <= f.1) && walks(c) && g.is_dark(*c);
+        let (way, mut stands) = (to.dist(start).max(1), start);
+        for k in (0..=way / ONWARD).rev().map(|n| n * ONWARD) {
+            let at = Pos::new(to.x + (start.x - to.x) * k / way, to.y + (start.y - to.y) * k / way);
+            let around = || Spiral::get().up_to(ROOM).iter().map(move |e| at.offset(e.dx.into(), e.dy.into()));
+            if let Some(c) = around().find(struck) {
+                return (stands, c);
+            }
+            // (water or a mountain may lie there)
+            stands = around().find(walks).unwrap_or(stands);
+        }
+        (to, to)
     }
 
     /// How strong the temples and fortresses of `player`'s enemies within `r` of a place are by themselves, each of them with
@@ -129,17 +139,24 @@ impl MilAi {
         let is_one = |e: &&Entity| e.alive && e.owner == player && matches!(&e.kind, Kind::Settler(s) if s.stype == stype && s.visible);
         let own: Vec<(Id, Pos, bool)> = g.entities.of(player).filter(is_one).map(|e| (e.id, e.pos, g.entities.settler(e.id).is_some_and(|s| s.is_idle()))).collect();
         let works_at = |id: Id| if dark { g.dark_circle(id).map(|c| c.0) } else { g.specialists.units.get(&id).map(|s| s.order) };
+        let arrived = |id: Id| g.specialists.units.get(&id).is_some_and(|s| s.phase != Phase::GoOrder);
         let attacks = self.attack.state == 3 && g.dark_trains(self.attack.target);
-        let aim = if attacks { Self::way_to(g, player, self.attack.target) } else { None };
+        let house = if attacks { Self::falls_at(g, player, self.attack.target) } else { None };
+        let aim = house.map(|to| (to, Self::through_fire(g, player, to)));
         let armies = self.squads.iter().filter(|s| s.kind == sk::ATTACK).filter_map(|s| Self::squad_center(g, s));
-        let held = aim.filter(|to| armies.into_iter().any(|c| c.dist(*to) <= NEAR)).and_then(|_| Self::falls_at(g, player, self.attack.target));
+        let held = aim.filter(|(_, (stands, _))| armies.into_iter().any(|c| c.dist(*stands) <= NEAR));
         let mut orders = Vec::new();
-        if let Some(to) = held {
-            let mut all: Vec<(i32, Id, bool)> = own.iter().map(|&(id, at, idle)| (at.dist(to), id, idle)).collect();
+        if let Some((house, (_, next))) = held {
+            // (gardeners of a Dark Tribe make no land green)
+            let to = if dark { house } else { next };
+            // where they make a way nobody goes far from it, or it would never be whole
+            let far = if to == house { NEAR } else { ROOM as i32 };
+            let strays = |id: Id, at: Pos| to != house && arrived(id) && at.dist(to) > far + ONWARD;
+            let mut all: Vec<(i32, Id, bool)> = own.iter().map(|&(id, at, idle)| (at.dist(to), id, idle || strays(id, at))).collect();
             all.sort_unstable();
             // (half of its own stay with their work at home)
             all.truncate(if dark { all.len().div_ceil(2) } else { all.len() });
-            let ids: Vec<Id> = all.iter().filter(|x| x.2 || works_at(x.1).is_none_or(|w| w.dist(to) > NEAR)).map(|x| x.1).collect();
+            let ids: Vec<Id> = all.iter().filter(|x| x.2 || works_at(x.1).is_none_or(|w| w.dist(to) > far)).map(|x| x.1).collect();
             if !ids.is_empty() {
                 orders.push(if dark { Command::DarkWork { player, ids, at: to } } else { Command::MoveSpecialists { player, ids, to } });
             }
