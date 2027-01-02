@@ -888,7 +888,11 @@ impl Place {
             _ if !down => {}
             Do::Draw => self.draws = true,
             Do::Walk => self.stand(a.shared),
-            Do::ZoomReset if a.shared.options.free_zoom => self.zoom(a.shared, 1.0 / self.me.eye.zoom),
+            Do::ZoomReset if a.shared.options.free_zoom => match a.shared.solid(self.me.viewer) {
+                Some(_) => self.zoom(a.shared, 1.0 / self.me.eye.zoom),
+                // (exactly so large, however small the map is)
+                None => self.me.eye.zoom_to(1.0, self.kept(&a.shared.options)),
+            },
             Do::Halt => self.todo.push(Action::Do(Task::HoldPosition)),
             Do::SelectSoldiers => self.choose_soldiers(a),
             Do::NextOfKind => self.choose_next(a, false),
@@ -1286,7 +1290,9 @@ impl Place {
             let ([x, y], _) = seen.above(x, y, 9.0)?;
             Some((x - at[0]).hypot(y - at[1]))
         };
-        let near = self.own(a.state).filter(|m| seen.reaches(m.pos.xy().0, m.pos.xy().1, 2.0));
+        // (in 3D it takes time to find out where somebody is)
+        let solid = a.shared.solid(self.me.viewer).is_some();
+        let near = self.own(a.state).filter(|m| !solid || seen.reaches(m.pos.xy().0, m.pos.xy().1, 2.0));
         let near = near.filter_map(|m| Some((away(m)?, m.id))).filter(|n| n.0 <= reach);
         let nearest = near.min_by(|a, b| a.0.total_cmp(&b.0));
         // A house that is hit is meant, not somebody beside it.
