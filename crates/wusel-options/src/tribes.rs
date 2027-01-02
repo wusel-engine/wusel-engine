@@ -33,6 +33,11 @@ pub(crate) fn before(rules: &[(String, i32)]) -> i32 {
     OWN | on(DARK_BEFORE, DARK) | on(MORE_BEFORE, OF_THREE)
 }
 
+/// This was an option of its own in an older release, and [`crate::renew_rules`] knows what it means today.
+pub fn was_option(key: &str) -> bool {
+    key == DARK_BEFORE
+}
+
 /// Rules of an older release say it as those of today. (The switch for the tribes of Settlers III stays: in a match of that
 /// game it allows those of Settlers IV.)
 pub(crate) fn renew(rules: &mut Vec<(String, i32)>) {
