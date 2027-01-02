@@ -447,6 +447,32 @@ fn the_manakopter_comes_to_those_who_get_in() {
     assert!(g.dark.kopters[&k].boarding.is_empty() || until(&mut g, 60, |g| g.dark.kopters[&k].boarding.is_empty()));
 }
 
+/// Somebody who stands near it, but with water all around him, is not waited for; the others get in.
+#[test]
+fn the_manakopter_waits_for_nobody_who_cannot_get_there() {
+    let Some(rules) = rules() else { return };
+    let Some(mut g) = free_game(rules, &[3, 0], 1, true) else { return };
+    let k = kopter(&mut g);
+    let home = pos(&g, k);
+    let island = cells_around(&g, home, 8, 8)[0];
+    let near: Vec<Pos> = cells_around(&g, home, 5, 6).into_iter().filter(|c| c.dist(island) > 4).take(3).collect();
+    for c in cells_around(&g, island, 2, 3) {
+        let i = g.world.idx(c);
+        g.world.ground[i] = 5;
+        g.world.flags[i] |= flag::BLOCKED;
+    }
+    g.rebuild_tiling();
+    let lonely = put(&mut g, dark::SWORDSMAN, &[island])[0];
+    let crew = put(&mut g, dark::SWORDSMAN, &near);
+    let ids = crew.iter().copied().chain([lonely]).collect();
+    g.step(&[(DARK, Command::DarkBoard { player: DARK, kopter: k, ids })]);
+    assert!(g.dark.kopters[&k].boarding.iter().any(|b| b.0 == lonely) && g.dark.kopters[&k].dest.is_none());
+    let done = until(&mut g, 14 * 60, |g| g.kopter_passengers(k).len() == 3 && g.dark.kopters[&k].boarding.is_empty());
+    assert!(done, "{} are in, it waits for {:?}", g.kopter_passengers(k).len(), g.dark.kopters[&k].boarding);
+    assert!(g.on_map(lonely) && pos(&g, lonely).dist(island) <= 2);
+    assert_eq!(g.ride(DARK, k, &[]).unwrap().free, 17);
+}
+
 /// It is sent onto a lake, docks at the shore and lets them out there. Whoever gives it another order on
 /// the way keeps them aboard.
 #[test]
