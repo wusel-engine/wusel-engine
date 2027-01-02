@@ -958,6 +958,7 @@ pub fn full() -> World {
             on_desktop: Some(false),
             ..Installing::default()
         }),
+        anew: Anew { games: vec!["s3".into(), "s4".into()], ..Anew::default() },
         own_copies: Some(OwnCopies {
             folder: "/home/anna/Wusel Engine/games".into(),
             free: Some(48 << 30),

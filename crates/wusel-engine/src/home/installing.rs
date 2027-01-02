@@ -157,9 +157,10 @@ impl Home {
 
     /// The folder somebody has chosen for the program.
     pub(super) fn setup_folder(&mut self, folder: &Path) {
-        let folder = wusel_setup::in_folder(folder).display().to_string();
+        let folder = wusel_setup::in_folder(folder);
         if let Some(s) = &mut self.menu.world.installing {
-            s.folder = folder;
+            s.shorter = wusel_setup::shorter(&folder).map(|f| f.display().to_string());
+            s.folder = folder.display().to_string();
         }
         self.look_along();
         self.menu.refresh(&mut self.ui);

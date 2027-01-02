@@ -139,6 +139,19 @@ pub fn in_folder(chosen: &Path) -> PathBuf {
     if own { chosen.into() } else { chosen.join(FOLDER) }
 }
 
+/// Windows allows a file only 260 signs with all its folders. If this folder for the program leaves too few for the files of the
+/// games: a shorter one on the same disk.
+pub fn shorter(folder: &Path) -> Option<PathBuf> {
+    near(&folder.to_string_lossy()).filter(|_| cfg!(windows)).map(PathBuf::from)
+}
+
+fn near(folder: &str) -> Option<String> {
+    // (below it come `games\unfinished`, the folder of a game, and up to a hundred signs of its own)
+    const MOST: usize = 110;
+    let disk = folder.get(..2).filter(|d| d.ends_with(':'))?;
+    (folder.encode_utf16().count() > MOST).then(|| format!("{disk}\\{FOLDER}"))
+}
+
 /// What lies beside the program, by name.
 pub fn papers() -> impl Iterator<Item = (&'static str, Vec<u8>)> {
     PAPERS.iter().map(|(name, text)| (*name, paper(text)))
@@ -440,4 +453,18 @@ fn copy(from: &Path, to: &Path, later: &mut Later, tell: &dyn Fn(f32)) -> std::i
     }
     later.0.extend(old.filter(|o| std::fs::remove_file(o).is_err()));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::near;
+
+    #[test]
+    fn a_folder_that_lies_too_deep() {
+        assert_eq!(near(r"D:\Spiele\Wusel Engine"), None);
+        let deep = format!(r"D:\{}\Wusel Engine", "sehr tief".repeat(12));
+        assert_eq!(near(&deep).as_deref(), Some(r"D:\Wusel Engine"));
+        // (nobody knows a better one on another computer)
+        assert_eq!(near(&deep.replace("D:", r"\\haus")), None);
+    }
 }

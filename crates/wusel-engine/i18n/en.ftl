@@ -1618,6 +1618,7 @@ look-needs-any = There are no other graphics here. They need The Settlers II, II
 look-needs-files = There are no other graphics here. They need the HD graphics pack.
 settings-coming = One moment …
 options-of-mission = A mission of a campaign keeps the rules that belong to it. In the main menu they can be changed for all other matches.
+widelands-needs-s2 = Needs The Settlers II
 beside-not-phone = A phone keeps everything of a program in one place already.
 beside-not-launcher = Warpzone looks after your account and your savegames.
 beside-not-started = This program was started with a folder of its own.

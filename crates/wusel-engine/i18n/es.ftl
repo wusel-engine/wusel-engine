@@ -1619,6 +1619,7 @@ look-needs-any = Aquí no hay otros gráficos. Hace falta The Settlers II, III o
 look-needs-files = Aquí no hay otros gráficos. Hace falta el paquete de gráficos HD.
 settings-coming = Un momento…
 options-of-mission = Una misión de campaña conserva las reglas que le pertenecen. En el menú principal se pueden cambiar para todas las demás partidas.
+widelands-needs-s2 = Necesita The Settlers II
 beside-not-phone = Un teléfono ya guarda todo lo de un programa en un solo sitio.
 beside-not-launcher = Warpzone se ocupa de tu cuenta y de tus partidas guardadas.
 beside-not-started = Este programa se inició con una carpeta propia.

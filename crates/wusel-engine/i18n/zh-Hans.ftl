@@ -1610,6 +1610,7 @@ look-needs-any = 这里没有其他画面，需要《The Settlers II》、《The
 look-needs-files = 这里没有其他画面，需要高清图像包。
 settings-coming = 请稍候…
 options-of-mission = 战役任务使用其自带的规则。可在主菜单中为所有其他对局更改这些规则。
+widelands-needs-s2 = 需要《工人物语2》
 beside-not-phone = 手机本来就把一个程序的所有内容放在同一处。
 beside-not-launcher = 你的账号和存档由 Warpzone 管理。
 beside-not-started = 此程序启动时指定了自己的文件夹。

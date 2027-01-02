@@ -314,6 +314,12 @@ impl Menu {
                     return;
                 }
                 "setup-remove" => return self.setup_remove(ui, &s),
+                "setup-install" if s.shorter.is_some() => {
+                    let near = s.shorter.unwrap_or_default();
+                    let text = format!("{}\n\n{}", self.tw("setup-deep-text", &[("folder", &s.folder)]), self.tw("setup-deep-near", &[("near", &near)]));
+                    let q = Question { text, ..self.question("setup-deep", "", &["setup-deep-other", "setup-deep-take"]) };
+                    return self.over(ui, None, Place::Center, Over::Ask(q, Then::Shorter(near)));
+                }
                 _ => SetupStep::Install,
             },
             _ => return self.on_options(ui, e, name),

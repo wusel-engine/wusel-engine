@@ -190,6 +190,8 @@ pub struct World {
     pub installing: Option<Installing>,
     /// Copies of the games in a folder of ours; `None`: this is not the place for it.
     pub own_copies: Option<OwnCopies>,
+    /// Those that an earlier version has made.
+    pub anew: Anew,
     /// Everything in one folder, to take along. `None`: not here, as on a phone.
     pub edition: Option<Edition>,
     /// Where everything lies. `None`: there is nothing to say about it, as on a phone.
@@ -334,6 +336,8 @@ pub struct Installing {
     pub installed: Option<String>,
     /// Where it goes.
     pub folder: String,
+    /// That is too long for the files of the games: a shorter one on the same disk.
+    pub shorter: Option<String>,
     /// Entries in the system's menu and on the desktop, where the system has such.
     pub in_menu: Option<bool>,
     pub on_desktop: Option<bool>,
@@ -605,7 +609,22 @@ pub struct OwnCopies {
     pub looking: bool,
     /// What is being copied (the tag of a row), and how much of all (0 to 1).
     pub now: Option<(String, f32)>,
+    /// The program runs once more and is at the copies: it goes on when that one has ended.
+    pub waits: bool,
     /// Why it did not work, ready to read.
+    pub failed: Option<String>,
+}
+
+/// Copies as an earlier version made them, which are made anew once.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Anew {
+    /// Their games.
+    pub games: Vec<String>,
+    /// The player has said yes, and it goes on until there are none left.
+    pub begun: bool,
+    /// They were asked: not again before the next start.
+    pub told: bool,
+    /// Why some are left, ready to read.
     pub failed: Option<String>,
 }
 

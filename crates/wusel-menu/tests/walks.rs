@@ -13,7 +13,7 @@ use wusel_match::{
     script::state::Setting as OfMode,
     setup::{GOODS, Tribe, Wish},
 };
-use wusel_menu::{Errand, KINDS, Menu, Out, Question, Solid, sample, words, world::*};
+use wusel_menu::{Errand, KINDS, Menu, Out, OwnStep, Question, SetupStep, Solid, sample, words, world::*};
 use wusel_ui::{
     node::{Sign, id},
     page::{Body, Cell, Rank, Value},
@@ -5756,6 +5756,105 @@ fn a_copy_of_the_games() {
     assert!(story(&d).contains("installed in"), "{}", story(&d));
     d.say("own-ok", What::Press);
     assert_eq!((last(&mut d), d.menu.page()), (None, "places"));
+}
+
+/// Copies of an earlier version are made anew after a yes, and the button is the bar; whoever says "later" is asked at the next
+/// start.
+#[test]
+fn copies_are_made_anew_once() {
+    use wusel_menu::world::Anew;
+    let world = || World { anew: Anew { games: vec!["s3".into(), "s4".into()], ..Anew::default() }, ..sample::full() };
+    let asked = || {
+        let mut d = desk(world());
+        d.show("options");
+        d.menu.tell_anew(&mut d.ui);
+        assert_eq!(d.menu.page(), "options", "not away from another page");
+        d.menu.open(&mut d.ui, "start");
+        d.wait(0.5);
+        d.menu.tell_anew(&mut d.ui);
+        d.wait(0.5);
+        assert_eq!(d.menu.page(), "anew");
+        d
+    };
+    let begun = |d: &Desk| d.asked(|o| *o == Out::Own(OwnStep::Anew));
+    let mut d = asked();
+    assert!(d.reads("Savegames, settings and your maps stay") && d.reads("The Settlers III, The Settlers IV"));
+    d.say("anew-later", What::Press);
+    d.wait(0.5);
+    d.menu.tell_anew(&mut d.ui);
+    assert_eq!((d.menu.page(), begun(&d)), ("start", 0));
+    let mut d = asked();
+    d.say("anew-ok", What::Press);
+    // (the client tells how far it is)
+    d.menu.world.own_copies.as_mut().unwrap().now = Some(("s3".into(), 0.42));
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(d.reads("42 %"));
+    d.say("anew-ok", What::Press);
+    assert_eq!(begun(&d), 1);
+    // the program runs once more, and then it goes on by itself
+    d.menu.world.own_copies.as_mut().unwrap().waits = true;
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(d.reads("Close the other window"));
+    d.menu.world.own_copies.as_mut().unwrap().waits = false;
+    d.menu.world.anew = Anew { told: true, ..Anew::default() };
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(d.reads("Everything is ready"));
+    d.say("anew-ok", What::Press);
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "start");
+}
+
+/// A folder with a path that is too long for the files of the games: a shorter one is proposed before anything is copied.
+#[test]
+fn a_folder_that_lies_too_deep() {
+    let asked = || {
+        let mut w = sample::full();
+        w.installing.as_mut().unwrap().shorter = Some(r"D:\Wusel Engine".into());
+        let mut d = desk(w);
+        d.show("setup");
+        d.say("setup-ok", What::Press);
+        d.wait(0.4);
+        assert!(d.ui.is_open("message") && d.reads("The folder lies too deep"));
+        assert_eq!(d.asked(|o| matches!(o, Out::Installing(_) | Out::Folder { .. })), 0);
+        d
+    };
+    let mut d = asked();
+    d.click("answer:0");
+    assert_eq!(d.asked(|o| *o == Out::Installing(SetupStep::Choose)), 1);
+    let mut d = asked();
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| *o == Out::Folder { tag: "setup".into(), folder: r"D:\Wusel Engine".into() }), 1);
+}
+
+/// The first set-up asks in each game: the whole screen, or a window. It waits for the copy, and nothing leads past that.
+#[test]
+fn the_first_set_up_of_each_game() {
+    for (g, t) in [(GameId::S1, "s1"), (GameId::S2, "s2"), (GameId::S3, "s3"), (GameId::S4, "s4")] {
+        let mut w = World { only: Some(g), unsettled: vec![t.into()], preset: 2, ..sample::full() };
+        let any = w.options[0].clone();
+        w.options.push(Opt { key: "fullscreen".into(), kind: OptKind::Switch, presets: None, value: 1, rule: false, off: None, ..any });
+        let mut d = desk(w);
+        d.menu.open(&mut d.ui, "landscape");
+        d.wait(0.5);
+        assert!(d.reads("Full screen") && d.reads("Window"), "{t}");
+        d.say("screen:window", What::Press);
+        assert_eq!(d.asked(|o| *o == Out::Set { key: "fullscreen".into(), value: 0 }), 1);
+        d.menu.settling(&mut d.ui, Some(Settles { copy: Some(Fetch::Coming(0.42)), ..Settles::default() }));
+        d.wait(0.3);
+        assert!(d.reads("42 %") && !d.reads("wait"), "{t}");
+        d.say("settle-ok", What::Press);
+        d.key(Key::Escape);
+        d.wait(0.3);
+        assert_eq!(d.menu.page(), "landscape");
+        d.menu.settling(&mut d.ui, Some(Settles { copy: Some(Fetch::Here), ..Settles::default() }));
+        d.wait(0.3);
+        d.click("settle-ok");
+        d.wait(0.5);
+        assert_eq!(d.menu.page(), "start");
+    }
 }
 
 /// Where everything lies, and only what somebody has ticked can go.

@@ -6,7 +6,7 @@ use super::computers::{as_allowed, builds, is_a_plan, is_hard, is_usual, only_tr
 use super::named;
 use crate::{
     menu::{COLORS_MORE, EXPERIMENTS, FOREIGN, Menu, PICTURES, Question, Then},
-    out::Out,
+    out::{Out, SetupStep},
     words::plain,
     world::*,
 };
@@ -831,6 +831,12 @@ impl Menu {
         if then == Then::Odd {
             return self.odd_answered(ui, answer);
         }
+        if let Then::Shorter(folder) = then {
+            return self.out(match answer {
+                0 => Out::Installing(SetupStep::Choose),
+                _ => Out::Folder { tag: "setup".into(), folder },
+            });
+        }
         if then == Then::StartOver {
             return self.out(Out::StartOver);
         }
@@ -839,7 +845,7 @@ impl Menu {
         }
         let typed = text.trim().to_string();
         match then {
-            Then::Client | Then::Nothing | Then::Away | Then::Cheats | Then::Solid | Then::Buy(..) | Then::Read | Then::StartOver | Then::Desktop | Then::Odd => {}
+            Then::Client | Then::Nothing | Then::Away | Then::Cheats | Then::Solid | Then::Buy(..) | Then::Read | Then::StartOver | Then::Desktop | Then::Odd | Then::Shorter(_) => {}
             Then::Shop(pages) => {
                 if let Some(page) = answer.checked_sub(1).and_then(|n| pages.get(n)) {
                     self.out(Out::Web(page.to_string()));

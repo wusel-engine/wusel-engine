@@ -1628,6 +1628,7 @@ look-needs-any = Nie ma tu innej grafiki. Potrzebne jest The Settlers II, III lu
 look-needs-files = Nie ma tu innej grafiki. Potrzebny jest pakiet grafiki HD.
 settings-coming = Chwileczkę …
 options-of-mission = Misja kampanii zachowuje zasady, które do niej należą. Dla wszystkich innych rozgrywek można je zmienić w menu głównym.
+widelands-needs-s2 = Wymaga The Settlers II
 beside-not-phone = Telefon i tak trzyma wszystko, co należy do programu, w jednym miejscu.
 beside-not-launcher = O twoje konto i zapisy gry dba Warpzone.
 beside-not-started = Ten program uruchomiono z własnym folderem.

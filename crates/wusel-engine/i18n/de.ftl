@@ -1618,6 +1618,7 @@ look-needs-any = Hier gibt es keine andere Grafik. Sie braucht Die Siedler II, I
 look-needs-files = Hier gibt es keine andere Grafik. Sie braucht das HD-Grafikpaket.
 settings-coming = Einen Moment …
 options-of-mission = Eine Mission einer Kampagne behält die Regeln, die zu ihr gehören. Im Hauptmenü lassen sie sich für alle anderen Partien ändern.
+widelands-needs-s2 = Braucht Siedler II
 beside-not-phone = Ein Handy bewahrt alles von einem Programm ohnehin an einer Stelle auf.
 beside-not-launcher = Warpzone kümmert sich um dein Konto und deine Spielstände.
 beside-not-started = Dieses Programm wurde mit einem eigenen Ordner gestartet.

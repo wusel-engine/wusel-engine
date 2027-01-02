@@ -390,6 +390,8 @@ pub enum OwnStep {
     Stop,
     /// Bring into the copies what another edition has besides.
     More,
+    /// Make those of an earlier version anew (`World::anew`).
+    Anew,
     /// Delete the copies and use the games where they were again.
     Drop,
 }

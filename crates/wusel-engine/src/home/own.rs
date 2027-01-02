@@ -40,6 +40,10 @@ enum News {
     Copied(String, PathBuf),
     /// Something of the library is in the folder of a game now.
     Fetched,
+    /// Another Wusel is at the copies, or not any more.
+    Waits(bool),
+    /// These are as an earlier version made them, and why if they should not be any more.
+    Old(Vec<String>, Option<String>),
     /// All our copies were looked at. These are damaged, with the files that nothing here can put right.
     Looked(Vec<(GameId, PathBuf, Vec<PathBuf>)>),
     End(Result<()>),
@@ -192,16 +196,26 @@ pub(super) fn only_one() -> Option<home::Lock> {
     (!matches!(lock, home::Lock::Taken)).then_some(lock)
 }
 
-/// The same for what somebody waits for: it may be only a look at the copies, which is soon done.
-fn our_turn(watch: &Watch) -> Result<home::Lock> {
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+/// The same for what somebody waits for. It may be only a look at the copies, which is soon done; else the pages say what it
+/// waits for, and it goes on when the other one has ended.
+fn our_turn(watch: &Watch, tell: &Sender<News>) -> Result<home::Lock> {
+    let since = std::time::Instant::now();
+    let mut told = false;
     loop {
-        match only_one() {
-            Some(lock) => return Ok(lock),
-            None if watch.stop.load(Ordering::Relaxed) => return Err(ErrorKind::Interrupted.into()),
-            None if std::time::Instant::now() > until => return Err(ErrorKind::ResourceBusy.into()),
-            None => std::thread::sleep(std::time::Duration::from_millis(100)),
+        if let Some(lock) = only_one() {
+            if told {
+                _ = tell.send(News::Waits(false));
+            }
+            return Ok(lock);
         }
+        if watch.stop.load(Ordering::Relaxed) {
+            return Err(ErrorKind::Interrupted.into());
+        }
+        if !told && since.elapsed().as_secs() >= 2 {
+            told = true;
+            _ = tell.send(News::Waits(true));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
     }
 }
 
@@ -342,6 +356,14 @@ fn take_one(game: GameId, folder: &Path, watch: &Watch) -> Result<bool> {
     Ok(true)
 }
 
+/// Work that nobody has asked for begins with this game.
+fn begin(tag: &str, bytes: u64, at: &AtomicUsize, watch: &Watch, tell: &Sender<News>) {
+    at.store(0, Ordering::Relaxed);
+    // (what was read until now does not count for the bar)
+    watch.done.store(0, Ordering::Relaxed);
+    _ = tell.send(News::Begun(vec![tag.into()], bytes));
+}
+
 /// Our copies are looked at, and made anew where that has to be.
 fn tend(at: &AtomicUsize, watch: &Watch, tell: &Sender<News>) -> Result<()> {
     let Some(_only) = only_one() else { return Ok(()) };
@@ -356,12 +378,7 @@ fn tend(at: &AtomicUsize, watch: &Watch, tell: &Sender<News>) -> Result<()> {
     let mut other = take_finished(watch)?;
     // (nothing is made of a game before somebody has said that they have bought it)
     let ours: Vec<_> = all_ours().into_iter().filter(|o| is_confirmed(o.0) || o.0 == GameId::Wl).collect();
-    let begin = |tag: &str, bytes: u64| {
-        at.store(0, Ordering::Relaxed);
-        // (what was read until now does not count for the bar)
-        watch.done.store(0, Ordering::Relaxed);
-        _ = tell.send(News::Begun(vec![tag.into()], bytes));
-    };
+    let begin = |tag: &str, bytes: u64| begin(tag, bytes, at, watch, tell);
     // (somebody has one open, or a disk is locked: the others may be right all the same)
     let or_not = |copy: &Path, done: Result<bool>| match done {
         Err(e) if e.kind() != ErrorKind::Interrupted => {
@@ -402,8 +419,15 @@ fn tend(at: &AtomicUsize, watch: &Watch, tell: &Sender<News>) -> Result<()> {
     files::forget();
     let whole: Vec<_> = ours.iter().filter(|o| !broken.iter().any(|b| b.1 == o.1)).collect();
     _ = tell.send(News::Looked(broken));
+    let (may, mut old) = (MAY.load(Ordering::Relaxed), Vec::new());
     for (game, copy) in whole {
-        other |= or_not(copy, modern(*game, copy, watch, &|bytes| begin(tag(*game), bytes)))?;
+        if !may && is_old(*game, copy) {
+            old.push(tag(*game).to_owned());
+        }
+        other |= or_not(copy, modern(*game, copy, may, watch, &|bytes| begin(tag(*game), bytes)))?;
+    }
+    if !old.is_empty() {
+        _ = tell.send(News::Old(old, None));
     }
     files::forget();
     _ = tell.send(News::Rows(rows()));
@@ -415,11 +439,51 @@ fn tend(at: &AtomicUsize, watch: &Watch, tell: &Sender<News>) -> Result<()> {
     Ok(())
 }
 
-/// A whole copy as an earlier version made it is made anew once, if the game is here. Else it gets the maps that the player has
-/// made in the game since.
-fn modern(game: GameId, copy: &Path, watch: &Watch, tell: &dyn Fn(u64)) -> Result<bool> {
-    let Some(o) = carry::origin(copy).filter(|o| o.made && places().iter().any(|p| copy.parent() == Some(p.as_path()))) else { return Ok(false) };
-    if o.form < carry::FORM && renew(game, copy, &sources(game, copy), &[], watch, tell)? {
+/// The player wants them anew, until the program ends: a match only interrupts that.
+static MAY: AtomicBool = AtomicBool::new(false);
+/// They were asked since the program runs.
+static ASKED: AtomicBool = AtomicBool::new(false);
+
+/// Our copy is as an earlier version made it: its form, if it is one that can be made anew.
+fn form_of(copy: &Path) -> Option<u32> {
+    carry::origin(copy).filter(|o| o.made && places().iter().any(|p| copy.parent() == Some(p.as_path()))).map(|o| o.form)
+}
+
+/// An earlier version made it, and the game is here to make it anew.
+fn is_old(game: GameId, copy: &Path) -> bool {
+    form_of(copy).is_some_and(|f| f < carry::FORM) && maker(game, copy, &sources(game, copy), false).is_some()
+}
+
+/// The player has said yes: all copies of an earlier version are made anew, one after the other. They were looked at just now.
+fn make_anew(at: &AtomicUsize, watch: &Watch, tell: &Sender<News>) -> Result<()> {
+    let _only = our_turn(watch, tell)?;
+    let (mut left, mut failed) = (Vec::new(), None);
+    for (game, copy) in all_ours().into_iter().filter(|o| is_confirmed(o.0) && !super::genuine::is_broken(&o.1)) {
+        if !is_old(game, &copy) {
+            continue;
+        }
+        match modern(game, &copy, true, watch, &|bytes| begin(tag(game), bytes, at, watch, tell)) {
+            Ok(_) => {}
+            Err(e) if e.kind() == ErrorKind::Interrupted => return Err(e),
+            Err(e) => {
+                log::warn!("{}: {e}", copy.display());
+                left.push(tag(game).to_owned());
+                failed = Some(why(&e));
+            }
+        }
+    }
+    files::forget();
+    _ = tell.send(News::Rows(rows()));
+    _ = tell.send(News::Fetched);
+    _ = tell.send(News::Old(left, failed));
+    Ok(())
+}
+
+/// A whole copy as an earlier version made it is made anew once, if the player wants that (`may`) and the game is here. Else it
+/// gets the maps that the player has made in the game since.
+fn modern(game: GameId, copy: &Path, may: bool, watch: &Watch, tell: &dyn Fn(u64)) -> Result<bool> {
+    let Some(form) = form_of(copy) else { return Ok(false) };
+    if may && form < carry::FORM && renew(game, copy, &sources(game, copy), &[], watch, tell)? {
         return Ok(true);
     }
     let maps = giver(game, copy, files::folders(game)).map_or_else(Vec::new, |f| lends::own_maps(game, copy, &f));
@@ -449,7 +513,7 @@ fn lacks(game: GameId) -> Option<Lacks> {
 
 /// Our copies that lack something are made anew with it.
 fn fill(tags: &[String], at: &AtomicUsize, watch: &Watch, tell: &Sender<News>) -> Result<()> {
-    let _only = our_turn(watch)?;
+    let _only = our_turn(watch, tell)?;
     for tag in tags {
         let Some((game, copy)) = gather::game_of(tag).and_then(|g| Some((g, our_copy(g)?))) else { continue };
         let begin = |bytes| {
@@ -596,7 +660,7 @@ fn new_place(tag: &str) -> Result<PathBuf> {
 }
 
 fn copy_all(tags: &[String], at: &AtomicUsize, watch: &Watch, tell: &Sender<News>) -> Result<()> {
-    let _only = our_turn(watch)?;
+    let _only = our_turn(watch, tell)?;
     for (n, tag) in tags.iter().enumerate() {
         at.store(n, Ordering::Relaxed);
         // (another program has just made it)
@@ -637,6 +701,10 @@ impl Home {
             (OwnStep::Look, None) => self.look_at_games(),
             (OwnStep::Make, None) => self.copy_games(),
             (OwnStep::More, None) => self.fill_copies(),
+            (OwnStep::Anew, _) => {
+                MAY.store(true, Ordering::Relaxed);
+                self.copies_anew();
+            }
             (OwnStep::Drop, None) => {
                 let made = |c: &PathBuf| carry::origin(c).is_some_and(|o| o.made);
                 let all: Vec<PathBuf> = GameId::ALL.into_iter().filter_map(our_copy).filter(made).collect();
@@ -720,6 +788,13 @@ impl Home {
             return;
         }
         self.begin_work(Vec::new(), 0, true, tend);
+    }
+
+    /// Those of an earlier version, if the player has said yes and nothing else is being done.
+    fn copies_anew(&mut self) {
+        if self.menu.world.anew.begun && self.owning.is_none() && !COPYING.load(Ordering::Relaxed) {
+            self.begin_work(Vec::new(), 0, true, make_anew);
+        }
     }
 
     fn look_at_games(&mut self) {
@@ -813,6 +888,13 @@ impl Home {
                     hd::look_again();
                 }
                 News::Looked(broken) => self.copies_broken(broken),
+                News::Waits(on) => self.menu.world.own_copies.iter_mut().for_each(|c| c.waits = on),
+                News::Old(games, failed) => {
+                    let a = &mut self.menu.world.anew;
+                    if a.begun || !ASKED.swap(true, Ordering::Relaxed) {
+                        (a.games, a.failed, a.begun) = (games, failed, false);
+                    }
+                }
                 News::Rows(rows) => {
                     let Some(c) = &mut self.menu.world.own_copies else { continue };
                     let before = std::mem::replace(&mut c.rows, rows);
@@ -838,15 +920,21 @@ impl Home {
                         self.copied(kind == Some(ErrorKind::Interrupted));
                     }
                     let Some(c) = &mut self.menu.world.own_copies else { continue };
-                    c.now = None;
+                    (c.now, c.waits) = (None, false);
+                    let broke_off = unasked.is_some() && result.is_err();
                     let failed = result.err().filter(|e| e.kind() != ErrorKind::Interrupted).map(|e| {
                         log::warn!("copies of the games: {e}");
                         why(&e)
                     });
+                    let a = &mut self.menu.world.anew;
+                    if a.begun && broke_off {
+                        (a.begun, a.failed) = (false, failed.clone());
+                    }
                     let Some(w) = unasked else {
                         c.failed = failed;
                         self.shelf_changed();
                         self.go_on_copying();
+                        self.copies_anew();
                         continue;
                     };
                     if !w.tags.is_empty() {
@@ -862,6 +950,7 @@ impl Home {
                         self.look_at_games();
                     }
                     self.go_on_copying();
+                    self.copies_anew();
                 }
             }
         }

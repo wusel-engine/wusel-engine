@@ -267,6 +267,7 @@ pub fn state() -> Installing {
         copies: copies.iter().map(|c| c.1.bytes).sum(),
         drops_copies: !copies.is_empty() && only.is_empty(),
         only,
+        shorter: there.is_none().then(|| wusel_setup::shorter(&folder)).flatten().as_deref().map(shown),
         folder: shown(&folder),
         in_menu: Some(in_menu),
         // (where a desktop shows icons at all, it wants to be asked about each)
