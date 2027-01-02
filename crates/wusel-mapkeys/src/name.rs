@@ -110,8 +110,16 @@ impl MapKey {
         let half = |p: usize| match self {
             MapKey::S4(k) if teams == 2 && k.mirror != Mirror::None => {
                 // (first come those that were drawn, then their images, part by part)
-                let parts = if k.mirror == Mirror::Both { 4 } else { 2 };
-                all.is_multiple_of(parts).then(|| (p * parts / all) as u8 % 2 + 1)
+                match k.mirror {
+                    // (one of three parts lies between two others: in turn is as good)
+                    Mirror::ThirdTurns => None,
+                    // the parts go round the middle: one half of them against the other
+                    _ if k.mirror.only_ours() => Some((p * 2 / all) as u8 + 1),
+                    _ => {
+                        let parts = usize::from(k.mirror.parts());
+                        all.is_multiple_of(parts).then(|| (p * parts / all) as u8 % 2 + 1)
+                    }
+                }
             }
             _ => None,
         };
@@ -175,6 +183,8 @@ mod tests {
         assert_eq!(mirrored(Mirror::Short, 8).sides(2), [1, 1, 1, 1, 2, 2, 2, 2]);
         assert_eq!(mirrored(Mirror::Both, 8).sides(2), [1, 1, 2, 2, 1, 1, 2, 2]);
         assert_eq!((mirrored(Mirror::Short, 7).sides(2), mirrored(Mirror::None, 4).sides(2)), (vec![1, 2, 1, 2, 1, 2, 1], vec![1, 2, 1, 2]));
+        assert_eq!((mirrored(Mirror::Cross, 4).sides(2), mirrored(Mirror::SixthTurns, 6).sides(2)), (vec![1, 1, 2, 2], vec![1, 1, 1, 2, 2, 2]));
+        assert_eq!((mirrored(Mirror::ThirdTurns, 6).sides(2), mirrored(Mirror::SixthTurns, 6).sides(3)), (vec![1, 2, 1, 2, 1, 2], vec![1, 2, 3, 1, 2, 3]));
         assert_eq!((three.players(), three.teams(2), three.teams(9)), (4, vec![1, 1, 2, 2], vec![1, 2, 3, 4]));
         for key in [three, four] {
             assert_eq!(key.to_string().parse(), Ok(key));

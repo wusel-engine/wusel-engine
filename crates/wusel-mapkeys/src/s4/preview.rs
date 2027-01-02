@@ -5,6 +5,7 @@
 use super::blob::{Paint, Sheet};
 use super::ground;
 use super::layout::{Cell, DESERT, Layout, MOUNTAIN, SEA};
+use super::parts::Plan;
 use crate::chance::Chance;
 use crate::key::Key;
 use crate::real::Real;
@@ -46,7 +47,28 @@ fn color(kind: u8) -> Color {
     }
 }
 
+/// The same for the maps of our own parts.
+fn sketch(key: &Key, plan: &Plan) -> Preview {
+    let size = i32::from(key.size);
+    let on_map = |c: i32| (2 * c + 1) * size / (2 * SIDE);
+    let pixels = (0..SIDE * SIDE).map(|i| match plan.kind_at((on_map(i % SIDE), on_map(i / SIDE))) {
+        SEA => ground::SEA,
+        MOUNTAIN => ground::ROCK,
+        DESERT => ground::DESERT,
+        _ => ground::GRASS,
+    });
+    let place = |c: i32| (c * SIDE / size) as usize;
+    Preview {
+        side: SIDE as usize,
+        rgb: pixels.flat_map(color).map(|c| c << 3 | c >> 2).collect(),
+        starts: plan.players(key.players).into_iter().map(|(x, y)| (place(x), place(y))).collect(),
+    }
+}
+
 pub fn preview(key: &Key) -> Preview {
+    if let Some(plan) = Plan::of(key) {
+        return sketch(key, &plan);
+    }
     let layout = Layout::new(key);
     let mut sheet = Sheet::new(LARGE, MARGIN, Chance::new(key.seed));
     let mut all = vec![color(ground::SEA); (LARGE * LARGE) as usize];

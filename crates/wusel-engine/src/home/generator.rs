@@ -16,6 +16,7 @@ use wusel_map::doc::Game;
 use wusel_mapgen::settings::{self, Kind, Value};
 use wusel_mapgen::{Generator, Map, Note, Recipe, Sketch, presets};
 use wusel_mapkeys::MapKey;
+use wusel_mapkeys::s4::Fields;
 use wusel_match::{GameId, files};
 use wusel_menu::world::{self, Dial, DialKind, Named, Net, Setting, Text};
 use wusel_ui::draw::Pic;
@@ -107,14 +108,16 @@ fn work(asked: &Receiver<(u64, Wish)>, send: &Sender<(u64, Made)>) {
             Wish::Recipe(r) => r,
             Wish::Key(key) => {
                 // (the whole map takes a second or two; the original shows this until then)
+                let mut parts = None;
                 if let MapKey::S4(key) = &key {
-                    answer(Made::Drawn(leaning(&wusel_mapkeys::s4::preview(key))));
+                    parts = Fields::of(key);
+                    answer(Made::Drawn(leaning(&wusel_mapkeys::s4::preview(key), parts.as_ref())));
                 }
                 next = asked.try_iter().last();
                 if next.is_none() {
                     answer(match wusel_catalog::whole(&key.path(), SIDE as u32) {
                         Ok(p) => {
-                            answer(Made::Drawn(spotted(p)));
+                            answer(Made::Drawn(spotted(p, parts.as_ref())));
                             Made::Keyed
                         }
                         Err(e) => Made::Failed(e),
@@ -235,7 +238,7 @@ fn as_the_others(m: &Map) -> Option<Image> {
     let file = data.and_then(|d| wusel_formats::map::MapFile::parse(d).map_err(|e| e.to_string()));
     let ground = file.and_then(|f| wusel_catalog::Ground::of(&wusel_match::setup::MapData::S4(Box::new(f))));
     let ground = ground.inspect_err(|e| log::warn!("no better picture of the random map: {e}")).ok()?;
-    Some(spotted(ground.whole(SIDE as u32)))
+    Some(spotted(ground.whole(SIDE as u32), None))
 }
 
 /// The finished map as it is, with a spot for every player.
@@ -261,7 +264,7 @@ fn whole(m: &Map, slanted: bool) -> Image {
 }
 
 /// The original's own small picture: it is a square and leans to the right like the map.
-fn leaning(p: &wusel_mapkeys::s4::Preview) -> Image {
+fn leaning(p: &wusel_mapkeys::s4::Preview, parts: Option<&Fields>) -> Image {
     // (as wide and as high as the large one will be)
     let (side, w, h) = (p.side, SIDE, SIDE * 1000 / 1732);
     let mut rgb = vec![0; w * h * 3];
@@ -275,14 +278,34 @@ fn leaning(p: &wusel_mapkeys::s4::Preview) -> Image {
     }
     let place = |&(x, y): &(usize, usize)| ((2 * x + side - y) * w / (3 * side), y * h / side, 0);
     let starts = p.starts.iter().map(place).collect();
-    numbered(wusel_mapgen::Preview { picture: wusel_map::picture::Picture { width: w, height: h, rgb }, starts })
+    let mut picture = wusel_map::picture::Picture { width: w, height: h, rgb };
+    parts.into_iter().for_each(|parts| divided(&mut picture, parts));
+    numbered(wusel_mapgen::Preview { picture, starts })
+}
+
+/// Thin lines between the equal parts of a map that leans like this one.
+fn divided(p: &mut wusel_map::picture::Picture, parts: &Fields) {
+    let (w, h, size) = (p.width as i32, p.height as i32, i32::from(parts.size()));
+    let part = |x: i32, y: i32| {
+        let down = y * size / h;
+        let along = (3 * size * x / w + down - size) / 2;
+        (0..size).contains(&along).then(|| parts.at((along, down)))
+    };
+    for (i, dot) in p.rgb.chunks_exact_mut(3).enumerate() {
+        let (x, y) = (i as i32 % w, i as i32 / w);
+        let Some(here) = part(x, y) else { continue };
+        if [part(x + 1, y), part(x, y + 1)].into_iter().flatten().any(|n| n != here) {
+            dot.iter_mut().for_each(|c| *c = *c / 2 + 120);
+        }
+    }
 }
 
 /// The land of a map with a spot for every player.
-fn spotted(p: wusel_catalog::Picture) -> Image {
+fn spotted(p: wusel_catalog::Picture, parts: Option<&Fields>) -> Image {
     let rgb = p.rgba.chunks_exact(4).flat_map(|c| if c[3] > 0 { [c[0], c[1], c[2]] } else { [0; 3] }).collect();
     let starts = p.starts.iter().map(|s| (s.x as usize, s.y as usize, 0)).collect();
-    let picture = wusel_map::picture::Picture { width: p.width as usize, height: p.height as usize, rgb };
+    let mut picture = wusel_map::picture::Picture { width: p.width as usize, height: p.height as usize, rgb };
+    parts.into_iter().for_each(|parts| divided(&mut picture, parts));
     numbered(wusel_mapgen::Preview { picture, starts })
 }
 

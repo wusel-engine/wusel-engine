@@ -4952,6 +4952,13 @@ fn a_map_from_a_key() {
     assert_eq!(d.client.clipboard, "LGGN5SF04");
     d.say("key-text", What::Text("LSGN5SF0".into()));
     assert_eq!(last(&d).size(), 1024);
+    // so have equal parts that the original does not know, and not every number of players fits
+    d.say("key-mirror", What::Choose(9));
+    assert_eq!((last(&d).players(), last(&d).to_string().as_str()), (6, "LSGN5SF0G"));
+    assert!(d.reads("does not have these equal parts") && !d.reads("or in The Settlers IV"));
+    d.say("key-mirror", What::Choose(5));
+    assert_eq!(last(&d).players(), 4);
+    d.say("key-text", What::Text("LSGN5SF0".into()));
     // something else can be typed, but not be played on
     d.say("key-text", What::Text("LSGN".into()));
     assert!(d.reads("no key of a map"));

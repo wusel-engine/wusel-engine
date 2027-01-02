@@ -5,7 +5,8 @@
 //! [`layout`] decides on a coarse grid what goes where; [`land`] draws it on
 //! the map, [`water`] adds rivers, [`finish`] ores, fish, mirrors, starts and
 //! all objects. [`preview`] is the small picture the original shows before a
-//! match.
+//! match. [`parts`] makes the maps of equal parts that the original does not
+//! have, out of the same pieces.
 //!
 //! The order of everything matters, for every random number changes all that
 //! come after it. Some steps look like mistakes, and they are; but without
@@ -16,6 +17,7 @@ mod file;
 mod finish;
 mod land;
 pub mod layout;
+mod parts;
 mod preview;
 mod water;
 
@@ -26,6 +28,7 @@ use layout::{Cell, Layout};
 
 pub use file::{ENDING, open};
 pub use finish::Sizes;
+pub use parts::Fields;
 pub use preview::{Preview, preview};
 pub use water::to_the_sea;
 
@@ -77,6 +80,23 @@ pub struct Map {
 }
 
 impl Map {
+    /// Nothing but sea.
+    fn empty(key: &Key) -> Map {
+        let size = i32::from(key.size);
+        let points = (size * size) as usize;
+        Map {
+            key: *key,
+            size,
+            height: vec![0; points],
+            ground: vec![ground::SEA; points],
+            light: vec![0; points],
+            object: vec![0; points],
+            flags: vec![0; points],
+            resource: vec![0; points],
+            starts: Vec::new(),
+        }
+    }
+
     fn index(&self, (x, y): Cell) -> Option<usize> {
         let all = 0..self.size;
         (all.contains(&x) && all.contains(&y)).then_some((y * self.size + x) as usize)
@@ -97,33 +117,24 @@ impl Map {
 /// Makes the map of a key. `sizes`: how much room objects need, from the
 /// player's own files.
 pub fn generate(key: &Key, sizes: &Sizes) -> Map {
+    if key.mirror.only_ours() {
+        return parts::generate(key, sizes);
+    }
     let mut layout = Layout::new(key);
-    let size = i32::from(key.size);
-    let points = (size * size) as usize;
-    let mut map = Map {
-        key: *key,
-        size,
-        height: vec![0; points],
-        ground: vec![ground::SEA; points],
-        light: vec![0; points],
-        object: vec![0; points],
-        flags: vec![0; points],
-        resource: vec![0; points],
-        starts: (0..layout.starts.len()).map(|p| layout.start(p)).collect(),
-    };
+    let mut map = Map { starts: (0..layout.starts.len()).map(|p| layout.start(p)).collect(), ..Map::empty(key) };
     // chance begins anew here
-    let mut sheet = Sheet::new(size, MARGIN, Chance::new(key.seed));
+    let mut sheet = Sheet::new(map.size, MARGIN, Chance::new(key.seed));
     land::land(&mut map, &layout, &mut sheet);
     land::mountains(&mut map, &layout, &mut sheet);
     land::deserts(&mut map, &layout, &mut sheet);
-    land::borders(&mut map, &mut sheet.chance);
+    land::borders(&mut map, &mut |map, a, b, c| land::ragged(map, &mut sheet.chance, a, b, c));
     water::rivers(&mut map, &mut layout, &mut sheet.chance);
     finish::ores(&mut map, &layout, &mut sheet.chance);
     finish::mirror(&mut map);
     finish::heights(&mut map);
-    land::late_borders(&mut map, &mut sheet.chance);
+    land::late_borders(&mut map, &mut |map, a, b, c| land::ragged(map, &mut sheet.chance, a, b, c));
     finish::starts(&mut map);
     finish::light(&mut map);
-    finish::objects(&mut map, &layout, &mut sheet, sizes);
+    finish::objects(&mut map, &layout, &mut sheet, sizes, None);
     map
 }
