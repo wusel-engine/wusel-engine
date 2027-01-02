@@ -83,6 +83,8 @@ pub struct World {
     /// The file here with this checksum ([`wusel_match::setup::Map`]): the map of
     /// the match, whatever it is called here.
     pub same_map: Option<(u64, PathBuf)>,
+    /// The land of each side between the walls of peace, by the picture that shows them ([`Picture::Walled`]).
+    pub walls: HashMap<wusel_ui::draw::Pic, Vec<wusel_catalog::Part>>,
     /// Its land, when places are chosen on it (`Out::Land`).
     pub land: Option<Land>,
     /// This machine's number in the setup; 0: it is the host, or alone.
@@ -2033,6 +2035,9 @@ pub enum Picture {
     Map(PathBuf),
     /// The same with more pixels, for the one card that shows the map of the match.
     MapLarge(PathBuf),
+    /// That one of Settlers IV with the wall of peace on it: of every place its side and that side's colour
+    /// ([`wusel_catalog::walled`]). What is known of the sides then goes to [`World::walls`].
+    Walled(PathBuf, Vec<Option<(u8, u8)>>),
     /// The map of the match several times side by side, whole and without borders
     /// (`wusel_catalog::Ground::whole`).
     Repeated {
@@ -2089,7 +2094,7 @@ impl Picture {
     pub fn is_made(&self) -> bool {
         use Picture::*;
         match self {
-            Campaign(..) | Emblem(_) | Painting(..) | Mission(..) | Briefing(..) | Map(_) | MapLarge(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
+            Campaign(..) | Emblem(_) | Painting(..) | Mission(..) | Briefing(..) | Map(_) | MapLarge(_) | Walled(..) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
             Save(_) | Replay(_) | Tribe(_) | Seen(_) | Game(_) | Sign(..) | Picture::Report | Ground(_) | Drag(_) => true,
             Subject(_, _, kind, _) | Dressed(_, _, kind, ..) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
             Honour(_) => false,

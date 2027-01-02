@@ -1104,6 +1104,71 @@ fn a_match_at_one_glance() {
     assert!(!lines(&d, "main").contains(&"open".into()));
 }
 
+/// A wall and the wait for war machines stand right below the peace time, and only while there is one. Whoever searches
+/// finds them without one, too.
+#[test]
+fn what_a_peace_brings_with_it() {
+    let lines = |d: &Desk, slot: &str| {
+        let page = d.menu.shown();
+        let Some(Body::Options(all)) = page.part(slot) else { panic!("no {slot}") };
+        all.iter().map(|e| d.menu.name_of(e.id).to_string()).filter(|n| n.starts_with("opt:peace")).collect::<Vec<_>>()
+    };
+    let mut d = first_match();
+    let like = d.menu.world.options.iter().find(|o| o.key == "peace_time").cloned().unwrap();
+    d.menu.world.options.extend(["peace_wall", "peace_machines"].map(|key| Opt { key: key.into(), ..like.clone() }));
+    d.show("free");
+    assert_eq!(lines(&d, "rules"), ["opt:peace_time"]);
+    d.say("opt:peace_time", What::Choose(1));
+    assert_eq!(lines(&d, "rules"), ["opt:peace_time", "opt:peace_wall", "opt:peace_machines"]);
+    d.say("opt:peace_wall", What::Choose(2));
+    assert_eq!(value(&d, "peace_wall"), 2);
+    d.say("opt:peace_time", What::Choose(0));
+    assert_eq!((lines(&d, "rules"), value(&d, "peace_wall")), (vec!["opt:peace_time".to_string()], 2));
+    d.say("more-rules", What::Press);
+    assert!(lines(&d, "main").is_empty(), "{:?}", lines(&d, "main"));
+    d.say("find-rule", What::Text("peace".into()));
+    assert_eq!(lines(&d, "main").len(), 3, "{:?}", lines(&d, "main"));
+}
+
+/// The card of the match shows where the wall will stand, and as soon as that picture is made the page says how much
+/// land each side has and who has a bad place.
+#[test]
+fn what_the_wall_does_to_the_map() {
+    let card = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Items(all)) = page.part("map") else { panic!("no map") };
+        let pic = all.items[0].pic.expect("the card has a picture");
+        (pic, d.menu.picture(pic).expect("a picture of ours"))
+    };
+    let note = |d: &Desk| d.menu.shown().note.to_string();
+    let mut d = first_match();
+    let like = d.menu.world.options.iter().find(|o| o.key == "peace_time").cloned().unwrap();
+    d.menu.world.options.push(Opt { key: "peace_wall".into(), ..like });
+    d.menu.world.setup.as_mut().unwrap().places.iter_mut().enumerate().for_each(|(i, p)| p.team = (i % 2) as u8 + 1);
+    d.show("free");
+    d.say("opt:peace_time", What::Choose(1));
+    assert!(matches!(card(&d).1, Picture::MapLarge(_)), "{:?}", card(&d));
+    d.say("opt:peace_wall", What::Choose(1));
+    let (pic, Picture::Walled(_, sides)) = card(&d) else { panic!("no wall: {:?}", card(&d)) };
+    let sides: Vec<u8> = sides.iter().flatten().map(|s| s.0).collect();
+    assert!(sides.contains(&1) && sides.contains(&2) && sides.iter().all(|s| *s < 3), "{sides:?}");
+    assert!(!note(&d).contains("Land in peace"), "{}", note(&d));
+    let part = |side, share, split| wusel_catalog::Part { side, share, split, small: false, no_stone: false };
+    d.menu.world.walls.insert(pic, vec![part(1, 48, true), part(2, 52, false)]);
+    d.show("free");
+    assert!(note(&d).contains("Team 1 is split by the peace wall. Land in peace: Team 1 48 %, Team 2 52 %"), "{}", note(&d));
+    // (another picture as soon as somebody changes the side)
+    d.menu.world.setup.as_mut().unwrap().places.iter_mut().for_each(|p| p.team = 3 - p.team);
+    d.show("free");
+    assert!(card(&d).0 != pic && !note(&d).contains("Land in peace"), "{}", note(&d));
+    // without an end of the peace only an own area has a wall
+    d.say("opt:peace_wall", What::Choose(2));
+    let (_, Picture::Walled(_, own)) = card(&d) else { panic!("no wall: {:?}", card(&d)) };
+    assert!(own.iter().flatten().map(|s| s.0).eq(1..=own.len() as u8), "{own:?}");
+    d.say("opt:peace_time", What::Choose(0));
+    assert!(matches!(card(&d).1, Picture::MapLarge(_)), "{:?}", card(&d));
+}
+
 /// On a phone all of that is seen at once as well: equal buttons, two beside each other, each with its list.
 #[test]
 fn a_match_at_one_glance_on_a_phone() {
@@ -7417,6 +7482,11 @@ fn drag(d: &mut Desk, from: (f32, f32), to: (f32, f32)) {
 
 fn setup(d: &Desk) -> &wusel_match::setup::Setup {
     d.menu.world.setup.as_ref().expect("a match")
+}
+
+/// What an option of the match is set to.
+fn value(d: &Desk, key: &str) -> i32 {
+    setup(d).options.iter().find(|o| o.0 == key).map_or(0, |o| o.1)
 }
 
 fn places(d: &Desk) -> Vec<u8> {

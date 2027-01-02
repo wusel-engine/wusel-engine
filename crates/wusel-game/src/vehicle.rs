@@ -488,7 +488,8 @@ impl Game {
                 let p = self.world.pos(i);
                 for q in DIRS.iter().map(|&(dx, dy)| p.offset(dx, dy)).filter(|&q| self.world.inside(q)) {
                     let j = self.world.idx(q);
-                    if nav[j] != 0 && sea[j] == 0 {
+                    // (the wall of peace parts the water, too)
+                    if nav[j] != 0 && sea[j] == 0 && self.world.side.get(i) == self.world.side.get(j) {
                         sea[j] = seas;
                         queue.push_back(j);
                     }
@@ -830,8 +831,9 @@ impl Game {
         // (a port was built around it: it may get out of the closed water, but no ship into it)
         let shut = |c: Pos| crate::shore::is_shut(w, w.idx(c));
         let trapped = ship && w.inside(start) && shut(start);
+        let crosses = self.may_cross(id);
         let cost = |c: Pos| -> Option<u32> {
-            if !w.inside(c) {
+            if !w.inside(c) || !crosses && w.walled_off(start, c) {
                 return None;
             }
             let near_start = c.dist(start) <= 3;
@@ -935,7 +937,7 @@ impl Game {
         };
         sp.iter()
             .map(|e| to.offset(e.dx as i32, e.dy as i32))
-            .find(|&c| ok(c))
+            .find(|&c| ok(c) && !(self.world.inside(to) && self.world.walled_off(to, c)))
             .unwrap_or(to)
     }
 
@@ -1199,7 +1201,7 @@ impl Game {
         let near: Vec<Option<i32>> = (0..6u8)
             .map(|d| {
                 let c = pos.step(d);
-                let free = self.ship_nav(c) > 0 && self.ship_fits(c, id);
+                let free = self.ship_nav(c) > 0 && self.ship_fits(c, id) && !self.world.walled_off(pos, c);
                 let dist = others.iter().map(|o| o.dist(c)).min().unwrap_or(SHIP_ROOM);
                 free.then(|| (SHIP_ROOM - dist).max(0))
             })
@@ -1354,7 +1356,7 @@ impl Game {
     /// Priority of `t` as a target of vehicle `id` (class V), if valid.
     fn vehicle_target_prio(&self, owner: u8, warship: bool, t: Id) -> Option<u8> {
         let e = self.entities.get(t)?;
-        if !self.on_map(t) || !self.at_war(owner, e.owner) || self.stands(owner) {
+        if !self.on_map(t) || !self.at_war(owner, e.owner) || self.arms_wait() || self.stands(owner) {
             return None;
         }
         let (w, f) = self.target_props(t)?;
@@ -1368,7 +1370,7 @@ impl Game {
 
     /// The enemy building at `c` that only an order sets machines on: one without soldiers, a site.
     fn order_building(&self, owner: u8, c: Pos) -> Option<Id> {
-        if self.numbers().machines_all == 0 {
+        if self.numbers().machines_all == 0 || self.arms_wait() {
             return None;
         }
         let of = |b: &crate::entity::Building| b.site.is_none() || self.numbers().sites_attacked != 0;

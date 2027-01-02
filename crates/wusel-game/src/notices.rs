@@ -40,10 +40,16 @@ pub enum Notice {
     /// A vehicle is finished.
     Vehicle { vtype: u8, tribe: u8 },
     StorageReady,
+    /// The peace the players agreed on lasts five more minutes.
+    PeaceSoon,
     /// The peace the players agreed on lasts one more minute.
     PeaceEnds,
     /// From now on everybody may be attacked.
     PeaceOver,
+    /// War machines, warships and saboteurs have waited long enough, too.
+    ArmsFree,
+    /// He wanted to send somebody over the wall of peace.
+    Wall,
 }
 
 impl Game {

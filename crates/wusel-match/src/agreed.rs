@@ -16,6 +16,8 @@ pub enum Peace {
     Left(u32),
     /// Since a moment.
     Over,
+    /// It is over, but war machines and saboteurs still wait for so many seconds.
+    Arms(u32),
 }
 
 impl Peace {
@@ -30,13 +32,27 @@ impl Peace {
     }
 
     pub fn of_s4(g: &Game) -> Option<Peace> {
-        let now = BEAT.ms(g.clock());
-        Peace::at(g.tweaks.agreed.peace, now).filter(|_| g.mil.winner.is_none())
+        let (agreed, now) = (&g.tweaks.agreed, BEAT.ms(g.clock()));
+        let arms = || {
+            let wait = Peace::at(agreed.peace.saturating_add(agreed.later.into()), now).filter(|_| agreed.peace != 0)?;
+            wait.left().map(Peace::Arms)
+        };
+        Peace::at(agreed.peace, now).or_else(arms).filter(|_| g.mil.winner.is_none())
     }
 
     /// It ends soon, or has ended.
     pub fn warns(self) -> bool {
-        matches!(self, Peace::Over | Peace::Left(..=60))
+        matches!(self, Peace::Over | Peace::Left(..=60) | Peace::Arms(..=60))
+    }
+
+    /// Seconds until it is over.
+    pub fn left(self) -> Option<u32> {
+        if let Peace::Left(s) = self { Some(s) } else { None }
+    }
+
+    /// Its last seconds, which everybody counts along.
+    pub fn counts(self) -> Option<u32> {
+        self.left().filter(|s| *s <= 10)
     }
 }
 
@@ -157,5 +173,7 @@ mod tests {
         assert_eq!(Peace::at(10, 600_000), Some(Peace::Over));
         assert_eq!(Peace::at(10, 620_000), None);
         assert!(!Peace::Left(61).warns() && Peace::Left(60).warns() && Peace::Over.warns());
+        assert_eq!([11, 10, 1].map(|s| Peace::Left(s).counts()), [None, Some(10), Some(1)]);
+        assert_eq!([Peace::Over, Peace::Arms(5)].map(Peace::counts), [None, None]);
     }
 }

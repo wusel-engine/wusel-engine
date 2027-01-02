@@ -179,7 +179,11 @@ impl Game {
         });
         // (whoever has to get off it walks on any land)
         let worker = worker && !self.flees(id);
-        if worker && owner > 0 { WalkerKind::Worker { owner } } else { WalkerKind::Normal }
+        match worker && owner > 0 {
+            true => WalkerKind::Worker { owner },
+            false if self.may_cross(id) => WalkerKind::Crossing,
+            false => WalkerKind::Normal,
+        }
     }
 
     /// One walking step toward the walker's target.
@@ -238,7 +242,7 @@ impl Game {
                     } else {
                         0
                     };
-                    if !self.world.blocked(to) && self.in_a_jam(id, other) {
+                    if !self.world.blocked(to) && !self.world.walled_off(to, pos) && self.in_a_jam(id, other) {
                         return self.swap_step(id, other, pos, to, d);
                     }
                     return Walked::Waiting;
@@ -329,7 +333,8 @@ impl Game {
         }
         let w = &self.world;
         let kind = self.walker_kind(id);
-        let foreign = |c: Pos| matches!(kind, WalkerKind::Worker { owner } if w.owner_at(c) != owner);
+        let behind = |c: Pos| w.walled_off(pos, c) && kind != WalkerKind::Crossing;
+        let foreign = |c: Pos| matches!(kind, WalkerKind::Worker { owner } if w.owner_at(c) != owner) || behind(c);
         // how much room there is in the six directions
         let mut room = [0u32; 6];
         let (mut occupied, mut blocked) = (0, 0);
@@ -388,6 +393,7 @@ impl Game {
                     if w.inside(c)
                         && w.free(c)
                         && w.move_class(c) != cost::REPELLED
+                        && !behind(c)
                         && sector.is_none_or(|sec| self.tiling.as_ref().map_or(0, |t| t.sector(w, c)) == sec)
                     {
                         target = Some((dx, dy));
@@ -401,6 +407,7 @@ impl Game {
             let ok = |d: u8| {
                 let c = pos.step(d);
                 w.inside(c)
+                    && !behind(c)
                     && if on_blocked {
                         w.map_obj[w.idx(c)] == 0
                     } else {
@@ -490,6 +497,7 @@ impl Game {
             if c != avoid
                 && self.world.inside(c)
                 && self.world.free(c)
+                && !self.world.walled_off(pos, c)
                 && (k >= 6 || self.world.move_class(c) != cost::REPELLED)
             {
                 let (fi, ti) = (self.world.idx(pos), self.world.idx(c));

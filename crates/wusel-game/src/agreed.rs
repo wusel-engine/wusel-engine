@@ -8,7 +8,9 @@
 //! catches nobody, and land that belongs to an enemy stays his, whatever tower is built beside
 //! it. Everybody may still walk where he likes. With the **axis** he may not: a place belongs to
 //! the side that began nearest to it, and until the peace ends nobody can send anybody to the
-//! places of an enemy, build there or claim them.
+//! places of an enemy, build there or claim them. The **wall** (`wall.rs`) stops people, ships and
+//! land on their way as well; only thieves get over it. War machines, warships and saboteurs may
+//! have to wait longer than everybody else.
 //!
 //! [`Game::enemies`] says who is on another side, and computer players plan with it at any
 //! time; [`Game::at_war`] says who may be attacked now.
@@ -49,6 +51,11 @@ pub struct Agreed {
     /// soldiers, towers and land to an ally. Besides [`TOWN_RESTS`], [`TRADES_AT_ONCE`],
     /// [`LEADER_AROUND`], [`PATHS_PLANTED`], [`COMPUTERS_PLANT_PATHS`] and [`GOODS_EARLY`]. (That was the last bit.)
     pub given_up: u8,
+    /// Until the peace ends a wall keeps the sides apart ([`wall::TEAMS`](crate::wall::TEAMS),
+    /// [`wall::OWN`](crate::wall::OWN), 0: there is none).
+    pub wall: u8,
+    /// War machines, warships and saboteurs wait so many more minutes after the peace.
+    pub later: u8,
 }
 
 /// Added to [`Agreed::given_up`] (there savegames have room for it): the town of a player who has
@@ -100,14 +107,27 @@ impl Agreed {
 
 /// Computer players set out so long before the peace ends, to be there in time.
 pub(crate) const SET_OUT: u32 = 840;
-/// The last minute of the peace is announced.
-const LAST_MINUTE: u32 = BEAT.minutes(1);
+/// The last minute of the peace is announced, and with a wall the fifth last.
+const ANNOUNCED: [(u32, Notice); 2] = [(1, Notice::PeaceEnds), (5, Notice::PeaceSoon)];
 
 impl Game {
     /// The first tick on which people can attack.
     pub fn peace_ends(&self) -> u32 {
         let ticks = u64::from(BEAT.minutes(self.tweaks.agreed.peace.into()));
         (ticks * u64::from(100 + self.ahead)).div_ceil(100) as u32
+    }
+
+    /// The first tick on which war machines, warships and saboteurs can do something, too.
+    pub fn arms_from(&self) -> u32 {
+        match self.peace_ends() {
+            0 => 0,
+            end => end.saturating_add(BEAT.minutes(self.tweaks.agreed.later.into()) * (100 + self.ahead) / 100),
+        }
+    }
+
+    /// They still have to wait.
+    pub fn arms_wait(&self) -> bool {
+        self.tick < self.arms_from()
     }
 
     /// How long the peace still lasts, in ticks.
@@ -124,9 +144,9 @@ impl Game {
         self.enemies(a, b) && !self.peace()
     }
 
-    /// `p` is an enemy's land, and there is peace.
+    /// `p` is an enemy's land, or beyond the wall, and there is peace.
     pub fn spared(&self, player: u8, p: Pos) -> bool {
-        self.peace() && self.world.inside(p) && self.enemies(player, self.world.owner_at(p))
+        self.peace() && self.world.inside(p) && (self.enemies(player, self.world.owner_at(p)) || self.beyond_wall(player, p))
     }
 
     /// `p` is land that must not become dark: that of somebody else than the Dark Tribe in peace.
@@ -141,9 +161,12 @@ impl Game {
         here.min_by_key(|&(i, q)| (q.start.dist(p), i)).map(|(i, _)| self.alliance(i))
     }
 
-    /// `p` is beyond the axis for `player`, and that counts now. (Not before the first tick: what
-    /// a map gives to a player is theirs.)
+    /// `p` is beyond the axis or the wall for `player`, and that counts now. (Not before the first
+    /// tick: what a map gives to a player is theirs.)
     pub fn beyond_axis(&self, player: u8, p: Pos) -> bool {
+        if self.wall_stands() {
+            return self.beyond_wall(player, p);
+        }
         self.tweaks.agreed.axis && self.tick > 0 && self.peace() && self.side_at(p).is_some_and(|side| side != self.alliance(player))
     }
 
@@ -161,11 +184,16 @@ impl Game {
 
     /// Everybody hears of the last minute of the peace, and of its end.
     pub(crate) fn peace_tick(&mut self) {
-        let what = match self.peace_ends() {
-            0 => return,
-            end if end == self.tick => Notice::PeaceOver,
-            end if end == self.tick + LAST_MINUTE * (100 + self.ahead) / 100 => Notice::PeaceEnds,
-            _ => return,
+        let end = self.peace_ends();
+        if end == 0 || self.tick > self.arms_from() {
+            return;
+        }
+        let soon = |n: u32| end == self.tick + BEAT.minutes(n) * (100 + self.ahead) / 100;
+        let what = match ANNOUNCED.iter().find(|(n, what)| soon(*n) && (self.wall_stands() || *what != Notice::PeaceSoon)) {
+            Some(&(_, what)) => what,
+            None if self.tick == end => Notice::PeaceOver,
+            None if self.tick == self.arms_from() => Notice::ArmsFree,
+            None => return,
         };
         for p in 1..=self.players.len() as u8 {
             let at = self.players[usize::from(p) - 1].start;

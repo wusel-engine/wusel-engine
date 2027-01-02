@@ -108,13 +108,13 @@ impl Game {
                 continue;
             }
             let c = at.offset(e.dx as i32, e.dy as i32);
-            if !self.may_darken(c) || !self.set_land_dark(c, true) {
+            if !self.may_darken(c) || self.world.walled_off(at, c) || !self.set_land_dark(c, true) {
                 continue;
             }
             for (dx, dy) in DIRS {
                 let hole = c.offset(dx, dy);
                 let closed = |q: Pos| !self.world.inside(q) || self.is_dark(q);
-                if self.is_land_cell(hole) && !self.stays_green(hole) && DIRS.iter().all(|&(x, y)| closed(hole.offset(x, y))) {
+                if self.is_land_cell(hole) && !self.stays_green(hole) && !self.world.walled_off(at, hole) && DIRS.iter().all(|&(x, y)| closed(hole.offset(x, y))) {
                     self.set_land_dark(hole, true);
                 }
             }

@@ -275,12 +275,12 @@ impl Game {
             let Some(e) = self.entities.get(p).filter(|e| e.alive) else {
                 continue;
             };
-            let _ = e;
+            let owner = e.owner;
             let Some(c) = Spiral::get()
                 .up_to(6)
                 .iter()
                 .map(|s| at.offset(s.dx as i32, s.dy as i32))
-                .find(|&c| self.world.inside(c) && self.world.free(c) && (!full || self.kopter_sets_on(at, c)))
+                .find(|&c| self.world.inside(c) && self.world.free(c) && (!full || self.kopter_sets_on(at, c)) && !self.beyond_wall(owner, c))
             else {
                 keep.push(p);
                 continue;
@@ -345,6 +345,12 @@ impl Game {
                 .min_by_key(|&d| (pos.step(d).dist(dest), d))
                 .unwrap_or(0);
             let to = pos.step(d);
+            if self.world.inside(to) && self.world.walled_off(pos, to) && !self.may_cross(id) {
+                // the wall of peace: it lands before it
+                self.dark.kopters.get_mut(&id).unwrap().dest = Some(pos);
+                self.sched.register(id, 1);
+                return;
+            }
             if self.world.inside(to) {
                 let e = self.entities.get_mut(id).unwrap();
                 e.pos = to;

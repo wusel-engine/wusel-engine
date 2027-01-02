@@ -784,3 +784,28 @@ fn settlers_2_missions_have_scripts() {
     }
     assert_eq!(count, wusel_s2::campaign::missions().count());
 }
+
+/// The wall of peace on a map of Settlers IV: where it stands in the picture, and what it leaves to each side.
+#[test]
+fn a_map_with_a_wall() {
+    // (they begin below each other, ten rows apart)
+    let path = write(&folder("walls"), "four.map", &s4_map(31, 0, 0, &[1, 1, 1, 1], 64, |_, _| 16));
+    let (one, two) = (Some((1, 0)), Some((2, 1)));
+    let w = walled(&path, &[one, None, None, two], 1024, 1024).unwrap();
+    let share: Vec<(u8, u8, bool, bool)> = w.parts.iter().map(|p| (p.side, p.share, p.split, p.no_stone)).collect();
+    assert!(matches!(share[..], [(1, a, false, false), (2, b, false, false)] if (99..=101).contains(&(a + b)) && a < b), "{share:?}");
+    let light = |p: &Picture, x: f32, y: f32| pixel(p, x, y)[..3].iter().zip([255u8, 236, 150]).all(|(c, l)| c.abs_diff(l) < 4);
+    let (a, b) = (&w.picture.starts[0], &w.picture.starts[3]);
+    assert!(light(&w.picture, (a.x + b.x) / 2.0, (a.y + b.y) / 2.0));
+    assert!(!light(&w.picture, a.x, a.y) && !light(&w.picture, b.x, b.y));
+    // the land of each side has a little of its colour
+    let plain = preview(&path, 1024, 1024).unwrap();
+    assert_ne!(pixel(&plain, a.x, a.y), pixel(&w.picture, a.x, a.y));
+    // who begins by turns is split
+    let w = walled(&path, &[one, two, one, two], 640, 480).unwrap();
+    assert_eq!(w.parts.iter().map(|p| (p.side, p.split)).collect::<Vec<_>>(), [(1, true), (2, true)]);
+    // two allies, and one place more in the list than the map has: no wall
+    let w = walled(&path, &[one, one, None, None, two], 640, 480).unwrap();
+    assert!(w.parts.is_empty());
+    assert_eq!(w.picture, preview(&path, 640, 480).unwrap());
+}

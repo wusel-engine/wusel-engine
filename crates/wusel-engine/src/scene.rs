@@ -54,6 +54,7 @@ mod stops;
 mod strongest;
 mod ways;
 pub(crate) mod stuck;
+mod wall;
 pub mod window;
 pub(crate) mod work;
 
@@ -996,6 +997,7 @@ pub struct Scene {
     land_refreshed: std::time::Instant,
     /// Where something stands on the land.
     spots: crate::spots::Spots,
+    peace_wall: wall::Known,
     white: Option<SpriteRef>,
     /// Chat and pause.
     pub net: crate::netui::NetUi,
@@ -1354,6 +1356,7 @@ impl Scene {
             stop_pictures: None,
             land_refreshed: std::time::Instant::now(),
             spots: Default::default(),
+            peace_wall: Default::default(),
             white: None,
             net: Default::default(),
             touch_ui: cfg!(target_os = "android"),
@@ -3570,6 +3573,9 @@ impl Scene {
                 continue;
             }
             let g = self.session.game();
+            if what == wusel_game::notices::Notice::PeaceOver && g.tweaks.agreed.wall != wusel_game::wall::OFF {
+                self.audio.play(crate::audio::SOUND_HORN);
+            }
             let spot = || {
                 let here = |e: &&wusel_game::entity::Entity| e.alive && e.pos == at && e.owner == self.player && matches!(e.kind, wusel_game::entity::Kind::Building(_));
                 let house = g.entities.iter().find(here).map(|e| (e.id, e.uid));
@@ -3578,7 +3584,7 @@ impl Scene {
             if let Some((name, kind)) = crate::warnings::line(what) {
                 let spot = spot();
                 self.ui.push_warning(name, kind, spot);
-            } else if let Some(text) = crate::warnings::own_words(what) {
+            } else if let Some(text) = crate::warnings::own_words(what, wusel_match::agreed::Peace::of_s4(g).and_then(|p| p.left())) {
                 use crate::warnings::{Wishes, kind::RESOURCES};
                 if what != wusel_game::notices::Notice::NoAnimals {
                     self.ui.push_message(text, None, true);
@@ -3770,6 +3776,7 @@ impl Scene {
             self.standing(gpu, &whose, rows, &xmin, cols, &mut draws);
             self.border_stones(gpu, rows, &xmin, cols, &mut draws);
         }
+        self.draw_wall(gpu, (w, h), &mut draws);
         self.effects(gpu, &mut draws);
         self.draw_pearls(gpu, &mut draws);
         draws

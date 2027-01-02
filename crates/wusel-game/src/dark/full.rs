@@ -324,7 +324,8 @@ impl Game {
             all.fill(0);
             for &(at, reach, owner) in near.iter() {
                 let d = at.dist(c);
-                if d <= reach {
+                // (nor over the wall of peace)
+                if d <= reach && !self.beyond_wall(owner as u8, c) {
                     all[owner] += (50 - d).max(1);
                 }
             }

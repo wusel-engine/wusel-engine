@@ -171,7 +171,11 @@ impl Game {
             let (stype, carrying) = (s.stype, s.carrying);
             // a blocked target (building, tree…): the nearest free cell of
             // the specialist's sector
-            let sector = self.tiling().sector(&self.world, pos);
+            let (sector, crosses) = (self.tiling().sector(&self.world, pos), self.may_cross(id));
+            let same = |c: Pos| {
+                let s = self.tiling().sector(&self.world, c);
+                s == sector || crosses && s != 0
+            };
             let to = Spiral::get()
                 .up_to(6)
                 .iter()
@@ -180,7 +184,7 @@ impl Game {
                     self.world.inside(c)
                         && !self.world.blocked(c)
                         && self.world.flags[self.world.idx(c)] & flag::BUILDING == 0
-                        && self.tiling().sector(&self.world, c) == sector
+                        && same(c)
                 })
                 .unwrap_or(to);
             self.release_spec_target(id);
@@ -916,7 +920,7 @@ impl Game {
         self.wrongs(had, owner, crate::ai::grudge::FIELD);
         let mut changed = vec![c];
         if self.neat_pioneers(owner) {
-            for gap in self.gaps_beside(owner, c) {
+            for gap in self.gaps_beside(owner, c).into_iter().filter(|&gap| !self.beyond_wall(owner, gap)).collect::<Vec<_>>() {
                 let i = self.world.idx(gap);
                 self.world.owner[i] = owner;
                 changed.push(gap);
@@ -1151,7 +1155,8 @@ impl Game {
                     return None;
                 }
                 let land = self.world.owner_at(c);
-                let foreign = land == 0 || self.at_war(land, owner);
+                // (he only looks about beyond the wall of peace)
+                let foreign = land == 0 && !self.beyond_wall(owner, c) || self.at_war(land, owner);
                 let own_ground = land == owner && p.role == crate::entity::PileRole::Anywhere;
                 (foreign || own_ground).then_some(pid)
             })
@@ -1260,6 +1265,9 @@ impl Game {
     /// The enemy building (not of the Dark Tribe) within 21 cells whose place for a builder is
     /// nearest, at most 12 cells away: +8 if somebody stands there, +2 for everybody beside it.
     fn saboteur_target(&self, id: Id) -> Option<(Id, Pos)> {
+        if self.arms_wait() {
+            return None;
+        }
         let e = self.entities.get(id)?;
         let (pos, owner) = (e.pos, e.owner);
         let radius = self.numbers().saboteur_radius;

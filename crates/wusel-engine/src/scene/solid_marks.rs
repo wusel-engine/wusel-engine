@@ -27,15 +27,15 @@ const MOST: f32 = 1.5;
 const FAR: f32 = 0.3;
 
 /// Which of the marks are there for whoever looks.
-struct Shown<'a> {
-    sight: Sight<'a, Fourth>,
+pub(super) struct Shown<'a> {
+    pub sight: Sight<'a, Fourth>,
     /// For somebody on their feet: what they do not see through
     walls: Option<Walls>,
     zoom: f32,
 }
 
 impl Shown<'_> {
-    fn has(&self, spot: &Spot, own: Pos, far: f32) -> bool {
+    pub fn has(&self, spot: &Spot, own: Pos, far: f32) -> bool {
         let Some(walls) = &self.walls else { return !spot.hidden && spot.zoom > self.zoom * FAR };
         !spot.hidden && spot.ahead < far * self.sight.field() && !walls.hide(spot, (own.x as u16, own.y as u16))
     }
@@ -47,7 +47,7 @@ impl Shown<'_> {
 }
 
 /// Something to draw: how far ahead, which picture, where, how large, in which colour.
-type Mark = (f32, SpriteRef, [f32; 2], f32, [u8; 4]);
+pub(super) type Mark = (f32, SpriteRef, [f32; 2], f32, [u8; 4]);
 
 impl Scene {
     /// The land in 3D, and the marks on it.
@@ -57,6 +57,7 @@ impl Scene {
         self.spots.follow(self.session.game());
         self.prepare_solid(gpu);
         let mut marks = self.ground_marks(gpu, (w, h));
+        marks.extend(self.wall_marks(gpu, (w, h)));
         // (the nearest in front of all others, wherever one looks from)
         marks.sort_by(|a, b| b.0.total_cmp(&a.0));
         for (_, sprite, at, size, tint) in marks {
@@ -70,7 +71,7 @@ impl Scene {
         self.sprite_pipe.prepare(&gpu.device, &gpu.queue, &self.batch, view);
     }
 
-    fn shown(&self, size: (u32, u32)) -> Option<Shown<'_>> {
+    pub(super) fn shown(&self, size: (u32, u32)) -> Option<Shown<'_>> {
         let sight = self.solid.sight(size)?;
         let walls = self.solid.walks().then(|| sight.walls(MARKS * sight.field()));
         Some(Shown { sight, walls, zoom: self.camera.zoom })

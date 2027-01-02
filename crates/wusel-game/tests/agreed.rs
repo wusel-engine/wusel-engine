@@ -13,11 +13,13 @@ use wusel_game::notices::Notice;
 use wusel_game::rng::Rand16;
 use wusel_game::script::{GameSetup, ScriptOutput, Slot};
 use wusel_game::vehicle::vt;
+use wusel_game::wall;
 
 const ISSOS: &str = "Map/Multiplayer/Issos Brawl.map";
 const RUSH: &str = "Map/Multiplayer/Rush Puppy.map";
 const SWORDSMAN: u16 = 29;
-const PEACE: Agreed = Agreed { peace: 2, axis: false, mines: 0, endless_fish: false, ground: 0, allied_ferries: false, leader_for_all: false, statistics: 0, given_up: 0 };
+const THIEF: u16 = 48;
+const PEACE: Agreed = Agreed { peace: 2, axis: false, mines: 0, endless_fish: false, ground: 0, allied_ferries: false, leader_for_all: false, statistics: 0, given_up: 0, wall: 0, later: 0 };
 
 fn rules() -> Arc<wusel_game::rules::Rules> {
     static R: OnceLock<Arc<wusel_game::rules::Rules>> = OnceLock::new();
@@ -332,17 +334,20 @@ fn thieves_and_saboteurs_have_no_work() {
 /// Saved and loaded in the middle, everything goes on as it would have.
 #[test]
 fn it_goes_on_after_loading() {
-    let Some((mut a, _)) = standoff(Agreed { mines: 3, statistics: 1, given_up: 2, ..PEACE }) else { return };
-    run(&mut a, 900);
-    let mut b: Game = bincode::deserialize(&bincode::serialize(&a).unwrap()).unwrap();
-    b.rebuild_derived(rules());
-    assert_eq!((b.tweaks.agreed, b.peace_left()), (a.tweaks.agreed, a.peace_left()));
-    for _ in 0..1600 {
-        a.step(&[]);
-        b.step(&[]);
+    for (wall, later) in [(wall::OFF, 0), (wall::TEAMS, 1)] {
+        let Some((mut a, _)) = standoff(Agreed { mines: 3, statistics: 1, given_up: 2, wall, later, ..PEACE }) else { return };
+        run(&mut a, 900);
+        assert_eq!(a.wall_stands(), wall != wall::OFF);
+        let mut b: Game = bincode::deserialize(&bincode::serialize(&a).unwrap()).unwrap();
+        b.rebuild_derived(rules());
+        assert_eq!((b.tweaks.agreed, b.peace_left(), b.wall_stands()), (a.tweaks.agreed, a.peace_left(), a.wall_stands()));
+        for _ in 0..1600 {
+            a.step(&[]);
+            b.step(&[]);
+        }
+        assert!(!a.peace() && !a.wall_stands());
+        assert_eq!(a.state_hash(), b.state_hash());
     }
-    assert!(!a.peace());
-    assert_eq!(a.state_hash(), b.state_hash());
 }
 
 /// Soldiers beside a barracks, for a computer player.
@@ -453,6 +458,127 @@ fn everybody_stays_on_their_side() {
     let far = pos(&g, id).dist(away);
     g.step(&[(1, go(away))]);
     assert!(until(&mut g, 1500, |g| g.entities.get(id).is_none_or(|e| !e.alive || e.pos.dist(away) + 10 < far)));
+}
+
+// ---- the wall ----
+
+/// Until the peace ends everybody stays on their side, and only thieves get over the wall. Then it is as if there had
+/// never been one.
+#[test]
+fn a_wall_that_only_thieves_get_over() {
+    let Some(mut g) = game(RUSH, Agreed { peace: 6, wall: wall::TEAMS, ..PEACE }) else { return };
+    let (home, away) = (g.players[0].start, g.players[1].start);
+    assert!(!g.wall_stands(), "what the map gives them is theirs");
+    g.step(&[]);
+    assert!(g.wall_stands() && g.beyond_wall(1, away) && g.beyond_wall(2, home) && !g.beyond_wall(1, home));
+    let soldier = spawn(&mut g, 1, SWORDSMAN, home);
+    let at = g.free_cell_near(home).unwrap();
+    let thief = g.spawn_settler(1, THIEF, at).unwrap();
+    let field = open_cell(&g, away);
+    let sector = |g: &Game, c: Pos| g.tiling().sector(&g.world, c);
+    let from = pos(&g, soldier);
+    assert!(sector(&g, from) != 0 && sector(&g, from) != sector(&g, field), "no way leads there");
+    let told = |g: &Game| g.notices.iter().filter(|n| n.0 == 1).map(|n| n.2).collect::<Vec<_>>();
+    g.step(&[(1, Command::MoveUnits { player: 1, ids: vec![soldier], to: field, flags: 0 })]);
+    assert!(told(&g).contains(&Notice::Wall), "{:?}", told(&g));
+    g.step(&[(1, Command::Build { player: 1, btype: 47, at: field })]);
+    assert!(told(&g).contains(&Notice::Wall), "{:?}", told(&g));
+    g.step(&[(1, Command::MoveSpecialists { player: 1, ids: vec![thief], to: field })]);
+    assert!(!told(&g).contains(&Notice::Wall), "{:?}", told(&g));
+    let (mut over, mut heard) = (false, Vec::new());
+    while g.peace() {
+        g.step(&[]);
+        assert!(!g.beyond_wall(1, pos(&g, soldier)), "a soldier is over it at {}", g.tick);
+        over |= g.entities.get(thief).is_some_and(|e| e.alive && g.beyond_wall(1, e.pos));
+        heard.extend(told(&g).into_iter().filter(|n| matches!(n, Notice::PeaceSoon | Notice::PeaceEnds | Notice::PeaceOver | Notice::ArmsFree)).map(|n| (g.tick, n)));
+    }
+    assert!(over, "the thief is at {:?}", g.entities.get(thief).map(|e| e.pos));
+    let minute = 60 * TICKS_PER_SECOND;
+    assert_eq!(heard, [(minute, Notice::PeaceSoon), (5 * minute, Notice::PeaceEnds), (6 * minute, Notice::PeaceOver)]);
+    assert!(!g.wall_stands() && !g.beyond_wall(1, away));
+    let new = wusel_game::tiling::Tiling::new(&g.world);
+    assert!(g.tiling.as_ref().is_some_and(|t| t.tile_of == new.tile_of), "the land is whole again");
+    assert_eq!(sector(&g, from), sector(&g, field));
+}
+
+/// Land is taken up to the wall, and no step further.
+#[test]
+fn towers_take_land_up_to_the_wall() {
+    let Some(mut walled) = game(RUSH, Agreed { wall: wall::TEAMS, ..PEACE }) else { return };
+    let mut open = game(RUSH, PEACE).unwrap();
+    walled.step(&[]);
+    open.step(&[]);
+    let (w, side) = (walled.world.clone(), walled.world.side.clone());
+    let own = side[w.idx(walled.players[0].start)];
+    // (all of his side is his)
+    for g in [&mut walled, &mut open] {
+        for i in 0..w.cells() {
+            if side[i] == own && g.world.owner[i] == 0 {
+                g.world.owner[i] = 1;
+            }
+        }
+    }
+    let at_wall = |c: Pos| side[w.idx(c)] == own && near(c, 6).any(|n| w.inside(n) && side[w.idx(n)] == 0);
+    let at = (0..w.cells()).map(|i| w.pos(i)).find(|&c| at_wall(c) && walled.check_build(1, 47, c).is_some() && open.check_build(1, 47, c).is_some());
+    let at = at.expect("a site at the wall");
+    let beyond = |g: &Game| (0..w.cells()).filter(|&i| g.world.owner[i] == 1 && side[i] != own).count() as i32;
+    let [with, without] = [walled, open].map(|mut g| {
+        let before = beyond(&g);
+        let id = g.place_finished_building(1, 47, at).expect("a tower");
+        assert!(g.ensure_tower(id), "it is a tower");
+        g.add_soldier_to_start_tower(id, SWORDSMAN);
+        run(&mut g, 60);
+        beyond(&g) - before
+    });
+    assert!(with == 0 && without > 20, "{with} cells beyond it, without a wall {without}");
+}
+
+/// Everybody has an area of his own, also who plays alone, and in a peace without an end. Between teams there is nothing
+/// to keep apart then.
+#[test]
+fn an_own_area_without_opponents() {
+    for (wall, peace, stands) in [(wall::OWN, u16::MAX, true), (wall::OWN, 2, true), (wall::OWN, 0, false), (wall::TEAMS, 2, false), (wall::OFF, 2, false)] {
+        let Some(mut g) = free_game(&[0], &[1], 1, Agreed { peace, wall, ..Agreed::default() }) else { return };
+        run(&mut g, 20);
+        assert_eq!(g.wall_stands(), stands, "{wall} with {peace} minutes");
+        if stands {
+            let own = g.world.side[g.world.idx(g.players[0].start)];
+            let cells = g.world.side.iter().filter(|s| **s == own).count();
+            assert!(own != 0 && (g.world.cells() / 50..g.world.cells() * 2 / 3).contains(&cells), "{cells} of {}", g.world.cells());
+        }
+    }
+    let Some(mut g) = free_game(&[0, 1], &[1, 2], 1, Agreed { peace: u16::MAX, wall: wall::TEAMS, ..Agreed::default() }) else { return };
+    run(&mut g, 20);
+    assert!(!g.wall_stands(), "a wall for ever");
+}
+
+/// War machines wait longer than soldiers, if that was agreed.
+#[test]
+fn war_machines_wait_longer() {
+    let Some(mut g) = game("Map/Campaign/roman01.map", Agreed { peace: 1, later: 1, ..PEACE }) else { return };
+    g.ensure_water();
+    let fits = |g: &Game, c: Pos| g.wheeler_fits(c, 0) && g.wheeler_passable(c);
+    // far from everybody
+    let armed: Vec<Pos> = g.mil.units.keys().chain(g.mil.towers.keys()).filter_map(|&id| g.entities.get(id)).map(|e| e.pos).collect();
+    let beside = |g: &Game, c: Pos| near(c, 9).find(|&n| n.dist(c) >= 6 && g.world.inside(n) && fits(g, n));
+    let quiet = |c: Pos| armed.iter().all(|a| a.dist(c) >= 35) && fits(&g, c) && beside(&g, c).is_some();
+    let cell = (0..g.world.cells()).step_by(5).map(|i| g.world.pos(i)).find(|&c| !g.world.near_edge(c, 20) && quiet(c)).expect("a quiet place");
+    let place = beside(&g, cell).unwrap();
+    let machine = g.add_vehicle(1, vt::WARMACHINE, cell, -1).unwrap();
+    let other = g.add_vehicle(2, vt::WARMACHINE, place, -1).unwrap();
+    g.entities.vehicle_mut(machine).unwrap().ammo = 32;
+    let (end, arms) = (60 * TICKS_PER_SECOND, 120 * TICKS_PER_SECOND);
+    assert_eq!((g.peace_ends(), g.arms_from()), (end, arms));
+    let before = health(&g);
+    let mut free = Vec::new();
+    while g.arms_wait() {
+        let orders = if g.tick == end + 10 { vec![(1, Command::VehicleAttack { player: 1, ids: vec![machine], at: place })] } else { Vec::new() };
+        g.step(&orders);
+        free.extend(g.notices.iter().filter(|n| n.0 == 1 && n.2 == Notice::ArmsFree).map(|_| g.tick));
+        assert!(!hurt(&before, &g, &[machine, other]) && g.shots_left(machine) == 32, "a shot at {}", g.tick);
+    }
+    assert_eq!(free, [arms]);
+    assert!(until(&mut g, 3000, |g| hurt(&before, g, &[other])), "it shoots afterwards");
 }
 
 // ---- the economy ----

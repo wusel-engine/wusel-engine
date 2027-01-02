@@ -1104,10 +1104,20 @@ opt-peaceful = Peaceful game
 opt-peaceful-desc = Nobody can attack anybody, and catapults do not throw. In The Settlers I and II borders still move when somebody builds military buildings; in III and IV a new tower only takes free land.
 opt-peace-time = Peace time
 opt-peace-time-desc = Until this minute nobody can hurt, rob or take land from another side. A clock shows how long it lasts.
-opt-peace-time-more = That goes for spells, ships and war machines, too. A new tower only takes free land, and soldiers may walk and stand anywhere. Computer players and the Dark Tribe keep to it. Not in campaign missions.
+opt-peace-time-more = That goes for spells, ships and war machines, too. A new tower only takes free land, and without a peace wall soldiers may walk and stand anywhere. Computer players and the Dark Tribe keep to it. Not in campaign missions.
 opt-peace-time-10 = 10 minutes
 opt-peace-time-20 = 20 minutes
 opt-peace-time-45 = 45 minutes
+opt-peace-wall = Peace wall
+opt-peace-wall-desc = As long as the peace lasts, a wall everybody can see divides the land. Only thieves get over it: no other settler, no ship, no spell and no border. It falls when the peace ends.
+opt-peace-wall-more = Every place belongs to the team that began nearest to it. With “Own area” every start place counts for itself, also an empty one: so you stay on your part of the map even when you play alone or in a peaceful game. Thieves only look around over there, they can steal after the peace. Not in campaign missions.
+opt-peace-wall-teams = Between teams
+opt-peace-wall-own = Own area
+opt-peace-machines = War machines and saboteurs
+opt-peace-machines-desc = How long war machines, warships and saboteurs still wait after the peace time. You may build, load and send them over before, and they can be attacked.
+opt-peace-machines-at-once = At once
+opt-peace-machines-15 = 15 minutes later
+opt-peace-machines-30 = 30 minutes later
 opt-random-peace = Peace at first
 opt-random-peace-desc = A new match proposes a peace time: 60 minutes, or 90 with few goods at the start. You can change it before the start.
 opt-usual-goods = Goods at the start
@@ -1707,6 +1717,14 @@ ui-give-up-about = The others play on without you, and you can watch.
 peace-left = Peace: { $time }
 peace-ends = One more minute of peace!
 peace-over = The peace is over!
+peace-soon = Five more minutes of peace!
+peace-wall = The peace wall stands here. It falls in { $minutes ->
+    [one] one minute
+   *[other] { $minutes } minutes
+}.
+peace-wall-stays = The peace wall stands here.
+peace-arms = War machines in { $time }
+peace-arms-free = War machines and saboteurs may attack now!
 no-animals = The hunter finds no animals.
 # while a match goes some minutes ahead: how many are left
 minutes-ahead = +{ $n } min

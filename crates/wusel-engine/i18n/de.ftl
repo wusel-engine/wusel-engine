@@ -1104,10 +1104,20 @@ opt-peaceful = Friedliches Spiel
 opt-peaceful-desc = Niemand kann jemanden angreifen, und Katapulte werfen nicht. In Siedler I und II verschieben sich Grenzen weiterhin, wenn jemand Militärgebäude baut; in III und IV nimmt ein neuer Turm nur freies Land.
 opt-peace-time = Friedenszeit
 opt-peace-time-desc = Bis zu dieser Minute kann niemand einer anderen Seite schaden, sie bestehlen oder ihr Land nehmen. Eine Uhr zeigt die Restzeit.
-opt-peace-time-more = Das gilt auch für Zauber, Schiffe und Kriegsmaschinen. Ein neuer Turm nimmt nur freies Land, und Soldaten dürfen überall stehen. Computerspieler und das Dunkle Volk halten sich daran. Nicht in Kampagnenmissionen.
+opt-peace-time-more = Das gilt auch für Zauber, Schiffe und Kriegsmaschinen. Ein neuer Turm nimmt nur freies Land, und ohne Friedensmauer dürfen Soldaten überall stehen. Computerspieler und das Dunkle Volk halten sich daran. Nicht in Kampagnenmissionen.
 opt-peace-time-10 = 10 Minuten
 opt-peace-time-20 = 20 Minuten
 opt-peace-time-45 = 45 Minuten
+opt-peace-wall = Friedensmauer
+opt-peace-wall-desc = Solange der Frieden dauert, trennt eine sichtbare Mauer das Land. Nur Diebe kommen hinüber, sonst kein Siedler, kein Schiff, kein Zauber und keine Grenze. Mit dem Frieden fällt sie.
+opt-peace-wall-more = Jeder Ort gehört dem Team, das ihm am nächsten begonnen hat. Mit „Eigenes Gebiet“ zählt jeder Startplatz für sich, auch ein leerer: So bleibst du auch allein und in einem friedlichen Spiel auf deinem Teil der Karte. Diebe sehen sich drüben nur um, stehlen können sie erst nach dem Frieden. Nicht in Kampagnenmissionen.
+opt-peace-wall-teams = Zwischen Teams
+opt-peace-wall-own = Eigenes Gebiet
+opt-peace-machines = Kriegsgerät und Saboteure
+opt-peace-machines-desc = Wie lange Kriegsmaschinen, Kriegsschiffe und Saboteure nach der Friedenszeit noch warten. Bauen, beladen und hinüberschicken darfst du sie vorher, und man darf sie angreifen.
+opt-peace-machines-at-once = Sofort
+opt-peace-machines-15 = 15 Minuten später
+opt-peace-machines-30 = 30 Minuten später
 opt-random-peace = Frieden zu Beginn
 opt-random-peace-desc = Eine neue Partie schlägt eine Friedenszeit vor: 60 Minuten, mit wenigen Waren am Anfang 90. Vor dem Start lässt sie sich ändern.
 opt-usual-goods = Waren zu Beginn
@@ -1707,6 +1717,14 @@ ui-give-up-about = Die anderen spielen weiter, du kannst zuschauen.
 peace-left = Frieden: { $time }
 peace-ends = Noch eine Minute Frieden!
 peace-over = Der Frieden ist vorbei!
+peace-soon = Noch fünf Minuten Frieden!
+peace-wall = Hier steht die Friedensmauer. Sie fällt in { $minutes ->
+    [one] einer Minute
+   *[other] { $minutes } Minuten
+}.
+peace-wall-stays = Hier steht die Friedensmauer.
+peace-arms = Kriegsgerät in { $time }
+peace-arms-free = Kriegsgerät und Saboteure dürfen jetzt angreifen!
 no-animals = Der Jäger findet keine Tiere.
 # while a match goes some minutes ahead: how many are left
 minutes-ahead = +{ $n } Min.

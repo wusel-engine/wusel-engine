@@ -410,7 +410,7 @@ impl Game {
         let (ox, oy) = s.work_offset();
         let wp = p.offset(ox, oy);
         let in_eco = w.inside(wp) && self.eco_of(wp) == eco;
-        if !in_eco {
+        if !in_eco || w.walled_off(wp, p) {
             return false;
         }
         match s {
@@ -497,7 +497,7 @@ impl Game {
         let w = &self.world;
         Spiral::get().up_to(2).iter().find_map(|e| {
             let c = p.offset(e.dx as i32, e.dy as i32);
-            if !w.inside(c) {
+            if !w.inside(c) || w.walled_off(p, c) {
                 return None;
             }
             let i = w.idx(c);

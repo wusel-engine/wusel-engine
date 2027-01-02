@@ -17,6 +17,8 @@ pub enum WalkerKind {
     Normal,
     /// Carriers and building workers: own territory, same eco-sector; prefer roads.
     Worker { owner: u8 },
+    /// Like the first, and the wall of peace does not stop them (`wall.rs`).
+    Crossing,
 }
 
 /// Fine-path steps kept per plan.
@@ -239,7 +241,8 @@ fn fine_path_inner(
             return false;
         }
         match kind {
-            WalkerKind::Normal => !w.blocked(p),
+            WalkerKind::Normal => !w.blocked(p) && !w.walled_off(start, p),
+            WalkerKind::Crossing => !w.blocked(p),
             WalkerKind::Worker { .. } => {
                 let id = t.tile_of[w.idx(p)];
                 id >= FIRST_REAL && t.tiles[id as usize].eco == start_eco && start_eco != 0
@@ -249,7 +252,7 @@ fn fine_path_inner(
     let move_cost = |p: Pos, k: u32| -> u32 {
         let m = w.move_class(p) as u32;
         let mut c = match kind {
-            WalkerKind::Normal => 4 * (m | 2) + 8,
+            WalkerKind::Normal | WalkerKind::Crossing => 4 * (m | 2) + 8,
             WalkerKind::Worker { .. } => 4 * m + 8,
         };
         if k < 7 {
@@ -363,9 +366,12 @@ fn coarse_path_inner(
         return Some(vec![goal]);
     }
     const CLOSED: u32 = CLASS_WATER | CLASS_LANDING | CLASS_CATAPULT;
+    // (nor does anybody get over the wall of peace; whoever stands on it gets off)
+    let from = &t.tiles[st as usize];
+    let any_side = kind == WalkerKind::Crossing || w.side.get(w.idx(start)) == Some(&0);
     // workers stay on their own land: a way across somebody else's, or nobody's, ends at the border
     let open = |t: &Tile| {
-        t.alive && t.ty & CLOSED == 0 && !matches!(kind, WalkerKind::Worker { owner } if t.owner() != owner)
+        t.alive && t.ty & CLOSED == 0 && !matches!(kind, WalkerKind::Worker { owner } if t.owner() != owner) && (any_side || t.same_side(from))
     };
     let Notes { search, tiles: reached, far: heap, .. } = notes;
     let search = *search;

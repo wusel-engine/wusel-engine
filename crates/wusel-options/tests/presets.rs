@@ -453,7 +453,7 @@ fn older_matches_are_like_their_preset() {
 #[test]
 fn missions_are_like_their_preset() {
     let not_there = [
-        "sturdy_computers", "computer_towers", "computer_provoked", "quarter_strength", "peaceful", "peace_time", "peace_axis", "all_mines", "endless_fish", "ground_stays",
+        "sturdy_computers", "computer_towers", "computer_provoked", "quarter_strength", "peaceful", "peace_time", "peace_wall", "peace_machines", "peace_axis", "all_mines", "endless_fish", "ground_stays",
         "allied_ferries", "leader_for_all", "paths_planted", "statistics_of_others", "giving_up", "beaten_rest", "trades_at_once", "goods_early",
     ];
     for base in 0..BUILTIN.len() {

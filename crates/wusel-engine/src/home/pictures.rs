@@ -8,7 +8,7 @@ use crate::online::HostMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
-use wusel_catalog::{Campaign, Ground};
+use wusel_catalog::{Campaign, Ground, Part};
 use wusel_input::draw::Image;
 use wusel_match::GameId;
 use wusel_match::repeat::Repeat;
@@ -44,6 +44,8 @@ const NONE: Image = Image { w: 0, h: 0, rgba: Vec::new() };
 enum What {
     /// Of a map, at most so many pixels.
     Preview(PathBuf, (u32, u32)),
+    /// The large one of a map of Settlers IV, with the wall of peace between these sides.
+    Walled(PathBuf, Vec<Option<(u8, u8)>>),
     /// Of the map of this mission of this campaign, with everybody's place.
     Briefing(PathBuf, String, String),
     /// The world of Settlers II as the game shows it, with a camp at each of these places; if it cannot
@@ -77,6 +79,7 @@ const TOGETHER: Duration = Duration::from_secs(10);
 pub struct Pictures {
     ask: Sender<(Pic, What)>,
     made: Receiver<(Pic, Image)>,
+    walls: Receiver<(Pic, Vec<Part>)>,
     emblems: Together,
 }
 
@@ -122,15 +125,16 @@ impl Default for Pictures {
     fn default() -> Self {
         let (ask, asked) = channel();
         let (send, made) = channel();
-        let thread = std::thread::Builder::new().name("pictures".into()).spawn(move || make(&asked, &send));
+        let (tell, walls) = channel();
+        let thread = std::thread::Builder::new().name("pictures".into()).spawn(move || make(&asked, &send, &tell));
         if let Err(e) = thread {
             log::error!("no thread for pictures: {e}");
         }
-        Self { ask, made, emblems: Together::default() }
+        Self { ask, made, walls, emblems: Together::default() }
     }
 }
 
-fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
+fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>, tell: &Sender<(Pic, Vec<Part>)>) {
     let mut portraits = Portraits::default();
     let mut waiting: Vec<(Pic, What)> = Vec::new();
     // the map that was repeated last: often it is wanted again
@@ -159,6 +163,16 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
         let Some((pic, what)) = waiting.pop() else { continue };
         let image = match what {
             What::Preview(path, size) => super::seen::or_make(&path, size, || preview(&path, size)),
+            What::Walled(path, sides) => match wusel_catalog::walled(&path, &sides, MAP_LARGE.0, MAP_LARGE.1) {
+                Ok(w) => {
+                    let _ = tell.send((pic, w.parts));
+                    Some(Image { w: w.picture.width, h: w.picture.height, rgba: w.picture.rgba })
+                }
+                Err(e) => {
+                    log::info!("no wall on {}: {e}", path.display());
+                    super::seen::or_make(&path, MAP_LARGE, || preview(&path, MAP_LARGE))
+                }
+            },
             What::Briefing(path, campaign, mission) => match super::briefing::picture(&path, &campaign, &mission) {
                 Ok(i) => Some(i),
                 Err(e) => {
@@ -284,6 +298,7 @@ impl Pictures {
         let what = match what {
             Picture::Map(path) => Some(What::Preview(path.clone(), MAP)),
             Picture::MapLarge(path) => Some(What::Preview(path.clone(), MAP_LARGE)),
+            Picture::Walled(path, sides) => Some(What::Walled(path.clone(), sides.clone())),
             Picture::Emblem(name) => Some(What::Emblem(name)),
             Picture::Painting(campaign, name) => Some(What::Painting(campaign.clone(), name)),
             Picture::Campaign(id, won) => {
@@ -324,6 +339,11 @@ impl Pictures {
     /// The same of a map a host has chosen.
     pub fn want_repeated(&self, pic: Pic, path: PathBuf, repeat: Repeat) {
         let _ = self.ask.send((pic, What::Repeated(path, repeat)));
+    }
+
+    /// What was found out about the land of the sides, by the picture that shows it.
+    pub fn take_walls(&self) -> Vec<(Pic, Vec<Part>)> {
+        self.walls.try_iter().collect()
     }
 
     pub fn take(&mut self) -> Vec<(Pic, Image)> {

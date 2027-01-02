@@ -10,16 +10,18 @@ use crate::sprite::Batch;
 use wusel_match::agreed::Peace;
 
 pub(crate) fn text(peace: Peace) -> String {
+    let time = |s: u32| if s < 3600 { format!("{}:{:02}", s / 60, s % 60) } else { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) };
     match peace {
-        Peace::Left(s) => {
-            let time = if s < 3600 { format!("{}:{:02}", s / 60, s % 60) } else { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) };
-            tr!("peace-left", time = time.as_str())
-        }
+        Peace::Left(s) => tr!("peace-left", time = time(s).as_str()),
         Peace::Over => tr!("peace-over"),
+        Peace::Arms(s) => tr!("peace-arms", time = time(s).as_str()),
     }
 }
 
 const LETTERS: Letters = (SIZE, true);
+/// The last seconds: a large number below the sign.
+const COUNT: Letters = (64.0, true);
+const COUNT_BOX: [f32; 2] = [120.0, 88.0];
 
 impl Ui {
     /// How far down this sign reaches.
@@ -46,6 +48,12 @@ impl Ui {
         self.draw_sign(gpu, cache, batch, at, Sides { top: false, ..ALL });
         for (n, (text, colour)) in all.iter().enumerate() {
             self.say_amid(gpu, cache, batch, text, LETTERS, *colour, [at[0], HIGH * n as f32, at[2], HIGH]);
+        }
+        if let Some(s) = self.script.peace.and_then(Peace::counts) {
+            let [w, h] = COUNT_BOX;
+            let place = [(at[0] + (at[2] - w) / 2.0).round(), at[3] + 24.0, w, h];
+            self.draw_sign(gpu, cache, batch, place, ALL);
+            self.say_amid(gpu, cache, batch, &s.to_string(), COUNT, coat().notice, place);
         }
     }
 }

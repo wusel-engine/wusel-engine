@@ -111,11 +111,14 @@ pub fn icon(kind: u32) -> u16 {
     }
 }
 
-/// A notice about something the original does not know.
-pub fn own_words(what: Notice) -> Option<String> {
+/// A notice about something the original does not know. `left`: seconds until the peace is over, if it ends.
+pub fn own_words(what: Notice, left: Option<u32>) -> Option<String> {
     match what {
+        Notice::PeaceSoon => Some(tr!("peace-soon")),
         Notice::PeaceEnds => Some(tr!("peace-ends")),
         Notice::PeaceOver => Some(tr!("peace-over")),
+        Notice::ArmsFree => Some(tr!("peace-arms-free")),
+        Notice::Wall => Some(left.map_or_else(|| tr!("peace-wall-stays"), |s| tr!("peace-wall", minutes = s.div_ceil(60)))),
         // (as good as the messages of the others who find nothing: with the other new ones)
         Notice::NoAnimals if crate::options::on("message_kinds") => Some(tr!("no-animals")),
         _ => None,
@@ -197,7 +200,7 @@ pub fn line(what: Notice) -> Option<(&'static str, u32)> {
         ),
         Notice::StorageReady => ("AO_STORAGEAREA_READY", 0),
         // (the game has no words for these: [`own_words`])
-        Notice::PeaceEnds | Notice::PeaceOver | Notice::NoAnimals => return None,
+        Notice::PeaceEnds | Notice::PeaceOver | Notice::PeaceSoon | Notice::ArmsFree | Notice::Wall | Notice::NoAnimals => return None,
     })
 }
 

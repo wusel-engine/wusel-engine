@@ -61,7 +61,7 @@ impl Game {
         let mut inf = vec![0u8; aw * ah * n];
         let mut imax = vec![0u8; aw * ah];
         let mut best = vec![0u8; aw * ah];
-        let sp = Spiral::get();
+        let (sp, walled) = (Spiral::get(), self.wall_stands());
         for &(p, owner, btype) in &bs {
             let o = (owner as usize).min(n - 1);
             if let Some(a) = area(p) {
@@ -72,6 +72,10 @@ impl Game {
             for e in &sp.entries[1..=self.numbers().territory_entries(btype)] {
                 let c = p.offset(e.dx as i32, e.dy as i32);
                 let Some(a) = area(c) else { continue };
+                // (nor does a tower reach over the wall of peace)
+                if walled && self.beyond_wall(owner, c) {
+                    continue;
+                }
                 let v = (inf[a * n + o] as u32 + 50 - e.ring as u32).min(254) as u8;
                 inf[a * n + o] = v;
                 if v > imax[a] {

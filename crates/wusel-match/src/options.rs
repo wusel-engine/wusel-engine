@@ -438,12 +438,16 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
                 + if v("goods_early") != 0 { GOODS_EARLY } else { 0 }
                 + if v("leader_for_all") == 2 { LEADER_AROUND } else { 0 }
                 + [0, COMPUTERS_PLANT_PATHS, PATHS_PLANTED][v("paths_planted").min(2) as usize],
+            wall: v("peace_wall") as u8,
+            later: MACHINES.get(v("peace_machines") as usize).map_or(0, |m| *m as u8),
         },
     }
 }
 
 /// Minutes of peace, by the choice in the table.
 const PEACE: [u16; 10] = [0, 10, 15, 20, 30, 45, 60, 90, 120, 180];
+/// Minutes that war machines and saboteurs wait after it, by the choice in the table.
+const MACHINES: [u16; 3] = [0, 15, 30];
 
 /// How long nobody can attack, in minutes; [`u16::MAX`]: never.
 fn peace_of(values: &[(String, i32)]) -> u16 {
@@ -508,6 +512,8 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("dark_full", t.dark_full.into()),
         ("peaceful", (t.agreed.peace == u16::MAX).into()),
         ("peace_time", choice_of(&PEACE, t.agreed.peace)),
+        ("peace_wall", t.agreed.wall.into()),
+        ("peace_machines", choice_of(&MACHINES, t.agreed.later.into())),
         ("peace_axis", t.agreed.axis.into()),
         ("all_mines", t.agreed.mines.into()),
         ("endless_fish", t.agreed.endless_fish.into()),

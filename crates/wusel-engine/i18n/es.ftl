@@ -1105,10 +1105,20 @@ opt-peaceful = Partida pacífica
 opt-peaceful-desc = Nadie puede atacar a nadie y las catapultas no disparan. En The Settlers I y II las fronteras se siguen moviendo cuando alguien construye edificios militares; en III y IV una torre nueva solo toma tierra libre.
 opt-peace-time = Tiempo de paz
 opt-peace-time-desc = Hasta este minuto nadie puede herir ni robar a otro bando ni quitarle tierras. Un reloj muestra cuánto queda.
-opt-peace-time-more = También vale para hechizos, barcos y máquinas de guerra. Una torre nueva solo toma tierra libre y los soldados pueden estar en cualquier parte. El ordenador y el Pueblo Oscuro la respetan. No en misiones de campaña.
+opt-peace-time-more = También vale para hechizos, barcos y máquinas de guerra. Una torre nueva solo toma tierra libre y sin muro de paz los soldados pueden estar en cualquier parte. El ordenador y el Pueblo Oscuro la respetan. No en misiones de campaña.
 opt-peace-time-10 = 10 minutos
 opt-peace-time-20 = 20 minutos
 opt-peace-time-45 = 45 minutos
+opt-peace-wall = Muro de paz
+opt-peace-wall-desc = Mientras dura la paz, un muro visible divide la tierra. Solo los ladrones lo cruzan: ningún otro colono, barco, hechizo ni frontera. Cae cuando acaba la paz.
+opt-peace-wall-more = Cada lugar pertenece al equipo que empezó más cerca. Con «Zona propia» cada lugar de inicio cuenta por sí mismo, también uno vacío: así te quedas en tu parte del mapa aunque juegues solo o en una partida pacífica. Al otro lado los ladrones solo miran; robar pueden después de la paz. No en misiones de campaña.
+opt-peace-wall-teams = Entre equipos
+opt-peace-wall-own = Zona propia
+opt-peace-machines = Máquinas de guerra y saboteadores
+opt-peace-machines-desc = Cuánto esperan aún las máquinas de guerra, los buques de guerra y los saboteadores tras el tiempo de paz. Antes ya puedes construirlos, cargarlos y enviarlos, y se les puede atacar.
+opt-peace-machines-at-once = Enseguida
+opt-peace-machines-15 = 15 minutos después
+opt-peace-machines-30 = 30 minutos después
 opt-random-peace = Paz inicial
 opt-random-peace-desc = Una partida nueva propone un tiempo de paz: 60 minutos, o 90 con pocas mercancías al principio. Se puede cambiar antes de empezar.
 opt-usual-goods = Mercancías al empezar
@@ -1708,6 +1718,14 @@ ui-give-up-about = Los demás siguen jugando sin ti y tú puedes mirar.
 peace-left = Paz: { $time }
 peace-ends = ¡Queda un minuto de paz!
 peace-over = ¡Se acabó la paz!
+peace-soon = ¡Quedan cinco minutos de paz!
+peace-wall = Aquí está el muro de paz. Cae en { $minutes ->
+    [one] un minuto
+   *[other] { $minutes } minutos
+}.
+peace-wall-stays = Aquí está el muro de paz.
+peace-arms = Máquinas de guerra en { $time }
+peace-arms-free = ¡Las máquinas de guerra y los saboteadores ya pueden atacar!
 no-animals = El cazador no encuentra animales.
 # while a match goes some minutes ahead: how many are left
 minutes-ahead = +{ $n } min

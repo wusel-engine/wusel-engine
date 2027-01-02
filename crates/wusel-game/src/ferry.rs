@@ -496,6 +496,7 @@ impl Game {
                 continue;
             }
             let wheeler = self.entities.vehicle(p).is_some();
+            let (whose, crosses) = (self.entities.get(p).map_or(0, |e| e.owner), self.is_thief(p));
             let cell = sp
                 .iter()
                 .map(|e| fpos.offset(e.dx as i32, e.dy as i32))
@@ -503,6 +504,7 @@ impl Game {
                     self.world.inside(c)
                         && !self.is_water(c)
                         && land.is_none_or(|l| self.land_at(c) == l)
+                        && (crosses || !self.beyond_wall(whose, c))
                         && if wheeler {
                             self.wheeler_fits(c, 0)
                         } else {

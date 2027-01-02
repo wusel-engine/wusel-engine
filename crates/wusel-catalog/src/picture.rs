@@ -83,13 +83,18 @@ fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
 }
 
 impl Ground {
+    /// Where the land stands in a picture of this size: pixels per cell, and how far from the left and from the top.
+    pub(crate) fn placed(&self, width: u32, height: u32) -> (f32, f32, f32) {
+        let (ext_w, ext_h) = self.extent();
+        let scale = (width as f32 / ext_w).min(height as f32 / ext_h.max(1.0));
+        (scale, (width as f32 - ext_w * scale) / 2.0, (height as f32 - ext_h * scale) / 2.0)
+    }
+
     /// Draws the land; width and height at most [`MAX_SIZE`].
     pub fn picture(&self, width: u32, height: u32) -> Picture {
         let (width, height) = (width.clamp(1, MAX_SIZE), height.clamp(1, MAX_SIZE));
-        let (ext_w, ext_h) = self.extent();
-        let scale = (width as f32 / ext_w).min(height as f32 / ext_h.max(1.0));
-        let left = (width as f32 - ext_w * scale) / 2.0;
-        let top = (height as f32 - ext_h * scale) / 2.0;
+        let ext_w = self.extent().0;
+        let (scale, left, top) = self.placed(width, height);
         let row_height = self.row_height();
 
         let view = View { ground: self, colours: self.colours(), scale, left, top };

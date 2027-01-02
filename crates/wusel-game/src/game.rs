@@ -1053,7 +1053,7 @@ impl Game {
             .up_to(15)
             .iter()
             .map(|e| p.offset(e.dx as i32, e.dy as i32))
-            .find(|&c| self.world.inside(c) && self.world.free(c))
+            .find(|&c| self.world.inside(c) && self.world.free(c) && !(self.world.inside(p) && self.world.walled_off(p, c)))
     }
 
     pub fn spawn_settler(&mut self, player: u8, stype: u16, pos: Pos) -> Option<Id> {
@@ -1158,9 +1158,18 @@ impl Game {
         if cmd.place().is_some_and(|p| !self.world.inside(p) || !sane.contains(&p.x) || !sane.contains(&p.y)) {
             return;
         }
-        if issuer != 0 && (self.gave_up(issuer) || cmd.place().is_some_and(|p| self.beyond_axis(issuer, p))) {
+        if issuer != 0 && self.gave_up(issuer) {
             return;
         }
+        let over;
+        let cmd = match cmd.place().filter(|&p| issuer != 0 && self.beyond_axis(issuer, p)) {
+            None => cmd,
+            Some(at) => {
+                let Some(rest) = self.goes_over(issuer, at, cmd) else { return };
+                over = rest;
+                &over
+            }
+        };
         match *cmd {
             Command::GiveUp { player } => self.give_up(player),
             Command::Fall { player } => self.fall(player),
@@ -1427,6 +1436,7 @@ impl Game {
         if self.tweaks.lasting_ground && self.world.kept.is_empty() {
             self.world.keep_ground();
         }
+        self.wall_tick();
         for (p, c) in commands {
             self.apply(*p, c);
         }

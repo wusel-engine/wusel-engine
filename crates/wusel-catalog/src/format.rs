@@ -559,6 +559,15 @@ fn s4_ground(path: &Path, details: bool) -> Result<Ground, String> {
     s4_ground_of(&map, details)
 }
 
+/// The land of a map of Settlers IV, and what stands on each cell by the game's numbers (nothing if the map has
+/// no such part).
+pub(crate) fn s4_with_objects(path: &Path) -> Result<(Ground, Vec<u8>), String> {
+    let MapData::S4(map) = MapData::open(GameId::S4, path)? else { return Err("no map of Settlers IV".into()) };
+    let ground = s4_ground_of(&map, true)?;
+    let objects = part(&map, s4::kind::OBJECTS, ground.cells.len() * 4).unwrap_or_default();
+    Ok((ground, objects.chunks_exact(4).map(|o| o[0]).collect()))
+}
+
 fn s4_ground_of(map: &s4::MapFile, details: bool) -> Result<Ground, String> {
     let (w, h) = map.general().map(|g| (g.size as usize, g.height as usize)).map_err(text)?;
     if w == 0 || h == 0 || w * h > MAX_CELLS {
