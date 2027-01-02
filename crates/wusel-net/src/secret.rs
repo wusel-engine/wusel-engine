@@ -22,6 +22,7 @@ use crate::again::Start;
 use crate::lobby::HostLobby;
 use crate::lockstep::{GuestSession, Host};
 use crate::msg::{Msg, Roster, compress, inflate};
+use crate::release::{Other, Why};
 use crate::transport::{PeerId, Transport};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -386,6 +387,41 @@ impl<T: Transport> Host<T> {
         match self.secrecy.common.host {
             0 => self.players.contains(&player),
             host => player == host,
+        }
+    }
+
+    /// Somebody has come into a match that is closed. They get nothing of it before they have said something that only a release
+    /// says which can do it: an older one would write the state down in the open.
+    pub(crate) fn knocks(&mut self, peer: PeerId) {
+        self.knocking.push(peer);
+        // (they answer this with [`Word::Ask`], also when they have greeted another host before)
+        let release = Msg::Release(self.release.clone());
+        self.send(peer, &release);
+    }
+
+    /// What somebody says who has knocked. True: they are in, and it can be heard like that of everybody else.
+    pub(crate) fn comes_in(&mut self, peer: PeerId, said: &Msg) -> bool {
+        let knows = match said {
+            Msg::Secret(_) => true,
+            Msg::Hello { protocol, .. } => *protocol >= PROTOCOL,
+            _ => return false,
+        };
+        self.knocking.retain(|p| *p != peer);
+        if knows {
+            self.arrives(peer);
+        } else {
+            log::info!("a guest whose release knows no secret matches cannot play here");
+            // (their seat stays theirs: they come back with the right release)
+            let other = Other { release: self.release.clone(), why: Why::Messages, games: self.game.games() };
+            self.send(peer, &Msg::Kicked { reason: other.to_string(), other: Some(other) });
+        }
+        knows
+    }
+
+    /// The match is over: nobody has to knock any more.
+    pub(crate) fn let_all_in(&mut self) {
+        if !self.secrecy.is_closed() {
+            std::mem::take(&mut self.knocking).into_iter().for_each(|peer| self.arrives(peer));
         }
     }
 

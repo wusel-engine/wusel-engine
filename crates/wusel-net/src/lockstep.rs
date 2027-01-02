@@ -256,6 +256,8 @@ pub struct Host<T: Transport> {
     /// watches).
     pub players: Vec<u8>,
     pub(crate) guests: BTreeMap<PeerId, Guest>,
+    /// Who has come into a secret match, and has not said yet whether their release can do it ([`crate::secret`]).
+    pub(crate) knocking: Vec<PeerId>,
     pub(crate) free_slots: Vec<u8>,
     /// Player numbers of every identity that has played, so that whoever
     /// reconnects gets their own settlements back.
@@ -409,6 +411,7 @@ impl<T: Transport> Host<T> {
             player: first(&players),
             players,
             guests: BTreeMap::new(),
+            knocking: Vec::new(),
             free_slots: slots.into_iter().rev().collect(),
             seats: BTreeMap::new(),
             names: BTreeMap::new(),
@@ -1128,14 +1131,22 @@ impl<T: Transport> Host<T> {
     /// Handle network traffic; call every frame.
     pub fn poll(&mut self) {
         self.send_packed(false);
+        self.let_all_in();
         let mut events = std::mem::take(&mut self.early);
         events.extend(self.transport.poll());
         for ev in events {
             match ev {
+                NetEvent::PeerJoined(peer) if self.secrecy.is_closed() => self.knocks(peer),
                 NetEvent::PeerJoined(peer) => self.arrives(peer),
-                NetEvent::PeerLeft(peer) => self.guest_left(peer),
+                NetEvent::PeerLeft(peer) => {
+                    self.knocking.retain(|p| *p != peer);
+                    self.guest_left(peer);
+                }
                 NetEvent::Data { peer, data } => {
                     let Some(m) = self.joiner.push(peer, &data) else { continue };
+                    if self.knocking.contains(&peer) && !self.comes_in(peer, &m) {
+                        continue;
+                    }
                     let Some(players) = self.guests.get(&peer).map(|g| g.players.clone()) else {
                         continue;
                     };

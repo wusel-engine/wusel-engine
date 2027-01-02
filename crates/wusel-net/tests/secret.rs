@@ -326,6 +326,25 @@ fn nobody_joins_a_secret_match() {
     assert!(bob.player == 2 && bob.game.is_some() && bob.secrecy.is_closed());
 }
 
+/// A release that knows no keys would write the match down in the open as soon as it had it, also that of somebody who has
+/// a seat in it (and plays at another machine now).
+#[test]
+fn an_older_release_gets_nothing_of_it() {
+    let hub = Hub::new(20);
+    let (mut host, [_, mut cora, mut dan]) = begun(&hub);
+    hub.borrow_mut().drop_link(1, 2);
+    settles(&hub, &mut host, &mut [&mut cora, &mut dan]);
+    hub.borrow_mut().join_as(1, 5, "bob");
+    let old = Release { protocol: PROTOCOL - 1, ..Release::own() };
+    let mut bob = GuestSession::with_release(end(&hub, 5), 1, old, Rulebook::default());
+    settles(&hub, &mut host, &mut [&mut cora, &mut dan, &mut bob]);
+    assert!(bob.kicked.is_some() && bob.game.is_none() && bob.secrecy.secret.is_none());
+    // the seat is still Bob's
+    let mut bob = comes(&hub, 1, 6, "bob");
+    plays(&hub, &mut host, &mut [&mut bob, &mut cora, &mut dan], 40);
+    assert!(bob.player == 2 && bob.game.is_some());
+}
+
 /// The host picks somebody of the other team, who has to agree; when his machine goes away that one goes on first.
 #[test]
 fn any_team_can_be_the_host() {
