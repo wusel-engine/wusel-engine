@@ -93,7 +93,17 @@ fn fs_plain(i: VsOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_even_plain(i: VsOut) -> @location(0) vec4<f32> {
-    let c = even(i.uv, i.edge, i.layer == WHOLE, dpdx(i.uv), dpdy(i.uv)) * i.tint;
+    let dx = dpdx(i.uv);
+    let dy = dpdy(i.uv);
+    let wide = (abs(dx) + abs(dy)) * 4096.0;
+    // (the mean of many pixels is too much work for a processor)
+    var c = vec4<f32>(0.0);
+    if (max(wide.x, wide.y) > SMALLER) {
+        c = textureLoad(tex, vec2<i32>(i.uv * 4096.0), 0);
+    } else {
+        c = even(i.uv, i.edge, i.layer == WHOLE, dx, dy);
+    }
+    c *= i.tint;
     if (c.a <= 0.0) { discard; }
     return c;
 }

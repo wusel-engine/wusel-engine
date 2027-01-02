@@ -117,12 +117,15 @@ fn fs_soft(i: VsOut) -> @location(0) vec4<f32> {
 fn finer(i: VsOut, dx: vec2<f32>, dy: vec2<f32>) -> vec4<f32> {
     // The larger size as long as no pixel of it is skipped, that is down to half of its size, and
     // only then more and more of the next one: the mean of two sizes is soft.
-    let near = 0.5;
-    // Four places of the pixel of the screen, or what is thin comes and goes with every step of the
-    // land. They lie in one where the picture is as large as the screen shows it, so nothing jumps.
+    // From there on also four places of the pixel of the screen, or what is thin comes and goes with
+    // every step of the land. They begin in one, so nothing jumps. A weak card reads one place as
+    // ever, and takes the size in which no pixel is skipped.
     let wide = (abs(dx) + abs(dy)) * vec2<f32>(textureDimensions(colours));
-    let apart = 0.25 * clamp(max(wide.x, wide.y) - 1.0, 0.0, 1.0);
-    let places = select(1i, 4i, apart > 0.01);
+    let far = clamp((max(wide.x, wide.y) - 2.1) * 2.5, 0.0, 1.0);
+    let weak = PLACES < 2.5;
+    let near = select(0.5, 0.5 + 0.5 * far, weak);
+    let apart = select(0.25 * far, 0.0, weak);
+    let places = select(1i, 4i, apart > 0.0);
     // The values are those shown on the screen, not linear light: mixed like that, as the
     // pictures' painters saw it, the dark lines between stones and planks stay dark.
     var sum = vec4<f32>(0.0);
@@ -160,7 +163,17 @@ fn fs_plain(i: VsOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_even_plain(i: VsOut) -> @location(0) vec4<f32> {
-    let c = even(i.uv, i.edge, i.layer == WHOLE, dpdx(i.uv), dpdy(i.uv)) * i.tint;
+    let dx = dpdx(i.uv);
+    let dy = dpdy(i.uv);
+    let wide = (abs(dx) + abs(dy)) * 4096.0;
+    // (the mean of many pixels is too much work for a processor)
+    var c = vec4<f32>(0.0);
+    if (max(wide.x, wide.y) > SMALLER) {
+        c = textureLoad(tex, vec2<i32>(i.uv * 4096.0), 0);
+    } else {
+        c = even(i.uv, i.edge, i.layer == WHOLE, dx, dy);
+    }
+    c *= i.tint;
     if (c.a <= 0.0) { discard; }
     return c;
 }
