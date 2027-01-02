@@ -32,7 +32,7 @@ struct Look {
     // Corners of the net for a field; 1 if the map goes round, and columns one is further right
     // after going round it from top to bottom; dots of the picture of the roads for a field
     net: vec4f,
-    // x: how much the water glitters and foams
+    // x: how much the water glitters and foams; z: fields between two corners that waves lift, as `lattice` in `land.rs`
     more: vec4f,
 }
 

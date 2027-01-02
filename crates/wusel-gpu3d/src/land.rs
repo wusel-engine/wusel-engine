@@ -163,6 +163,12 @@ const SWELL: (f32, f32) = (90.0, 1.5);
 fn rolls(wide: f32) -> i8 {
     ((wide / SWELL.1).log2().ceil() as i8).clamp(0, tiles::CELLS)
 }
+
+/// Fields from corner to corner in the coarsest of those nets. `field`: units across one, for land as in the fourth game.
+fn lattice(field: f32) -> f32 {
+    (-(field / SWELL.1).log2().ceil()).exp2()
+}
+
 /// So many times what is far away gets less sharp before all of it does.
 const FAR_LESS: i32 = 4;
 
@@ -289,7 +295,7 @@ impl Renderer {
                 land.shape.round.unwrap_or(0) as f32,
                 roads.per as f32,
             ],
-            more: [look.lively, look.bald, 0.0, 0.0],
+            more: [look.lively, look.bald, lattice(land.shape.field / look.large), 0.0],
         };
         let told = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("3d land"),
@@ -725,6 +731,13 @@ mod tests {
             assert!(corners <= SWELL.1, "{wide}: {corners}");
         }
         assert_eq!((rolls(0.5), rolls(1000.0)), (0, tiles::CELLS));
+        // All have the same corners, whatever the size of the tile, if it isn't smaller than that
+        for field in [0.8f32, 1.5, 2.0, 4.3] {
+            for size in 2..5i8 {
+                let wide = f32::from(size).exp2();
+                assert_eq!(wide / f32::from(rolls(wide * field)).exp2(), lattice(field), "{field} {size}");
+            }
+        }
         // (the shader has the same idea of how far that is needed)
         assert!(include_str!("land.wgsl").contains(&format!("const SWELL: f32 = {:.1};", SWELL.0)));
     }

@@ -136,7 +136,7 @@ fn vs_water(@builtin(vertex_index) number: u32, tile: Tile) -> Wet {
     if tile.more.w == 0.0 {
         high = stands(spot).y;
     }
-    return wet(vec3f(flat.x, high + lifted(spot, flat, high), flat.y), spot);
+    return wet(vec3f(flat.x, high + lifted(spot, tile.at.xy), flat.y), spot);
 }
 
 // Long waves roll over open water, in groups and never in quite straight rows: how high it stands, from about -1 to 1,
@@ -166,16 +166,34 @@ fn is_open(depth: f32) -> f32 {
 const SWELL: f32 = 90.0;
 
 // So much higher or lower the water stands because of them, near the eye (only there the net is fine enough),
-// and not where the even sea around a map begins
-fn lifted(spot: vec2f, flat: vec2f, high: f32) -> f32 {
+// and not where the even sea around a map begins. Nets of neighbours may be of different kinds: only corners as far
+// apart as in the coarsest have waves of their own, all others lie on the lines between them, or there would be gaps
+fn lifted(spot: vec2f, moved: vec2f) -> f32 {
     if !WAVES || frame.eye.w == 0.0 {
         return 0.0;
     }
-    let far = distance(vec3f(flat.x, high, flat.y), frame.eye.xyz) / look.shallow.w;
+    let before = floor(spot / look.more.z) * look.more.z;
+    let next = min(before + look.more.z, look.grid.zw);
+    let part = (spot - before) / max(next - before, vec2f(1e-4));
+    var lift = 0.0;
+    for (var i = 0; i < 4; i++) {
+        let other = vec2f(f32(i & 1), f32(i >> 1u));
+        let share = mix(1.0 - part, part, other);
+        if share.x * share.y > 0.0 {
+            lift += share.x * share.y * lifted_at(mix(before, next, other), moved);
+        }
+    }
+    return lift;
+}
+
+fn lifted_at(spot: vec2f, moved: vec2f) -> f32 {
+    let flat = place_of(spot) + moved;
+    let high = stands(spot);
+    let far = distance(vec3f(flat.x, high.y, flat.y), frame.eye.xyz) / look.shallow.w;
     if far > SWELL {
         return 0.0;
     }
-    var much = (1.0 - smoothstep(0.5 * SWELL, SWELL, far)) * is_open(high - stands(spot).x);
+    var much = (1.0 - smoothstep(0.5 * SWELL, SWELL, far)) * is_open(high.y - high.x);
     if look.net.y == 0.0 {
         let edge = min(spot, look.grid.zw - spot) * look.grid.xy;
         much *= saturate(min(edge.x, edge.y) / 10.0);
