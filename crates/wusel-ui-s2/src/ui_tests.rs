@@ -696,6 +696,19 @@ fn a_lesson_to_play() {
         game.learn(5);
         ui.tick(&game, 4000);
         assert_eq!(ui.windows(), [Window::Lesson]);
+        // a controller gets there with the button for the bar, and away again
+        ui.event(&game, Event::Key(Key::Bar));
+        assert!(ui.wants_keys() && ui.bar.is_none());
+        ui.event(&game, Event::Key(Key::Bar));
+        ui.event(&game, Event::Key(Key::Back));
+        // another window that is closed does not lead there
+        ui.open(&game, Window::Post);
+        ui.event(&game, Event::Key(Key::Back));
+        assert_eq!(ui.windows(), [Window::Lesson]);
+        ui.event(&game, Event::Key(Key::Bar));
+        ui.event(&game, Event::Focus(Way::Down));
+        let pressed = ui.event(&game, Event::Key(Key::Confirm)).actions;
+        assert!(pressed.iter().any(|a| matches!(a, Action::Lesson(_))), "{pressed:?}");
         let next = click(&mut ui, &game, |i| i.act == Act::Game(Action::Lesson(0)));
         assert_eq!(next.first(), Some(&Action::Lesson(0)));
         // no lesson any more

@@ -1465,6 +1465,9 @@ impl Ui {
             Key::Next | Key::Previous => return self.turn(game, key == Key::Next, out),
             Key::Bar => {
                 self.keys = true;
+                if self.bar.is_none() && self.into_lesson(game) {
+                    return true;
+                }
                 self.bar = match self.bar {
                     Some(_) => None,
                     None if self.bar_shown() => Some(1),
@@ -1569,12 +1572,25 @@ impl Ui {
     }
 
     fn choose_again(&mut self, game: &dyn Game) {
-        let Some(w) = self.windows.last() else { return };
+        // (the window of a lesson takes the keys only from whoever goes there)
+        let Some(w) = self.windows.last().filter(|w| w.window != Window::Lesson || w.chosen.is_some()) else { return };
         let p = self.place(game, w);
         let at = Self::choice(w, &p).map(|i| p.items[i].at);
         if let Some(w) = self.windows.last_mut() {
             w.chosen = at;
         }
+    }
+
+    /// The keys go into the window of a lesson, which else leaves them to the match. The next time
+    /// they leave it. `true`: they are in it now.
+    fn into_lesson(&mut self, game: &dyn Game) -> bool {
+        let Some(w) = self.windows.last().filter(|w| w.window == Window::Lesson) else { return false };
+        let p = self.place(game, w);
+        let to = if w.chosen.is_some() { None } else { Self::first_choice(&p).map(|i| p.items[i].at) };
+        if let Some(w) = self.windows.last_mut() {
+            w.chosen = to;
+        }
+        to.is_some()
     }
 
     fn focus(&mut self, game: &dyn Game, way: Way, out: &mut Vec<Action>) -> bool {
@@ -1669,6 +1685,9 @@ impl Ui {
         if let Some(b) = self.bar {
             self.bar = None;
             self.press_bar(game, b, out);
+            if self.windows.last().is_some_and(|w| w.chosen.is_none()) {
+                self.into_lesson(game);
+            }
             return true;
         }
         let Some(i) = self.windows.len().checked_sub(1) else { return false };
@@ -1925,7 +1944,7 @@ impl Ui {
                 continue;
             }
             let area = self.area(w, placed.size);
-            let chosen = if top && self.keys && self.bar.is_none() { Self::choice(w, &placed) } else { None };
+            let chosen = if top && self.keys && self.bar.is_none() && self.wants_keys() { Self::choice(w, &placed) } else { None };
             let pointed = match (over, self.pointer) {
                 (Some(o), Some(at)) if o == i => Self::item_at(w, &placed, area, at),
                 _ => None,
