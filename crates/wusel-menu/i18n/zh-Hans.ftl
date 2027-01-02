@@ -2093,6 +2093,7 @@ page-rate-minute = 每分钟
 page-moment-now = 现在
 page-moment-end = 结束时
 page-numbers-secret = 对手的数据在结束时可见。
+page-numbers-of-each = 每个对手的数据在结束时可见。
 page-window-smaller = 缩小
 page-window-larger = 放大
 page-window-back = 放回原位

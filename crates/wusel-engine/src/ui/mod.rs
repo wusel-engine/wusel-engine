@@ -574,6 +574,8 @@ pub struct Ui {
     players: usize,
     /// The places (from 0) where somebody plays, and what the match knows of each place.
     seated: Vec<usize>,
+    /// The lines of the pages with statistics.
+    compared: Vec<panels::Compared>,
     pub seats: Vec<people::Seat>,
     signs: signs::Signs,
     /// Output size in pixels (for the tooltip box).
@@ -856,6 +858,7 @@ impl Ui {
             player: 1,
             players: 0,
             seated: Vec::new(),
+            compared: Vec::new(),
             seats: Vec::new(),
             signs: Default::default(),
             screen: (1600, 900),
@@ -1091,10 +1094,10 @@ impl Ui {
         std::mem::take(&mut self.standing)
     }
 
-    /// The tab with the statistics leads to the large window alone, and the panel stays as it is: always in the
-    /// modern interface, else for whoever wants it so. (A lesson speaks of the pages of the original.)
+    /// The tab with the statistics leads to the large window alone, and the panel stays as it is: for whoever wants it
+    /// so. (A lesson speaks of the pages of the original.)
     pub(super) fn has_only_large_statistics(&self) -> bool {
-        crate::options::may_compare() && !self.script.tutorial_game && (army::is_modern() || crate::settings::get().statistics_large)
+        crate::options::may_compare() && !self.script.tutorial_game && crate::settings::get().statistics_large
     }
 
     /// Open a container, replacing whatever uses its surface slot.

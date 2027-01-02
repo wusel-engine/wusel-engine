@@ -1949,6 +1949,8 @@ pub struct Figure {
     /// By player number: seconds since the start and the number then, whenever it changed, and how it
     /// is now. Whoever is missing keeps it secret, or their game does not count it.
     pub lines: Vec<(u8, Vec<(u32, u32)>)>,
+    /// The same by team, for those whose players all keep theirs secret: what they have together.
+    pub teams: Vec<(u8, Vec<(u32, u32)>)>,
 }
 
 /// A number of everybody in the course of the match.

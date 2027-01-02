@@ -2108,6 +2108,7 @@ page-rate-minute = Pro Minute
 page-moment-now = Jetzt
 page-moment-end = Am Ende
 page-numbers-secret = Die Zahlen der Gegner siehst du am Ende.
+page-numbers-of-each = Die Zahlen jedes einzelnen Gegners siehst du am Ende.
 page-window-smaller = Kleiner
 page-window-larger = Größer
 page-window-back = Zurück an den üblichen Platz

@@ -8,15 +8,16 @@ use wusel_match::GameId;
 use wusel_menu::{
     sample,
     usual::Usual,
-    world::{Ended, Window, World},
+    world::{Ended, Outcome, Window, World},
 };
 use wusel_skin_glass::Glass;
 use wusel_ui::{draw::Pic, node::id, packed::Picture, screen::Screen, skin::Skin, ui::What};
 
-/// What they are called here. "-course" are the curves, "-teams" the same with teams in place of players.
-pub const WINDOWS: [&str; 16] = [
-    "statistics", "statistics-course", "statistics-teams", "statistics-small", "ended", "leave", "leave-network", "saves", "load", "settings", "give-up", "players", "cheats",
-    "play-on", "commands", "vote",
+/// What they are called here. "-course" are the curves, "-teams" the same with teams in place of players, and
+/// "-secret" the table where the opponents keep their numbers to themselves and are seen as teams.
+pub const WINDOWS: [&str; 17] = [
+    "statistics", "statistics-course", "statistics-teams", "statistics-secret", "statistics-small", "ended", "leave", "leave-network", "saves", "load", "settings", "give-up",
+    "players", "cheats", "play-on", "commands", "vote",
 ];
 
 /// So many play at most in one match of ours.
@@ -42,6 +43,24 @@ pub fn look(language: &str) -> Rc<dyn Skin> {
     made(language).0
 }
 
+/// The first player sees the numbers of their own team, and of the others what all in a team have together.
+fn only_as_teams(r: &mut Outcome) {
+    let team = |n: u8| r.players.iter().find(|p| p.number == n).map_or(0, |p| p.team);
+    let own = r.players.first().map_or(0, |p| p.team);
+    for f in r.groups.iter_mut().flat_map(|g| &mut g.all) {
+        let (seen, hidden): (Vec<_>, Vec<_>) = std::mem::take(&mut f.lines).into_iter().partition(|l| team(l.0) == own);
+        f.lines = seen;
+        for (number, points) in hidden {
+            let t = team(number);
+            // (made up: the numbers of one of them stand for all)
+            if t > 0 && f.teams.iter().all(|l| l.0 != t) {
+                f.teams.push((t, points));
+            }
+        }
+    }
+    r.secret = true;
+}
+
 /// A match of as many as there can be, and the numbers of all of them.
 fn world(which: &str) -> World {
     let mut w = World { only: Some(GameId::S4), over: Some(GameId::S4), ..sample::original(GameId::S4) };
@@ -51,6 +70,9 @@ fn world(which: &str) -> World {
         r.players.truncate(MOST);
         r.groups.iter_mut().flat_map(|g| &mut g.all).for_each(|f| f.lines.truncate(MOST));
         (r.won, r.running, r.rewatch) = (ended.then_some(true), !ended, ended);
+        if which == "statistics-secret" {
+            only_as_teams(r);
+        }
     }
     w.ended = ended.then_some(Ended { mission: false });
     w.window = Window { always: Some(true), small: which == "statistics-small", ..Window::default() };

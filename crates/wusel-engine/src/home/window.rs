@@ -619,7 +619,7 @@ pub(crate) fn with_figures(m: &Match, o: Outcome) -> Outcome {
             Some((c.number, known.chain([(end, last)]).collect()))
         };
         let lines: Vec<_> = o.players.iter().filter_map(line).collect();
-        (!lines.is_empty()).then(|| Figure { key: f.key, name: crate::tr::text(&format!("figure-{}", f.key)), part: f.part, counts: f.counts, percent: f.percent, lines })
+        (!lines.is_empty()).then(|| Figure { key: f.key, name: crate::tr::text(&format!("figure-{}", f.key)), part: f.part, counts: f.counts, percent: f.percent, lines, teams: Vec::new() })
     };
     let group = |g: wusel_match::figures::Group| {
         let all: Vec<Figure> = now.iter().filter(|(f, _)| f.group == Some(g)).filter_map(|(f, now)| one(f, now)).collect();
@@ -713,7 +713,7 @@ pub(super) fn outcome_s4_for(r: &Running, res: &launch::GameResult, seen: impl F
         let here: Vec<u8> = people.iter().filter_map(|p| p.player).collect();
         {
             let m = s.session.running();
-            after::known_of(with_figures(m, standing(m, &table::names(&s.session, &people), &here, false)), seen)
+            after::known_of_s4(with_figures(m, standing(m, &table::names(&s.session, &people), &here, false)), seen)
         }
     });
     // (a map's own script decides without anybody being out)
