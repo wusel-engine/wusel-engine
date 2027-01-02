@@ -144,8 +144,12 @@ pub fn lacks() -> Option<&'static str> {
 /// What has come last into the free pack for the land of these games. A folder without it was loaded for an older
 /// version of this program: much of that land would be missing. (Whatever comes later into the pack for a game
 /// takes the place of its line here.)
-const LAST: [(&[GameId], &str); 2] =
-    [(&[GameId::S1, GameId::S2], "houses/roman-tent.glb"), (&[GameId::S3, GameId::S4], "machines/viking-cart.glb")];
+const LAST: [(&[GameId], &str); 4] = [
+    (&[GameId::S1, GameId::S2], "houses/roman-tent.glb"),
+    (&[GameId::S4], "machines/viking-cart.glb"),
+    (&[GameId::S3], "things/rice.glb"),
+    (&[GameId::Wl], "houses/chinese-armor-smithy.glb"),
+];
 
 fn last(games: &[GameId]) -> impl Iterator<Item = &'static str> + '_ {
     LAST.iter().filter(|l| l.0.iter().any(|g| games.contains(g))).map(|l| l.1)
@@ -210,7 +214,7 @@ mod tests {
     use super::*;
     use wgpu::Backend;
 
-    /// A pack from before Settlers III and IV goes on for the others.
+    /// A pack from before Settlers III and IV, or from before Widelands, goes on for the others.
     #[test]
     fn a_pack_of_an_older_version() {
         let folder = std::env::temp_dir().join(format!("wusel-older-pack-{}", std::process::id()));
@@ -219,13 +223,16 @@ mod tests {
             std::fs::write(folder.join(file), []).unwrap();
         };
         let fits = |games: &[GameId]| last(games).all(|file| has(&folder).contains(&file));
-        let each = || [GameId::S1, GameId::S2, GameId::S3, GameId::S4].map(|g| fits(&[g]));
-        assert_eq!(each(), [false; 4]);
+        let each = || [GameId::S1, GameId::S2, GameId::S4, GameId::S3, GameId::Wl].map(|g| fits(&[g]));
+        assert_eq!(each(), [false; 5]);
         put(LAST[0].1);
-        assert_eq!(each(), [true, true, false, false]);
-        assert!(!fits(&[GameId::S2, GameId::S4]));
+        assert_eq!(each(), [true, true, false, false, false]);
+        assert!(!fits(&[GameId::S2, GameId::S4]) && !fits(&[GameId::S2, GameId::Wl]));
         put(LAST[1].1);
-        assert_eq!(each(), [true; 4]);
+        assert_eq!(each(), [true, true, true, false, false]);
+        put(LAST[2].1);
+        put(LAST[3].1);
+        assert_eq!(each(), [true; 5]);
         // the one with everything, wherever it stands in the row; of two alike the first
         let (older, other) = (folder.join("older"), folder.join("other"));
         assert_eq!(fullest(vec![older.clone(), folder.clone(), other.clone()]), Some(folder.clone()));
