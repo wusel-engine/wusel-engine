@@ -313,7 +313,7 @@ impl Answers<'_> {
                     stopped: usual.stopped,
                     needs: needs
                         .map(|(&good, stored)| ui::Need {
-                            good: names::good(good),
+                            good: names::good(good).into(),
                             stored,
                             room,
                         })
@@ -434,7 +434,7 @@ fn distribution(state: &State, value: impl Fn(usize) -> u8) -> Vec<ui::Share> {
     let known = DISTRIBUTION.iter().enumerate().filter(|(_, d)| extra(d.0, d.1));
     known
         .filter_map(|(i, d)| {
-            Some(ui::Share { good: names::good(d.0), to: names::building(d.1)?, value: value(i) })
+            Some(ui::Share { good: names::good(d.0).into(), to: names::building(d.1)?.into(), value: value(i) })
         })
         .collect()
 }
@@ -456,12 +456,12 @@ impl Game for Answers<'_> {
         stock(self.stores())
     }
 
-    fn buildings(&self, kind: wusel_formats_s2::content::Building) -> (u32, u32) {
+    fn buildings(&self, kind: ui::Building) -> (u32, u32) {
         let (done, sites) = self.state.count_buildings(self.player, names::rules_building(kind));
         (done as u32, sites as u32)
     }
 
-    fn productivity(&self, kind: wusel_formats_s2::content::Building) -> Option<u8> {
+    fn productivity(&self, kind: ui::Building) -> Option<u8> {
         let typ = names::rules_building(kind);
         if typ.class() != data::Class::Usual {
             return None;
@@ -500,7 +500,7 @@ impl Game for Answers<'_> {
         }
     }
 
-    fn may_build(&self, kind: wusel_formats_s2::content::Building) -> bool {
+    fn may_build(&self, kind: ui::Building) -> bool {
         let typ = names::rules_building(kind);
         let useful = match typ {
             BuildingType::GoldMine | BuildingType::Mint => {
@@ -532,13 +532,15 @@ impl Game for Answers<'_> {
         }
     }
 
-    fn range(&self, of: wusel_formats_s2::content::Building) -> u16 {
+    fn range(&self, of: ui::Building) -> u16 {
         self.state.reach(self.player, names::rules_building(of)) as u16
     }
 
     fn build_order(&self) -> ui::BuildOrder {
         let own = self.own();
-        let shown = |order: &[BuildingType]| -> Vec<_> { order.iter().filter_map(|&b| names::building(b)).collect() };
+        let shown = |order: &[BuildingType]| -> Vec<ui::Building> {
+            order.iter().filter_map(|&b| Some(names::building(b)?.into())).collect()
+        };
         ui::BuildOrder {
             custom: own.custom_build_order,
             order: shown(&own.build_order),
@@ -553,7 +555,7 @@ impl Game for Answers<'_> {
         let people = Job::ALL.into_iter().filter_map(|j| Some((names::kept_job(j)?, Item::Job(j))));
         Some(ui::Trade {
             with: self.who[store.node.player as usize].name.clone(),
-            kind: names::building_shown(store.typ),
+            kind: names::building_shown(store.typ).into(),
             nation: names::nation(store.nation),
             items: goods.chain(people).map(|(kept, item)| (kept, have(item))).collect(),
         })
@@ -577,7 +579,7 @@ impl Game for Answers<'_> {
             }
         };
         Some(ui::Economy {
-            goods: contest.goods.iter().map(|&g| names::good(g)).collect(),
+            goods: contest.goods.iter().map(|&g| names::good(g).into()).collect(),
             own: contest.goods.iter().map(|&g| self.state.collected(self.player, g)).collect(),
             teams: order.into_iter().enumerate().map(team).collect(),
             left: contest.end.map(|end| end.saturating_sub(self.state.now()) / FRAMES_PER_SECOND),
@@ -662,7 +664,7 @@ impl Game for Answers<'_> {
                 let material = |needed, stored, used| ui::Material { needed, stored, used };
                 Some(ui::House {
                     at,
-                    kind: names::building_shown(s.typ),
+                    kind: names::building_shown(s.typ).into(),
                     nation: names::nation(s.nation),
                     inside: ui::Inside::Site {
                         boards: material(costs.boards, s.boards, s.used_boards),
@@ -672,7 +674,7 @@ impl Game for Answers<'_> {
             }
             Kind::Building(b) if mine(b.node.player) => Some(ui::House {
                 at,
-                kind: names::building_shown(b.typ),
+                kind: names::building_shown(b.typ).into(),
                 nation: names::nation(b.nation),
                 inside: self.inside(id, b),
             }),
@@ -680,7 +682,7 @@ impl Game for Answers<'_> {
         }
     }
 
-    fn first_house(&self, kind: wusel_formats_s2::content::Building) -> Option<Point> {
+    fn first_house(&self, kind: ui::Building) -> Option<Point> {
         let first = self.houses(names::rules_building(kind)).first().copied()?;
         building(self.state, first).map(|(p, _)| names::point(p))
     }
@@ -868,8 +870,8 @@ impl Game for Answers<'_> {
                 };
                 self.own().roads.iter().filter(sails).count() as u32
             },
-            transport: state.transport_order(self.player).into_iter().map(names::good).collect(),
-            evacuation: own.evacuation.into_iter().map(names::good).collect(),
+            transport: state.transport_order(self.player).into_iter().map(|g| names::good(g).into()).collect(),
+            evacuation: own.evacuation.into_iter().map(|g| names::good(g).into()).collect(),
             garrisons: own.garrisons,
             castle_knights: own.castle_knights,
             castle_now: self
@@ -915,8 +917,8 @@ impl Game for Answers<'_> {
         sums.map(|sum| if sum == 0 { 0 } else { (1 + sum * 8 / FULL).min(9) as u8 })
     }
 
-    fn supply(&self, kind: wusel_formats_s2::content::Building, good: wusel_formats_s2::content::Good) -> Option<u8> {
-        use wusel_formats_s2::content::Good as G;
+    fn supply(&self, kind: ui::Building, good: ui::Good) -> Option<u8> {
+        use ui::Good as G;
         let typ = names::rules_building(kind);
         let state = self.state;
         let (mut has, mut room) = (0, 0);
@@ -942,7 +944,7 @@ impl Game for Answers<'_> {
             _ => {
                 let space = u32::from(state.numbers().house(typ).space);
                 let food = good == G::Fish;
-                let wanted = |g: &data::Good| food || names::good(*g) == good;
+                let wanted = |g: &data::Good| food || good.own() == Some(names::good(*g));
                 for id in self.houses(typ) {
                     let Some((_, Building { what: What::Usual(usual), .. })) = building(state, id) else { continue };
                     let goods = typ.info().goods.iter().zip(usual.goods).filter(|(g, _)| wanted(g));
@@ -958,7 +960,7 @@ impl Game for Answers<'_> {
         self.state.players.get(player).map_or(Vec::new(), |p| p.charts.shares(span).collect())
     }
 
-    fn made(&self, good: wusel_formats_s2::content::Good) -> Vec<u32> {
+    fn made(&self, good: ui::Good) -> Vec<u32> {
         self.own().charts.made(names::rules_good(good)).collect()
     }
 
@@ -972,15 +974,15 @@ impl Game for Answers<'_> {
             house: state.building_at(p).is_some(),
             road: state.world.on_road(p),
             kind: match state.object_at(p).and_then(|id| state.obj(id)).map(|o| &o.kind) {
-                Some(Kind::Building(b)) if b.node.player == self.player => names::building(b.typ),
-                Some(Kind::Site(s)) if s.node.player == self.player => names::building(s.typ),
+                Some(Kind::Building(b)) if b.node.player == self.player => names::building(b.typ).map(Into::into),
+                Some(Kind::Site(s)) if s.node.player == self.player => names::building(s.typ).map(Into::into),
                 _ => None,
             },
             jam: state.flag_at(p).is_some_and(|flag| state.node(flag).player == self.player && state.is_jammed(flag)),
         }
     }
 
-    fn everybody(&self, of: wusel_formats_s2::content::Job) -> u32 {
+    fn everybody(&self, of: ui::Job) -> u32 {
         let people = Job::ALL.into_iter().filter(|&j| names::kept_job(j) == Some(Kept::Job(of)));
         people.map(|j| self.own().stock.people[j]).sum()
     }

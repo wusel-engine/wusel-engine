@@ -276,7 +276,7 @@ pub fn ships(cx: &Ctx, state: &State) -> Layout {
                 let y = if matches!(k, Kept::Job(_)) { 5 } else { 0 };
                 let mut add = |pic, tint| _ = g.add(Item::new(at.moved(0, y), Kind::Anchored { pic, tint }));
                 match k {
-                    Kept::Good(good) => add(Pic::Map(good.at_flag() as u16), [255; 3]),
+                    Kept::Good(good) => add(Pic::at_flag(good), [255; 3]),
                     Kept::Donkey => add(Pic::Map(2016), [255; 3]),
                     Kept::Job(job) => {
                         let person = |colored| Pic::Person { nation: cx.game.nation(), job, colored };

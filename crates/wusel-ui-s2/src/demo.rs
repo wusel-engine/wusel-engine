@@ -276,8 +276,8 @@ impl Demo {
 
     fn count(kept: Kept) -> u32 {
         let n = match kept {
-            Kept::Good(g) => g as u32,
-            Kept::Job(j) => 40 + j as u32,
+            Kept::Good(g) => g.number(),
+            Kept::Job(j) => 40 + j.number(),
             Kept::Donkey => 80,
         };
         match mix(n, 7) % 9 {
@@ -406,11 +406,11 @@ impl Game for Demo {
     }
 
     fn buildings(&self, kind: Building) -> (u32, u32) {
-        (mix(kind as u32, 1) % 14, mix(kind as u32, 2) % 3)
+        (mix(kind.number(), 1) % 14, mix(kind.number(), 2) % 3)
     }
 
     fn productivity(&self, kind: Building) -> Option<u8> {
-        (mix(kind as u32, 4) % 6 > 0).then(|| (mix(kind as u32, 5) % 101) as u8)
+        (mix(kind.number(), 4) % 6 > 0).then(|| (mix(kind.number(), 5) % 101) as u8)
     }
 
     fn settings(&self) -> Settings {

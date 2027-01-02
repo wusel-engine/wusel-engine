@@ -473,7 +473,8 @@ fn workshop(s: &mut Sheet, kind: Building, work: &Work, middle: i32, pic: Pic) {
 
 /// Who works in a building.
 fn worker(kind: Building) -> Job {
-    use Building::*;
+    use wusel_formats_s2::content::Building::*;
+    let Some(kind) = kind.own() else { return Job::Helper };
     match kind {
         Woodcutter => Job::Woodcutter,
         Forester => Job::Forester,
@@ -602,11 +603,39 @@ fn statistics_menu(s: &mut Sheet) -> usize {
 }
 
 fn goods(s: &mut Sheet, count: impl Fn(Good) -> u32) -> usize {
-    use Good::*;
     let columns: [&[Good]; 3] = [
-        &[Wood, Boards, Boat, Stones, Coal, IronOre, Iron, Gold, Coins],
-        &[Shovel, Hammer, Axe, Saw, Scythe, PickAxe, Tongs, Cleaver, RodAndLine],
-        &[Sword, ShieldRomans, Fish, Ham, Meat, Grain, Flour, Bread],
+        &[
+            Good::Wood,
+            Good::Boards,
+            Good::Boat,
+            Good::Stones,
+            Good::Coal,
+            Good::IronOre,
+            Good::Iron,
+            Good::Gold,
+            Good::Coins,
+        ],
+        &[
+            Good::Shovel,
+            Good::Hammer,
+            Good::Axe,
+            Good::Saw,
+            Good::Scythe,
+            Good::PickAxe,
+            Good::Tongs,
+            Good::Cleaver,
+            Good::RodAndLine,
+        ],
+        &[
+            Good::Sword,
+            Good::ShieldRomans,
+            Good::Fish,
+            Good::Ham,
+            Good::Meat,
+            Good::Grain,
+            Good::Flour,
+            Good::Bread,
+        ],
     ];
     for (c, column) in columns.into_iter().enumerate() {
         for (i, &g) in column.iter().enumerate() {

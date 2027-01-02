@@ -8,9 +8,10 @@
 
 use std::sync::Arc;
 use wusel_formats_s2::{Image, map::Resource};
+pub use crate::kinds::{Building, Good, Job};
 pub use wusel_formats_s2::{
     bob::Direction,
-    content::{Building, Good, Job, Nation, Size},
+    content::{Nation, Size},
 };
 
 pub type Color = [u8; 3];

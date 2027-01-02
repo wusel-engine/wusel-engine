@@ -1382,7 +1382,7 @@ impl Table {
         self.places.iter_mut().filter(mine).for_each(|p| p.pages.push_back(n));
         let letters = &mut self.shared.desks[HUMAN as usize].letters;
         for &typ in page.allows {
-            let news = ui::News::NewBuilding(names::building_shown(typ));
+            let news = ui::News::NewBuilding(names::building_shown(typ).into());
             letters.write(letters::seconds(state), ui::MessageKind::Economy, news, None);
         }
     }

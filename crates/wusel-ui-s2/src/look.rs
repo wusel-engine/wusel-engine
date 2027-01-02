@@ -2,10 +2,15 @@
 //! itself out: their sizes, but not their pixels. [`crate::art`] fills it from
 //! the game's files; [`Look::plain`] is a stand-in without them.
 
-use crate::{addons, spare, words::Language};
+use crate::{
+    addons,
+    kinds::{Building, Good, Job},
+    spare,
+    words::Language,
+};
 use std::collections::HashMap;
 use wusel_formats_s2::{
-    content::{Building, Good, Job, Nation},
+    content::{self, Nation},
     text::encode_char,
 };
 use wusel_players::fingers::Symbol;
@@ -97,11 +102,22 @@ pub enum Sign {
 
 impl Pic {
     pub fn good(good: Good) -> Self {
-        if Good::EXTRA.contains(&good) { Self::Good(good) } else { Self::Map(good.icon() as u16) }
+        match good.own().filter(|g| !content::Good::EXTRA.contains(g)) {
+            Some(own) => Self::Map(own.icon() as u16),
+            None => Self::Good(good),
+        }
+    }
+
+    /// As it lies at a flag and is carried.
+    pub fn at_flag(good: Good) -> Self {
+        good.own().map_or(Self::Good(good), |own| Self::Map(own.at_flag() as u16))
     }
 
     pub fn job(job: Job) -> Self {
-        if Job::EXTRA.contains(&job) { Self::Job(job) } else { Self::Map(job.icon() as u16) }
+        match job.own().filter(|j| !content::Job::EXTRA.contains(j)) {
+            Some(own) => Self::Map(own.icon() as u16),
+            None => Self::Job(job),
+        }
     }
 
     pub fn io(n: usize) -> Self {
@@ -217,6 +233,29 @@ pub struct Texts {
     pub help: HashMap<u16, String>,
     /// Of what the files do not have.
     pub language: Language,
+    /// Of what only this match has.
+    pub others: Others,
+}
+
+/// Names of the buildings, goods and professions that only the match knows, by their numbers.
+#[derive(Debug, Clone, Default)]
+pub struct Others {
+    pub buildings: Vec<Other>,
+    pub goods: Vec<Other>,
+    pub jobs: Vec<Other>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Other {
+    pub name: String,
+    /// The answer to "What is this?"; it can be empty.
+    pub help: String,
+}
+
+impl Others {
+    fn of(list: &[Other], n: u16) -> &str {
+        list.get(usize::from(n)).map_or("", |o| &o.name)
+    }
 }
 
 /// Position of a good, a building or a job in the game's list of names.
@@ -233,16 +272,27 @@ impl Texts {
         self.names.get(n).and_then(|t| t.as_deref()).unwrap_or("")
     }
 
-    pub fn good(&self, good: Good) -> &str {
-        addons::good(good, self.language).unwrap_or_else(|| self.name(GOODS + good_name(good)))
+    pub fn good(&self, good: impl Into<Good>) -> &str {
+        match good.into() {
+            Good::Own(g) => addons::good(g, self.language).unwrap_or_else(|| self.name(GOODS + good_name(g))),
+            Good::Other(n) => Others::of(&self.others.goods, n),
+        }
     }
 
-    pub fn building(&self, b: Building) -> &str {
-        addons::building(b, self.language).unwrap_or_else(|| self.name(BUILDINGS + building_name(b)))
+    pub fn building(&self, b: impl Into<Building>) -> &str {
+        match b.into() {
+            Building::Own(b) => {
+                addons::building(b, self.language).unwrap_or_else(|| self.name(BUILDINGS + building_name(b)))
+            }
+            Building::Other(n) => Others::of(&self.others.buildings, n),
+        }
     }
 
-    pub fn job(&self, job: Job) -> &str {
-        addons::job(job, self.language).unwrap_or_else(|| self.name(JOBS + job_name(job)))
+    pub fn job(&self, job: impl Into<Job>) -> &str {
+        match job.into() {
+            Job::Own(j) => addons::job(j, self.language).unwrap_or_else(|| self.name(JOBS + job_name(j))),
+            Job::Other(n) => Others::of(&self.others.jobs, n),
+        }
     }
 
     pub fn donkey(&self) -> &str {
@@ -251,7 +301,14 @@ impl Texts {
 
     /// The text for "What is this?" about a building.
     pub fn building_help(&self, b: Building) -> Option<&str> {
-        addons::building_help(b, self.language).or_else(|| self.help(building_name(b) as u16))
+        match b {
+            Building::Own(b) => {
+                addons::building_help(b, self.language).or_else(|| self.help(building_name(b) as u16))
+            }
+            Building::Other(n) => {
+                self.others.buildings.get(usize::from(n)).map(|o| o.help.as_str()).filter(|h| !h.is_empty())
+            }
+        }
     }
 
     pub fn help(&self, n: u16) -> Option<&str> {
@@ -259,8 +316,8 @@ impl Texts {
     }
 }
 
-fn good_name(good: Good) -> usize {
-    use Good::*;
+fn good_name(good: content::Good) -> usize {
+    use content::Good::*;
     match good {
         Wood => 0,
         Boards => 1,
@@ -298,8 +355,8 @@ fn good_name(good: Good) -> usize {
     }
 }
 
-fn building_name(b: Building) -> usize {
-    use Building::*;
+fn building_name(b: content::Building) -> usize {
+    use content::Building::*;
     match b {
         Woodcutter => 0,
         Forester => 1,
@@ -338,41 +395,41 @@ fn building_name(b: Building) -> usize {
     }
 }
 
-fn job_name(job: Job) -> usize {
+fn job_name(job: content::Job) -> usize {
     JOB_ORDER.iter().position(|j| *j == job).unwrap_or(0)
 }
 
 /// The order of the jobs' names in the game's files.
-const JOB_ORDER: [Job; 29] = [
-    Job::Helper,
-    Job::Woodcutter,
-    Job::Fisher,
-    Job::Forester,
-    Job::Carpenter,
-    Job::Stonemason,
-    Job::Hunter,
-    Job::Farmer,
-    Job::Miller,
-    Job::Baker,
-    Job::Butcher,
-    Job::Miner,
-    Job::Brewer,
-    Job::PigBreeder,
-    Job::DonkeyBreeder,
-    Job::IronFounder,
-    Job::Minter,
-    Job::Metalworker,
-    Job::Armorer,
-    Job::Builder,
-    Job::Planer,
-    Job::Geologist,
-    Job::Private,
-    Job::PrivateFirstClass,
-    Job::Sergeant,
-    Job::Officer,
-    Job::General,
-    Job::Scout,
-    Job::Shipwright,
+const JOB_ORDER: [content::Job; 29] = [
+    content::Job::Helper,
+    content::Job::Woodcutter,
+    content::Job::Fisher,
+    content::Job::Forester,
+    content::Job::Carpenter,
+    content::Job::Stonemason,
+    content::Job::Hunter,
+    content::Job::Farmer,
+    content::Job::Miller,
+    content::Job::Baker,
+    content::Job::Butcher,
+    content::Job::Miner,
+    content::Job::Brewer,
+    content::Job::PigBreeder,
+    content::Job::DonkeyBreeder,
+    content::Job::IronFounder,
+    content::Job::Minter,
+    content::Job::Metalworker,
+    content::Job::Armorer,
+    content::Job::Builder,
+    content::Job::Planer,
+    content::Job::Geologist,
+    content::Job::Private,
+    content::Job::PrivateFirstClass,
+    content::Job::Sergeant,
+    content::Job::Officer,
+    content::Job::General,
+    content::Job::Scout,
+    content::Job::Shipwright,
 ];
 
 #[derive(Debug, Clone)]
@@ -429,6 +486,7 @@ impl Look {
                 read_me: "Read me.\n".repeat(60),
                 help: (0..32).chain(1000..1011).map(|n| (n, "Some help. ".repeat(30))).collect(),
                 language: Language::English,
+                others: Others::default(),
             },
             language: Language::English,
             first: None,
@@ -608,11 +666,11 @@ mod tests {
 
     #[test]
     fn names() {
-        for (list, base) in [(&Building::ALL.map(building_name)[..], 32), (&Job::ALL.map(job_name)[..], 29)] {
+        for (list, base) in [(&content::Building::ALL.map(building_name)[..], 32), (&content::Job::ALL.map(job_name)[..], 29)] {
             let mut seen = vec![false; base];
             list.iter().for_each(|n| seen[*n] = true);
             assert!(seen.iter().all(|s| *s));
         }
-        assert_eq!(good_name(Good::Boat), 30);
+        assert_eq!(good_name(content::Good::Boat), 30);
     }
 }

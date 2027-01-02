@@ -30,7 +30,8 @@ use wusel_formats_s2::content::{
 
 /// Who works in a building and what comes out of it.
 fn trade(b: Building) -> (Option<Job>, Option<Good>) {
-    use Building::*;
+    use wusel_formats_s2::content::Building::*;
+    let Some(b) = b.own() else { return (None, None) };
     let (job, good) = match b {
         Woodcutter => (Job::Woodcutter, Some(Good::Wood)),
         Forester => (Job::Forester, None),
