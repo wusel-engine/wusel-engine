@@ -1116,6 +1116,8 @@ fn what_a_peace_brings_with_it() {
     let mut d = first_match();
     let like = d.menu.world.options.iter().find(|o| o.key == "peace_time").cloned().unwrap();
     d.menu.world.options.extend(["peace_wall", "peace_machines"].map(|key| Opt { key: key.into(), ..like.clone() }));
+    // (as many as there are in truth: only then there is something to search)
+    d.menu.world.options.extend((0..20).map(|n| Opt { key: format!("rule-{n}"), ..like.clone() }));
     d.show("free");
     assert_eq!(lines(&d, "rules"), ["opt:peace_time"]);
     d.say("opt:peace_time", What::Choose(1));
