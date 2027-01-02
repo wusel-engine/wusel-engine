@@ -395,6 +395,9 @@ fn remove_all(data: &Path) -> Result<(), Trouble> {
 /// is no cache.
 pub const MAP_COPIES: &str = "map-copies";
 
+/// In a folder for data: what people have made or fetched, besides the settings.
+pub const MADE: [&str; 5] = ["saves", "replays", "maps", "library", MAP_COPIES];
+
 /// They lay in the cache for a while: now they are in `data`, and none is lost.
 pub fn maps_out(cache: &Path, data: &Path) -> std::io::Result<()> {
     let (old, to) = (cache.join(MAP_COPIES), data.join(MAP_COPIES));
@@ -427,12 +430,12 @@ fn tidy(data: &Path) {
     }
     // (only if it is empty)
     _ = std::fs::remove_dir(data.join(MAP_COPIES));
-    // other releases go, savegames that were made with them stay
+    // other releases go, what was made with them stays
     for release in std::fs::read_dir(data.join("releases")).into_iter().flatten().flatten().map(|e| e.path()) {
         for part in ["program", "new"] {
             _ = std::fs::remove_dir_all(release.join(part));
         }
-        if !["saves", "replays"].iter().any(|f| has_files(&release.join("home").join(f))) {
+        if !MADE.iter().any(|f| has_files(&release.join("home").join(f))) {
             _ = std::fs::remove_dir_all(release);
         }
     }

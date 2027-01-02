@@ -114,7 +114,7 @@ fn there_and_gone_again() {
     for f in ["wusel-tool", "extra/new.txt", "wusel-engine.old", "wusel-engine.1.old", "games/s4/map.map"] {
         put(folder.join(f));
     }
-    for f in ["settings.cfg", "saves/a.s4ms", "cache/looks/x", "cache/map-copies/b.map", "map-copies/a.map", "running/1", "releases/0.4.1/program/x", "releases/0.4.1/release.json", "releases/0.4.2/program/x", "releases/0.4.2/home/saves/b"] {
+    for f in ["settings.cfg", "saves/a.s4ms", "cache/looks/x", "cache/map-copies/b.map", "map-copies/a.map", "running/1", "releases/0.4.1/program/x", "releases/0.4.1/release.json", "releases/0.4.2/program/x", "releases/0.4.2/home/saves/b", "releases/0.4.3/home/maps/c", "releases/0.4.3/home/settings.cfg"] {
         put(data.join(f));
     }
     let there = installed().unwrap();
@@ -132,7 +132,7 @@ fn there_and_gone_again() {
     assert!(!remove(&there, &data, Goes::default()).unwrap());
     assert_eq!(all(&folder), ["games/s4/map.map"], "the player's own stays");
     // (maps of the editor that nobody has saved yet, also where they lay for a while)
-    assert_eq!(all(&data), ["map-copies/a.map", "map-copies/b.map", "releases/0.4.2/home/saves/b", "saves/a.s4ms", "settings.cfg"]);
+    assert_eq!(all(&data), ["map-copies/a.map", "map-copies/b.map", "releases/0.4.2/home/saves/b", "releases/0.4.3/home/maps/c", "releases/0.4.3/home/settings.cfg", "saves/a.s4ms", "settings.cfg"]);
     assert_eq!(installed(), None);
 
     // with everything; but never a folder that has another name

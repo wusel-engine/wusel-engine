@@ -261,7 +261,7 @@ fn take_release(folder: &Path) -> Result<()> {
 
 /// Whether a folder for data has anything in it that somebody has made or fetched.
 pub(crate) fn something_made(home: &Path) -> bool {
-    ["saves", "replays", "maps", "library"].iter().any(|f| !updater::walk(&home.join(f)).is_empty())
+    wusel_setup::MADE.iter().any(|f| !updater::walk(&home.join(f)).is_empty())
 }
 
 /// Whether this folder is that one, or has it somewhere inside, however they are written.
