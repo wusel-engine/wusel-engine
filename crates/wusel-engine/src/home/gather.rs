@@ -171,9 +171,10 @@ pub fn games() -> Vec<GameFiles> {
         let made = folder.as_ref().is_some_and(|f| wusel_files::carry::origin(f).is_some_and(|o| o.made));
         let intro = game_of(tag).is_some_and(|g| crate::video::intro(g).is_some());
         let manual = folder.is_some() && game_of(tag).is_some_and(crate::outside::has_manual);
-        let edition = |f: &PathBuf| super::sources::edition(copies::look(game_of(tag)?, f.clone()).edition).into();
+        let known = folder.as_ref().and_then(|f| Some(copies::look(game_of(tag)?, f.clone()).edition)).unwrap_or_default();
+        let patch = folder.as_ref().filter(|_| tag == "s4").map(|f| super::patched::line(f, known)).unwrap_or_default();
         let incomplete = game_of(tag).filter(|_| problem.is_none() && damaged.is_none()).and_then(incomplete);
-        GameFiles { tag: tag.into(), edition: folder.as_ref().and_then(edition).unwrap_or_default(), broken: damaged.is_some(), made, problem: damaged.or(problem), folder, incomplete, intro, manual }
+        GameFiles { tag: tag.into(), edition: super::sources::edition(known), patch, broken: damaged.is_some(), made, problem: damaged.or(problem), folder, incomplete, intro, manual }
     };
     TAGS.map(of).into()
 }
@@ -388,12 +389,18 @@ pub fn presets(w: &mut World) {
     let built_in = (0..=options::RECOMMENDED).map(options::Preset::builtin);
     let has_s4 = !files::folders(GameId::S4).is_empty();
     let balances = options::balances::newest().chain(options::balances::versions()).filter(|_| has_s4);
-    w.presets = built_in.chain(balances).map(|p| (p, 0)).chain(own.presets).map(|(p, time)| show(&p, time)).collect();
+    let mut all: Vec<options::Preset> = built_in.chain(balances).collect();
+    // (in a mission, too, whose rules are those of another one: the pages change the player's own)
+    let active = options::own();
+    // (a balance that is not offered any more is there as long as somebody has it)
+    let had = options::balances::preset(wusel_options::working(&active.id).unwrap_or(&active.id)).filter(|_| has_s4);
+    if let Some(had) = had.filter(|had| all.iter().all(|p| p.id != had.id)) {
+        all.push(had);
+    }
+    w.presets = all.into_iter().map(|p| (p, 0)).chain(own.presets).map(|(p, time)| show(&p, time)).collect();
     deleted.sort_by(|a, b| b.1.cmp(&a.1));
     w.deleted = deleted.iter().map(|(p, time)| show(p, *time)).collect();
-    // (in a mission, too, whose rules are those of another one: the pages change the player's own)
-    let active = options::own().id;
-    w.preset = w.presets.iter().position(|p| p.id == active).unwrap_or(options::RECOMMENDED);
+    w.preset = w.presets.iter().position(|p| p.id == active.id).unwrap_or(options::RECOMMENDED);
     log::info!("{} presets and {} deleted ones are read after {:?}", w.presets.len(), w.deleted.len(), begun.elapsed());
 }
 

@@ -55,8 +55,8 @@ pub mod text;
 pub use preset::{BUILTIN, DEFAULT, Difference, FIRST, Preset, ORIGINALS, RECOMMENDED, VANILLA, VANILLA_PLUS, base_of, by_name, clean_name, former, is_built_in, originals, working, working_id};
 pub use mark::{Mark, clean_group, in_order, short_list};
 pub use store::Store;
-use table::ROWS;
-pub use table::{APART, BECAME, BESIDE, EXPERIMENTAL, GENERAL, GROUPS, Group, MATCH, OPTIONS, QUIET, SCREEN, SETTLED, SOUND, STEERING, TOGETHER, TOPICS, WAITING, of_game, shared};
+use table::{ROWS, WAS, WITH};
+pub use table::{APART, BECAME, BESIDE, DECIDED, EXPERIMENTAL, GENERAL, GROUPS, Group, MATCH, OPTIONS, QUIET, SCREEN, SETTLED, SOUGHT, SOUND, STEERING, TOGETHER, TOPICS, WAITING, of_game, shared};
 pub use text::Report;
 pub use wusel_stats::{Changes, Stat, Unit};
 
@@ -316,17 +316,72 @@ pub fn search(query: &str, games: &[Game], text: impl Fn(&str) -> String) -> Vec
     list(games, None).filter(hit).collect()
 }
 
+/// What an option is in every new match of `game`, whatever a preset says ([`DECIDED`]); `None`: what the preset says.
+/// `base`: the built-in preset it was made from, `value`: what it has for another option.
+pub fn decided(key: &str, game: Game, base: usize, value: impl Fn(&str) -> i32) -> Option<i32> {
+    if base == VANILLA {
+        return None;
+    }
+    if let Some((.., (other, at))) = WITH.iter().find(|w| w.0 == game && w.1 == key) {
+        return Some((value(other) == *at).into());
+    }
+    decided_rules(game).iter().find(|d| d.0 == key).map(|d| d.1)
+}
+
+fn decided_rules(game: Game) -> &'static [(&'static str, i32)] {
+    DECIDED.iter().find(|d| d.0 == game).map_or(&[][..], |d| d.1)
+}
+
+/// The rules of a match that begins now: what only goes with another option of this game goes with it as it is in the end,
+/// whatever was chosen in the meantime.
+pub fn settle(rules: &mut Vec<(String, i32)>, game: Game) {
+    for (_, key, (other, at)) in WITH.iter().filter(|w| w.0 == game) {
+        let v = (value_in(rules, other) == *at).into();
+        match rules.iter_mut().find(|r| r.0 == *key) {
+            Some(r) => r.1 = v,
+            None => rules.push((key.to_string(), v)),
+        }
+    }
+}
+
+/// Nobody is asked for it in this game ([`decided`]).
+pub fn is_decided(key: &str, game: Game) -> bool {
+    WITH.iter().any(|w| w.0 == game && w.1 == key) || decided_rules(game).iter().any(|d| d.0 == key)
+}
+
+/// In this game only whoever searches for it finds it ([`SOUGHT`]).
+pub fn is_sought(key: &str, game: Game) -> bool {
+    SOUGHT.iter().any(|s| s.0 == game && s.1.contains(&key))
+}
+
+/// A match of a release that knows what is decided: it has one of the rules that came with it ([`WAS`]). The others say
+/// nothing: in a mission nobody has agreed on anything, and it is as new.
+fn is_of_today(rules: &[(String, i32)], game: Game) -> bool {
+    rules.iter().any(|r| r.1 != 0 && was(&r.0, game) == Some([0; 3]))
+}
+
+/// What the presets of the releases before said ([`WAS`]); `None`: the same as now.
+fn was(key: &str, game: Game) -> Option<[i32; 3]> {
+    WAS.iter().find(|w| w.0 == game).and_then(|w| w.1.iter().find(|w| w.0 == key)).map(|w| w.1)
+}
+
 /// The built-in preset that these rules of a match are most like, Wusel before the others, and how many
 /// of them are different. What is only [`BESIDE`] them says nothing about it.
 pub fn most_like(rules: &[(String, i32)], game: Game) -> (usize, usize) {
+    // (an older match is compared with what the presets said then)
+    let today = is_of_today(rules, game);
     let differs = |(key, v): &(String, i32), base: usize| {
         let Some(o) = find(key).filter(|o| o.scope == Scope::Rule && o.fits(&[game]) && !BESIDE.contains(&o.key)) else { return false };
         let means = |v: i32| match o.kind {
             Kind::Amount(a) if v == 0 => a.original,
             _ => o.in_games(v, &[game]),
         };
+        let usual = match today {
+            true => decided(o.key, game, base, |k| find(k).map_or(0, |o| o.presets[base])),
+            false => was(o.key, game).map(|w| w[base]),
+        };
         // (what is still being tried out is not there unless somebody asks for it)
-        means(*v) != means(o.presets[base]) && !(*v == 0 && EXPERIMENTAL.contains(&o.key))
+        means(*v) != means(usual.unwrap_or(o.presets[base])) && !(*v == 0 && EXPERIMENTAL.contains(&o.key))
     };
     let odd = |base: usize| (base, rules.iter().filter(|r| differs(r, base)).count());
     [RECOMMENDED, VANILLA_PLUS, VANILLA].map(odd).into_iter().min_by_key(|x| x.1).unwrap_or((RECOMMENDED, 0))

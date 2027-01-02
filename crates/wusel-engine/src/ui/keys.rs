@@ -8,7 +8,7 @@ use wusel_game::game::Game;
 use wusel_game::grid::Pos;
 
 use super::{Ui, UiEvent, tables};
-use crate::keys::Which;
+use crate::keys::{Step, Which};
 
 /// Where a click with the right button leads.
 pub enum Jump {
@@ -31,11 +31,16 @@ impl Ui {
         let casting = self.casting();
         self.spell = None;
         self.shaman_cast = None;
-        let mut any = casting | std::mem::take(&mut self.patrol) | std::mem::take(&mut self.window.choosing);
+        let mut any = casting | std::mem::take(&mut self.patrol) | std::mem::take(&mut self.unload) | std::mem::take(&mut self.window.choosing);
         any |= self.work_area.take().is_some();
         any |= self.trade_pick.take().is_some();
         self.trade_refused = None;
         any
+    }
+
+    /// The next click on the map is to choose something.
+    pub(crate) fn in_mode(&self) -> bool {
+        self.casting() || self.patrol || self.unload || self.window.choosing || self.work_area.is_some() || self.trade_pick.is_some()
     }
 
     /// A spell is chosen.
@@ -188,6 +193,77 @@ impl Ui {
         Some(UiEvent::PlaceBuilding(Some(btype)))
     }
 
+    /// The buildings of a page in the order one reads it, without those that the player's people do not have.
+    fn houses_on(&self, page: usize) -> Vec<u16> {
+        let Some(c) = self.container(page) else { return Vec::new() };
+        let hidden = |id: u16| self.ctl_ref(page, id).is_some_and(|k| k.hidden);
+        let there = c.controls.iter().filter(|k| !hidden(k.id));
+        let mut all: Vec<_> = there.filter_map(|k| Some((k.y, k.x, k.height, *self.build_buttons.get(&k.id)?))).collect();
+        all.sort_unstable();
+        // (a button that lies a little lower than its neighbour is in the same row)
+        let mut top = 0;
+        for k in &mut all {
+            if k.0 > top + k.2 / 2 {
+                top = k.0;
+            }
+            k.0 = top;
+        }
+        all.sort_by_key(|k| (k.0, k.1));
+        all.into_iter().map(|k| k.3).collect()
+    }
+
+    /// The building with this number (from 1) on the page that is open; the ornaments count before the
+    /// page beside them.
+    pub fn nth_house(&self, n: usize) -> Option<u16> {
+        let page = [tables::ORNAMENTS].into_iter().chain(9..=13).find(|c| self.is_open(*c))?;
+        self.houses_on(page).get(n.checked_sub(1)?).copied()
+    }
+
+    /// The ornament after (or before) the one that is chosen or was placed last; else the first (or the last).
+    pub fn next_ornament(&self, placed: Option<u16>, back: bool) -> Option<u16> {
+        let all = self.houses_on(tables::ORNAMENTS);
+        let plain = |b: u16| wusel_game::ids::building::plain(b);
+        let at = self.selected_building.or(placed).and_then(|b| all.iter().position(|o| *o == plain(b)));
+        let n = all.len();
+        let next = match (at, back) {
+            (None, false) => 0,
+            (None, true) => n.checked_sub(1)?,
+            (Some(i), false) => (i + 1) % n,
+            (Some(i), true) => (i + n - 1) % n,
+        };
+        all.get(next).copied()
+    }
+
+    /// The page with the ornaments.
+    pub fn show_ornaments(&mut self) -> Option<UiEvent> {
+        let event = self.open_tab(0, 3)?;
+        if !self.is_open(tables::ORNAMENTS) {
+            let button = self.by_tip(tables::TOWN, "GUI_BB_EYECATCHERGENERAL_TT")?;
+            return self.action(tables::TOWN, &button);
+        }
+        Some(event)
+    }
+
+    /// As a click on one of the buttons beside an amount, on whatever page has them.
+    pub fn change_amount(&mut self, step: Step) -> Option<UiEvent> {
+        let wanted = match step {
+            Step::Less(n) => (-i32::from(n), None),
+            Step::More(n) => (i32::from(n), None),
+            Step::NoEnd => (0, Some(100)),
+            Step::Nothing => (0, Some(0)),
+        };
+        let found = self.open.iter().rev().find_map(|d| {
+            let fits = |k: &&super::Control| {
+                Self::step_of(self.tname(k.tooltip)) == Some(wanted)
+                    && !d.ctl.get(&k.id).is_some_and(|s| s.disabled || s.hidden)
+                    && self.control_allowed(d.container, k.kind, k.id)
+            };
+            Some((d.container, self.container(d.container)?.controls.iter().find(fits)?.clone()))
+        });
+        let (c, button) = found?;
+        self.action(c, &button)
+    }
+
     /// Of the selected units, only the badly wounded stay selected, or only the others.
     pub fn keep_wounded(&mut self, wounded: bool) {
         let hurt = &self.snap.wounded;
@@ -254,7 +330,7 @@ impl Ui {
     /// What a click with the right button on the interface leads to: the crosshair to
     /// what the second view of the map shows, a building's button to the next one of the
     /// kind (`open`: with its panel), one of the numbers the player has chosen to the next one it
-    /// counts, a picture of units to the next of them (or it takes them out, option `unit_pictures`), the button for the working area to its middle.
+    /// counts, a picture of units to the next of them (or it takes them out), the button for the working area to its middle.
     /// Any other number is chosen, or no more. What somebody has said is copied.
     pub fn right_click(&mut self, g: &Game, x: f32, y: f32, open: bool) -> Option<Jump> {
         if self.glance.covers(x, y) {
@@ -323,5 +399,24 @@ mod tests {
             ui.action(c, &tab);
             assert!(ui.selected_building.is_none() && !framed(&ui), "{tip}");
         }
+    }
+
+    /// Buildings are counted as one reads the page, and ornaments come one after the other (with the
+    /// installed game only).
+    #[test]
+    fn houses_by_their_place_on_the_page() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        let mut ui = Ui::new(&dir, 0, rules.names()).unwrap();
+        ui.open_tab(0, 0);
+        assert_eq!(ui.nth_house(1), Some(wusel_game::ids::building::WOODCUTTERHUT));
+        assert!(ui.nth_house(0).is_none() && ui.nth_house(99).is_none());
+        ui.show_ornaments();
+        let all = ui.houses_on(tables::ORNAMENTS);
+        assert!(ui.is_open(tables::ORNAMENTS) && all.len() > 1);
+        assert_eq!(ui.nth_house(2), Some(all[1]));
+        ui.selected_building = None;
+        assert_eq!((ui.next_ornament(None, false), ui.next_ornament(None, true)), (Some(all[0]), all.last().copied()));
+        assert_eq!((ui.next_ornament(Some(all[0]), false), ui.next_ornament(Some(all[0]), true)), (Some(all[1]), all.last().copied()));
     }
 }

@@ -256,7 +256,9 @@ impl Menu {
 
     /// What a mode had fixed is as the preset says again.
     fn options_again(&mut self) {
-        let values: Vec<(String, i32)> = self.world.options.iter().filter(|o| o.lobby).map(|o| (o.key.clone(), self.option_value(o))).collect();
+        let Some(p) = self.rules_preset() else { return };
+        let game = self.game_of_match();
+        let values: Vec<(String, i32)> = self.world.options.iter().filter(|o| o.lobby && o.presets.is_some()).map(|o| (o.key.clone(), self.usual_rule(p, o, game))).collect();
         self.change(|s| {
             let mut all = s.options.clone();
             for (key, v) in &mut all {

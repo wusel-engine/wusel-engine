@@ -892,9 +892,8 @@ fn the_rules_of_a_match_are_only_its_rules() {
     d.say("opt:zoom", What::Slide(3.0));
     d.show("free");
     assert_eq!((rules_said(&d), of_settings(&d)), ("Rules: Wusel".into(), "changed-recommended".into()));
-    // nor does the peace at the beginning, or whom chance gives which tribe
+    // nor does the peace at the beginning
     d.say("opt:peace_time", What::Choose(1));
-    d.say("opt:same_tribes", What::Choose(0));
     assert_eq!(rules_said(&d), "Rules: Wusel");
 
     // two changes, and a page that says which
@@ -924,7 +923,7 @@ fn the_rules_of_a_match_are_only_its_rules() {
     d.say("rules-preset", What::Press);
     d.click("rules-back");
     assert_eq!((d.menu.page(), rules_said(&d).as_str()), ("free", "Rules: Wusel"));
-    assert_eq!((value(&d, "settlers"), value(&d, "goal"), value(&d, "peace_time"), value(&d, "same_tribes")), (8000, 0, 0, 4));
+    assert_eq!((value(&d, "settlers"), value(&d, "goal"), value(&d, "peace_time"), value(&d, "same_tribes")), (8000, 0, 0, 0));
     assert_eq!(of_settings(&d), "changed-recommended");
 
     // a rule that is changed in the settings is one for matches as well
@@ -946,24 +945,22 @@ fn the_rules_of_a_match_are_only_its_rules() {
     assert_eq!(rules_said(&d), "Rules: Wusel", "a preset for everything is one for matches, too");
 }
 
-/// The balance that others made and the one to come are one press away in a match, too; older ones and those
-/// of others are where all versions are.
+/// The balance that others made is one press away in a match, too; older ones and those of others are where all
+/// versions are.
 #[test]
 fn a_match_with_the_balance_of_others() {
     use wusel_options::balances::{self, KEY};
     let mut d = first_match();
     d.menu.world.presets.extend(sample::many().presets.into_iter().filter(|p| balances::of(&p.id).is_some()));
-    let name = |id: &str| format!("{} {}", if id == "ubo" { "Wusel (Preseason)" } else { "Wusel (Season vNext)" }, balances::of(id).unwrap().0.version);
+    let name = |id: &str| format!("Wusel (Preseason) {}", balances::of(id).unwrap().0.version);
     let number = |d: &Desk| setup(d).changes.iter().find_map(|c| c.1.0.get(KEY).copied());
     d.say("rules-preset", What::Press);
-    assert_eq!(rows(&d), ["Classic".into(), "Wusel".into(), name("ubo"), name("ubo-test")]);
-    for id in ["ubo", "ubo-test"] {
-        d.click(&format!("preset:{id}"));
-        assert_eq!((d.menu.page(), rules_said(&d), rules_noted(&d)), ("free", format!("Rules: {}", name(id)), String::new()));
-        assert_eq!(number(&d), Some(balances::of(id).unwrap().0.number));
-        assert_eq!(d.menu.world.preset, 2, "nothing of the player's own is touched");
-        d.say("rules-preset", What::Press);
-    }
+    assert_eq!(rows(&d), ["Classic".into(), "Wusel".into(), name("ubo")]);
+    d.click("preset:ubo");
+    assert_eq!((d.menu.page(), rules_said(&d), rules_noted(&d)), ("free", format!("Rules: {}", name("ubo")), String::new()));
+    assert_eq!(number(&d), Some(balances::of("ubo").unwrap().0.number));
+    assert_eq!(d.menu.world.preset, 2, "nothing of the player's own is touched");
+    d.say("rules-preset", What::Press);
     // one of the many, and then it is at hand as well
     let other = balances::versions().find(|p| p.id.starts_with("community")).unwrap();
     let b = balances::of(&other.id).unwrap().0;
@@ -974,9 +971,40 @@ fn a_match_with_the_balance_of_others() {
     assert_eq!((d.menu.page(), number(&d)), ("free", Some(b.number)));
     assert!(rules_said(&d).starts_with("Rules: Community patch"), "{}", rules_said(&d));
     d.say("rules-preset", What::Press);
-    assert_eq!((rows(&d).len(), rows(&d).iter().filter(|n| n.starts_with("Community patch")).count()), (5, 1));
+    assert_eq!((rows(&d).len(), rows(&d).iter().filter(|n| n.starts_with("Community patch")).count()), (4, 1));
     d.click("preset:recommended");
     assert_eq!((rules_said(&d).as_str(), number(&d)), ("Rules: Wusel", None));
+}
+
+/// In our menus for the games the balance is a line of its own: the newest on top, the original at the bottom.
+#[test]
+fn the_balances_stand_in_their_order() {
+    use wusel_options::balances::{self, KEY};
+    let mut d = first_match();
+    d.menu.world.presets.extend(sample::many().presets.into_iter().filter(|p| balances::of(&p.id).is_some()));
+    d.menu.world.only = Some(GameId::S4);
+    let line = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::Options(all)) = page.part("rules") else { panic!("no rules") };
+        let e = all.iter().find(|e| *d.menu.name_of(e.id) == *"rules-balance").expect("a balance");
+        let wusel_ui::page::Value::Choice { names, at } = &e.value else { panic!("no choice") };
+        (names.iter().map(|n| n.to_string()).collect::<Vec<_>>(), *at, e.help.to_string())
+    };
+    let number = |d: &Desk| setup(d).changes.iter().find_map(|c| c.1.0.get(KEY).copied());
+    let ubo = balances::of("ubo").unwrap().0;
+    let names = [format!("Wusel (Preseason) {}", ubo.version), "Original (History Edition, with multiplayer bows)".into()];
+    let (all, at, help) = line(&d);
+    assert_eq!((&all[..], at, number(&d)), (&names[..], 1, None));
+    assert!(!help.contains("formerly"), "{help}");
+    d.say("rules-balance", What::Choose(0));
+    let (all, at, help) = line(&d);
+    assert_eq!((&all[..], at, number(&d)), (&names[..], 0, Some(ubo.number)));
+    assert!(help.contains("formerly UBO"), "{help}");
+    d.say("rules-balance", What::Choose(1));
+    assert_eq!((line(&d).1, number(&d)), (1, None));
+    // Original has no other balance
+    d.say("rules-preset", What::Choose(0));
+    assert_eq!(line(&d).0, names[1..]);
 }
 
 /// How a match is won: a list in which each goal says what it means, and that stays below the chosen one.
@@ -1044,10 +1072,14 @@ fn a_match_at_one_glance() {
     d.click("more-rules");
     assert_eq!(d.menu.page(), "match-rules");
     let all = lines(&d, "main");
-    for name in ["open", "opt:same_tribes", "opt:start_kind", "repeat", "opt:settlers", "plans", "generator"] {
+    for name in ["open", "opt:start_kind", "repeat", "opt:settlers", "plans", "generator"] {
         assert_eq!(all.iter().filter(|n| *n == name).count(), 1, "{name} in {all:?}");
     }
     assert!(first.iter().all(|n| !all.contains(&n.to_string())), "{all:?}");
+    // (in Settlers IV everybody chooses their own tribe, and nobody a place on the land)
+    for name in ["opt:same_tribes", "opt:start_choose", "opt:start_time", "opt:start_apart", "opt:start_secret"] {
+        assert!(!all.contains(&name.to_string()), "{name} in {all:?}");
+    }
     // a word finds each of them, also what is beside the players
     d.say("find-rule", What::Text("goal of the match".into()));
     assert!(lines(&d, "main").contains(&"opt:goal".into()), "{:?}", lines(&d, "main"));
@@ -1997,11 +2029,17 @@ fn every_option_can_be_reached() {
         let others = sample::say(language);
         d.menu.speak(&mut d.ui, std::rc::Rc::new(move |key, with| texts.get(key).cloned().or_else(|| others(key, with))));
         d.show("options");
+        // (what is decided in every game it belongs to is no question any more, and nobody finds it)
+        let asked = |x: &(&wusel_options::Opt, &String)| !x.0.games.iter().all(|g| wusel_options::is_decided(x.0.key, *g));
+        for (o, name) in OPTIONS.iter().zip(&names).filter(|x| !asked(x)) {
+            d.say("search", What::Text(name.clone()));
+            assert!(!keys(&d).iter().any(|k| k == o.key), "{language}: {} is still there", o.key);
+        }
         let lost = |(o, name): (&wusel_options::Opt, &String)| {
             d.say("search", What::Text(name.clone()));
             (o.key != "experimental" && !keys(&d).iter().any(|k| k == o.key)).then(|| format!("{} by {name:?}", o.key))
         };
-        let lost: Vec<String> = OPTIONS.iter().zip(&names).filter_map(lost).collect();
+        let lost: Vec<String> = OPTIONS.iter().zip(&names).filter(asked).filter_map(lost).collect();
         assert!(lost.is_empty(), "{language}: the search does not find {lost:?}");
     }
 }
@@ -2902,9 +2940,9 @@ fn a_balance_of_others() {
     let name = format!("Wusel (Preseason) {}", ubo.version);
     d.show("numbers");
     d.say("preset", What::Press);
-    // one press away, and so is the one to come; nothing else of others
-    let test = balances::of("ubo-test").unwrap().0;
-    assert_eq!(rows(&d)[..4], ["Classic".into(), "Wusel".into(), name.clone(), format!("Wusel (Season vNext) {}", test.version)]);
+    // one press away, and nothing else of others
+    assert_eq!(rows(&d)[..3], ["Classic".into(), "Wusel".into(), name.clone()]);
+    assert!(rows(&d).iter().all(|n| !n.contains("vNext")), "what was only tried out is not offered: {:?}", rows(&d));
     assert!(rows(&d).iter().all(|n| !n.contains("Community")), "{:?}", rows(&d));
     d.click("preset:ubo");
     assert_eq!((id(&d).as_str(), numbers(&d).into_iter().collect::<Vec<_>>()), ("ubo", vec![(KEY.to_string(), ubo.number)]));
@@ -2934,13 +2972,13 @@ fn a_balance_of_others() {
     assert_eq!(numbers(&d).into_iter().collect::<Vec<_>>(), [(KEY.to_string(), ubo.number)], "the balance stays");
     // another one at the same place, and none
     other(&mut d, 1);
-    d.click("choice:0");
+    assert!(d.at("choice:1").is_some() && d.at("choice:2").is_none(), "there is one, and the original below it");
+    d.click("choice:1");
     assert!(!numbers(&d).contains_key(KEY));
-    says(&mut d, "Original");
+    says(&mut d, "Original (History Edition, with multiplayer bows)");
     other(&mut d, 1);
-    assert!(d.at("choice:2").is_some() && d.at("choice:3").is_none(), "there are two");
-    d.click("choice:2");
-    assert_eq!(numbers(&d)[KEY], test.number);
+    d.click("choice:0");
+    assert_eq!(numbers(&d)[KEY], ubo.number);
     // every version is behind a tab of its own, and a search finds it from anywhere
     d.show("presets");
     let all = balances::versions().count();
@@ -3662,6 +3700,19 @@ fn a_free_game() {
     assert_eq!(d.asked(|o| matches!(o, Out::ChooseFolder(_))), 0);
     d.say("folder:s1", What::Press);
     assert_eq!(d.asked(|o| *o == Out::ChooseFolder("s1".into())), 1);
+}
+
+/// Whether a game has its last patch is a line beside its folder, and nobody is stopped by it.
+#[test]
+fn an_older_patch_is_said_beside_the_folder() {
+    let mut w = sample::full();
+    let line = "Version 2.47.1300. There is a newer one: 2.50.1516.";
+    w.games.iter_mut().filter(|g| g.tag == "s4").for_each(|g| g.patch = line.into());
+    let mut d = desk(w);
+    d.show("files");
+    d.say("folder:s4", What::Press);
+    assert!(d.reads(line), "{:?}", d.texts());
+    assert_eq!(d.menu.page(), "files");
 }
 
 /// Widelands is an add-on for Settlers II: without that one it is not offered, and the line says why.
@@ -7130,7 +7181,6 @@ fn at_starts(kind: &str) -> Desk {
     let mut d = desk(sample::full());
     d.show("free");
     d.say("opt:start_kind", What::Choose(if kind == "areas" { 2 } else { 1 }));
-    d.say("opt:start_choose", What::Switch(false));
     d.click("more-rules");
     d.click("starts");
     assert_eq!(d.menu.page(), "starts");

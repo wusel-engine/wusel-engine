@@ -18,6 +18,16 @@ const ANSWERS: [Option<u32>; 4] = [None, Some(0), Some(90), Some(30)];
 /// Once in every program.
 static ASKED: AtomicBool = AtomicBool::new(false);
 
+/// Whether that question came since the program was started.
+pub(super) fn has_asked() -> bool {
+    ASKED.load(Relaxed)
+}
+
+/// Something else is asked about what was saved: this waits for the next start.
+pub(super) fn not_now() {
+    ASKED.store(true, Relaxed);
+}
+
 #[derive(Default)]
 pub(super) struct Old {
     /// What they wanted to do, until they have answered.

@@ -775,17 +775,20 @@ impl Menu {
         };
         let same = self.has_rules_of_plan(p);
         let old = p.setup.as_ref().map_or(&[][..], |s| &s.options);
+        let game = p.setup.as_ref().map(|s| s.rules());
         let of = |o: &Opt| {
             let own = p.own.get(&o.key).copied();
             let v = match () {
                 // (one that was kept with a name is as it was)
                 _ if !asked && self.left_out(o) => 0,
-                _ if same => own.unwrap_or_else(|| self.usual_rule(now, o)),
+                // (it is a new match, and nobody is asked for this any more)
+                _ if game.is_some_and(|g| wusel_options::is_decided(&o.key, g.into())) => self.usual_rule(now, o, game),
+                _ if same => own.unwrap_or_else(|| self.usual_rule(now, o, game)),
                 // (what it does not mention came later: as if it did not exist)
                 _ if asked => old.iter().find(|v| v.0 == o.key).map_or(o.presets.map_or(0, |p| p[0]), |v| v.1),
                 // another preset counts now, but this belongs to the match
-                _ if o.key.starts_with("start_") || o.key == "repeat_map" => own.unwrap_or_else(|| self.usual_rule(now, o)),
-                _ => self.usual_rule(now, o),
+                _ if o.key.starts_with("start_") || o.key == "repeat_map" => own.unwrap_or_else(|| self.usual_rule(now, o, game)),
+                _ => self.usual_rule(now, o, game),
             };
             (o.key.clone(), o.kind.limit(v))
         };
@@ -1610,7 +1613,10 @@ impl Menu {
         let game = tag(s.rules());
         // (one of Widelands' only counts on maps of Settlers II)
         let counts = |o: &Opt| o.key != "mountain_stone" || s.map.game != s.rules();
-        let all = self.world.options.iter().filter(|o| o.lobby && !self.left_out(o) && self.fits_game(o, game) && counts(o) && wanted(o));
+        // (one that hardly anybody wants is there for whoever searches, or once it is on)
+        let searched = !self.at.free.find.trim().is_empty();
+        let seen = |o: &Opt| searched || !wusel_options::is_sought(&o.key, s.rules().into()) || s.options.iter().any(|v| v.0 == o.key && v.1 != 0);
+        let all = self.world.options.iter().filter(|o| o.lobby && !self.left_out(o) && self.fits_game(o, game) && counts(o) && seen(o) && wanted(o));
         let one = |o: &Opt| {
             let value = s.options.iter().find(|v| v.0 == o.key).map_or_else(|| self.option_value(o), |v| v.1);
             let mut e = self.option_entry_in(o, value, game);
@@ -1775,7 +1781,8 @@ impl Menu {
         let lines = self.tried_last(lines, "tries-match");
         let idle = if nothing { "options-no-hits-text" } else { "rules-more-help" };
         let mut page = Page { told: Some(self.told(idle, std::rc::Rc::new([]))), ..page }.with("main", Body::Options(lines.into())).opening("rules-preset").opening("opt:goal").opening("wl-goal").first(first);
-        if count > MANY_RULES {
+        let sought = |o: &Opt| o.lobby && self.fits_game(o, tag(s.rules())) && wusel_options::is_sought(&o.key, s.rules().into());
+        if count > MANY_RULES || self.world.options.iter().any(sought) {
             page = page.with("search", self.search("find-rule", &self.at.free.find, "options-search")).hint(Action::Search, &self.t("search"));
         }
         // (whoever only reads them is told first what they are like)
@@ -1786,13 +1793,24 @@ impl Menu {
 
     /// The few that are left in our menu for Settlers IV: how it is played and with which balance says all about the others.
     fn few_rules(&self, s: &Setup, page: Page) -> Page {
-        let lines = self.options_of_match(s, |o| FEW_RULES.contains(&o.key.as_str()));
+        let mut lines = self.options_of_match(s, |o| Self::is_few_rule(s, o));
+        let find = self.at.free.find.trim();
+        lines.retain(|e| find.is_empty() || Menu::fits(find, &[&e.name, &e.help]));
+        if lines.is_empty() {
+            lines.push(self.head("none", &self.t("no-hits")));
+        }
         let first = lines.first().map(|e| e.id).unwrap_or_default();
         let back = Item { help: self.t("rules-usual-help").into(), ..self.small("rules-usual", "option-back", None) };
         let back = Item { locked: !self.world.host(), ..back };
         let act = vec![back, self.main("rules-done", "take-over", None)];
         let page = page.with("main", Body::Options(lines.into())).with("act", Body::Items(Items::new("rules-act", act))).first(first);
+        let page = page.with("search", self.search("find-rule", &self.at.free.find, "options-search")).hint(Action::Search, &self.t("search"));
         page.note(&self.host_chooses().unwrap_or_else(|| self.t("rules-for-all")))
+    }
+
+    /// One of those, or one that only the search finds.
+    fn is_few_rule(s: &Setup, o: &Opt) -> bool {
+        FEW_RULES.contains(&o.key.as_str()) || wusel_options::is_sought(&o.key, s.rules().into())
     }
 
     /// They are as the way to play has them, again.
@@ -1800,8 +1818,8 @@ impl Menu {
         let Some(s) = self.world.setup.as_ref().filter(|_| self.world.host()) else { return };
         let game = tag(s.rules());
         let usual = self.compared_with(&s.called).unwrap_or(Preset { base: wusel_options::RECOMMENDED, ..Preset::default() });
-        let few = self.world.options.iter().filter(|o| FEW_RULES.contains(&o.key.as_str()));
-        let few: Vec<(String, i32)> = few.map(|o| (o.key.clone(), o.in_game(self.usual_rule(&usual, o), game))).collect();
+        let few = self.world.options.iter().filter(|o| Self::is_few_rule(s, o));
+        let few: Vec<(String, i32)> = few.map(|o| (o.key.clone(), o.in_game(self.usual_rule(&usual, o, Some(s.rules())), game))).collect();
         self.change(|s| {
             let mut all = std::mem::take(&mut s.options);
             all.retain(|v| few.iter().all(|f| f.0 != v.0));

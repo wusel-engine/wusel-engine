@@ -751,7 +751,7 @@ fn own_place(ui: &Ui, e: &Extra) -> Option<(&'static str, usize)> {
         // (above each of the pages with statistics)
         Local::Standing => return None,
         Local::ToolSooner(_) => return None,
-        Local::ShamanCast(_) | Local::TradePick(_) | Local::Target { .. } | Local::Targets | Local::Ware(_) | Local::Free | Local::Take(_) | Local::Find(_) | Local::Many { .. } => return None,
+        Local::ShamanCast(_) | Local::TradePick(_) | Local::Target { .. } | Local::Targets | Local::Ware(_) | Local::Free | Local::Take(_) | Local::Find(_) => return None,
         Local::Good(_) | Local::Page(_) | Local::Fold | Local::Below(_) | Local::Turn { .. } | Local::Corner { .. } | Local::Unfold(_) | Local::EditSlots | Local::Squad(_) => return None,
     };
     let inside = |c: &&Container| within(e.rect, [c.x, c.y, c.width, c.height].map(f32::from));

@@ -56,7 +56,7 @@ pub mod bt {
 }
 
 /// All the health a building of this type can have.
-pub(crate) fn full_health(info: &wusel_formats::gamedata::BuildingInfo) -> i32 {
+pub fn full_health(info: &wusel_formats::gamedata::BuildingInfo) -> i32 {
     if bt::is_tower(info.id as u16) { info.hitpoints / 4 } else { info.hitpoints }
 }
 

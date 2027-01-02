@@ -1,9 +1,10 @@
 //! Presets as files and as text: old ones, foreign ones, damaged ones.
 
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use wusel_options::text::{Error, from_text};
-use wusel_options::{BESIDE, BUILTIN, Changes, Difference, EXPERIMENTAL, Game, Kind as Of, OPTIONS, Preset, RECOMMENDED, Scope, Stat, Store, Unit, find, most_like, of_game, shared};
+use wusel_options::{BESIDE, BUILTIN, Changes, Difference, EXPERIMENTAL, Game, Kind as Of, OPTIONS, Preset, RECOMMENDED, Scope, Stat, Store, Unit, find, most_like, of_game, settle, shared, value_in};
 use wusel_share::{Kind, encode};
 
 fn value(p: &Preset, key: &str) -> i32 {
@@ -45,7 +46,7 @@ fn copy_rename_delete() {
     let f = Folder::new("store");
     let s = &f.0;
     // (three, and the newest of each kind of balance)
-    assert_eq!(s.list().len(), 5);
+    assert_eq!(s.list().len(), 4);
     let mut p = s.copy(&Preset::builtin(1), "  My game\n").unwrap();
     assert_eq!((p.name.as_str(), p.id.as_str(), p.custom, p.base), ("My game", "my-my-game", true, 1));
     assert_eq!(value(&p, "replays"), 0);
@@ -55,7 +56,7 @@ fn copy_rename_delete() {
     // a second copy of the same name gets its own file
     let q = s.copy(&p, "My game").unwrap();
     assert_ne!(q.id, p.id);
-    assert_eq!((value(&q, "replays"), s.list().len()), (1, 7));
+    assert_eq!((value(&q, "replays"), s.list().len()), (1, 6));
     let r = s.rename(&q.id, "Another").unwrap();
     assert_eq!((s.load(&q.id).unwrap().name.as_str(), &r.id), ("Another", &q.id));
     assert!(s.rename("vanilla", "x").is_err());
@@ -64,7 +65,7 @@ fn copy_rename_delete() {
     assert!(s.load("../etc").is_none());
     s.delete(&q.id).unwrap();
     assert!(s.load(&q.id).is_none());
-    assert_eq!(s.list().len(), 6);
+    assert_eq!(s.list().len(), 5);
 }
 
 /// A file of version 0.3, as it lies in many folders: numbers for choices, and
@@ -324,6 +325,90 @@ fn rules_are_like_a_preset() {
     assert!(BESIDE.iter().all(|key| find(key).is_some_and(|o| o.scope == Scope::Rule)));
 }
 
+/// In Settlers IV "Original" and "Wusel" are the same but for the transport and what goes with it. Who plays exactly as the
+/// original has nothing of it, and no other game changes.
+#[test]
+fn the_same_rules_in_settlers_iv() {
+    let of = |base: usize, game: Game| Preset::builtin(base).rules(&[game]);
+    let (original, wusel) = (of(1, Game::S4), of(RECOMMENDED, Game::S4));
+    // (whom people play is chosen beside the rules)
+    let differ = original.iter().zip(&wusel).filter(|(a, b)| a.1 != b.1 && !BESIDE.contains(&&*a.0)).map(|(a, _)| &*a.0);
+    assert_eq!(differ.collect::<BTreeSet<&str>>(), BTreeSet::from(["trade_first", "transport_order"]));
+    assert_eq!([&original, &wusel].map(|r| (value_in(r, "transport_order"), value_in(r, "trade_first"))), [(2, 0), (1, 1)]);
+    for rules in [&original, &wusel] {
+        let all = ["make_way", "coop_campaign", "shared_tribes", "host_speed", "dark_tribe", "settler_limit", "paths_planted", "same_tribes", "start_choose", "handicap", "goods_early"];
+        assert_eq!(all.map(|key| value_in(rules, key)), [1, 1, 1, 1, 1, 3, 0, 0, 0, 0, 0]);
+    }
+    for (key, v) in of(0, Game::S4) {
+        let o = find(&key).unwrap();
+        assert_eq!(v, o.in_games(o.presets[0], &[Game::S4]), "{key}");
+    }
+    for base in 0..BUILTIN.len() {
+        assert!(of(base, Game::S3).iter().all(|(key, v)| find(key).is_some_and(|o| *v == o.in_games(o.presets[base], &[Game::S3]))), "{base}");
+    }
+}
+
+/// An own preset of an older release says something else about what is decided: it is kept in its file and its code, and a new
+/// match has it as everybody.
+#[test]
+fn what_an_own_preset_says_about_it() {
+    let mut p = Preset::own("Mine", RECOMMENDED);
+    for (key, v) in [("make_way", 0), ("paths_planted", 2), ("same_tribes", 4), ("transport_order", 0)] {
+        set(&mut p, key, v);
+    }
+    let (same, _) = from_text(&p.to_text("1")).unwrap();
+    assert_eq!(["make_way", "paths_planted", "same_tribes"].map(|key| value(&same, key)), [0, 2, 4]);
+    let rules = p.rules(&[Game::S4]);
+    assert_eq!(["make_way", "paths_planted", "same_tribes", "transport_order", "trade_first"].map(|key| value_in(&rules, key)), [1, 0, 0, 0, 0]);
+    // (it still has other rules than Wusel, by the transport)
+    assert!(!p.has_rules_of(&Preset::builtin(RECOMMENDED), &[Game::S4]));
+    set(&mut p, "transport_order", 1);
+    assert!(p.has_rules_of(&Preset::builtin(RECOMMENDED), &[Game::S4]));
+    // while a match is arranged, the transport may change, and what goes with it follows when it begins
+    let mut rules = p.rules(&[Game::S4]);
+    rules.iter_mut().filter(|r| r.0 == "transport_order").for_each(|r| r.1 = 2);
+    settle(&mut rules, Game::S4);
+    assert_eq!(value_in(&rules, "trade_first"), 0);
+    let mut other = vec![("transport_order".to_string(), 1)];
+    settle(&mut other, Game::S3);
+    assert_eq!(other.len(), 1);
+    settle(&mut other, Game::S4);
+    assert_eq!(value_in(&other, "trade_first"), 1);
+}
+
+/// A match of an older release, as its savegame has it, is still called by the preset it began with.
+#[test]
+fn older_matches_are_like_their_preset() {
+    // (what no release had yet, and what only Wusel had)
+    let new = ["archers_alike", "quarter_strength", "converted_beside", "lasting_ground", "level_first", "seats_count", "unload_there"];
+    let other = ["dark_tribe", "stone_mine"];
+    for base in [0, 1, RECOMMENDED] {
+        let then = |key: &str, v: i32| match key {
+            _ if new.contains(&key) => 0,
+            _ if other.contains(&key) => (base == RECOMMENDED).into(),
+            _ => v,
+        };
+        let all = OPTIONS.iter().filter(|o| o.in_presets() && o.scope == Scope::Rule && o.fits(&[Game::S4]));
+        let rules: Vec<(String, i32)> = all.map(|o| (o.key.to_string(), then(o.key, o.in_games(o.presets[base], &[Game::S4])))).collect();
+        assert_eq!(most_like(&rules, Game::S4), (base, 0));
+    }
+}
+
+/// In a mission nobody has agreed on anything, and its computer players are those of the original. It is still called by its
+/// preset: the table of its soldiers depends on it, also after a savegame.
+#[test]
+fn missions_are_like_their_preset() {
+    let not_there = [
+        "sturdy_computers", "computer_towers", "computer_provoked", "quarter_strength", "peaceful", "peace_time", "peace_axis", "all_mines", "endless_fish", "ground_stays",
+        "allied_ferries", "leader_for_all", "paths_planted", "statistics_of_others", "giving_up", "beaten_rest", "trades_at_once", "goods_early",
+    ];
+    for base in 0..BUILTIN.len() {
+        let mut rules = Preset::builtin(base).rules(&[Game::S4]);
+        rules.iter_mut().filter(|r| not_there.contains(&&*r.0)).for_each(|r| r.1 = 0);
+        assert_eq!(most_like(&rules, Game::S4).0, base);
+    }
+}
+
 /// The box of explanations of 0.5.5294 and before could have a frame or a line of its own. It is one box now, and nothing
 /// else in such a file is lost.
 #[test]
@@ -359,7 +444,7 @@ fn files_are_forgiven() {
     assert_eq!(report.unknown, ["language", "nonsense"]);
     assert_eq!(report.limited, [("frame_log".to_owned(), 0), ("replays".to_owned(), 1)]);
     assert!(f.0.load("broken").is_none());
-    assert_eq!(f.0.list().len(), 6);
+    assert_eq!(f.0.list().len(), 5);
 }
 
 /// From a later version: other options, words, games and things around them.
@@ -656,7 +741,7 @@ fn new_codes() {
     println!("{}\n", encode(Kind::Preset, "7.0.1", &future()));
 }
 
-/// There is one main menu now. What somebody has said about the former ones, in a file, a code or what the pages of the menu
+/// There is one main menu now, and some options chose what everybody has now. What somebody has said about the former ones, in a file, a code or what the pages of the menu
 /// read, says nothing any more: nobody is told of it, and all else in there counts.
 #[test]
 fn former_menus_are_forgotten() {
@@ -669,6 +754,8 @@ fn former_menus_are_forgotten() {
         ("menus_tidy", switches()),
         ("menus_drawn", switches()),
         ("menu_hour", words(&["day", "clock", "evening"])),
+        // (the mills turn evenly for everybody)
+        ("even_sails", switches()),
     ];
     for (key, all) in former {
         assert!(find(key).is_none(), "{key}");

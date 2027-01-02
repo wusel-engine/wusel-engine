@@ -94,7 +94,8 @@ models of the 3D view) and `WUSEL_DATA_WL` (the folder `data` of Widelands).
   the land and everybody on it. `--debug` shows times, memory and checksums over a match. Alone, or where the rules allow cheats, it also shows what is
   under the pointer, the other players without fog and what a computer player plans.
   `--repeat 2x3` plays the map that often side by side (`2x3m`: mirrored), `WUSEL_MEMORY=<MB>`
-  tries it with less memory.
+  tries it with less memory. With `WUSEL_LATE=1` the log says every ten seconds how long pictures of Settlers IV took,
+  how long they waited for HD graphics, what had to be drawn without them and what changed before the eye.
 - **What is in the files**: `s1-inspect`, `s2-inspect`, `s3-inspect`, `wl-inspect`, `hd-inspect`,
   `wusel-tool`; `wusel-map` converts and checks maps.
 - **A game without the client**: `s2-sim` and `s3-sim` run maps without a window, `s2-play` and
@@ -135,7 +136,8 @@ missing. Widelands is free, but it has to be installed all the same.
 - Graphics are the same in both, always the best we have.
 - Mistakes in the graphics are repaired for everybody, without an option.
 - Old mistakes in the rules are repaired in "Original", too. For Settlers IV the reference is the History Edition.
-- In Settlers IV the two differ only in transport and balance.
+- In Settlers IV the two differ only in transport and balance: what else there was to choose is decided for both
+  (`DECIDED` in `crates/wusel-options/src/table.rs`), or off and only found by the search (`SOUGHT`).
 - The interface is a choice of its own. It begins with Wusel's own, whichever rules are chosen.
 - The main menu is no choice: each game has one, ours, and nothing anybody has saved leads to another.
 
@@ -210,7 +212,9 @@ What the History Edition of Settlers IV repaired or changed, and what we do abou
    that stand there at once: a new one belongs among them only if somebody looks for it
    in the first ten minutes of playing. What most people want alike is one line
    (`TOGETHER`). Everything else is found by the search and behind "Expert options".
-   No option is ever taken away; a test counts that all can be reached. Only if what it chose
+   An option stays, and a test counts that all can be reached. What was decided for every match of a game
+   goes into `DECIDED`: nobody is asked for it there, new matches have that value whatever a preset says, and old
+   presets, codes and matches keep theirs. What hardly anybody wants goes into `SOUGHT`. Only if what an option chose
    is gone from the program itself, like the former main menus, its key moves into `GONE`
    (`wusel-options/src/text.rs`): files and codes that name it are read, and nobody is told.
 7. What belongs to the screen or to the person before it (what is behind the menu, the size of the
