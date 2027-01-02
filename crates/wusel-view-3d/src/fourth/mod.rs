@@ -21,12 +21,13 @@ use crate::Ground;
 use crate::cast::everybody;
 use crate::gait::{Actor, Table, digest, towards};
 use crate::houses::{Fit, Old, yard};
-use crate::maps::{self, Country, FOURTH as SCALE, Game, Scale, Sort, What};
+use crate::maps::{self, Country, Game, Scale, Sort, What};
 use crate::set::Found;
 use crate::sizes;
 use crate::stage::{Building, SINKS, Stage, State, falls};
 use crate::stock::{Put, Stock, Wanted};
-use crate::terms::{Beast, Doing, Folk, Machine, Puff, Ware, Who, casting};
+use crate::terms::{Beast, Doing, Folk, House as Home, Machine, Puff, Ware, Who, casting};
+use crate::third;
 use crate::view::{Played, Realm, Sources, load};
 use crate::wild::{self, Painted, Soil};
 use objects::{OWN, Shown};
@@ -341,6 +342,8 @@ struct Felled {
 }
 
 pub struct Fourth {
+    /// This one, or the third: see [`crate::third`]
+    game: Game,
     shape: Shape,
     cast: Vec<(Folk, Folk)>,
     stamp: u32,
@@ -369,7 +372,7 @@ pub struct Fourth {
     /// Trees that fall or lie, and since when
     felled: Table<u32, Felled>,
     /// On which nodes something burns all the time
-    fires: Table<u32, &'static str>,
+    fires: Table<u32, &'static [[f32; 3]]>,
     /// Where soldiers stand on the houses in stock
     roofs: Table<usize, (Vec<[f32; 3]>, f32)>,
     /// See [`Played::lacks`]
@@ -427,12 +430,18 @@ fn node_of(shape: &Shape, index: usize) -> Node {
     (index as i32 % shape.columns, index as i32 / shape.columns)
 }
 
+fn scale(game: Game) -> Scale {
+    if game == Game::Third { maps::THIRD } else { maps::FOURTH }
+}
+
 /// The names of all that may grow, lie or drive about in a match of these tribes. `on`: the objects of its map. Whatever else comes
 /// later is in [`Played::lacks`].
 pub fn names(tribes: impl Iterator<Item = u8>, on: impl Iterator<Item = u16>) -> impl Iterator<Item = &'static str> + Send {
     let own = ["stubble", "wheat", "vines", "granite", "heap", "grass", "fern", "whiteflowers", "flowers", "pebbles", "branch", "arrow", "net", "angel", "pointer", "manasphere"];
-    let on: BTreeSet<u16> = on.chain((1..=290).filter(|number| objects::sown(*number))).collect();
-    let all: BTreeSet<_> = on.into_iter().flat_map(objects::files).chain(own).chain(tribes.flat_map(words::monuments).copied()).collect();
+    let (of_third, tribes): (Vec<u8>, Vec<u8>) = tribes.partition(|tribe| *tribe >= third::TRIBES);
+    let sown = (1..=290).filter(|number| of_third.is_empty() && objects::sown(*number)).chain(third::sown().filter(|_| !of_third.is_empty()));
+    let on: BTreeSet<u16> = on.chain(sown).collect();
+    let all: BTreeSet<_> = on.into_iter().flat_map(objects::files).chain(own).chain(tribes.into_iter().flat_map(words::monuments).copied()).collect();
     all.into_iter()
 }
 
@@ -442,7 +451,10 @@ fn machine(kind: Craft, folk: Folk) -> Option<(Machine, f32)> {
     Some(match (kind, folk) {
         (Craft::Machine, Folk::Viking) => (HammerMachine, 3.0),
         (Craft::Machine, Folk::Mayan) => (StoneMachine, 2.4),
-        (Craft::Machine, Folk::Trojan) => (Ballista, 2.6),
+        (Craft::Machine, Folk::Trojan | Folk::Egyptian) => (Ballista, 2.6),
+        // (nobody has a cannon or a gong yet)
+        (Craft::Machine, Folk::Chinese) => (StoneMachine, 2.4),
+        (Craft::Machine, Folk::Amazon) => (HammerMachine, 3.0),
         (Craft::Machine, _) => (Catapult, 3.0),
         (Craft::Cart, Folk::Viking) => (VikingCart, 0.0),
         (Craft::Cart, Folk::Mayan) => (MayanCart, 0.0),
@@ -461,14 +473,27 @@ pub fn machines(folks: &[Folk]) -> BTreeSet<Machine> {
 
 impl Played<Fourth> {
     pub fn fourth(gpu: &Gpu, renderer: Renderer, sources: &Sources, told: &Told, choice: &Choice) -> Result<Played<Fourth>> {
+        Self::of_game(Game::Fourth, gpu, renderer, sources, told, choice)
+    }
+
+    /// The same for one of the third game, whose numbers are in [`crate::third`].
+    pub fn third(gpu: &Gpu, renderer: Renderer, sources: &Sources, told: &Told, choice: &Choice) -> Result<Played<Fourth>> {
+        Self::of_game(Game::Third, gpu, renderer, sources, told, choice)
+    }
+
+    fn of_game(game: Game, gpu: &Gpu, renderer: Renderer, sources: &Sources, told: &Told, choice: &Choice) -> Result<Played<Fourth>> {
+        let (houses, beasts): (Vec<Home>, _) = match game {
+            Game::Third => (third::houses().collect(), vec![Beast::Fish]),
+            _ => (words::houses().collect(), words::beasts()),
+        };
         let folks: Vec<Folk> = told.players.iter().map(|(_, tribe)| words::folk(*tribe)).collect::<BTreeSet<_>>().into_iter().collect();
         let there: Vec<_> = sources.sets.folks().into_iter().collect();
         let cast = casting(&folks, &there, &choice.folks, choice.apart);
         let machines = machines(&folks);
         let folks: BTreeSet<_> = cast.iter().map(|(_, by)| *by).collect();
-        let houses = folks.iter().flat_map(|folk| words::houses().map(|house| (*folk, house))).collect();
+        let houses = folks.iter().flat_map(|folk| houses.iter().map(|house| (*folk, *house))).collect();
         let wanted = Wanted { houses, folks, alive: true };
-        let mut all = everybody(&wanted.folks, &words::beasts());
+        let mut all = everybody(&wanted.folks, &beasts);
         all.extend(machines.into_iter().map(Who::Machine));
         let nodes = usize::from(told.size.0) * usize::from(told.size.1);
         let names = names(told.players.iter().map(|p| p.1), (0..nodes).map(|i| told.fields.object(i).0));
@@ -476,7 +501,7 @@ impl Played<Fourth> {
         let mut loaded = load(gpu, &renderer, sources, (&wanted, names, painted), &all)?;
         // Here every spot of earth on a meadow is one of the map
         loaded.ground.bald = 0.0;
-        let (realm, land) = Fourth::new(told, cast, choice.soil);
+        let (realm, land) = Fourth::new(game, told, cast, choice.soil);
         let mut played = Played::of(gpu, renderer, loaded, realm, land);
         played.tell(told);
         played.settle(gpu);
@@ -507,7 +532,7 @@ impl Realm for Fourth {
     }
 
     fn scale(&self) -> Scale {
-        SCALE
+        scale(self.game)
     }
 
     fn node(&self, x: u16, y: u16) -> Node {
@@ -541,15 +566,17 @@ impl Realm for Fourth {
 }
 
 impl Fourth {
-    fn new(told: &Told, cast: Vec<(Folk, Folk)>, soil: Soil) -> (Fourth, Land) {
+    fn new(game: Game, told: &Told, cast: Vec<(Folk, Folk)>, soil: Soil) -> (Fourth, Land) {
         let (columns, rows, round) = told.size;
-        let shape = Shape { columns: columns.into(), rows: rows.into(), field: SCALE.field, round };
+        let scale = scale(game);
+        let shape = Shape { columns: columns.into(), rows: rows.into(), field: scale.field, round };
         let nodes = shape.nodes();
         let fields = told.fields;
         let mut heights: Vec<u8> = (0..nodes).map(|i| fields.height(i)).collect();
         let middle = heights.len() / 2;
-        let flat = f32::from(*heights.select_nth_unstable(middle).1) * SCALE.rise();
+        let flat = f32::from(*heights.select_nth_unstable(middle).1) * scale.rise();
         let mut fourth = Fourth {
+            game,
             shape,
             cast,
             stamp: 0,
@@ -596,7 +623,7 @@ impl Fourth {
     }
 
     fn rise(&self, fields: &dyn Fields, node: usize) -> f32 {
-        if self.hidden[node] { self.flat } else { f32::from(fields.height(node)) * SCALE.rise() }
+        if self.hidden[node] { self.flat } else { f32::from(fields.height(node)) * self.scale().rise() }
     }
 
     fn by(&self, tribe: u8) -> Folk {
@@ -692,10 +719,10 @@ impl Fourth {
             }
         }
         self.fall(told, stage);
-        for (node, file) in &self.fires {
+        for (node, at) in &self.fires {
             let [x, z] = self.shape.place(node_of(&self.shape, *node as usize));
             if self.far(told, [x, z]) < 0.0 {
-                burns(stage, file, &Place::new([x, self.levels[*node as usize], z], 0.0, OWN), *node);
+                burns(stage, at, &Place::new([x, self.levels[*node as usize], z], 0.0, OWN), *node);
             }
         }
         stage.end(crowd);
@@ -727,19 +754,20 @@ impl Fourth {
 
     /// Which houses are there by now, and which are gone.
     fn settle(&mut self, told: &Told, stock: &Stock) {
-        let old = Old::new(SCALE.pixels, self.shape.field);
+        let pixels = self.scale().pixels;
+        let old = Old::new(pixels, self.shape.field);
         for house in &told.houses {
             let kind = (self.by(house.tribe), house.kind);
             let owner = self.color(house.owner);
             let node = self.node(house.node.0, house.node.1);
             if self.houses.get(&house.id).is_none_or(|h| h.kind != kind || h.node != node || h.gone.is_some()) {
                 let (from, size) = house.picture;
-                let zoom = SCALE.pixels[0] / self.shape.field;
+                let zoom = pixels[0] / self.shape.field;
                 let (looks, fit) = if let Some(made) = words::monument(house.tribe, house.kind) {
                     (Looks::Made(made), Fit { scale: OWN, off: [0.0; 2], wide: f32::from(size[0]) / zoom })
                 } else {
                     let Some((home, house)) = words::house(house.kind).and_then(|house| Some((stock.home(kind.0, house)?, house))) else { continue };
-                    (Looks::Home(home), Fit::new(Game::Fourth, &old, &sizes::Kind { name: "", size, from, house }, &stock.homes[home].home))
+                    (Looks::Home(home), Fit::new(self.game, &old, &sizes::Kind { name: "", size, from, house }, &stock.homes[home].home))
                 };
                 let high = f32::from(size[1]) / zoom;
                 self.forget(house.id);
@@ -874,7 +902,7 @@ impl Fourth {
             let (object, border) = if self.fog[i] >= UNSEEN { ((0, 0), 0) } else { (told.fields.object(i), told.fields.border(i)) };
             let was = self.plots[i].object;
             match objects::object(object.0, object.1) {
-                Shown::Stands(what) if object.0 != 0 && !objects::fires(what.file).is_empty() => drop(self.fires.insert(index, what.file)),
+                Shown::Stands(what) if object.0 != 0 && !objects::fires(object.0, what.file).is_empty() => drop(self.fires.insert(index, objects::fires(object.0, what.file))),
                 _ => drop(self.fires.remove(&index)),
             }
             let put = self.grows(told, (land, &stage.stock), index, (was, object), border);
@@ -1072,7 +1100,7 @@ impl Fourth {
             }
             _ => {
                 stage.stand(spot(house.id.into(), At::House), digest((place.at.map(f32::to_bits), file)), |_, puts| puts.push((kind, place)));
-                burns(stage, file, &place, house.id);
+                burns(stage, objects::burning(file), &place, house.id);
             }
         }
     }
@@ -1135,7 +1163,7 @@ impl Fourth {
 
     /// Pixels of the flat picture on the ground.
     fn aside(&self, [x, y]: [f32; 2]) -> [f32; 2] {
-        let [wide, high] = SCALE.pixels;
+        let [wide, high] = self.scale().pixels;
         [x * self.shape.field / wide, y / high * self.shape.place((0, 1))[1]]
     }
 
@@ -1332,10 +1360,10 @@ impl Fourth {
     }
 }
 
-/// The fires on one of our own models. (They burn already when they are seen for the first time)
-fn burns(stage: &mut Stage, file: &str, place: &Place, id: u32) {
+/// The fires on something, seen from its place. (They burn already when they are seen for the first time)
+fn burns(stage: &mut Stage, fires: &[[f32; 3]], place: &Place, id: u32) {
     let Some(effect) = stage.air.as_ref().and_then(|air| air.puff(Puff::Flames)) else { return };
-    for (i, at) in (0..).zip(objects::fires(file)) {
+    for (i, at) in (0..).zip(fires) {
         stage.blows(digest((spot(id.into(), At::Fire), "own", i)), Cloud { size: 0.8, ..Cloud::new(effect, place.on(*at), 3.0, id ^ i) });
     }
 }

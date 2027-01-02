@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The numbers of the files of The Settlers IV for people, their movements, goods, houses and animals, in the
-//! words of [`crate::terms`].
+//! words of [`crate::terms`]. From [`third::FROM`] on they are those of The Settlers III.
 
 use crate::terms::{Beast, Doing, Folk, House, Puff, Trade, Ware};
+use crate::third;
 use std::sync::LazyLock;
 use wusel_formats::defines::{GOODS, SETTLER_JOB_PARTS_ANIMATIONS};
 
@@ -14,6 +15,7 @@ pub fn folk(tribe: u8) -> Folk {
         2 => Folk::Mayan,
         3 => Folk::Dark,
         4 => Folk::Trojan,
+        third::TRIBES.. => third::folk(tribe),
         _ => Folk::Roman,
     }
 }
@@ -71,12 +73,16 @@ pub fn trade(kind: u16) -> Option<Trade> {
         61..=63 => Trade::Catapultist,
         65 => Trade::Miller,
         66 => Trade::VehicleMaker,
+        third::FROM.. => return third::trade(kind),
         _ => return None,
     })
 }
 
 /// The weapon that shows from afar what kind of soldier somebody is.
 pub fn weapon(kind: u16) -> Option<Ware> {
+    if kind >= third::FROM {
+        return third::weapon(kind);
+    }
     Some(match trade(kind)? {
         Trade::Private | Trade::Sergeant | Trade::Officer | Trade::SquadLeader => Ware::Sword,
         Trade::Bowman => Ware::Longbow,
@@ -93,6 +99,7 @@ pub fn rank(kind: u16) -> u8 {
         29..=43 => ((kind - 29) % 3 + 1) as u8,
         57..=59 => (kind - 56) as u8,
         61..=63 => (kind - 60) as u8,
+        third::FROM.. => third::rank(kind),
         _ => 0,
     }
 }
@@ -150,6 +157,9 @@ fn ware_named(name: &str) -> Option<Ware> {
 
 /// Goods of tribes that the game did not have come as the good they look like.
 pub fn ware(good: u8) -> Option<Ware> {
+    if good >= third::GOODS {
+        return third::ware(good);
+    }
     let name = GOODS.iter().find(|(n, _)| *n == i32::from(good))?.1;
     ware_named(name.trim_start_matches("GOOD_"))
 }
@@ -205,6 +215,9 @@ fn act(name: &str) -> Act {
 
 /// The movement with such a number.
 pub fn movement(number: u16) -> Act {
+    if number >= third::FROM {
+        return third::act(number);
+    }
     static ALL: LazyLock<Vec<Act>> = LazyLock::new(|| {
         let most = SETTLER_JOB_PARTS_ANIMATIONS.iter().map(|(n, _)| *n).max().unwrap_or(0);
         let mut all = vec![Act { doing: Some(Doing::Stand), holds: None }; most as usize + 1];
@@ -273,6 +286,7 @@ pub fn house(kind: u16) -> Option<House> {
         82 => House::SunflowerFarm,
         83 => House::Brewery,
         86 => House::Laboratory,
+        third::FROM.. => return third::house(kind),
         _ => return None,
     })
 }
@@ -287,6 +301,9 @@ const MONUMENTS: [[&str; 12]; 4] = [
 
 /// All monuments of a people. (The Dark Tribe has none of its own.)
 pub fn monuments(tribe: u8) -> &'static [&'static str] {
+    if tribe >= third::TRIBES {
+        return &[];
+    }
     match folk(tribe) {
         Folk::Viking => &MONUMENTS[1],
         Folk::Mayan => &MONUMENTS[2],
@@ -300,7 +317,7 @@ pub fn monument(tribe: u8, kind: u16) -> Option<&'static str> {
     monuments(tribe).get(usize::from(kind.checked_sub(64)?)).copied()
 }
 
-/// All of a people's houses.
+/// All of a people's houses in the fourth game.
 pub fn houses() -> impl Iterator<Item = House> {
     (1..=86).filter_map(house).collect::<std::collections::BTreeSet<_>>().into_iter()
 }
@@ -357,16 +374,16 @@ pub enum Look {
     Of([f32; 3]),
 }
 
-const fn own(puff: Puff, size: f32) -> Part {
+pub(crate) const fn own(puff: Puff, size: f32) -> Part {
     Part { puff, size, late: 0.0, look: Look::Own }
 }
 
-const fn seen(puff: Puff, size: f32) -> Part {
+pub(crate) const fn seen(puff: Puff, size: f32) -> Part {
     Part { puff, size, late: 0.0, look: Look::Picture }
 }
 
 /// A cloud of this colour, as large as the picture.
-const fn dust(colour: [f32; 3], size: f32, late: f32) -> Part {
+pub(crate) const fn dust(colour: [f32; 3], size: f32, late: f32) -> Part {
     Part { puff: Puff::Mist, size, late, look: Look::Of(colour) }
 }
 
@@ -400,6 +417,7 @@ pub fn effect(number: u16) -> &'static [Part] {
         59 | 64 | 70..=76 | 79..=83 => const { &[own(Puff::Smoulder, 0.6)] },
         78 => const { &[own(Puff::Flames, 0.9), own(Puff::Burst, 0.5)] },
         107 | 112 | 113 => const { &[own(Puff::Hit, 0.6)] },
+        third::FROM.. => third::effect(number),
         100.. => const { &[seen(Puff::Glitter, 1.0)] },
         _ => &[],
     }

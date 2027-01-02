@@ -61,7 +61,7 @@ pub fn begin(own: Option<GameId>, games: &[GameId]) {
 pub enum Look {
     /// The land and its people: the game's own, or those of another one.
     Land(Shown),
-    /// Settlers I, II and IV in 3D.
+    /// Settlers I to IV in 3D.
     Solid,
     /// Settlers IV, with the HD graphics or without them.
     Fine(bool),
@@ -101,7 +101,7 @@ pub(crate) fn of(r: &crate::Running, who: Who) -> Option<Looks> {
 }
 
 /// In a match with these games: Settlers I, II and III and Widelands can have the pictures of others, as far as those
-/// games are here, and Settlers I, II and IV can be seen in 3D. That stands there also while something for it is missing:
+/// games are here, and Settlers I to IV can be seen in 3D. That stands there also while something for it is missing:
 /// whoever takes it is asked then.
 pub fn of_match(games: &[GameId]) -> Option<Looks> {
     let (solid, ready) = (into_3d::is_possible(games), into_3d::is_ready(games));

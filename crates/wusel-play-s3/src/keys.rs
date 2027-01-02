@@ -107,6 +107,13 @@ const TABLE: &[Line] = {
         (A(ZoomIn), "WheelUp", "", Some("PageUp"), "PadLeftTrigger+PadRightStickUp", "PadRightBumper"),
         (A(ZoomOut), "WheelDown", "", Some("PageDown"), "PadLeftTrigger+PadRightStickDown", "PadLeftBumper"),
         (A(ZoomReset), "", "NumpadDivide", None, "PadRightStick", "PadRightStick"),
+        // (in 3D, see `SOLID`)
+        (A(TurnMap), "DragMiddle", "", Some(""), "", ""),
+        (A(TurnLeft), "Ctrl+ArrowLeft", "", None, "PadLeftTrigger+PadRightStickLeft", ""),
+        (A(TurnRight), "Ctrl+ArrowRight", "", None, "PadLeftTrigger+PadRightStickRight", ""),
+        (A(TiltUp), "Ctrl+ArrowUp", "", None, "", ""),
+        (A(TiltDown), "Ctrl+ArrowDown", "", None, "", ""),
+        (A(Walk), "Ctrl+'w'", "", Some("Ctrl+KeyW"), "", ""),
         // (does nothing without its option)
         (A(SwitchLook), "F7", "", None, "PadLeftTrigger+PadRight", ""),
         (A(ChooseSize), "", "", None, "", ""),
@@ -187,6 +194,10 @@ const TABLE: &[Line] = {
     ]
 };
 
+/// What only the land in 3D needs.
+const SOLID: [Action; 6] =
+    [Action::TurnMap, Action::TurnLeft, Action::TurnRight, Action::TiltUp, Action::TiltDown, Action::Walk];
+
 /// The actions of this game, and the numbers of its own.
 #[derive(Clone)]
 pub struct Keys {
@@ -195,6 +206,8 @@ pub struct Keys {
     pub changes: Controls,
     /// Which keys it begins with.
     pub layout: Layout,
+    /// The land is shown in 3D, where one can turn it, too.
+    pub solid: bool,
     own: [Action; OWN.len()],
     /// To place a building at once; none has a key of its own.
     houses: Vec<(House, Action)>,
@@ -215,7 +228,7 @@ impl Default for Keys {
             (house, actions.add(Context::Match, "s3-place", &format!("s3_place_{name}"), &label, Use::Press))
         };
         let houses = House::all().chain([House::STONE_MINE]).map(place).collect();
-        Self { actions, changes: Controls::default(), layout: Layout::default(), own, houses }
+        Self { actions, changes: Controls::default(), layout: Layout::default(), solid: false, own, houses }
     }
 }
 
@@ -241,6 +254,9 @@ impl Keys {
 
     /// It does something in this game.
     pub fn has(&self, action: Action) -> bool {
+        if SOLID.contains(&action) {
+            return self.solid;
+        }
         matches!(action, Action::Group(1..=9) | Action::MakeGroup(1..=9))
             || self.house(action).is_some()
             || TABLE.iter().any(|line| match line.0 {
@@ -272,9 +288,12 @@ impl Keys {
                 Row::A(action) => action,
                 Row::O(own) => self.action(own),
             };
+            if !self.has(action) {
+                continue;
+            }
             let pads = if pad == PadStyle::Strategy { strategy } else { mouse };
             let keys = own.filter(|_| alone).unwrap_or(keys);
-            let extra = if more { extra } else { "" };
+            let extra = if more && !(self.solid && action == Action::DragMap) { extra } else { "" };
             let chords: Vec<Chord> = [keys, extra, pads].into_iter().flat_map(read).collect();
             bindings.set(Context::Match, action, &chords);
         }
@@ -347,7 +366,30 @@ mod tests {
     /// With the keys of the original, and with those that every game has.
     fn all() -> impl Iterator<Item = Keys> {
         let layouts = [(false, false), (false, true), (true, false), (true, true)];
-        layouts.into_iter().map(|(same, wasd)| Keys::new(Layout { same, wasd }, Controls::default()))
+        let all = layouts.into_iter().flat_map(|layout| [(layout, false), (layout, true)]);
+        all.map(|((same, wasd), solid)| Keys { solid, ..Keys::new(Layout { same, wasd }, Controls::default()) })
+    }
+
+    /// In 3D the middle button turns the view, and only there.
+    #[test]
+    fn the_middle_button_turns_only_in_3d() {
+        use wusel_input::{chord::Input, device::MouseButton as Button};
+        for keys in all() {
+            for more in [false, true] {
+                let bindings = keys.bindings(PadStyle::Strategy, more, false);
+                let does = |button| {
+                    let found = bindings.find(Context::Match, &[Input::Drag(button)], key::Mods::NONE, &[]);
+                    found.iter().map(|f| f.0).collect::<Vec<_>>()
+                };
+                assert_eq!(does(Button::Middle).contains(&Action::TurnMap), keys.solid, "{:?} {more}", keys.layout);
+                assert_eq!(does(Button::Middle).contains(&Action::DragMap), !keys.solid && (more || keys.layout.same));
+                assert_eq!(does(Button::Right), [Action::DragMap], "{:?} {}", keys.layout, keys.solid);
+                for action in SOLID {
+                    let none = bindings.chords(Context::Match, action).is_empty();
+                    assert_eq!(none, !keys.solid, "{action:?} {:?} {more}", keys.layout);
+                }
+            }
+        }
     }
 
     #[test]
@@ -380,7 +422,8 @@ mod tests {
         use wusel_input::bindings::Slot;
         for keys in all() {
             for (pad, alone) in [(PadStyle::Strategy, false), (PadStyle::Strategy, true), (PadStyle::Mouse, false)] {
-                let (now, before) = (keys.bindings(pad, true, alone), Keys::default().bindings(pad, true, alone));
+                let original = Keys { solid: keys.solid, ..Keys::default() };
+                let (now, before) = (keys.bindings(pad, true, alone), original.bindings(pad, true, alone));
                 for i in keys.actions.list().iter().filter(|i| i.context == Context::Match && !(keys.layout.same && alike::WITHOUT.contains(&&*i.id))) {
                     for slot in [Slot::KeysAndMouse, Slot::Pad] {
                         // (whoever has only the keyboard does without the mouse)
