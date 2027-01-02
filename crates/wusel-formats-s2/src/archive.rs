@@ -127,25 +127,34 @@ impl Archive {
         Ok(Self { entries })
     }
 
+    /// Every entry has its own place: one that cannot be read keeps its name
+    /// and the others can be used. An error only if nothing can be read.
     pub fn parse_dat_idx(dat: &[u8], idx: &[u8]) -> Result<Self> {
         let mut r = Reader::new(idx);
         let count = r.u32()?;
         let mut entries = Vec::new();
+        let mut first = None;
         for i in 0..count {
             let name = r.bytes(16)?;
             let offset = r.u32()? as usize;
             r.bytes(6)?;
             let kind = r.i16()?;
             let mut d = Reader::at(dat, offset);
-            if d.i16()? != kind {
-                return invalid(format!("entry {i}: types in IDX and DAT differ"));
-            }
-            entries.push(Entry {
-                name: text::fixed(name),
-                item: Item::read(kind, &mut d).map_err(|e| in_entry(i, e))?,
+            let item = match d.i16() {
+                Ok(k) if k == kind => Item::read(kind, &mut d),
+                Ok(_) => invalid("types in IDX and DAT differ"),
+                Err(e) => Err(e),
+            };
+            let item = item.unwrap_or_else(|e| {
+                first.get_or_insert(in_entry(i, e));
+                None
             });
+            entries.push(Entry { name: text::fixed(name), item });
         }
-        Ok(Self { entries })
+        match first {
+            Some(e) if entries.iter().all(|e| e.item.is_none()) => Err(e),
+            _ => Ok(Self { entries }),
+        }
     }
 
     fn single(item: Item) -> Self {
@@ -205,6 +214,17 @@ impl Archive {
 
     pub fn font_named(&self, name: &str) -> Option<&Font> {
         self.font(self.find(name)?)
+    }
+
+    /// The font with this name, which ends with its height (`font11`). An
+    /// edition in another language may call its fonts otherwise: then the one
+    /// that is nearest in height.
+    pub fn font_like(&self, name: &str) -> Option<&Font> {
+        self.font_named(name).or_else(|| {
+            let height: u8 = name.trim_start_matches(|c: char| !c.is_ascii_digit()).parse().ok()?;
+            let fonts = (0..self.len()).filter_map(|i| self.font(i)).filter(|f| !f.unicode);
+            fonts.min_by_key(|f| f.height.abs_diff(height))
+        })
     }
 
     /// The bob of a `.BOB` file.
@@ -290,5 +310,39 @@ mod tests {
         }
         idx[20..24].fill(0xFF);
         assert!(Archive::parse_dat_idx(&dat, &idx).is_err());
+    }
+
+    /// `RESOURCE.DAT` of an edition in another language.
+    #[test]
+    fn one_bad_entry_does_not_take_the_others() {
+        let mut dat = vec![99, 0];
+        dat.extend([14, 0]);
+        dat.extend(raw(5));
+        let mut idx = vec![3, 0, 0, 0];
+        // a type nobody knows, a good one, and one of another type than in the DAT
+        for (name, at, kind) in [(b"odd_part", 0, 99), (b"part_one", 2, 14), (b"part_two", 2, 3)] {
+            idx.extend(name);
+            idx.extend([0; 8]);
+            idx.extend([at, 0, 0, 0, 0, 0, 0, 0, 0, 0, kind, 0]);
+        }
+        let a = Archive::parse_dat_idx(&dat, &idx).unwrap();
+        assert_eq!((a.len(), a.find("odd_part"), a.find("part_two")), (3, Some(0), Some(2)));
+        assert!(a.item(0).is_none() && a.item(2).is_none());
+        assert_eq!(a.picture_named("part_one").unwrap().pixels, [5]);
+    }
+
+    #[test]
+    fn fonts_with_other_names() {
+        let font = |name: &str, height, unicode| Entry {
+            name: name.into(),
+            item: Some(Item::Font(Font { width: 8, height, glyphs: Vec::new(), unicode })),
+        };
+        let height = |a: &Archive, name: &str| a.font_like(name).map(|f| f.height);
+        let mut a = Archive { entries: vec![font("big", 15, false), font("small", 8, false), font("mid", 11, false), font("new", 14, true)] };
+        assert_eq!(["font09", "font11", "font14"].map(|n| height(&a, n)), [Some(8), Some(11), Some(15)]);
+        a.entries.push(font("font09", 20, false));
+        assert_eq!(height(&a, "font09"), Some(20), "its name counts first");
+        assert_eq!(height(&a, "other"), None);
+        assert_eq!(height(&Archive::default(), "font09"), None);
     }
 }

@@ -40,7 +40,7 @@ impl Art {
         let resource = archive(content::RESOURCE_ARCHIVE)?;
         let font = |name: &str| {
             resource
-                .font_named(name)
+                .font_like(name)
                 .cloned()
                 .ok_or_else(|| Error::Invalid(format!("no font {name} in the game's files")))
         };
@@ -383,7 +383,9 @@ fn read_me(root: &Path, language: Language) -> String {
 /// stays empty: the interface can be used without, by its pictures.
 /// The game's texts, as far as the folder has them.
 pub fn texts(root: &Path, language: Language) -> Texts {
-    let code = language.folder();
+    // An edition that has none of our languages shows its own.
+    let own = text::own_language(root);
+    let code = own.as_deref().unwrap_or(language.folder());
     let find = |name: &str| {
         let places = [
             format!("LOCA/{code}/{name}.ENG"),
