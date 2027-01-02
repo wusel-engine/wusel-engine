@@ -389,12 +389,18 @@ pub fn presets(w: &mut World) {
     let built_in = (0..=options::RECOMMENDED).map(options::Preset::builtin);
     let has_s4 = !files::folders(GameId::S4).is_empty();
     let balances = options::balances::newest().chain(options::balances::versions()).filter(|_| has_s4);
-    w.presets = built_in.chain(balances).map(|p| (p, 0)).chain(own.presets).map(|(p, time)| show(&p, time)).collect();
+    let mut all: Vec<options::Preset> = built_in.chain(balances).collect();
+    // (in a mission, too, whose rules are those of another one: the pages change the player's own)
+    let active = options::own();
+    // (a balance that is not offered any more is there as long as somebody has it)
+    let had = options::balances::preset(wusel_options::working(&active.id).unwrap_or(&active.id)).filter(|_| has_s4);
+    if let Some(had) = had.filter(|had| all.iter().all(|p| p.id != had.id)) {
+        all.push(had);
+    }
+    w.presets = all.into_iter().map(|p| (p, 0)).chain(own.presets).map(|(p, time)| show(&p, time)).collect();
     deleted.sort_by(|a, b| b.1.cmp(&a.1));
     w.deleted = deleted.iter().map(|(p, time)| show(p, *time)).collect();
-    // (in a mission, too, whose rules are those of another one: the pages change the player's own)
-    let active = options::own().id;
-    w.preset = w.presets.iter().position(|p| p.id == active).unwrap_or(options::RECOMMENDED);
+    w.preset = w.presets.iter().position(|p| p.id == active.id).unwrap_or(options::RECOMMENDED);
     log::info!("{} presets and {} deleted ones are read after {:?}", w.presets.len(), w.deleted.len(), begun.elapsed());
 }
 

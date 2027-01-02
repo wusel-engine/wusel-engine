@@ -4,7 +4,7 @@
 //! a name.
 
 use crate::text::Kept;
-use crate::{Changes, Game, OPTIONS, Opt, Scope};
+use crate::{Changes, Game, OPTIONS, Opt, Scope, find};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The built-in presets, by the name files, savegames and other releases know them by, for ever. Players
@@ -176,7 +176,15 @@ impl Preset {
     /// The options every player of a match shares, for a match of these games:
     /// what a host sends and the rules begin with.
     pub fn rules(&self, games: &[Game]) -> Vec<(String, i32)> {
-        rules_for(games).map(|o| (o.key.into(), o.in_games(self.value(o), games))).collect()
+        rules_for(games).map(|o| (o.key.into(), self.rule(o, games))).collect()
+    }
+
+    /// What a rule is in a new match of these games, its own first: as this preset has it, or as it was decided for all
+    /// ([`crate::decided`]).
+    fn rule(&self, o: &Opt, games: &[Game]) -> i32 {
+        let value = |key: &str| find(key).map_or(0, |o| self.value(o));
+        let decided = games.first().and_then(|g| crate::decided(o.key, *g, self.base, value));
+        o.in_games(decided.unwrap_or_else(|| self.value(o)), games)
     }
 
     /// Everything that is not the same in `other`, options first. (Not what is no matter of presets.)
@@ -212,7 +220,7 @@ impl Preset {
     /// Is a match of these games the same with the rules of `other`? With a
     /// built-in one: "is this still Classic?"
     pub fn has_rules_of(&self, other: &Preset, games: &[Game]) -> bool {
-        rules_for(games).all(|o| o.in_games(self.value(o), games) == o.in_games(other.value(o), games)) && games.iter().all(|&g| self.numbers(g) == other.numbers(g))
+        rules_for(games).all(|o| self.rule(o, games) == other.rule(o, games)) && games.iter().all(|&g| self.numbers(g) == other.numbers(g))
     }
 }
 

@@ -18,7 +18,6 @@ mod edges;
 mod explain;
 mod facts;
 pub mod fingers;
-mod fifty;
 pub(crate) mod finder;
 #[cfg(test)]
 mod fits;
@@ -224,8 +223,6 @@ pub(super) enum Local {
     Options,
     HelpLine,
     AskToLeave,
-    /// So many people more or fewer (`fifty.rs`).
-    Many { page: usize, by: i32 },
 }
 
 /// For `Label::moved`: beyond all controls and numbers.
@@ -505,7 +502,6 @@ pub struct Ui {
     snap: panels::Snap,
     hover: Option<(usize, u16)>,
     held: Option<Held>,
-    hold: Option<fifty::Hold>,
     /// The numbers in the upper right corner (`crate::pulse`), and whether the player hides them.
     pub pulse: crate::pulse::Pulse,
     pub pulse_hidden: bool,
@@ -833,7 +829,6 @@ impl Ui {
             snap: panels::Snap::default(),
             hover: None,
             held: None,
-            hold: None,
             tip: None,
             map_title: String::new(),
             label: Default::default(),
@@ -1475,10 +1470,6 @@ impl Ui {
                 Some(Local::Saves { load }) => return Some(UiEvent::Saves { load }),
                 Some(Local::Options) => self.show_main_tab(tables::MAIN_TABS[4]),
                 Some(Local::AskToLeave) => self.ask_to_leave(),
-                Some(Local::Many { page, by }) => {
-                    self.hold(Some((page, by)));
-                    self.many(page, by);
-                }
                 Some(Local::Fine) => {
                     let on = crate::options::on("hd_graphics");
                     crate::options::choose(["hd_graphics", "hd_ground"].map(|key| (key, if on { 0 } else { crate::options::best(key) })));
@@ -1513,9 +1504,6 @@ impl Ui {
             0 | 13 | 19 => {
                 self.held = Some(Held::Button(c, k.id));
                 self.set_pressed(c, k.id, true);
-                if matches!(Self::step_of(self.tname(k.tooltip)), Some((_, None))) {
-                    self.hold(None);
-                }
                 Some(UiEvent::Clicked)
             }
             17 | 18 => {
@@ -1553,7 +1541,6 @@ impl Ui {
     pub fn mouse_up(&mut self, x: f32, y: f32) -> Option<UiEvent> {
         self.lesson_let_go();
         self.news_dropped();
-        let went = self.let_go();
         self.drop_below();
         match self.glance.let_go(x, y) {
             Some(glance::What::Good(good)) if crate::options::on("ware_pages") => self.open_ware(good),
@@ -1564,7 +1551,7 @@ impl Ui {
             Held::Button(c, id) => {
                 self.set_pressed(c, id, false);
                 let (hc, k) = self.control_at(x, y)?;
-                (hc == c && k.id == id && !went)
+                (hc == c && k.id == id)
                     .then(|| self.action(c, &k))
                     .flatten()
             }

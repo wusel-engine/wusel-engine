@@ -163,11 +163,8 @@ pub(super) struct Snap {
     pub trade_orders: Vec<u8>,
     /// Recruitment orders.
     pub recruit: [u8; 10],
-    /// In the part of the realm at the screen's centre: how many people of a trade, and how many
-    /// carriers may still learn one; and those of the whole realm.
-    pub people: HashMap<u16, u32>,
+    /// How many carriers may still learn a trade in the part of the realm at the screen's centre.
     pub free: u32,
-    pub spare: u32,
 }
 
 /// A player setting changed by a command in flight.
@@ -439,7 +436,6 @@ impl Ui {
         self.script.peace = wusel_match::agreed::Peace::of_s4(g);
         self.audio_cur = *audio;
         self.repeat();
-        self.go_on();
         let pi = player.saturating_sub(1) as usize;
         let Some(ps) = g.players.get(pi) else { return };
         // snapshot for the click handlers
@@ -663,7 +659,6 @@ impl Ui {
                 _ => {}
             }
         }
-        self.snap.spare = spare(&stats.carriers_here, ps.min_carriers);
         self.arrange(g);
         self.cut_task();
         if !numbers && self.is_open(tables::OVERVIEW) {
@@ -673,7 +668,6 @@ impl Ui {
         // (the arrow of the overview lies on the frame of the next box)
         self.show_army();
         self.show_overview(g, &stats, player);
-        self.add_fifty();
         self.tell_facts(g);
     }
 
@@ -1454,7 +1448,7 @@ impl Ui {
         } else {
             0
         };
-        (self.snap.free, self.snap.people) = (free, settlers.clone());
+        self.snap.free = free;
         // the original always hides the extra tool icon and its count
         // under the bottom row (controls 1267/1281, the same in every DAT)
         self.set_hidden(30, 1267, true);
@@ -1562,7 +1556,7 @@ impl Ui {
         let n_of = |t: u16| settlers.get(&t).copied().unwrap_or(0);
         let carriers = n_of(settler::CARRIER);
         let min = if looks { self.snap.min_carriers as u32 } else { 0 };
-        (self.snap.free, self.snap.people) = (carriers.saturating_sub(min), settlers.clone());
+        self.snap.free = carriers.saturating_sub(min);
         for k in cont.controls.iter() {
             let n = self.tname(k.tooltip);
             // the original hides "Zero" when the page opens and never

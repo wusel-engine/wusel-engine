@@ -23,7 +23,8 @@ pub const KEY: &str = "balance";
 pub enum Family {
     /// The Ultimate Balance Option of Settlers United.
     Ubo,
-    /// What is to become the next one, for those who try it. Its makers call it UBO-Test.
+    /// What was to become the next one, for those who tried it. Its makers call it UBO-Test. Nobody is offered it any more;
+    /// matches, savegames, recordings and presets with it go on.
     UboTest,
     /// The community patch, which nobody goes on with.
     Community,
@@ -32,8 +33,12 @@ pub enum Family {
 impl Family {
     pub const ALL: [Family; 3] = [Family::Ubo, Family::UboTest, Family::Community];
 
-    /// Those that are played: their newest versions are presets that everybody sees.
-    pub const PLAYED: [Family; 2] = [Family::Ubo, Family::UboTest];
+    /// Those that are played: their newest versions are presets that everybody sees, in this order.
+    pub const PLAYED: [Family; 1] = [Family::Ubo];
+
+    /// Those whose tag alone is the name of a preset, that of their newest version: the same, and what was played before,
+    /// because settings and matches may still call it so.
+    pub const FOLLOWED: [Family; 2] = [Family::Ubo, Family::UboTest];
 
     /// In the names of presets. For ever.
     pub fn tag(self) -> &'static str {

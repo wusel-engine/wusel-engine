@@ -325,7 +325,7 @@ impl Ui {
     /// What a click with the right button on the interface leads to: the crosshair to
     /// what the second view of the map shows, a building's button to the next one of the
     /// kind (`open`: with its panel), one of the numbers the player has chosen to the next one it
-    /// counts, a picture of units to the next of them (or it takes them out, option `unit_pictures`), the button for the working area to its middle.
+    /// counts, a picture of units to the next of them (or it takes them out), the button for the working area to its middle.
     /// Any other number is chosen, or no more. What somebody has said is copied.
     pub fn right_click(&mut self, g: &Game, x: f32, y: f32, open: bool) -> Option<Jump> {
         if self.glance.covers(x, y) {
