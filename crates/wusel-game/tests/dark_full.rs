@@ -547,9 +547,10 @@ fn a_hall_has_one_manakopter() {
 
 /// How far the gardeners around a house are.
 fn siege(g: &Game, house: Id) -> String {
-    let dark = g.ground_around(house).into_iter().filter(|&c| g.is_dark(c)).count();
+    let who = |c: Pos| (c, g.entities.get(g.world.map_obj[g.world.idx(c)]).map(|e| (e.owner, g.entities.settler(e.id).map(|s| s.stype))));
+    let dark: Vec<_> = g.ground_around(house).into_iter().filter(|&c| g.is_dark(c)).map(who).collect();
     let who = people(g, ROMANS, dark::GARDENER).into_iter().map(|id| format!("{:?} {:?}", pos(g, id), g.specialist(id).map(|s| (s.phase, s.cell))));
-    format!("{dark} cells are dark, gardeners {:?}", who.collect::<Vec<_>>())
+    format!("{} cells are dark: {dark:?}, gardeners {:?}", dark.len(), who.collect::<Vec<_>>())
 }
 
 /// The whole way to beat it: gardeners bring its farm down, temple and fortress have no fire any more, and
@@ -600,6 +601,7 @@ fn the_others_win_with_gardeners() {
     let other = soldier(&mut g);
     run(&mut g, 14 * 60);
     assert!(!hurt(&g, other), "flames without a farm");
+    // (he stays there, right at the walls, and steps aside when a gardener comes)
 
     let at = pos(&g, seat);
     let ids = gardeners(&mut g, at);
@@ -637,6 +639,7 @@ fn a_computer_beats_it_with_gardeners() {
     for _ in 0..2 {
         let at = cells_around(&g, home, 8, 40).into_iter().find(|&c| g.check_build(ROMANS, 46, c).is_some()).expect("a place for a tower");
         let tower = g.place_finished_building(ROMANS, 46, at).unwrap();
+        assert!(g.ensure_tower(tower));
         g.add_soldier_to_start_tower(tower, 29);
     }
     let cells = cells_around(&g, home, 10, 24);
