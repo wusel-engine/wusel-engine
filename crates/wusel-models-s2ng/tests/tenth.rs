@@ -154,8 +154,11 @@ fn no_thread_hangs_on_a_donkey() {
     };
     let still = edges(&mesh.vertices.iter().map(|v| v.place).collect::<Vec<_>>());
     println!("the longest edge: {:.2}", still.iter().fold(0.0f32, |a, b| a.max(*b)));
-    let wares = wares().map(Some).chain([None]);
-    let clips: BTreeSet<_> = [Doing::Stand, Doing::Walk].into_iter().flat_map(|doing| wares.clone().filter_map(move |w| Some(tenth.moves(Who::Donkey, doing, w)?.clip))).collect();
+    let wares: Vec<_> = wares().map(Some).chain([None]).collect();
+    let mut clips = BTreeSet::new();
+    for doing in [Doing::Stand, Doing::Walk] {
+        clips.extend(wares.iter().filter_map(|ware| Some(tenth.moves(Who::Donkey, doing, *ware)?.clip)));
+    }
     for name in clips {
         let clip = tenth.clip(&body.rig, &name, true).unwrap();
         for step in 0..=clip.steps() {
