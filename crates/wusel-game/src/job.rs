@@ -821,6 +821,20 @@ impl Game {
         self.leave_job(id, run);
     }
 
+    /// Does something with which many houses stop or fall at once. Who is on his way with goods is
+    /// looked up once for all of them: nobody sets out in between, and for every house to go
+    /// through all that is on the map takes long when a large town falls.
+    pub(crate) fn many_houses<T>(&mut self, what: impl FnOnce(&mut Game) -> T) -> T {
+        let goes = |e: &&Entity| {
+            let Kind::Settler(s) = &e.kind else { return false };
+            e.alive && matches!(&s.activity, Activity::Job(run) if run.return_to.is_some())
+        };
+        self.underway = Some(self.entities.iter().filter(goes).map(|e| e.id).collect());
+        let done = what(self);
+        self.underway = None;
+        done
+    }
+
     /// Whoever carries something to these piles or is on his way to fetch something there puts
     /// down what he has and is free where he is; with `brings_on` a good in his hands still gets there.
     pub(crate) fn carriers_let_go(&mut self, piles: &[Id], brings_on: bool) {
@@ -835,7 +849,11 @@ impl Game {
             },
             _ => None,
         };
-        let on_the_way: Vec<(Id, JobRun)> = self.entities.iter().filter(|e| e.alive).filter_map(there).collect();
+        let on_the_way: Vec<(Id, JobRun)> = match &self.underway {
+            _ if piles.is_empty() => return,
+            Some(known) => known.iter().filter_map(|&id| self.entities.get(id)).filter(|e| e.alive).filter_map(there).collect(),
+            None => self.entities.iter().filter(|e| e.alive).filter_map(there).collect(),
+        };
         for (carrier, run) in on_the_way {
             self.leave_job(carrier, &run);
         }

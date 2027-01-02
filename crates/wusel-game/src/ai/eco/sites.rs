@@ -79,6 +79,10 @@ impl EcoAi {
                 if bld.site.is_none() {
                     return (false, true);
                 }
+                if pa.is_original() && pa.sturdy(g) && self.is_cut_off(g, s) {
+                    g.ai_cmd(player, Command::Demolish { id: s.id });
+                    return (false, true);
+                }
                 let allowed = self.permission(g, player, pa, s, key) || pa.sturdy(g) && Self::has_all(g, s.id);
                 if !allowed && s.state == 4 {
                     g.ai_cmd(
@@ -96,6 +100,14 @@ impl EcoAi {
                 (false, false)
             }
         }
+    }
+
+    /// No way leads from the town to this site for long: nobody will ever bring anything there, and as long as it lies there an easy or a
+    /// normal one waits for it, with towers most of all. (`wait` counts its turns. The border or a new house may close a way.)
+    fn is_cut_off(&self, g: &Game, s: &mut SiteEv) -> bool {
+        const LONG: u8 = 250;
+        s.wait = if g.entity_eco(s.id) == self.eco { 0 } else { s.wait.saturating_add(1) };
+        s.wait >= LONG
     }
 
     // ------------------------------------------------------------- controllers
@@ -199,10 +211,15 @@ impl EcoAi {
             return true;
         };
         if let Some(id) = c.pending {
-            if self.take_result(id).is_none() {
-                return false;
-            }
+            let Some(found) = self.take_result(id) else { return false };
             c.pending = None;
+            // (no room for the first barracks: without it there are no soldiers for towers, and without those no land.
+            // The next tower goes where it would stand)
+            if !found && c.btype == b::WEAPONSMITH && pa.is_original() && pa.sturdy(g) {
+                self.no_place.retain(|x| x.0 != b::BARRACKS);
+                self.no_place.push((b::BARRACKS, g.tick));
+                self.look_for_land(pa, b::BARRACKS);
+            }
         }
         let built = bld.site.is_none();
         if built {

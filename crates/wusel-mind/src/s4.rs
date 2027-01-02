@@ -532,8 +532,8 @@ impl Body {
         }
         let level = usize::from(self.level.clamp(1, 3)) - 1;
         // (a map's script may have set them, and the Dark Tribe has its own)
-        let own = self.own(g).filter(|p| p.vars.len() == var::COUNT);
-        let usual = |v: usize| own.map_or(VARS[v].3[level], |p| p.vars[v][level]);
+        let own = self.own(g);
+        let usual = |v: usize| own.and_then(|p| p.vars.get(v)).map_or(VARS[v].3[level], |of| of[level]);
         let of = |t: Trait| aims.of(t);
         let (attack, patience, risk) = (of(Trait::Attack), of(Trait::Patience), of(Trait::Risk));
         let mode = match attack {

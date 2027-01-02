@@ -197,7 +197,7 @@ impl EcoAi {
     pub(super) fn gold_is_taken(&self, g: &Game, player: u8, pa: &PlayerAi) -> bool {
         let res = &g.ai.res;
         let mines = pa.census.built(b::GOLDMINE) as u32;
-        let free = || (0..res.h).flat_map(|y| (0..res.w).map(move |x| (x, y))).any(|(x, y)| res.get(x, y).is_some_and(|s| s.owned_by(0u8) > 0) && sq_amount(g, x, y, GOLD) > 0);
+        let free = || res.owned(0u8).iter().any(|q| sq_amount(g, q.0, q.1, GOLD) > 0);
         mines > 0 && (self.in_ground(g, player, GOLD) < mines * FOR_A_MINE || !free())
     }
 

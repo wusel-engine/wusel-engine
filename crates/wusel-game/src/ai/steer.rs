@@ -6,7 +6,7 @@
 //! Without such an order nothing here has any effect.
 
 use super::desk::Desk;
-use super::eco::{EcoAi, Goal, HOMES, b};
+use super::eco::{EcoAi, Entry, Goal, HOMES, b};
 use super::{PlayerAi, SQ, info, sq_of, var};
 use crate::entity::{Id, Kind, Site};
 use crate::game::{Command, Game};
@@ -226,7 +226,7 @@ impl PlayerAi {
     }
 
     pub(super) fn fair(&self, what: i32) -> bool {
-        self.dial(dial::FAIR).is_some_and(|f| f & what != 0)
+        self.dial(dial::FAIR).or(self.trial.map(|t| t.fair)).is_some_and(|f| f & what != 0)
     }
 
     /// Its miners are no better than those of people: the original's are from the middle level on.
@@ -360,13 +360,7 @@ impl Game {
     /// own land, and as far as military buildings and soldiers look.
     pub(crate) fn ai_squares_in_sight(&self, player: u8, mut f: impl FnMut(i32, i32)) {
         let (w, h) = (self.ai.res.w, self.ai.res.h);
-        for y in 0..h {
-            for x in 0..w {
-                if self.ai.res.sq[(y * w + x) as usize].owned_by(player) > 0 {
-                    f(x, y);
-                }
-            }
-        }
+        self.ai.res.owned(player).iter().for_each(|q| f(q.0, q.1));
         for e in self.entities.of(player).filter(|e| e.alive && e.owner == player) {
             let sight = match &e.kind {
                 Kind::Settler(s) if !matches!(warrior_type(s.stype), 0 | crate::military::wt::DOOR) && self.on_map(e.id) => 15,
@@ -558,7 +552,10 @@ impl EcoAi {
     /// its own can have its turn; `None`: nothing now.
     fn next_it_was_told(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi) -> Option<Option<u16>> {
         let plan = pa.follows_a_plan();
-        let sites = pa.census.sites() + self.unplaced();
+        // (what an easy or a normal one has planned for tools that nobody makes yet does not keep everything else waiting, too)
+        let in_vain = |e: &Entry| matches!(e, Entry::Site(s) if s.state == 1 && self.lacks_a_tool(g, player, pa, s.btype));
+        let waiting = if pa.is_original() { self.entries.iter().filter(|(_, e)| in_vain(e)).count() } else { 0 };
+        let sites = pa.census.sites() + self.unplaced() - waiting;
         if sites >= most_sites_for(g, player, pa, b::WOODCUTTER) {
             return None;
         }
@@ -605,7 +602,7 @@ impl EcoAi {
     }
 
     /// The next tower goes where that building would have a place.
-    fn look_for_land(&mut self, pa: &PlayerAi, btype: u16) {
+    pub(super) fn look_for_land(&mut self, pa: &PlayerAi, btype: u16) {
         if !self.tower_underway(pa) {
             self.start_expansion(Self::land_for(pa, btype), 0);
         }

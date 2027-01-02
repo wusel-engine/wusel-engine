@@ -407,6 +407,9 @@ impl Game {
     /// Weaponsmith product: explicit orders first, else automatic shares of
     /// what there is not `enough` of.
     fn select_weapon(&mut self, owner: u8, tribe: u8, goods: &[u8], last: u8, enough: &[u8]) -> Option<u8> {
+        if self.ai_has_its_weapons(owner) {
+            return None;
+        }
         let useless = goods.iter().filter(|&&g| !self.weapon_is_of_use(owner, g));
         let enough = &enough.iter().chain(useless).copied().collect::<Vec<u8>>()[..];
         let p = self.player_mut(owner)?;
@@ -454,6 +457,9 @@ impl Game {
         let goods: Vec<u8> = piles.filter(|p| p.role == PileRole::Production).map(|p| p.good).collect();
         if b.btype == building::TOOLSMITH {
             return find_order(&goods, b.last_product, &p.tool_orders, &b.enough).is_some();
+        }
+        if self.ai_has_its_weapons(owner) {
+            return false;
         }
         let useless = goods.iter().filter(|&&g| !self.weapon_is_of_use(owner, g));
         let enough: Vec<u8> = b.enough.iter().chain(useless).copied().collect();

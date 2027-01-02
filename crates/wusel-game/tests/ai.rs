@@ -689,6 +689,151 @@ fn sturdy_computers_go_on() {
     assert!(sturdy * 10 > original * 13, "land: original {original}, sturdy {sturdy}");
 }
 
+/// A building of player 1, finished or not.
+fn has(g: &Game, btype: u16) -> bool {
+    g.entities.iter().any(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Building(b) if b.btype == btype))
+}
+
+/// A finished house of player 1 somewhere near its first tower.
+fn give(g: &mut Game, btype: u16) {
+    let start = g.players[0].start;
+    let at = Spiral::get().up_to(40).iter().map(|e| start.offset(e.dx.into(), e.dy.into())).find(|c| g.check_build(1, btype, *c).is_some());
+    g.place_finished_building(1, btype, at.expect("room for a house")).unwrap();
+}
+
+/// Easy and normal ones with shovels and hammers to spare send out pioneers, a handful of them, and geologists; the original's (without
+/// `sturdy_computers`) leave them at home, and stand still where no tower finds a place.
+#[test]
+fn easy_and_normal_send_out_their_specialists() {
+    use wusel_game::ids::{building::TOOLSMITH, good};
+    use wusel_game::specialists::{GEOLOGIST, PIONEER};
+    // the most at once within half an hour, above those it begins with
+    let most = |level: u8, sturdy: bool| {
+        let mut g = game(RUSH)?;
+        (g.tweaks.make_way, g.tweaks.sturdy_computers) = (true, sturdy);
+        let count = |g: &Game| [PIONEER, GEOLOGIST].map(|t| g.entities.iter().filter(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Settler(s) if s.stype == t)).count());
+        let first = count(&g);
+        give(&mut g, TOOLSMITH);
+        let start = g.players[0].start;
+        [good::SHOVEL, good::HAMMER].into_iter().for_each(|k| g.drop_goods(start, k, 16));
+        g.step(&[(0, Command::SetAi { player: 1, level })]);
+        let mut most = [0; 2];
+        for _ in 0..30 * 84 {
+            (0..10).for_each(|_| g.step(&[]));
+            most = std::array::from_fn(|k| count(&g)[k].saturating_sub(first[k]).max(most[k]));
+        }
+        Some(most)
+    };
+    let Some(easy) = most(1, true) else { return };
+    let (normal, original) = (most(2, true).unwrap(), most(2, false).unwrap());
+    eprintln!("(pioneers, geologists) easy {easy:?}, normal {normal:?}, as the original's {original:?}");
+    assert_eq!(original, [0; 2]);
+    assert!([easy, normal].iter().all(|n| (1..=5).contains(&n[0]) && n[1] <= 2), "easy {easy:?}, normal {normal:?}");
+}
+
+/// The miners of an easy one eat. With mines and nothing to eat there is no iron, so no weaponsmith, and it waited for him with its bakery:
+/// for ever.
+#[test]
+fn hungry_mines_get_their_bread_before_there_is_a_weaponsmith() {
+    use wusel_game::ids::{building as b, good};
+    let Some(mut g) = game(RUSH) else { return };
+    (g.tweaks.make_way, g.tweaks.sturdy_computers) = (true, true);
+    let start = g.players[0].start;
+    // the nearest mountain is its own, with a mine on it
+    let near = Spiral::get().entries.iter().map(|e| start.offset(e.dx.into(), e.dy.into())).filter(|c| g.world.inside(*c) && g.world.ground[g.world.idx(*c)] >> 4 == 2);
+    let mountain: Vec<Pos> = near.step_by(20).collect();
+    let at = mountain.into_iter().find(|&c| g.put_land(1, c, 6) && g.check_build(1, b::COALMINE, c).is_some()).expect("a mountain");
+    g.place_finished_building(1, b::COALMINE, at).unwrap();
+    [b::GRAINFARM, b::MILL].into_iter().for_each(|t| give(&mut g, t));
+    let food = g.entities.iter().filter(|e| matches!(&e.kind, Kind::Pile(p) if [good::FISH, good::MEAT, good::BREAD].contains(&p.good))).map(|e| e.id).collect::<Vec<_>>();
+    food.into_iter().for_each(|id| g.remove_pile(id));
+    [good::BOARD, good::STONE].into_iter().for_each(|k| g.drop_goods(start, k, 48));
+    g.step(&[(0, Command::SetAi { player: 1, level: 1 })]);
+    let begun = (0..40 * 840).any(|_| {
+        g.step(&[]);
+        has(&g, b::BAKERY)
+    });
+    assert!(begun && running(&g, 1, b::WEAPONSMITH) == 0, "no bakery: {}", summary(&g, 1));
+}
+
+/// Who has no pickaxe left for his first mines makes one of the iron he begins with: without a mine there is no iron, and so never a
+/// smelter, which a toolsmith waited for.
+#[test]
+fn without_a_pickaxe_the_toolsmith_comes_first() {
+    use wusel_game::ids::{building as b, good};
+    let Some(mut g) = game(RUSH) else { return };
+    (g.tweaks.make_way, g.tweaks.sturdy_computers) = (true, true);
+    let start = g.players[0].start;
+    let miner = g.building_info(g.tribe_of(1), b::COALMINE).unwrap().inhabitant;
+    let goes = |e: &wusel_game::entity::Entity| match &e.kind {
+        Kind::Pile(p) => p.good == good::PICKAXE,
+        Kind::Settler(s) => e.owner == 1 && i32::from(s.stype) == miner,
+        _ => false,
+    };
+    for id in g.entities.iter().filter(|e| e.alive && goes(e)).map(|e| e.id).collect::<Vec<_>>() {
+        if g.entities.pile(id).is_some() { g.remove_pile(id) } else { g.kill_entity(id, 0) }
+    }
+    for (k, n) in [(good::ROD, 1), (good::HAMMER, 4), (good::IRONBAR, 3), (good::COAL, 3), (good::BOARD, 32), (good::STONE, 32)] {
+        g.drop_goods(start, k, n);
+    }
+    g.step(&[(0, Command::SetAi { player: 1, level: 2 })]);
+    let smith = (0..30 * 840).any(|_| {
+        g.step(&[]);
+        running(&g, 1, b::TOOLSMITH) > 0
+    });
+    assert!(smith && !has(&g, b::SMELTIRON), "no toolsmith: {}", summary(&g, 1));
+    let pickaxe = (0..10 * 840).any(|_| {
+        g.step(&[]);
+        g.entities.iter().any(|e| e.alive && matches!(&e.kind, Kind::Pile(p) if p.good == good::PICKAXE && p.amount > 0)) || has(&g, b::COALMINE) || has(&g, b::IRONMINE)
+    });
+    assert!(pickaxe, "he makes something else first");
+}
+
+/// A site without a way to it lies there for ever, and a town waits for it. Easy and normal ones give it up; the original's do not.
+#[test]
+fn a_site_nobody_can_reach_is_given_up() {
+    const WOODCUTTER: u16 = 1;
+    let gone = |sturdy: bool| {
+        let mut g = game(RUSH)?;
+        (g.tweaks.make_way, g.tweaks.sturdy_computers) = (sturdy, sturdy);
+        let start = g.players[0].start;
+        // (a piece of land far from the town)
+        let far = (0..g.world.cells()).step_by(7).map(|i| g.world.pos(i)).filter(|c| g.world.owner_at(*c) == 0 && c.dist(start) > 90).collect::<Vec<_>>();
+        let site = far.into_iter().find_map(|c| if g.put_land(1, c, 8) { g.place_site(1, WOODCUTTER, c) } else { None }).expect("a site far away");
+        let uid = g.entities.get(site).unwrap().uid;
+        g.step(&[(0, Command::SetAi { player: 1, level: 2 })]);
+        Some((0..40 * 840).any(|_| {
+            g.step(&[]);
+            g.entities.get(site).is_none_or(|e| !e.alive || e.uid != uid)
+        }))
+    };
+    let Some(sturdy) = gone(true) else { return };
+    assert_eq!((sturdy, gone(false)), (true, Some(false)));
+}
+
+/// Without room for a barracks there are no soldiers, and without them no tower that brings room: it says so, and looks for land.
+#[test]
+fn no_room_for_the_first_barracks_is_noticed() {
+    use wusel_game::ids::building::WEAPONSMITH;
+    const BARRACKS: u16 = 24;
+    let Some(mut g) = game(RUSH) else { return };
+    (g.tweaks.make_way, g.tweaks.sturdy_computers) = (true, true);
+    give(&mut g, WEAPONSMITH);
+    // (nothing big fits where nobody may build on every fourth field)
+    for i in (0..g.world.cells()).filter(|i| g.world.owner[*i] == 1).collect::<Vec<_>>() {
+        let c = g.world.pos(i);
+        if c.x % 4 == 0 && c.y % 4 == 0 {
+            g.world.flags[i] |= wusel_game::world::flag::REPELLING;
+        }
+    }
+    g.step(&[(0, Command::SetAi { player: 1, level: 2 })]);
+    let noticed = (0..20 * 840).any(|_| {
+        g.step(&[]);
+        g.ai.players[0].without_place().any(|t| t == BARRACKS)
+    });
+    assert!(noticed || has(&g, BARRACKS), "it waits for room: {}", summary(&g, 1));
+}
+
 /// What a town of a computer player builds beyond all it was asked for costs it nothing of that.
 #[test]
 fn growing_takes_nothing_from_a_town() {
@@ -799,6 +944,68 @@ fn the_hard_one_trains_its_own_soldiers() {
     assert!(normal[0] > 0, "normal: {normal:?}");
     assert!(hard[0] + hard[1] == 0 && hard[2] >= 3, "hard: {hard:?}");
     assert!(original[0] > 0, "the original's: {original:?}");
+}
+
+/// With a limit a hard one has no more soldiers until the peace is over, and no heap of weapons that makes an army of them in the next
+/// minute; then it goes on. Without one it would stand there with all it could make in the meantime.
+#[test]
+fn a_hard_one_keeps_to_its_limit_while_there_is_peace() {
+    use wusel_game::ai::mil::weight;
+    use wusel_game::ids::{building::WEAPONSMITH, good};
+    const PEACE: u16 = 15;
+    let soldiers = |g: &Game| g.entities.iter().filter(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Settler(s) if weight(s.stype) > 0)).count();
+    // above those it begins with: when the peace ends, and as long after it; and the weapons made in the peace
+    let run = |more: Option<usize>| {
+        let mut g = game(RUSH)?;
+        (g.tweaks.make_way, g.tweaks.sturdy_computers, g.tweaks.agreed.peace) = (true, true, PEACE);
+        let barracks = arm(&mut g, 1, 12);
+        give(&mut g, WEAPONSMITH);
+        // (the map's script gives everybody two in the first moment)
+        g.step(&[]);
+        g.set_ai(1, 3);
+        let first = soldiers(&g);
+        if let Some(more) = more {
+            g.set_ai_soldier_limit(1, (first + more) as u16);
+        }
+        let smith = g.entities.iter().find(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Building(b) if b.btype == WEAPONSMITH)).unwrap().id;
+        let all = [0; 2].map(|_| {
+            for _ in 0..u32::from(PEACE) * 840 {
+                for id in [barracks, smith] {
+                    for pid in g.entities.building(id).map(|b| b.piles.clone()).unwrap_or_default() {
+                        let pile = g.entities.pile_mut(pid).unwrap();
+                        if [good::GOLDBAR, good::COAL, good::IRONBAR].contains(&pile.good) {
+                            pile.amount = 8;
+                        }
+                    }
+                }
+                g.step(&[]);
+            }
+            soldiers(&g).saturating_sub(first)
+        });
+        let made = [good::SWORD, good::BOW].map(|k| g.players[0].produced[usize::from(k)]);
+        Some((all, made))
+    };
+    let Some(([held, after], made)) = run(Some(1)) else { return };
+    let ([free, later], made_free) = run(None).unwrap();
+    eprintln!("more soldiers at the end of the peace and as long after it: with a limit {held}, {after}, weapons {made:?}; without {free}, {later}, weapons {made_free:?}");
+    // (one more may come if all of them sit in towers)
+    assert!(held <= 2 && free > 2, "in the peace: {held} with a limit, {free} without");
+    assert!(after > 2, "afterwards: {after}");
+}
+
+/// Only the hard level has the limit, and savegames from before there was one get it without losing what their scripts have set.
+#[test]
+fn the_limit_of_soldiers_is_for_hard_ones() {
+    use wusel_game::ai::{VARS, var};
+    let Some(mut g) = game(RUSH) else { return };
+    g.set_ai(1, 2);
+    g.ai_set_var(1, "AttackDelay", [7, 8, 9]);
+    g.ai.players[0].vars.truncate(var::SOLDIER_LIMIT_IN_PEACE);
+    assert_eq!(g.ai.players[0].var(var::SOLDIER_LIMIT_IN_PEACE), 0);
+    g.set_ai_soldier_limit(1, 50);
+    assert_eq!((g.ai.players[0].vars.len(), g.ai.players[0].var(var::SOLDIER_LIMIT_IN_PEACE), g.ai.players[0].var(var::ATTACK_DELAY)), (VARS.len(), 0, 8));
+    g.set_ai(1, 3);
+    assert_eq!((g.ai.players[0].var(var::SOLDIER_LIMIT_IN_PEACE), g.ai.players[0].var(var::ATTACK_DELAY)), (50, 9));
 }
 
 /// Computer players of a savegame from before they had soldiers of their own level and patience
@@ -1343,4 +1550,24 @@ fn nothing_changes_at_a_border_while_no_tower_changes() {
     let stones = g.mil.border.to_vec();
     g.rebuild_border();
     assert!(stones == g.mil.border.to_vec(), "border stones out of place");
+}
+
+/// What the computer players ask for instead of going through the whole map themselves is what they would find there.
+#[test]
+fn the_list_of_everybodys_squares_is_right() {
+    let Some(mut g) = game("Map/Multiplayer/Issos Brawl.map") else { return };
+    let orders: Vec<_> = (1..=4).map(|player| (0, Command::SetAi { player, level: 2 })).collect();
+    g.step(&orders);
+    let mut most = 0;
+    for _ in 0..5 * 60 {
+        (0..14).for_each(|_| g.step(&[]));
+        let res = &g.ai.res;
+        for p in 0..=5u8 {
+            let all = (0..res.h).flat_map(|y| (0..res.w).map(move |x| (x, y)));
+            let found: Vec<_> = all.filter(|q| res.get(q.0, q.1).is_some_and(|s| s.owned_by(p) > 0)).collect();
+            assert_eq!(res.owned(p), found, "player {p} at tick {}", g.tick);
+            most = if p > 0 { found.len().max(most) } else { most };
+        }
+    }
+    assert!(most > 9, "nobody has won any land");
 }

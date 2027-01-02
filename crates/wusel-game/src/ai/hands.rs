@@ -139,8 +139,8 @@ impl EcoAi {
             if smith {
                 // (the original's count those they have twice, and never get more than half of what they want)
                 let lacks = if by_sites { (all - have).max(0) } else { all - 2 * have };
-                // (pioneers want shovels, too)
-                let pioneers = if digs { (skill.pioneers - census.settlers(PIONEER) as i32).max(0) } else { 0 };
+                // (pioneers want shovels, too; those of one that plays as the original's get what is left over: `EcoAi::pioneers`)
+                let pioneers = if digs && by_sites { (skill.pioneers - census.settlers(PIONEER) as i32).max(0) } else { 0 };
                 let count = (lacks + pioneers).clamp(0, 99) as u8;
                 if owner.tool_orders[usize::from(tool)] < count && (!others_wait || have < FEW_HANDS) {
                     g.ai_cmd(player, Command::SetToolOrder { player, good: tool, count });
@@ -170,9 +170,9 @@ impl EcoAi {
     /// So many of a good lie in its heaps, also those somebody is on the way to: he is no builder yet, either.
     fn lying(g: &Game, player: u8, good: u8) -> i32 {
         let pile = |e: &crate::entity::Entity| match &e.kind {
-            Kind::Pile(p) if e.alive && e.owner == player && p.good == good && super::Census::counts(p.role) => i32::from(p.amount),
+            Kind::Pile(p) if e.alive && p.good == good && super::Census::counts(p.role) => i32::from(p.amount),
             _ => 0,
         };
-        g.entities.iter().map(pile).sum()
+        g.entities.of(player).map(pile).sum()
     }
 }

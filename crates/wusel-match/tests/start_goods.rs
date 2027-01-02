@@ -154,6 +154,21 @@ fn only_the_original_ones_have_them() {
     assert_eq!(s.has_start_goods(2), Some(true), "the host has chosen it");
 }
 
+/// What the host says at a place about its soldiers reaches the match, and only who plays there.
+#[test]
+fn a_limit_of_soldiers_reaches_the_match() {
+    use wusel_game::ai::var::SOLDIER_LIMIT_IN_PEACE;
+    let Some((map, mut s, book)) = begun() else { return };
+    let limit = |s: &Setup| s.begin(&map, None, &book, 5).unwrap().s4().unwrap().ai.players.get(1).map_or(0, |p| p.var(SOLDIER_LIMIT_IN_PEACE));
+    s.options.push(("peace_time".into(), 1));
+    assert!(s.set_computer(2, Some(Computer::new(ai::S4_OWN, 3))));
+    assert_eq!(limit(&s), 0);
+    assert!(s.set_most_soldiers(2, 80));
+    assert_eq!(limit(&s), 80);
+    s.options.pop();
+    assert_eq!(limit(&s), 0, "without a peace there is none");
+}
+
 /// A setup from before says nothing about it: then everything is as it was.
 #[test]
 fn an_older_setup_has_them() {

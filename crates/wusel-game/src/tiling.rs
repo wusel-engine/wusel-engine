@@ -53,6 +53,8 @@ pub struct Tiling {
     /// The square with the first tile of every sector and of every eco-sector, by their numbers
     /// (from 1 on).
     firsts: [Arc<Vec<usize>>; 2],
+    /// What has changed since [`Tiling::hold`].
+    late: Option<Vec<Pos>>,
     /// How often all components were worked out.
     #[cfg(test)]
     all_anew: u32,
@@ -210,6 +212,7 @@ impl Tiling {
             free: Vec::new(),
             by_square: Pieces::of(Vec::new(), (across * down) as usize),
             firsts: Default::default(),
+            late: None,
             #[cfg(test)]
             all_anew: 0,
         };
@@ -425,8 +428,26 @@ impl Tiling {
         self.begin_earlier(squares, bond)
     }
 
+    /// Much is about to change at once: until [`Tiling::catch_up`] the tiles stay as they are. (For
+    /// every single change the whole map may have to be gone through: a town that falls house by
+    /// house took the third of a second.)
+    pub(crate) fn hold(&mut self) {
+        self.late.get_or_insert_default();
+    }
+
+    /// The tiles of all that has changed since [`Tiling::hold`].
+    pub(crate) fn catch_up(&mut self, w: &World) {
+        let cells = self.late.take().unwrap_or_default();
+        if !cells.is_empty() {
+            self.update(w, &cells);
+        }
+    }
+
     /// Re-tile the squares containing `cells` after flags/owners changed.
     pub fn update(&mut self, w: &World, cells: &[Pos]) {
+        if let Some(late) = &mut self.late {
+            return late.extend_from_slice(cells);
+        }
         let mut squares: Vec<(i32, i32)> =
             cells.iter().map(|p| (p.x / SQUARE, p.y / SQUARE)).collect();
         squares.sort();
@@ -549,6 +570,39 @@ mod tests {
         // after, the first square of some area. (Counted by another program, cell by cell. This land
         // has many areas for its size; on that of a match it is seldom.)
         assert_eq!(change_and_compare(true, true), 32, "so often all components were worked out");
+    }
+
+    /// Changes that wait are all there in the end, as if each had been seen to at once; until then
+    /// the tiles are the old ones. (Otherwise people would walk by land that is not there, and a
+    /// match that is loaded again would go on in another way.)
+    #[test]
+    fn held_back_it_catches_up() {
+        let mut w = world(70, 53, Edge::End);
+        (0..w.cells()).for_each(|i| w.ground[i] = 16);
+        let mut t = Tiling::new(&w);
+        let before = t.tile_of.clone();
+        t.hold();
+        for (n, at) in [(1, Pos::new(5, 5)), (2, Pos::new(30, 20)), (0, Pos::new(5, 5)), (3, Pos::new(50, 40))] {
+            let cells: Vec<Pos> = (0..64).map(|i| at.offset(i % 8, i / 8)).collect();
+            for &c in &cells {
+                let i = w.idx(c);
+                w.owner[i] = n;
+                w.flags[i] ^= if c.x % 3 == 0 { flag::BLOCKED } else { 0 };
+            }
+            t.update(&w, &cells);
+            assert_eq!(t.tile_of, before);
+        }
+        t.catch_up(&w);
+        let new = Tiling::new(&w);
+        assert_ne!(t.tile_of, before);
+        assert_eq!((&t.tile_of, &t.by_square), (&new.tile_of, &new.by_square));
+        assert!(t.firsts == new.firsts && t.late.is_none());
+        // and from then on every change is seen to at once again
+        let c = Pos::new(60, 10);
+        let i = w.idx(c);
+        w.owner[i] = 2;
+        t.update(&w, &[c]);
+        assert_eq!(t.tile_of, Tiling::new(&w).tile_of);
     }
 
     /// Answers how often all components were worked out. `small`: only little things change, as when
