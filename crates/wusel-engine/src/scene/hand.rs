@@ -824,6 +824,19 @@ impl Scene {
                 Some(Own::Page(main, tab)) if !self.ui.script.tutorial_game => {
                     return event(self.ui.open_tab(main.into(), tab.into()));
                 }
+                Some(Own::StopNext) => return event(self.press_and_go_on("GUI_CT_STPWRK_TT")),
+                Some(Own::PriorityNext) => return event(self.press_and_go_on("GUI_CT_HIGHPRIORITY_TT")),
+                Some(Own::Workshop(name)) => return done(self.go_to_workshop(name)),
+                Some(Own::Amount(step)) => return event(self.ui.change_amount(step)),
+                Some(Own::Nth(n)) => {
+                    let house = self.ui.nth_house(n.into());
+                    return event(house.and_then(|b| self.ui.choose_house(b)));
+                }
+                Some(Own::Ornament { back }) => {
+                    let next = self.ui.next_ornament(self.hand.placed, back);
+                    return event(next.and_then(|b| self.ui.choose_house(b)));
+                }
+                Some(Own::Ornaments) if !self.ui.script.tutorial_game => return event(self.ui.show_ornaments()),
                 _ => {
                     let Some(house) = keys.house(other) else { return Pressed::Nothing };
                     let btype = self.session.game().rules().names().g(&format!("BUILDING_{house}"));
