@@ -9,11 +9,15 @@ use crate::entity::{Activity, Id, Kind, Settler};
 use crate::ferry::Ride;
 use crate::game::Game;
 use crate::grid::{Pos, Spiral};
+use crate::military::Mode;
+use crate::orders::mv;
 
 /// Units board when they stand this close to the landed manakopter.
 const BOARD_DIST: i32 = 2;
 /// Slaves do not walk there; they get in from so far away.
 const SLAVE_DIST: i32 = 6;
+/// Somebody who found others in his way on the last steps stands no further away than this.
+const CROWD: i32 = 9;
 
 impl Game {
     pub fn kopter_armor(&self) -> i32 {
@@ -80,9 +84,37 @@ impl Game {
         if !self.world.inside(to) || self.kopter_rec(id).is_none() {
             return;
         }
+        let all_get_in = self.tweaks.seats_count;
         let k = self.dark.kopters.get_mut(&id).unwrap();
         k.dest = Some(to);
+        if all_get_in {
+            // (it does not fetch somebody later who has been sent elsewhere meanwhile)
+            k.boarding.clear();
+        }
         self.heed(id);
+    }
+
+    /// Somebody who was sent to a manakopter at `kpos` still comes: nobody has sent him somewhere else. He may
+    /// stand a little way off without an order, because others were in his way.
+    fn comes_to_kopter(&self, kpos: Pos, id: Id) -> bool {
+        let Some(u) = self.unit(id).filter(|u| u.free()) else {
+            return false;
+        };
+        if let Some(d) = u.dest {
+            return d.dist(kpos) <= BOARD_DIST;
+        }
+        let at = self.entity_pos(id);
+        let land = |c: Pos| if self.world.inside(c) { self.tiling().sector(&self.world, c) } else { 0 };
+        let gets_there = || {
+            let mut door = Spiral::get().up_to(BOARD_DIST as usize).iter().map(|s| land(kpos.offset(s.dx as i32, s.dy as i32)));
+            land(at) != 0 && door.any(|l| l == land(at))
+        };
+        u.mode == Mode::Idle && (at.dist(kpos) <= BOARD_DIST || at.dist(kpos) <= CROWD && gets_there())
+    }
+
+    /// A unit walks to a manakopter; with `Tweaks::seats_count` also if an own tower stands beside it.
+    fn walk_to_kopter(&mut self, player: u8, id: Id, kpos: Pos) {
+        self.send_units(player, &[id], kpos, mv::FORCED, !self.tweaks.seats_count);
     }
 
     /// Who of `player`'s `ids` gets into a manakopter or sets out for it: whoever is on the way to
@@ -91,10 +123,7 @@ impl Game {
         let kpos = self.entities.get(kopter).filter(|e| e.owner == player)?.pos;
         let k = self.kopter_rec(kopter)?;
         // (who got another order since does not come any more)
-        let comes = |id: Id| {
-            let dest = self.unit(id).filter(|u| u.free()).and_then(|u| u.dest);
-            k.boarding.iter().any(|&(b, uid)| b == id && self.target_alive(b, uid)) && dest.is_some_and(|d| d.dist(kpos) <= BOARD_DIST)
-        };
+        let comes = |id: Id| k.boarding.iter().any(|&(b, uid)| b == id && self.target_alive(b, uid)) && self.comes_to_kopter(kpos, id);
         let coming: Vec<Id> = k.boarding.iter().map(|b| b.0).filter(|&b| comes(b)).collect();
         let others = coming.iter().filter(|b| !ids.contains(b)).count();
         let seats = self.numbers().kopter_load;
@@ -148,12 +177,7 @@ impl Game {
             if landed && pos.dist(kpos) <= BOARD_DIST {
                 self.kopter_enter(kopter, id);
             } else if self.unit(id).is_some_and(|u| u.free()) {
-                self.apply_military(&crate::game::Command::MoveUnits {
-                    player,
-                    ids: vec![id],
-                    to: kpos,
-                    flags: crate::orders::mv::FORCED,
-                });
+                self.walk_to_kopter(player, id, kpos);
                 let k = self.dark.kopters.get_mut(&kopter).unwrap();
                 if !k.boarding.iter().any(|b| b.0 == id) {
                     k.boarding.push((id, uid));
@@ -322,8 +346,9 @@ impl Game {
             }
         }
         let boarding: Vec<(Id, u32)> = k.boarding.clone();
+        let all_get_in = self.tweaks.seats_count;
         for (b, buid) in boarding {
-            let ok = self.target_alive(b, buid) && self.unit(b).is_some_and(|u| !u.inside);
+            let ok = self.target_alive(b, buid) && self.unit(b).is_some_and(|u| !u.inside) && (!all_get_in || self.comes_to_kopter(pos, b));
             if !ok {
                 self.dark
                     .kopters
@@ -333,9 +358,12 @@ impl Game {
                     .retain(|x| x.0 != b);
                 continue;
             }
-            let bp = self.entities.get(b).unwrap().pos;
+            let (bp, owner) = self.entities.get(b).map(|e| (e.pos, e.owner)).unwrap();
             if bp.dist(pos) <= BOARD_DIST {
                 self.kopter_enter(id, b);
+            } else if all_get_in && self.unit(b).is_some_and(|u| u.dest.is_none()) {
+                // those who stood in his way are in by now
+                self.walk_to_kopter(owner, b, pos);
             }
         }
         self.sched.register(id, 15);
