@@ -377,7 +377,7 @@ impl Menu {
     }
 
     /// The games were looked for again, or one was shown.
-    pub(super) fn look_at_copies(&mut self) {
+    pub(crate) fn look_at_copies(&mut self) {
         if self.page() == KIND {
             self.out(Out::Own(OwnStep::Look));
         }
