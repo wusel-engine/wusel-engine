@@ -325,6 +325,7 @@ action-match-s4-paste-house = Coller réglages du bâtiment
 action-match-s4-take-back = Annuler le dernier ordre
 action-match-s4-give-again = Redonner l'ordre annulé
 action-match-s4-build-again = Démolir et reconstruire
+action-match-s4-ask-crush = Confirmer démolition oui/non
 action-match-s4-next-site = Chantier suivant
 action-match-s4-previous-site = Chantier précédent
 action-match-s4-all-sites = Tous les chantiers

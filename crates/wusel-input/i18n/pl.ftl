@@ -325,6 +325,7 @@ action-match-s4-paste-house = Wklej ustawienia budynku
 action-match-s4-take-back = Cofnij ostatni rozkaz
 action-match-s4-give-again = Powtórz rozkaz
 action-match-s4-build-again = Rozbierz i zbuduj ponownie
+action-match-s4-ask-crush = Pytanie o rozbiórkę wł./wył.
 action-match-s4-next-site = Następny plac budowy
 action-match-s4-previous-site = Poprzedni plac budowy
 action-match-s4-all-sites = Wszystkie place budowy

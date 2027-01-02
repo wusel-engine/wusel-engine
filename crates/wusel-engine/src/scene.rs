@@ -1653,6 +1653,9 @@ impl Scene {
         for c in self.ui.take_commands() {
             self.house_command(c);
         }
+        if self.ui.take_anew() {
+            self.tear_down_anew();
+        }
         self.follow_houses();
         self.follow_orders();
         self.fill_towers();

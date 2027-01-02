@@ -325,6 +325,7 @@ action-match-s4-paste-house = Pegar ajustes del edificio
 action-match-s4-take-back = Deshacer la última orden
 action-match-s4-give-again = Repetir la orden deshecha
 action-match-s4-build-again = Derribar y reconstruir
+action-match-s4-ask-crush = Confirmar derribo sí/no
 action-match-s4-next-site = Siguiente obra
 action-match-s4-previous-site = Obra anterior
 action-match-s4-all-sites = Todas las obras
