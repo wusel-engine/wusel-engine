@@ -41,6 +41,8 @@ pub const EXTENSION: &str = "wuselmatch";
 const CHAIN: usize = 8;
 /// A state up to this size stays in memory for the next one.
 const KEPT: usize = if cfg!(target_os = "android") { 32 << 20 } else { 256 << 20 };
+/// More than what was ordered since the last state.
+const MUCH: u64 = 4 << 20;
 
 /// What somebody plays from here on. JSON in the file: new fields need a default, and those that are gone
 /// are left out by whoever reads it.
@@ -375,12 +377,20 @@ impl MatchPack {
 
     /// Another chapter of a match that was loaded from this file.
     fn go_on(path: PathBuf, file: File, header: Header, whole: Whole) -> Result<MatchPack> {
-        let Found { chapter, mut states, first, .. } = Found::read(&path)?;
+        let Found { chapter, mut states, first, damaged, .. } = Found::read(&path, false)?;
         let mut pack = Self::new(path, file, &header, &whole);
         let end = states.last_readable()?;
         let raw = whole.sections()?;
         let same = file::section(&end.raw, MATCH).is_some() && file::section(&end.raw, MATCH) == file::section(&raw, MATCH);
-        let joined = same && chapter.header.rules == header.rules && !header.rules.is_empty() && end.number >= first;
+        let joined = same && damaged.is_none() && chapter.header.rules == header.rules && !header.rules.is_empty() && end.number >= first;
+        // A crash leaves less than another state behind the last good one. Everything else stays in another file: this
+        // machine may have too little memory for a state, or the file is damaged.
+        let (until, behind) = states.all.split_at(end.number + 1);
+        let longest = until.iter().map(|s| u64::from(s.place.length)).max().unwrap_or_default();
+        if behind.iter().any(|s| s.tick > 0) || pack.file.metadata()?.len() > end.at.after + longest + MUCH {
+            let all = pack.set_aside()?;
+            log::warn!("{}: what came after tick {} cannot be read; it stays in {}", pack.path.display(), end.at.tick, all.display());
+        }
         pack.cut(end.at.after)?;
         // (when the match began, and where it came from, is still so)
         let Header { started, parent, .. } = chapter.header;
@@ -552,9 +562,9 @@ struct End {
 }
 
 impl States {
-    /// The first of those that this one needs.
+    /// The first of those that this one needs. (Nobody has written more of them.)
     fn alone(&self, n: usize) -> Option<usize> {
-        (0..=n).rev().find(|k| self.all.get(*k).is_some_and(|s| !s.needs))
+        (n.saturating_sub(8 * CHAIN)..=n).rev().find(|k| self.all.get(*k).is_some_and(|s| !s.needs))
     }
 
     /// Everything in a state ([`file::section`]).
@@ -566,7 +576,8 @@ impl States {
         };
         let mut parts = Parts::new(File::open(&self.path)?)?;
         while next <= n {
-            let packed = parts.read(&self.all[next].place)?.context("a state is damaged")?;
+            let place = Some(self.all[next].place).filter(|p| *p != LOST);
+            let packed = place.map(|p| parts.read(&p)).transpose()?.flatten().context("a state is damaged")?;
             let before = self.at_hand.take().filter(|(k, _)| k + 1 == next);
             let raw = file::unpack_state(&packed, before.as_ref().map(|b| &b.1[..]))?;
             self.at_hand = Some((next, raw));
@@ -591,74 +602,131 @@ impl States {
     }
 }
 
-/// What is in a file, up to the first part that is damaged or cut off.
+/// Here is no state.
+const LOST: Place = Place { kind: 0, at: 0, length: 0 };
+
+/// What is in a file.
 struct Found {
-    /// The last one.
+    /// The last one with a state.
     chapter: Chapter,
     states: States,
     /// The first state of the last run of chapters, and what happened in that.
     first: usize,
     orders: BTreeMap<u32, Vec<u8>>,
     checksums: BTreeMap<u32, u64>,
+    /// All orders, unpacked.
+    bytes: usize,
+    /// A film of it ends here,
     end: u32,
+    /// and if a part of it is damaged, before the state with this number. (The states behind that one are as good as
+    /// all others.)
+    damaged: Option<usize>,
+    /// What was played in the end.
+    last: u32,
 }
 
 impl Found {
-    fn read(path: &Path) -> Result<Found> {
+    /// `film`: also what was ordered. (Whoever goes on does not need that.)
+    fn read(path: &Path, film: bool) -> Result<Found> {
         let mut parts = Parts::new(File::open(path)?)?;
         let states = States { path: path.into(), all: Vec::new(), at_hand: None };
-        let mut found = Found { chapter: Chapter::default(), states, first: 0, orders: BTreeMap::new(), checksums: BTreeMap::new(), end: 0 };
-        let (mut begun, mut kind_before) = (false, 0);
+        let (orders, checksums) = (BTreeMap::new(), BTreeMap::new());
+        let mut found = Found { chapter: Chapter::default(), states, first: 0, orders, checksums, bytes: 0, end: 0, damaged: None, last: 0 };
+        // (a chapter has begun with its first state: before that, a crash may have come in between)
+        let (mut next, mut begun) = (None::<Chapter>, false);
+        // (so many damaged parts may have been states since the last one: a state has its note behind it, so none is
+        // right beside another)
+        let (mut kind_before, mut good, mut lost) = (0, true, 0);
         while let Some(place) = parts.next_one()? {
-            let Some(content) = parts.read(&place)? else { break };
-            match place.kind {
-                CHAPTER => {
-                    let chapter: Chapter = serde_json::from_slice(&content).context("who plays is not readable")?;
-                    if !chapter.joined {
-                        (found.first, found.end) = (found.states.all.len(), 0);
-                        found.orders.clear();
-                        found.checksums.clear();
-                    }
-                    (found.chapter, begun) = (chapter, true);
+            let good_before = good;
+            let content = parts.read(&place)?;
+            good = match (place.kind, &content) {
+                (_, None) => false,
+                (CHAPTER, Some(c)) => {
+                    next = Some(serde_json::from_slice(c).context("who plays is not readable")?);
+                    true
                 }
-                STATE => {
-                    let Some((tick, needs)) = file::about_state(&content) else { break };
-                    found.states.all.push(StateAt { tick, needs, place, after: place.end() });
-                    found.end = found.end.max(tick);
-                }
-                TURNS => {
-                    let Ok(turns) = Turns::unpack(&content) else { break };
-                    for (tick, kind, content) in turns.each() {
-                        match (kind, content.first_chunk::<8>()) {
-                            (ORDERS, _) => _ = found.orders.insert(tick, content.to_vec()),
-                            (CHECKSUM, Some(sum)) => _ = found.checksums.insert(tick, u64::from_le_bytes(*sum)),
-                            _ => {}
+                (STATE, Some(c)) => match file::about_state(c) {
+                    Some((tick, needs)) => {
+                        if std::mem::take(&mut lost) > u32::from(!good_before) {
+                            // (or this one would take another one for the one before it)
+                            found.states.all.push(StateAt { tick: 0, needs: false, place: LOST, after: place.at });
                         }
+                        begun |= next.is_some();
+                        next.take().into_iter().for_each(|c| found.begin(c));
+                        found.states.all.push(StateAt { tick, needs, place, after: place.end() });
+                        found.comes_to(tick);
+                        true
                     }
-                    found.end = found.end.max(turns.last);
-                }
-                NOTE if kind_before == STATE => {
-                    if let Some(state) = found.states.all.last_mut() {
+                    None => false,
+                },
+                (TURNS, Some(c)) => found.turns(c, film),
+                (NOTE, Some(_)) => {
+                    if let Some(state) = found.states.all.last_mut().filter(|_| kind_before == STATE) {
                         state.after = place.end();
                     }
+                    true
                 }
-                _ => {}
+                _ => true,
+            };
+            if !good {
+                found.damaged.get_or_insert(found.states.all.len());
+                lost += u32::from(kind_before != STATE);
             }
-            kind_before = place.kind;
+            kind_before = if good { place.kind } else { 0 };
         }
-        ensure!(begun && found.first < found.states.all.len(), "there is no match in it");
+        ensure!(begun, "there is no match in it");
         Ok(found)
+    }
+
+    fn begin(&mut self, chapter: Chapter) {
+        if !chapter.joined {
+            (self.first, self.bytes, self.end, self.damaged, self.last) = (self.states.all.len(), 0, 0, None, 0);
+            self.orders.clear();
+            self.checksums.clear();
+        }
+        self.chapter = chapter;
+    }
+
+    fn comes_to(&mut self, tick: u32) {
+        self.last = self.last.max(tick);
+        if self.damaged.is_none() {
+            self.end = self.end.max(tick);
+        }
+    }
+
+    /// False: they are damaged.
+    fn turns(&mut self, content: &[u8], film: bool) -> bool {
+        let Some(last) = Turns::last_of(content) else { return false };
+        if film && self.damaged.is_none() {
+            let Ok(turns) = Turns::unpack(content) else { return false };
+            self.bytes += turns.records.len();
+            if self.bytes > file::LONGEST {
+                return false;
+            }
+            for (tick, kind, content) in turns.each() {
+                match (kind, content.first_chunk::<8>()) {
+                    (ORDERS, _) => _ = self.orders.insert(tick, content.to_vec()),
+                    (CHECKSUM, Some(sum)) => _ = self.checksums.insert(tick, u64::from_le_bytes(*sum)),
+                    _ => {}
+                }
+            }
+        }
+        self.comes_to(last);
+        true
     }
 }
 
 /// To be watched.
 pub(super) fn open(path: &Path) -> Result<Recording> {
     settled(path);
-    let Found { chapter, mut states, first, orders, checksums, end } = Found::read(path)?;
+    let Found { chapter, mut states, first, orders, checksums, end, damaged, .. } = Found::read(path, true)?;
+    let to = damaged.unwrap_or(states.all.len());
+    ensure!(first < to, "the beginning of the match is damaged");
     let start = states.all[first].tick;
     let begin = file::section(states.raw(first)?, MATCH).map(compress).context("the match is missing")?;
     // (where a chapter begins there are two of the same tick)
-    let at: BTreeMap<u32, usize> = states.all.iter().enumerate().skip(first).map(|(n, s)| (s.tick, n)).collect();
+    let at: BTreeMap<u32, usize> = states.all[..to].iter().enumerate().skip(first).map(|(n, s)| (s.tick, n)).collect();
     let ticks: Vec<u32> = at.keys().copied().filter(|t| *t > start).collect();
     let states = Mutex::new(states);
     let shelf = Shelf::of(SHELF, &ticks, move |tick| {
@@ -693,7 +761,7 @@ pub(crate) fn load(path: &Path) -> Result<(Loaded, Option<Roster>)> {
 
 fn last_state(path: &Path) -> Result<(Loaded, Option<Roster>)> {
     settled(path);
-    let Found { chapter, mut states, end, .. } = Found::read(path)?;
+    let Found { chapter, mut states, last, .. } = Found::read(path, false)?;
     let header = &chapter.header;
     let book = rulebook(header)?;
     let mut loaded = None;
@@ -724,7 +792,7 @@ fn last_state(path: &Path) -> Result<(Loaded, Option<Roster>)> {
         g.script_loaded_from_save();
     }
     savegame::right_table(&mut game, desk.mission.is_some())?;
-    let notice = onward::notice((!ours).then_some(&header.version), seconds(end.saturating_sub(game.tick()).into(), &header.rules));
+    let notice = onward::notice((!ours).then_some(&header.version), seconds(last.saturating_sub(game.tick()).into(), &header.rules));
     let file = Some(path.to_path_buf());
     Ok((Loaded { game, crew, texture_set: header.texture_set, desk, notice, file }, roster))
 }
@@ -999,8 +1067,7 @@ pub(crate) mod tests {
         let folder = Folder::new("cut");
         let (_, _, path) = played(&folder.0);
         let bytes = std::fs::read(&path).unwrap();
-        let found = Found::read(&path).unwrap();
-        let states = found.states.all;
+        let states = Found::read(&path, true).unwrap().states.all;
         assert_eq!(states.len(), 3);
         let near = states.iter().flat_map(|s| [s.place.at, s.place.end(), s.after]).flat_map(|at| (at - 2)..(at + 3));
         let all: BTreeSet<usize> = (0..bytes.len()).step_by(bytes.len() / 60).chain(near.map(|n| n as usize)).chain([0, 7, 8, 9, bytes.len()]).collect();
@@ -1012,13 +1079,92 @@ pub(crate) mod tests {
             assert_eq!(open(&cut).is_ok(), wanted.is_some(), "{length}");
             _ = glance(&cut);
         }
-        // one byte that is another one: what comes before it is still good
+        // one byte that is another one: what comes before it is still good, and nothing falls over
         for at in (0..bytes.len()).step_by(bytes.len() / 40) {
             let mut odd = bytes.clone();
             odd[at] ^= 0xff;
             std::fs::write(&cut, &odd).unwrap();
-            let wanted = states.iter().rev().find(|s| s.place.end() <= at as u64).map(|s| s.tick);
-            assert_eq!(load(&cut).ok().map(|l| l.0.game.tick()), wanted, "byte {at}");
+            let least = states.iter().rev().find(|s| s.place.end() <= at as u64).map(|s| s.tick);
+            assert!(load(&cut).ok().map(|l| l.0.game.tick()) >= least, "byte {at}");
+            assert_eq!(open(&cut).is_ok(), least.is_some(), "byte {at}");
+        }
+    }
+
+    /// A part in the middle is damaged: the match goes on from its last state all the same, and a film of it ends
+    /// before that part.
+    #[test]
+    fn what_comes_after_a_damaged_part_is_still_good() {
+        let folder = Folder::new("odd");
+        let mut game = meadow();
+        let mut rec = start(&folder.0, None, &game);
+        // (the one after so many stands alone again)
+        play(&mut rec, &mut game, (CHAIN as u64 + 2) * KEYFRAME_TICKS);
+        let path = rec.path.clone();
+        drop(rec);
+        let bytes = std::fs::read(&path).unwrap();
+        let states = Found::read(&path, true).unwrap().states.all;
+        assert!(states[1].needs && !states[CHAIN].needs);
+        let end = states.last().unwrap();
+        for (at, lost) in [(states[1].place.at + 9, CHAIN - 1), (states[1].after + 9, 0)] {
+            let mut odd = bytes.clone();
+            odd[at as usize] ^= 0xff;
+            std::fs::write(&path, &odd).unwrap();
+            let (saved, _) = load(&path).unwrap();
+            assert_eq!((saved.game.state_hash(), saved.notice), (game.state_hash(), None));
+            // (those that need a damaged state are gone, and no others)
+            let mut found = Found::read(&path, false).unwrap().states;
+            assert_eq!((0..found.all.len()).filter(|n| found.raw(*n).is_err()).count(), lost);
+            let film = open(&path).unwrap();
+            assert!(film.film.end >= states[0].tick && film.film.end < states[2].tick);
+            _ = watched(&film);
+            // and nothing of it is lost when the match goes on
+            let mut next = saved.game;
+            let mut rec = start(&folder.0, saved.file, &next);
+            play(&mut rec, &mut next, 50);
+            rec.whole(whole(&next));
+            drop(rec);
+            assert_eq!(std::fs::read(&path).unwrap()[..end.after as usize], odd[..end.after as usize]);
+            assert_eq!(load(&path).unwrap().0.game.state_hash(), next.state_hash());
+            assert_eq!(open(&path).unwrap().film.start, end.tick);
+            assert_eq!(list_in(&folder.0).len(), 1);
+        }
+        // the last state that can be read here is not the last one: what comes after it stays in another file
+        let mut odd = bytes.clone();
+        odd[states[CHAIN].place.at as usize + 9] ^= 0xff;
+        std::fs::write(&path, &odd).unwrap();
+        let (saved, _) = load(&path).unwrap();
+        assert!(saved.game.tick() == states[CHAIN - 1].tick && saved.notice.is_some());
+        drop(start(&folder.0, saved.file, &saved.game));
+        let all = list_in(&folder.0);
+        assert_eq!(all.len(), 2);
+        assert!(all.iter().any(|l| std::fs::read(&l.path).unwrap() == odd));
+    }
+
+    /// The program goes after it has begun another chapter, and before that one has a state.
+    #[test]
+    fn a_chapter_counts_with_its_first_state() {
+        let folder = Folder::new("chapter");
+        let (then, _, path) = played(&folder.0);
+        of_another_release(&path);
+        let before = open(&path).unwrap();
+        let (saved, _) = load(&path).unwrap();
+        let at = Found::read(&path, true).unwrap().states.all.last().unwrap().after as usize;
+        drop(start(&folder.0, saved.file, &saved.game));
+        let bytes = std::fs::read(&path).unwrap();
+        let first = Found::read(&path, true).unwrap().states.all.pop().unwrap().place;
+        let cut = folder.0.join("cut.wuselmatch");
+        let near = (first.at as usize - 2..first.at as usize + 3).chain([first.end() as usize - 1, first.end() as usize, bytes.len()]);
+        for length in (at..bytes.len()).step_by((bytes.len() - at) / 20).chain(near) {
+            std::fs::write(&cut, &bytes[..length]).unwrap();
+            let (saved, _) = load(&cut).unwrap();
+            let r = open(&cut).unwrap();
+            assert_eq!(saved.game.state_hash(), then.state_hash(), "{length}");
+            let begun = length as u64 >= first.end();
+            assert_eq!((r.header.is_ours(), r.film.start), (begun, if begun { then.tick() } else { before.film.start }), "{length}");
+            // and it goes on
+            let id = r.id.clone();
+            drop(start(&folder.0, saved.file, &saved.game));
+            assert_eq!((load(&cut).unwrap().0.game.state_hash(), open(&cut).unwrap().id), (then.state_hash(), id));
         }
     }
 
@@ -1158,7 +1304,7 @@ pub(crate) mod tests {
         let folder = Folder::new("broken");
         let (_, _, path) = played(&folder.0);
         let whole = std::fs::read(&path).unwrap();
-        let first = Found::read(&path).unwrap().states.all[0].place;
+        let first = Found::read(&path, true).unwrap().states.all[0].place;
         std::fs::write(&path, &whole[..first.at as usize]).unwrap();
         assert!(!is_broken(&path) && load(&path).is_err() && is_broken(&path));
         std::fs::write(&path, &whole).unwrap();

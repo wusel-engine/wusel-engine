@@ -32,7 +32,7 @@ pub const NOTE: u8 = 4;
 const BEFORE: u64 = 5;
 const AFTER: u64 = 8;
 /// No part is longer than this.
-const LONGEST: usize = 1 << 30;
+pub const LONGEST: usize = 1 << 30;
 
 /// One part as it stands in the file.
 pub fn part(kind: u8, content: &[u8]) -> Result<Vec<u8>> {
@@ -300,6 +300,11 @@ impl Turns {
         Ok(out)
     }
 
+    /// The last tick of what [`Self::pack`] has made.
+    pub fn last_of(packed: &[u8]) -> Option<u32> {
+        packed.get(4..)?.first_chunk::<4>().map(|n| u32::from_le_bytes(*n))
+    }
+
     pub fn unpack(mut packed: &[u8]) -> Result<Turns> {
         let [first, last] = [number(&mut packed)? as u32, number(&mut packed)? as u32];
         let (small, mut rest) = packed.split_first().context("cut off")?;
@@ -308,7 +313,7 @@ impl Turns {
             records.extend_from_slice(rest);
         } else {
             let length = number(&mut rest)?;
-            ensure!(length <= LONGEST, "orders that are damaged");
+            ensure!(length <= LARGEST, "orders that are damaged");
             expand(rest, length, &[], &mut records)?;
         }
         Ok(Turns { first, last, records })

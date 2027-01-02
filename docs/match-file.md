@@ -25,8 +25,9 @@ The checksum is that of savegames (`savegame::sum`), FNV-1a over `u64` words ins
 `h = rotate_left((h xor word) * 0x100000001b3, 29)` for each whole word. Then `h = h xor` the length in bytes, and each of the up to
 seven bytes that are left counts as a word.
 
-Whoever reads goes from part to part and **stops at the first one that is cut off or damaged**: everything before it is good.
-Kinds that are not known are left out. So a later version can add kinds, and a file never has to be converted.
+Whoever reads goes from part to part until one is cut off. A part that is damaged is left out: a film ends before it, and the
+states behind it are as good as all others, but for those that need a state that is gone. Kinds that are not known are left
+out, too. So a later version can add kinds, and a file never has to be converted.
 
 | Kind | Name | Content |
 |---|---|---|
@@ -37,7 +38,8 @@ Kinds that are not known are left out. So a later version can add kinds, and a f
 
 ### Chapter
 
-The first part is one, and there is another wherever the match goes on after somebody had left it.
+The first part is one, and there is another wherever the match goes on after somebody had left it. It counts from its first state
+on: packing that takes a while, and the program may go in between.
 
 - `id`: of the match. All files of one match have the same.
 - `joined`: the match goes on from the state before exactly as if nothing had been in between: the same rules, the same
@@ -88,7 +90,7 @@ Kind 0: the orders of the tick in the order in which they were carried out (`bin
 ### Note
 
 `head` (`savegame::Head`: the games, the map, the time played, the people …), `tick`, `written` (milliseconds since 1970),
-`debug` (who had the debug view), `host` (as whom a service knew the host).
+`debug` (who had the debug view), `host` (as whom a service knew the host). There is one behind every state.
 
 ## What is written when
 
@@ -105,7 +107,8 @@ at most**, and that can still be watched.
 
 A match goes on **from its last whole state**, never from the orders after it: with other rules they would lead elsewhere, and after a
 crash into the same one again. If something is missing it is said once. What came after that state is replaced, and a new chapter begins in
-the same file.
+the same file. Only if there is more behind that state than a crash leaves (the file is damaged, or this machine has too little memory for a
+later state), the file as it was stays beside the new one.
 
 After an update with other rules the state is converted to the new layout, as in every savegame, and the match goes on by the new
 rules. What was before cannot be watched any more with this version; the release that is named in the chapter still can.
