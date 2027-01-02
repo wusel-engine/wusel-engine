@@ -2051,6 +2051,7 @@ impl Setup {
             (game.tweaks.keeps_towers, game.tweaks.never_provoked) = (true, true);
             // (they are played against the computer players of the original)
             game.tweaks.sturdy_computers = false;
+            game.tweaks.quarter_strength = false;
         }
         // (missions are as they are, and Settlers IV by itself has all it needs)
         let stone_mine = game.tweaks.stone_mine && !self.campaign && others.contains(&GameId::S3);

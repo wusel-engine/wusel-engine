@@ -25,6 +25,7 @@ mod numbers;
 mod pathing;
 mod repairs;
 mod script;
+mod settled;
 mod shore;
 mod strongest;
 mod sweep;

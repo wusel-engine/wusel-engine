@@ -648,6 +648,7 @@ impl HostMap {
                 g.tweaks = crate::options::tweaks();
                 if is_campaign_map(&self.path) {
                     g.tweaks.agreed = Default::default();
+                    g.tweaks.quarter_strength = false;
                 }
                 let mut m = Match::from(g);
                 m.agree_on_cheats(wusel_options::value_in(&crate::options::rules(&[GameId::S4]), "cheats") != 0);

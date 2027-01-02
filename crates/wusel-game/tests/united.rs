@@ -356,6 +356,11 @@ fn numbers_a_script_changes_stay_with_the_match() {
     assert_eq!(g.state_hash(), again.state_hash());
     g.run_line(1, "SU.Game.SetFightingStrengthBaseValuePerNumberOfPlayers(-1)");
     assert_eq!((begin_with(&g), hut(&begin(DATA, true).unwrap())), (first, of_all));
+    // where everybody begins with a quarter the script's word counts as well
+    g.tweaks.quarter_strength = true;
+    assert_eq!(begin_with(&g), 64);
+    g.run_line(1, "SU.Game.SetFightingStrengthBaseValuePerNumberOfPlayers(20)");
+    assert_eq!(begin_with(&g), 768 / 24);
 }
 
 /// What the match knew at its beginning stays with it, also in a saved one.

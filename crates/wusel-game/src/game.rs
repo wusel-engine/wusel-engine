@@ -173,6 +173,9 @@ pub enum Command {
     Fall { player: u8 },
     /// Everything he has is gone, his people, too; also after he has lost.
     Vanish { player: u8 },
+    /// Only the ground of a building site is levelled for now (`Tweaks::level_first`); nothing is
+    /// brought and nobody builds there until the player turns it off again.
+    LevelOnly { id: Id, on: bool },
 }
 
 /// What a player wants of the free people in one part of their land ([`Command::WantHere`]).
@@ -291,6 +294,7 @@ impl Command {
             | Command::Demolish { id }
             | Command::SetWorking { id, .. }
             | Command::SitePriority { id }
+            | Command::LevelOnly { id, .. }
             | Command::FoundSettlement { id }
             | Command::MorphFoundationCart { id }
             | Command::SetStorageAccept { id, .. }
@@ -574,6 +578,22 @@ pub struct Tweaks {
     pub script_decides: bool,
     /// Map scripts have the words of the Settlers United plugin, too (`script_api::su`).
     pub united_scripts: bool,
+    /// Archers of all tribes shoot equally fast. (In the original a shot lasts as long as the
+    /// pictures of it, and some tribes have one more or less.)
+    pub archers_alike: bool,
+    /// Everybody begins with a fighting strength of 25 %, however many players there are. Off in
+    /// missions; what a map says itself counts in any case.
+    pub quarter_strength: bool,
+    /// What a spell turns into another good while it is in stock lies beside the store afterwards. In
+    /// the original a whole pile becomes the other good in its place.
+    pub converted_beside: bool,
+    /// Ways and bare earth of the map stay for ever, and so does the earth under buildings; a road
+    /// that carriers have trodden always goes again when nobody uses it. In the original all of
+    /// them become grass as soon as somebody has walked there often enough.
+    pub lasting_ground: bool,
+    /// The ground of a building site can be levelled now and the house built later
+    /// ([`Command::LevelOnly`]).
+    pub level_first: bool,
     /// What the players have agreed on (`agreed.rs`).
     pub agreed: crate::agreed::Agreed,
 }
@@ -1084,7 +1104,7 @@ impl Game {
             self.world.pile[i] = other;
             if other == 0 {
                 self.world.flags[i] &= !flag::REPELLING;
-                self.world.set_move_class(pos, cost::NORMAL);
+                self.world.set_move_class(pos, self.world.class_when_free(pos));
             }
         }
         if let Some(e) = self.entities.get_mut(id) {
@@ -1169,6 +1189,7 @@ impl Game {
             }
             Command::Demolish { id } => self.demolish_cmd(id),
             Command::SitePriority { id } => self.toggle_site_priority(id),
+            Command::LevelOnly { id, on } => self.level_only(id, on),
             Command::FoundSettlement { id } => {
                 let owner = self.entities.get(id).map_or(0, |e| e.owner);
                 self.found_settlement(owner, id)
@@ -1371,6 +1392,9 @@ impl Game {
         self.happened.clear();
         self.stirs.clear();
         self.falls.clear();
+        if self.tweaks.lasting_ground && self.world.kept.is_empty() {
+            self.world.keep_ground();
+        }
         for (p, c) in commands {
             self.apply(*p, c);
         }
