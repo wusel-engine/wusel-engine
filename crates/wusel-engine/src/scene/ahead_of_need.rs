@@ -33,12 +33,14 @@ pub(super) struct Need {
 }
 
 impl Need {
-    fn wait(&mut self, land: [f32; 4]) -> Wait {
+    /// `shared`: others play along.
+    fn wait(&mut self, land: [f32; 4], shared: bool) -> Wait {
         if !self.patient {
             return Wait::Not;
         }
         match self.last.replace(land) {
             Some(last) if share(last, land) >= 0.5 => Wait::Little,
+            _ if shared => Wait::Shared,
             _ => Wait::Jump,
         }
     }
@@ -62,7 +64,7 @@ fn sets_of(own: u8, others: impl IntoIterator<Item = u8>) -> Vec<u32> {
 impl Scene {
     /// The things in the view, with all that belongs to them: what is missing is waited for, as long as that goes.
     pub(super) fn gather_in_time(&mut self, gpu: &Gpu, size: (u32, u32), view: [[f32; 4]; 4]) -> Vec<Draw> {
-        let wait = if self.in_window { Wait::Not } else { self.need.wait(self.land_rect(size.0, size.1)) };
+        let wait = if self.in_window { Wait::Not } else { self.need.wait(self.land_rect(size.0, size.1), self.session.is_shared()) };
         if !self.in_window {
             self.look_around(gpu, size);
         }
@@ -161,14 +163,16 @@ mod tests {
     fn only_a_jump_waits_for_long() {
         let mut need = Need::default();
         let at = |x: f32, half: f32| [x - half, -half, x + half, half];
-        assert_eq!(need.wait(at(0.0, 100.0)), Wait::Not, "nobody plays");
+        assert_eq!(need.wait(at(0.0, 100.0), false), Wait::Not, "nobody plays");
         need.patient = true;
-        assert_eq!(need.wait(at(0.0, 100.0)), Wait::Jump);
-        assert_eq!(need.wait(at(30.0, 100.0)), Wait::Little);
-        assert_eq!(need.wait(at(30.0, 115.0)), Wait::Little, "a step of the wheel");
-        assert_eq!(need.wait(at(30.0, 60.0)), Wait::Little, "nearer: everything was in it");
-        assert_eq!(need.wait(at(900.0, 60.0)), Wait::Jump);
-        assert_eq!(need.wait(at(900.0, 120.0)), Wait::Jump, "four times the land");
+        assert_eq!(need.wait(at(0.0, 100.0), false), Wait::Jump);
+        assert_eq!(need.wait(at(30.0, 100.0), false), Wait::Little);
+        assert_eq!(need.wait(at(30.0, 115.0), false), Wait::Little, "a step of the wheel");
+        assert_eq!(need.wait(at(30.0, 60.0), false), Wait::Little, "nearer: everything was in it");
+        assert_eq!(need.wait(at(900.0, 60.0), false), Wait::Jump);
+        assert_eq!(need.wait(at(900.0, 120.0), false), Wait::Jump, "four times the land");
+        assert_eq!(need.wait(at(0.0, 120.0), true), Wait::Shared, "the others do not stand still for that");
+        assert_eq!(need.wait(at(10.0, 120.0), true), Wait::Little);
     }
 
     #[test]

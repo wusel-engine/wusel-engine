@@ -290,6 +290,8 @@ pub enum Wait {
     Little,
     /// It is quite another one.
     Jump,
+    /// The same, and others play along: who waits sends them nothing meanwhile, and they stand still.
+    Shared,
     /// It is the first one of a match.
     First,
 }
@@ -307,6 +309,7 @@ struct Patience {
 impl Patience {
     const LITTLE: Duration = Duration::from_millis(40);
     const JUMP: Duration = Duration::from_millis(400);
+    const SHARED: Duration = Duration::from_millis(100);
     const FIRST: Duration = Duration::from_secs(8);
     /// Of all the time at most one part of so many is spent with waiting.
     const SHARE: u32 = 4;
@@ -321,10 +324,11 @@ impl Patience {
             Wait::Not => Duration::ZERO,
             Wait::Little => Self::LITTLE.min(self.spare),
             Wait::Jump => self.spare,
+            Wait::Shared => Self::SHARED.min(self.spare),
             Wait::First => Self::FIRST,
         };
         self.until = (!most.is_zero()).then(|| now + most);
-        self.sharp = matches!(wait, Wait::Jump | Wait::First);
+        self.sharp = matches!(wait, Wait::Jump | Wait::Shared | Wait::First);
     }
 
     fn spend(&mut self, took: Duration) {
@@ -1745,6 +1749,7 @@ mod tests {
         p.rest(Duration::from_secs(60));
         assert_eq!(waits(&mut p, Wait::Little), Patience::LITTLE);
         assert_eq!(waits(&mut p, Wait::Jump), Patience::JUMP);
+        assert_eq!(waits(&mut p, Wait::Shared), Patience::SHARED, "others play along");
         assert_eq!(waits(&mut p, Wait::Not), Duration::ZERO);
         p.spend(Duration::from_millis(300));
         assert_eq!(waits(&mut p, Wait::Jump), Duration::from_millis(100));
