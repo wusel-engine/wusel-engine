@@ -20,3 +20,4 @@ mod strengths;
 mod typing;
 mod walks;
 mod watching;
+mod words;

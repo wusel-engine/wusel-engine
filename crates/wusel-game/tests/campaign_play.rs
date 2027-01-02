@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 #[ignore]
 fn campaigns_play_through() {
     let Some(d) = install::find() else { return };
-    // WUSEL_PLAY_MODERN=1: with the soldiers that missions have in Modern
+    // WUSEL_PLAY_MODERN=1: with the soldiers that missions have in Wusel
     let modern = std::env::var_os("WUSEL_PLAY_MODERN").is_some();
     let rules = Arc::new(wusel_game::rules::Rules::load(&d, modern).unwrap());
     let ticks: u32 = std::env::var("WUSEL_PLAY_TICKS")

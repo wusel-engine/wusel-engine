@@ -549,6 +549,51 @@ fn manakopter_transports_and_bowmen_shoot_it() {
     assert!(hit, "bowmen did not hit the manakopter");
 }
 
+/// With the rule `seats_count` only as many go to a manakopter as it has room for, and the same ones
+/// when they are sent again. In matches from before everybody goes.
+#[test]
+fn a_manakopter_calls_as_many_as_it_has_seats() {
+    let Some(mut g) = game("Map/Campaign/dark03.map") else {
+        return;
+    };
+    let tp = pos(&g, temple(&g, 2));
+    let at = free_cells(&g, tp, 6, 8)[0];
+    let k = g.create_kopter(2, at, 0).unwrap();
+    let crew: Vec<Id> = free_cells(&g, at, 4, 14)
+        .into_iter()
+        .take(30)
+        .map(|c| {
+            let id = g.spawn_settler(2, 29, c).unwrap();
+            g.make_unit(id);
+            id
+        })
+        .collect();
+    let board = Command::DarkBoard { player: 2, kopter: k, ids: crew.clone() };
+    let sent = |g: &Game| crew.iter().copied().filter(|&id| g.unit(id).is_some_and(|u| u.dest.is_some() || u.inside)).collect::<Vec<Id>>();
+    let mut old = g.clone();
+    old.step(&[(2, board.clone())]);
+    assert_eq!(sent(&old).len(), 30, "as it was");
+
+    g.tweaks.seats_count = true;
+    let ride = g.ride(2, k, &crew).expect("an own one");
+    assert_eq!((ride.seats, ride.free, ride.who.len()), (20, 20, 20));
+    let mut who = ride.who.clone();
+    who.sort_by_key(|id| crew.iter().position(|c| c == id));
+    g.step(&[(2, board.clone())]);
+    assert_eq!(sent(&g), who);
+    g.step(&[(2, board.clone())]);
+    assert_eq!(sent(&g), who, "sent again");
+    // those who are on the way have their seats
+    let rest: Vec<Id> = crew.iter().copied().filter(|id| !who.contains(id)).collect();
+    let left = g.ride(2, k, &rest).unwrap();
+    assert_eq!((left.free, left.who), (0, Vec::new()));
+    let full = (0..2000).any(|_| {
+        g.step(&[]);
+        g.kopter_passengers(k).len() == 20
+    });
+    assert!(full, "{} are in", g.kopter_passengers(k).len());
+}
+
 #[test]
 fn dark_soldiers_destroy_instead_of_capturing() {
     let Some(mut g) = game("Map/Campaign/dark03.map") else {

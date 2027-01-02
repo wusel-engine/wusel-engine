@@ -618,14 +618,14 @@
    {
     "part": "3d",
     "kind": "fixed",
-    "text": "Houses stand firmly on slopes instead of hanging over them.",
+    "text": "Buildings stand firmly on slopes instead of hanging over them.",
     "words": {
-     "de": "Häuser stehen am Hang fest auf dem Boden, statt in der Luft zu hängen.",
-     "es": "Las casas se asientan en las laderas en vez de quedar suspendidas.",
-     "fr": "Les maisons reposent sur les pentes au lieu de flotter au-dessus.",
-     "pl": "Domy stoją mocno na zboczach, zamiast nad nimi wisieć.",
-     "ru": "Дома прочно стоят на склонах, а не висят над ними.",
-     "zh-Hans": "房屋稳稳立在斜坡上，不会悬空。"
+     "de": "Gebäude stehen am Hang fest auf dem Boden, statt in der Luft zu hängen.",
+     "es": "Los edificios se asientan en las laderas en vez de quedar suspendidos.",
+     "fr": "Les bâtiments reposent sur les pentes au lieu de flotter au-dessus.",
+     "pl": "Budynki stoją mocno na zboczach, zamiast nad nimi wisieć.",
+     "ru": "Здания прочно стоят на склонах, а не висят над ними.",
+     "zh-Hans": "建筑稳稳立在斜坡上，不会悬空。"
     }
    },
    {

@@ -6,11 +6,14 @@
 
 use super::{DarkEvent, Kopter, MANAKOPTER, SLAVE, Task};
 use crate::entity::{Activity, Id, Kind, Settler};
+use crate::ferry::Ride;
 use crate::game::Game;
 use crate::grid::{Pos, Spiral};
 
 /// Units board when they stand this close to the landed manakopter.
 const BOARD_DIST: i32 = 2;
+/// Slaves do not walk there; they get in from so far away.
+const SLAVE_DIST: i32 = 6;
 
 impl Game {
     pub fn kopter_armor(&self) -> i32 {
@@ -82,8 +85,39 @@ impl Game {
         self.heed(id);
     }
 
+    /// Who of `player`'s `ids` gets into a manakopter or sets out for it: whoever is on the way to
+    /// it already, then the nearest, as many as there are seats nobody else is on the way to.
+    pub(crate) fn kopter_ride(&self, player: u8, kopter: Id, ids: &[Id]) -> Option<Ride> {
+        let kpos = self.entities.get(kopter).filter(|e| e.owner == player)?.pos;
+        let k = self.kopter_rec(kopter)?;
+        // (who got another order since does not come any more)
+        let comes = |id: Id| {
+            let dest = self.unit(id).filter(|u| u.free()).and_then(|u| u.dest);
+            k.boarding.iter().any(|&(b, uid)| b == id && self.target_alive(b, uid)) && dest.is_some_and(|d| d.dist(kpos) <= BOARD_DIST)
+        };
+        let coming: Vec<Id> = k.boarding.iter().map(|b| b.0).filter(|&b| comes(b)).collect();
+        let others = coming.iter().filter(|b| !ids.contains(b)).count();
+        let seats = self.numbers().kopter_load;
+        let free = (seats - k.passengers.len() as i32 - others as i32).max(0);
+        let may = |id: Id, pos: Pos| {
+            let stype = self.entities.settler(id).map_or(0, |s| s.stype);
+            let at_once = k.landed && pos.dist(kpos) <= if stype == SLAVE { SLAVE_DIST } else { BOARD_DIST };
+            stype != MANAKOPTER && self.on_map(id) && (at_once || self.unit(id).is_some_and(|u| u.free()))
+        };
+        let mut who: Vec<(bool, i32, Id)> = (ids.iter())
+            .filter_map(|&id| Some((id, self.entities.get(id).filter(|e| e.alive && e.owner == player)?.pos)))
+            .filter(|&(id, pos)| may(id, pos))
+            .map(|(id, pos)| (!coming.contains(&id), pos.dist(kpos), id))
+            .collect();
+        who.sort_unstable();
+        who.dedup();
+        who.truncate(free as usize);
+        Some(Ride { seats, free, who: who.into_iter().map(|w| w.2).collect() })
+    }
+
     /// Order units (and slaves) into a manakopter: those close enough board
-    /// at once, units further away walk there first.
+    /// at once, units further away walk there first. With `Tweaks::seats_count` only as many as it
+    /// has room for.
     pub fn kopter_board(&mut self, player: u8, kopter: Id, ids: &[Id]) {
         let Some(kpos) = self
             .entities
@@ -96,7 +130,8 @@ impl Game {
         if self.kopter_rec(kopter).is_none() {
             return;
         }
-        for &id in ids {
+        let ride = if self.tweaks.seats_count { self.kopter_ride(player, kopter, ids) } else { None };
+        for id in ride.map_or_else(|| ids.to_vec(), |r| r.who) {
             let Some(e) = self
                 .entities
                 .get(id)
@@ -123,7 +158,7 @@ impl Game {
                 if !k.boarding.iter().any(|b| b.0 == id) {
                     k.boarding.push((id, uid));
                 }
-            } else if stype == SLAVE && landed && pos.dist(kpos) <= 6 {
+            } else if stype == SLAVE && landed && pos.dist(kpos) <= SLAVE_DIST {
                 self.kopter_enter(kopter, id);
             }
         }

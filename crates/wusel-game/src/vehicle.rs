@@ -5,6 +5,7 @@
 //! are in ferry.rs, workshop production in workshop.rs, trade in trade.rs.
 
 use crate::entity::{Id, Kind};
+use crate::ferry::SHORE_DIST;
 use crate::game::{Command, Game};
 use crate::grid::{DIRS, Pos, Spiral, direction_of, opposite};
 use crate::military::{MilEvent, tf};
@@ -13,7 +14,7 @@ use crate::notices::Notice;
 use crate::world::{flag, ground};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
 use std::sync::Arc;
 
 /// Vehicle types (`VehicleInfo.xml` ids).
@@ -121,6 +122,8 @@ pub enum Order {
     Board { ferry: Id, uid: u32, at: Pos },
     /// Trade run between two trade buildings (trade.rs).
     Trade(crate::trade::Run),
+    /// A ferry sails to `at` and lets everybody out there, on the shore nearest to the place `to`.
+    Unload { at: Pos, to: Pos },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -567,7 +570,7 @@ impl Game {
         })
     }
 
-    fn ship_fits(&self, c: Pos, me: Id) -> bool {
+    pub(crate) fn ship_fits(&self, c: Pos, me: Id) -> bool {
         if !self.is_water(c) {
             return false;
         }
@@ -1102,7 +1105,7 @@ impl Game {
             // a player's move order is obeyed even with a target in range
             let moving = matches!(
                 self.entities.vehicle(id).map(|v| &v.order),
-                Some(Order::Move(_) | Order::Board { .. } | Order::Trade(_))
+                Some(Order::Move(_) | Order::Board { .. } | Order::Trade(_) | Order::Unload { .. })
             );
             if hold && !moving {
                 self.stop_vehicle(id);
@@ -1114,7 +1117,7 @@ impl Game {
         let order = self.entities.vehicle(id).map(|v| v.order.clone());
         let goal = goal.or(match &order {
             Some(Order::Move(p)) => Some(*p),
-            Some(Order::Board { at, .. }) => Some(*at),
+            Some(Order::Board { at, .. } | Order::Unload { at, .. }) => Some(*at),
             Some(Order::Trade(run)) => Some(run.at),
             _ => None,
         });
@@ -1237,6 +1240,7 @@ impl Game {
                 self.try_board_wheeler(id, ferry, uid);
             }
             Order::Trade(_) => self.vehicle_trade_arrived(id),
+            Order::Unload { to, .. } => self.unload_near(id, to),
             Order::Attack { .. } | Order::None => {}
         }
     }
@@ -1248,6 +1252,8 @@ impl Game {
         match order {
             Order::Trade(_) => self.vehicle_trade_failed(id),
             Order::Attack { .. } => {}
+            // (close to its place that is near enough; anywhere else, perhaps where it began, everybody stays aboard)
+            Order::Unload { at, to } if self.entities.get(id).is_some_and(|e| e.pos.dist(at) <= SHORE_DIST) => self.unload_near(id, to),
             _ => self.entities.vehicle_mut(id).unwrap().order = Order::None,
         }
     }
@@ -1812,6 +1818,25 @@ impl Game {
             Command::BoardFerry { player, ferry, ids } => self.board_ferry(*player, *ferry, ids),
             Command::UnloadFerry { id } => {
                 self.unload_ferry(*id);
+            }
+            Command::UnloadAt { player, ids, to } => {
+                let mut taken = Vec::new();
+                // (each of them once, however often an order names it)
+                let mut seen = BTreeSet::new();
+                for &id in ids {
+                    if !self.tweaks.unload_there || !seen.insert(id) || !self.own_ready_vehicle(*player, id) || self.ferry_load(id) == 0 {
+                        continue;
+                    }
+                    let Some(at) = self.landing_for(id, *to, &taken) else { continue };
+                    taken.push(at);
+                    self.cancel_vehicle_order(id);
+                    let v = self.entities.vehicle_mut(id).unwrap();
+                    v.order = Order::Unload { at, to: *to };
+                    v.target = 0;
+                    v.path.clear();
+                    v.path_goal = None;
+                    self.heed(id);
+                }
             }
             Command::SetTradeTarget { id, target } => self.set_trade_target(*id, *target),
             Command::SetTradeOrder { id, good, count } => self.set_trade_order(*id, *good, *count),

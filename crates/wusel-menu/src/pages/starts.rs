@@ -300,7 +300,7 @@ impl Menu {
             let items = all.into_iter().map(|h| self.hand_item(s, h)).collect();
             p = p.with("hand", Body::Items(Items { chosen, ..Items::new("starts-hand", items) }));
         }
-        let rules = self.world.options.iter().filter(|o| o.lobby && o.key.starts_with("start_"));
+        let rules = self.world.options.iter().filter(|o| o.lobby && o.key.starts_with("start_") && self.fits_game(o, tag(s.rules())));
         let rules: Vec<Entry> = rules
             // the others say nothing about the places of the map
             .filter(|o| o.key == "start_kind" || s.starts.kind != How::Map)

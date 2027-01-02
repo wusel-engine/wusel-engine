@@ -70,6 +70,34 @@ impl SpriteCache {
         }
     }
 
+    /// Everything that a match can show is loaded in HD while there is room (`crate::hd::Hd::expect`).
+    pub(crate) fn expect(&mut self, images: Vec<(u32, u32)>, sets: Vec<u32>) {
+        if let Some(hd) = &mut self.hd {
+            hd.expect(images, sets);
+        }
+    }
+
+    /// What a view needs is asked for now; it may wait so long for what is missing in HD.
+    pub(crate) fn begin_view(&mut self, wait: crate::hd::Wait) {
+        if let Some(hd) = &mut self.hd {
+            hd.begin_view(wait);
+        }
+    }
+
+    /// `true`: everything for the view has to be asked for again, since something has come.
+    pub(crate) fn wait(&mut self, gpu: &crate::gpu::Gpu) -> bool {
+        match (&mut self.hd, self.atlas.fine()) {
+            (Some(hd), Some(store)) => hd.wait(store, &gpu.device, &gpu.queue),
+            _ => false,
+        }
+    }
+
+    /// From now on nothing is given out, but what is asked for is loaded in HD (`crate::hd::Hd::look_ahead`). `false`:
+    /// there are none, or they are not wanted.
+    pub(crate) fn look_ahead(&mut self, on: bool, again: bool) -> bool {
+        self.hd.as_mut().is_some_and(|hd| hd.look_ahead(on, again))
+    }
+
     /// HD pictures for the view just drawn are still to come.
     pub fn loading(&self) -> bool {
         self.hd.as_ref().is_some_and(|h| h.busy())
@@ -124,6 +152,9 @@ impl SpriteCache {
         if let (true, Some(hd), Some(store)) = (self.finer, &mut self.hd, self.atlas.fine()) {
             if let Some(s) = hd.get(store, gfx, image, player) {
                 return Some(s);
+            }
+            if hd.is_left_out() {
+                return None;
             }
         }
         // (one picture for all players where it has nothing of their colour)
@@ -387,6 +418,22 @@ pub(crate) fn object_look(gfx: &GfxFile, obj: u16, stage: u8, x: i32, y: i32) ->
     Some((job, rock.unwrap_or(0) as usize, shows))
 }
 
+/// The first pictures of whatever such things can become, and of what lies on every land: waves and border stones.
+pub(crate) fn pictures_of(gfx: &GfxFile, objects: impl IntoIterator<Item = u16>) -> Vec<u32> {
+    let looks = objects.into_iter().flat_map(move |obj| {
+        let changes = wusel_game::nature::is_tree(obj) || is_plant(obj);
+        // (grown ones first)
+        let stages = std::iter::once(3).chain(0..if changes { STAGE_DISAPPEAR + 1 } else { 0 });
+        stages.filter_map(move |stage| object_look(gfx, obj, stage, 0, 0)).map(|(job, dir, _)| (job, dir))
+    });
+    let mut seen = std::collections::HashSet::new();
+    let all = looks.chain(WAVE_JOBS.into_iter().chain([BORDER_JOB]).map(|job| (job, 0)));
+    all.filter_map(|(job, dir)| gfx.frame(job, dir, 0)).map(|image| image as u32).filter(|i| seen.insert(*i)).collect()
+}
+
+/// The job of the border stones: a picture for each colour.
+pub(crate) const BORDER_JOB: usize = 533;
+
 /// Object type `MINESET1`: how rocks look. The types of the map file (one per size) have
 /// pictures for the editor only, without a shadow.
 const ROCK: usize = 41;
@@ -604,6 +651,26 @@ impl Sets {
             dir: dir.to_owned(),
             open: HashMap::new(),
             smooth: [None, None],
+        }
+    }
+
+    /// Opens all of these at once, and the effects: in the middle of a match that would hold up a picture.
+    pub(crate) fn open_all(&mut self, numbers: &[u32]) {
+        let dir = &self.dir;
+        let open = &self.open;
+        let smooth = [4, 36].map(|n| (n, self.smooth[usize::from(n == 36)].is_none()));
+        let (sets, smooth) = std::thread::scope(|s| {
+            let sets: Vec<_> = numbers.iter().filter(|n| !open.contains_key(n)).map(|&n| (n, s.spawn(move || GfxFile::open(dir, n).ok()))).collect();
+            let smooth = smooth.map(|(n, missing)| missing.then(|| s.spawn(move || GfxFile::open_smooth(dir, n).ok())));
+            // (what could not be read is tried again, and told about, when it is needed)
+            let sets: Vec<_> = sets.into_iter().filter_map(|(n, t)| Some((n, t.join().ok()??))).collect();
+            (sets, smooth.map(|t| t.and_then(|t| t.join().ok()?)))
+        });
+        self.open.extend(sets.into_iter().map(|(n, set)| (n, Some(set))));
+        for (known, new) in self.smooth.iter_mut().zip(smooth) {
+            if new.is_some() {
+                *known = Some(new);
+            }
         }
     }
 

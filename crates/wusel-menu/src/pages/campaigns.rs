@@ -242,7 +242,7 @@ impl Menu {
         self.tw("campaign-no-files", &[("files", &names.join(", "))])
     }
 
-    /// Classic and Modern, by their numbers; exactly the original only while it counts (there is a switch for
+    /// Classic and Wusel, by their numbers; exactly the original only while it counts (there is a switch for
     /// it among the options).
     fn campaign_presets(&self) -> Vec<usize> {
         let strict = (self.world.campaign_preset == VANILLA).then_some(VANILLA);

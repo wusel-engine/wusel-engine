@@ -122,8 +122,9 @@ impl Menu {
 
     fn said_by(&self, p: &Preset) -> Said {
         let options = self.world.options.iter().filter(|o| o.rule && o.presets.is_some());
+        let game = self.game_of_match();
         Said {
-            options: options.map(|o| (o.key.clone(), self.usual_rule(p, o))).collect(),
+            options: options.map(|o| (o.key.clone(), self.usual_rule(p, o, game))).collect(),
             numbers: p.numbers.iter().filter(|n| !n.1.is_empty()).map(|(g, c)| (g.clone(), c.clone())).collect(),
         }
     }
@@ -275,7 +276,7 @@ impl Menu {
     /// Whether this value is not as in the preset that the rules of this match are compared with.
     pub(crate) fn is_other_rule(&self, s: &Setup, o: &Opt, value: i32) -> bool {
         let usual = self.compared_with(&s.called).unwrap_or(Preset { base: RECOMMENDED, ..Preset::default() });
-        let (game, usual) = (tag(s.rules()), if self.world.host() { self.usual_rule(&usual, o) } else { usual.value(o) });
+        let (game, usual) = (tag(s.rules()), if self.world.host() { self.usual_rule(&usual, o, Some(s.rules())) } else { usual.value(o) });
         let proposed = o.key == "peace_time" && self.proposes_peace();
         o.in_game(value, game) != o.in_game(usual, game) && !proposed && !(value == 0 && is_trial(o))
     }
@@ -379,7 +380,7 @@ impl Menu {
         if self.world.presets.get(used).is_some_and(same) { Some(used) } else { self.world.presets.iter().position(same) }
     }
 
-    /// The preset that the rules of a match are compared with: Modern if nobody here has the one that
+    /// The preset that the rules of a match are compared with: Wusel if nobody here has the one that
     /// they were made from.
     pub(crate) fn compared_with(&self, c: &RulesName) -> Option<Preset> {
         let own = || self.rules_preset().filter(|p| self.world.host() && !c.name.is_empty() && p.name == c.name).cloned();
@@ -402,7 +403,7 @@ impl Menu {
         Some(Told { like, own: own && (with.is_none() || !lines.is_empty()), lines })
     }
 
-    /// In one line, for a match that is not arranged now: "Modern", "Own rules (based on Modern)".
+    /// In one line, for a match that is not arranged now: "Wusel", "Own rules (based on Wusel)".
     pub(crate) fn rules_name(&self, c: &RulesName) -> Option<String> {
         let like = self.like_what(c)?;
         if !c.changed && working(&c.id).is_none() {
@@ -415,7 +416,7 @@ impl Menu {
         if t.own { self.t("rules-own") } else { t.like.clone() }
     }
 
-    /// "Based on Modern: 3 changes"; empty if nothing is different.
+    /// "Based on Wusel: 3 changes"; empty if nothing is different.
     pub(crate) fn told_note(&self, t: &Told) -> String {
         match t.lines.len() {
             _ if !t.own => String::new(),
@@ -445,7 +446,7 @@ impl Menu {
         at.map_or(Rules::Own, Rules::Like)
     }
 
-    /// Classic, Modern, those of the player's own that say anything about rules, and what was changed. The
+    /// Classic, Wusel, those of the player's own that say anything about rules, and what was changed. The
     /// number of the one that counts.
     fn rules_at_hand(&self, s: &Setup) -> (Vec<Rules>, usize) {
         let (all, now) = (&self.world.presets, self.rules_now(s));
@@ -541,14 +542,16 @@ impl Menu {
         (ways, at)
     }
 
-    /// With which numbers that goes, and which of them count: first those of the original. Only the recommended way has others.
+    /// With which numbers that goes, and which of them count: last those of the original. Only the recommended way has others.
+    /// The newest stands on top: that is the place of the next one.
     fn balances_to_play(&self, s: &Setup) -> (Vec<Rules>, usize) {
         let (all, at) = self.rules_at_hand(s);
         let (ways, way) = self.ways_to_play(s);
         let Some(first) = ways.get(way).copied() else { return (Vec::new(), 0) };
         let others = all.iter().filter(|r| self.is_balance(r)).copied();
-        let out: Vec<Rules> = std::iter::once(first).chain(others.filter(|_| self.rules_at(BUILTIN[RECOMMENDED]).map(Rules::Like) == Some(first))).collect();
-        let at = out.iter().position(|r| all.get(at) == Some(r)).unwrap_or(0);
+        let others = others.filter(|_| self.rules_at(BUILTIN[RECOMMENDED]).map(Rules::Like) == Some(first));
+        let out: Vec<Rules> = others.chain([first]).collect();
+        let at = out.iter().position(|r| all.get(at) == Some(r)).unwrap_or(out.len() - 1);
         (out, at)
     }
 
@@ -571,21 +574,29 @@ impl Menu {
         let (ways, at) = self.ways_to_play(s);
         let names = ways.iter().map(|r| self.name_of_rules(*r).into()).collect();
         let note = self.rules_told(s).map_or(String::new(), |t| self.told_note(&t));
-        let help = if note.is_empty() { self.t("way-to-play-help") } else { note };
+        // (in Settlers IV only the transport is another, and the balance)
+        let usual = if s.rules() == GameId::S4 { "way-to-play-help-s4" } else { "way-to-play-help" };
+        let help = if note.is_empty() { self.t(usual) } else { note };
         let mut out = vec![Entry::new(self.id("rules-preset"), &self.t("way-to-play"), &help, Value::Choice { names, at })];
         // (there are none for the other games)
         if playable(s).contains(&GameId::S4) {
             let (all, at) = self.balances_to_play(s);
             let name = |(n, r): (usize, &Rules)| {
                 let own = match r {
-                    _ if n > 0 => Some(self.name_of_rules(*r)),
+                    _ if n + 1 < all.len() => Some(self.name_of_rules(*r)),
                     Rules::Like(n) => balances::chosen(&self.world.presets[*n].numbers).map(|b| self.balance_name(b, false)),
                     Rules::Own => Some(self.t("rules-own")),
                 };
-                own.unwrap_or_else(|| self.t("original")).into()
+                own.unwrap_or_else(|| self.t("balance-original")).into()
             };
             let value = Value::Choice { names: all.iter().enumerate().map(name).collect(), at };
-            out.push(Entry { off: all.len() < 2, ..Entry::new(self.id("rules-balance"), &self.t("numbers-balance"), &self.t("rules-balance-help"), value) });
+            let help = self.t("rules-balance-help");
+            // (what it was called before)
+            let help = match all.get(at) {
+                Some(Rules::Like(n)) if self.is_balance(&all[at]) => Self::line(&[&help, &self.short_text(&self.world.presets[*n])]),
+                _ => help,
+            };
+            out.push(Entry { off: all.len() < 2, ..Entry::new(self.id("rules-balance"), &self.t("numbers-balance"), &help, value) });
         }
         out
     }

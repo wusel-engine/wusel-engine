@@ -4,16 +4,18 @@
 //! the priests of a big temple go is chosen with that one, too.
 
 use super::panels::sends_priests;
-use super::{Ui, dark};
+use super::{Extra, Ui, dark};
 use wusel_formats::guidat::{Control, GuiDat};
 use wusel_game::entity::Id;
-use wusel_game::game::Game;
+use wusel_game::game::{Command, Game};
 use wusel_game::ids::building;
 
 /// The page of a building site.
 pub(super) const PAGE: usize = 14;
 /// Where there is room for a line of ours on it: between what is there and what is missing.
 pub(super) const TOP: u16 = 240;
+/// The button below that line with which a site is only levelled for now.
+const LEVEL: f32 = 276.0;
 
 pub(super) const WEAPONS: usize = 46;
 pub(super) const TOOLS: usize = 47;
@@ -87,6 +89,20 @@ impl Ui {
         for (page, id, _) in BUTTONS {
             self.set_hidden(PAGE, id, page != finished || !matches!(way, Some(Way::Column(_))));
         }
+    }
+
+    /// As long as there is something to level: whether the house is built at once or later. On a site
+    /// that is only levelled the button stays until it is built after all.
+    pub(super) fn offer_level_only(&mut self, g: &Game, id: Id) {
+        let on = g.entities.building(id).and_then(|b| b.site.as_ref()).is_some_and(|s| s.only_level);
+        if !on && !g.can_only_level(id) {
+            return;
+        }
+        let Some(page) = self.container(PAGE) else { return };
+        let place = [f32::from(page.x) + 16.0, f32::from(page.y) + LEVEL, 176.0, 24.0];
+        let tip = Some(if on { tr!("ui-level-only-on") } else { tr!("ui-level-only-tip") });
+        let order = vec![Command::LevelOnly { id, on: !on }];
+        self.extras.push(Extra { on, tip, ..Extra::button(place, tr!("ui-level-only"), order) });
     }
 
     /// The chosen building, finished or not, is set with this column.

@@ -56,7 +56,7 @@ impl Scene {
     }
 
     fn has_ring(&self) -> bool {
-        let busy = self.ui.casting() || self.ui.patrol_pending() || self.ui.selected_building.is_some();
+        let busy = self.ui.casting() || self.ui.patrol_pending() || self.ui.unload_pending() || self.ui.selected_building.is_some();
         options::on("order_ring") && !self.bare && !busy && !self.mil.selected.is_empty()
     }
 
@@ -159,7 +159,7 @@ impl Scene {
             let e = g.entities.get(id).filter(|e| e.alive && e.owner == self.player)?;
             if let Some(v) = g.entities.vehicle(id) {
                 let to = match v.order {
-                    Drive::Move(to) => to,
+                    Drive::Move(to) | Drive::Unload { at: to, .. } => to,
                     _ => return None,
                 };
                 return Some(Route { from: of(e.pos), ways: vec![of(to)], going: Going::March });
@@ -222,6 +222,14 @@ impl Scene {
             let rect = [x + 6.0 * k, y - 18.0 * k, 30.0, TextRenderer::line_height(6) + 2.0];
             self.label(gpu, &n.to_string(), rect, Align::Left);
         }
+    }
+
+    /// Where the ring is, while it is shown, and how high up it reaches with the name of an order.
+    pub(super) fn ring_end(&mut self) -> Option<((f32, f32), f32)> {
+        let high = self.ui.name_size("")[1];
+        let ring = &self.ring.as_ref().filter(|o| o.is_shown())?.ring;
+        let tops = ring.buttons().map(|(_, (_, y), _)| y - orders::SIZE[1] / 2.0 - 4.0);
+        Some((ring.at, tops.fold(ring.at.1 - 30.0, f32::min) - high))
     }
 
     fn label(&mut self, gpu: &Gpu, text: &str, rect: [f32; 4], align: Align) {

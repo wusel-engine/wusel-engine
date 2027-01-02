@@ -31,11 +31,16 @@ impl Ui {
         let casting = self.casting();
         self.spell = None;
         self.shaman_cast = None;
-        let mut any = casting | std::mem::take(&mut self.patrol) | std::mem::take(&mut self.window.choosing);
+        let mut any = casting | std::mem::take(&mut self.patrol) | std::mem::take(&mut self.unload) | std::mem::take(&mut self.window.choosing);
         any |= self.work_area.take().is_some();
         any |= self.trade_pick.take().is_some();
         self.trade_refused = None;
         any
+    }
+
+    /// The next click on the map is to choose something.
+    pub(crate) fn in_mode(&self) -> bool {
+        self.casting() || self.patrol || self.unload || self.window.choosing || self.work_area.is_some() || self.trade_pick.is_some()
     }
 
     /// A spell is chosen.
@@ -254,7 +259,7 @@ impl Ui {
     /// What a click with the right button on the interface leads to: the crosshair to
     /// what the second view of the map shows, a building's button to the next one of the
     /// kind (`open`: with its panel), one of the numbers the player has chosen to the next one it
-    /// counts, a picture of units to the next of them (or it takes them out, option `unit_pictures`), the button for the working area to its middle.
+    /// counts, a picture of units to the next of them (or it takes them out), the button for the working area to its middle.
     /// Any other number is chosen, or no more. What somebody has said is copied.
     pub fn right_click(&mut self, g: &Game, x: f32, y: f32, open: bool) -> Option<Jump> {
         if self.glance.covers(x, y) {

@@ -4,8 +4,8 @@
 //! donkeys and vehicles, too, and at the pictures of units the right button shows them one after
 //! the other, the wheel takes some of them out of what is chosen and back in.
 //!
-//! With the option `unit_pictures` a click on such a picture leaves only those of its kind chosen and
-//! the right button takes them out, as players know it from "Settlers United".
+//! A click on such a picture leaves only those of its kind chosen and the right button takes them out,
+//! as players know it from "Settlers United".
 
 use std::time::{Duration, Instant};
 
@@ -85,11 +85,6 @@ impl Finder {
 
 pub(crate) fn on() -> bool {
     crate::options::on("vehicle_details")
-}
-
-/// A click on the pictures chooses.
-pub(super) fn chooses() -> bool {
-    crate::options::on("unit_pictures")
 }
 
 /// Whether the page means this one of the player's when it looks for `what`.
@@ -198,9 +193,6 @@ impl Ui {
 
     /// A picture of chosen units, for the mouse.
     pub(super) fn picture_of(&mut self, g: &Game, rect: [f32; 4], mut who: Vec<Id>) {
-        if !on() && !chooses() {
-            return;
-        }
         self.finder.drop_gone(g, self.player);
         let share = |id: &Id| {
             let (hp, max) = match g.entities.get(*id) {
@@ -238,7 +230,7 @@ impl Ui {
     /// A click on a picture leaves only those it means chosen, a second one at once a single one of
     /// them. False if there is no picture.
     pub(super) fn choose_pictured(&mut self, at: (f32, f32)) -> bool {
-        if !chooses() || !self.shows_units() {
+        if !self.shows_units() {
             return false;
         }
         let plain = self.mods == Mods::default();
@@ -257,7 +249,7 @@ impl Ui {
 
     /// The right button on a picture takes those it means out. False if there is no picture.
     pub(super) fn drop_pictured(&mut self, at: (f32, f32)) -> bool {
-        if !chooses() || !self.shows_units() {
+        if !self.shows_units() {
             return false;
         }
         let Some(who) = self.meant_at(at) else { return false };
@@ -272,12 +264,12 @@ impl Ui {
 
     /// The red cross finds nobody, however it is pressed.
     pub(super) fn nobody_to_heal(&self) -> bool {
-        self.snap.wounded.is_empty() && (self.snap.hurt.is_empty() || !chooses())
+        self.snap.wounded.is_empty() && self.snap.hurt.is_empty()
     }
 
     /// The red cross: the badly wounded stay chosen, with Ctrl everybody who is hurt at all.
     pub(super) fn choose_wounded(&mut self) {
-        let hurt = if self.mods.ctrl && chooses() { &self.snap.hurt } else { &self.snap.wounded };
+        let hurt = if self.mods.ctrl { &self.snap.hurt } else { &self.snap.wounded };
         if !hurt.is_empty() {
             self.units.clone_from(hurt);
         }
@@ -286,7 +278,7 @@ impl Ui {
     /// The right button on it: only those who are not hurt stay chosen. False if it is not there.
     pub(super) fn choose_unhurt(&mut self, x: f32, y: f32) -> bool {
         let cross = |(c, k): &(usize, Control)| matches!(c, 44 | 45) && self.tname(k.tooltip) == "GUI_CT_SELBAD_TT";
-        if !chooses() || self.control_at(x, y).filter(cross).is_none() {
+        if self.control_at(x, y).filter(cross).is_none() {
             return false;
         }
         let hurt = &self.snap.hurt;
@@ -300,10 +292,10 @@ impl Ui {
     /// The wheel over the picture of chosen units: down takes one of them out, the weakest first, up
     /// takes the last one in again. False if there is no picture.
     pub(super) fn wheel_units(&mut self, at: (f32, f32), up: bool, steps: u32) -> bool {
-        if self.units.is_empty() || !on() && !chooses() {
+        if self.units.is_empty() {
             return false;
         }
-        let steps = if self.mods.ctrl && chooses() { steps.saturating_mul(MANY) } else { steps };
+        let steps = if self.mods.ctrl { steps.saturating_mul(MANY) } else { steps };
         let Finder { pictures, out, left, .. } = &mut self.finder;
         let Some(Picture { rect, who, .. }) = pictures.iter_mut().find(|p| within(p.rect, at)) else { return false };
         if *left != self.units {
@@ -597,13 +589,6 @@ pub(super) mod tests {
         ui.mods = CTRL;
         ui.wheel(picture(&ui, &swords), false, 1);
         assert_eq!(sorted(&ui.units), sorted(&[best.clone(), bows.clone()].concat()));
-        // as in the original nothing of all this
-        crate::options::EVERY.set(Some(0));
-        ui.mods = none;
-        choose(&mut ui, &g, &all);
-        ui.click(at.0, at.1);
-        ui.right_click(&g, at.0, at.1, false);
-        assert_eq!(ui.units.len(), 10);
         crate::options::EVERY.set(None);
     }
 

@@ -4,6 +4,9 @@
 //! the land ([`super::flat`]). Without the option the name is at the pointer and the rest in the
 //! lower right corner, as in the original.
 
+use wusel_game::ferry::Ride;
+use wusel_game::game::Game;
+
 use super::edges::WIDTH;
 use super::flat::{self, Letters};
 use super::{Ui, tables};
@@ -138,6 +141,34 @@ impl Ui {
             let at = [x + FIGURE[0] * (i % IN_ROW) as f32, y + FIGURE[1] * (i / IN_ROW) as f32];
             self.draw_sunken(gpu, cache, sets, batch, [at[0] + 2.0, at[1], FIGURE[0] - 4.0, 36.0], Some(*who));
             self.text.draw(gpu.0, gpu.1, &mut cache.atlas, batch, &count.to_string(), crate::text::COUNT, [at[0], at[1] + 37.0, FIGURE[0], 14.0], Align::Center, true, false);
+        }
+    }
+
+    /// The sign at a ferry or manakopter: how many seats are free, and who would come along. `at`: where the
+    /// pointer is; `top`: the sign stays above that, for a finger or a controller.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn draw_ride(&mut self, gpu: (&wgpu::Device, &wgpu::Queue), cache: &mut SpriteCache, sets: &mut Sets, batch: &mut Batch, g: &Game, ride: &Ride, at: (f32, f32), top: Option<f32>) {
+        let pad = flat::PAD;
+        let title = tr!("boat-seats", free = ride.free, seats = ride.seats);
+        let members = self.band(g, 0, &ride.who).1;
+        let nobody = if members.is_empty() { tr!("boat-nobody") } else { String::new() };
+        let wide = self.text.wide(&title, flat::TITLE.0, flat::TITLE.1).max(self.text.wide(&nobody, flat::TEXT.0, flat::TEXT.1));
+        let wide = wide.max(FIGURE[0] * members.len().min(IN_ROW) as f32).ceil();
+        let high = if members.is_empty() { flat::LINE } else { members.len().div_ceil(IN_ROW) as f32 * FIGURE[1] };
+        let size = [wide + 2.0 * pad[0], flat::LINE + 4.0 + high + 2.0 * pad[1]];
+        let screen = [self.screen.0 as f32, self.screen.1 as f32];
+        let [x, y] = match top {
+            None => under(at, size, screen),
+            Some(top) => [(at.0 - size[0] / 2.0).min(screen[0] - size[0]).max(0.0).round(), (top - GAP - size[1]).max(0.0).round()],
+        };
+        self.draw_label(gpu, cache, batch, [x, y, size[0], size[1]]);
+        let (x, y) = (x + pad[0], y + pad[1]);
+        self.say(gpu, cache, batch, &title, flat::TITLE, flat::NAME, [x, y, flat::LINE]);
+        let y = y + flat::LINE + 4.0;
+        if members.is_empty() {
+            self.say(gpu, cache, batch, &nobody, flat::TEXT, flat::INK, [x, y, flat::LINE]);
+        } else {
+            self.draw_members(gpu, cache, sets, batch, [x, y], &members);
         }
     }
 
