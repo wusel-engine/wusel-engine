@@ -617,6 +617,11 @@ fn choose(wanted: bool, full: There, half: There) -> (Show, Option<bool>) {
     }
 }
 
+/// The player has just seen the original of it: it came too late, or there is no room for it.
+fn was_original(last: Option<Show>, just_now: bool) -> bool {
+    just_now && last == Some(Show::Original)
+}
+
 /// A thing that was in the view a moment ago.
 struct Thing {
     /// In which frame it was looked at last, and what it is drawn from in that one.
@@ -1050,8 +1055,8 @@ impl Hd {
     /// What a thing is drawn from in this frame. Keeps its pictures on the card, and asks for those that are missing.
     fn show(&mut self, store: &mut FineStore, set: u32, family: &Family, wanted: bool) -> Show {
         let before = self.things.get(&(set, family.id));
-        if let Some((show, comes)) = before.filter(|t| t.frame == self.frame).map(|t| (t.show, t.comes)) {
-            self.note(show, comes);
+        if let Some((show, comes, known)) = before.filter(|t| t.frame == self.frame).map(|t| (t.show, t.comes, was_original(t.last, t.just_now))) {
+            self.note(show, comes, known);
             return show;
         }
         let (last, since, just_now) = match before {
@@ -1069,8 +1074,9 @@ impl Hd {
             _ => None,
         };
         // (the full one of something that is there in small makes only those wait who have gone elsewhere)
-        let urgent = comes && self.scouting && (show == Show::Original || self.patience.sharp);
-        self.note(show, comes);
+        let known = was_original(last, just_now);
+        let urgent = comes && self.scouting && (show == Show::Original && !known || self.patience.sharp);
+        self.note(show, comes, known);
         for full in [true, false] {
             let kept = ask == Some(full) || show == if full { Show::Full } else { Show::Half };
             for &(first, count) in family.parts.iter().filter(|_| kept) {
@@ -1099,8 +1105,10 @@ impl Hd {
         show
     }
 
-    fn note(&mut self, show: Show, comes: bool) {
+    /// `known`: [`was_original`]. To wait for that again in every picture would only make all of them late.
+    fn note(&mut self, show: Show, comes: bool, known: bool) {
         match show {
+            Show::Original if known && !self.patience.sharp => {}
             Show::Original if comes => (self.comes, self.lacks) = (true, true),
             Show::Half if comes => self.blurred = true,
             _ => {}
@@ -1699,6 +1707,14 @@ mod tests {
         assert_eq!((g.limit, g.full), (Some(63), [false, true, true]));
         g.look(100, [20, 0, 0]);
         assert_eq!((g.limit, g.full), (None, [true; 3]));
+    }
+
+    #[test]
+    fn nobody_waits_twice_for_the_same() {
+        assert!(was_original(Some(Show::Original), true));
+        assert!(!was_original(Some(Show::Original), false), "it has been away");
+        assert!(!was_original(None, true), "it is new in the view");
+        assert!(!was_original(Some(Show::Half), true));
     }
 
     #[test]
