@@ -146,5 +146,8 @@ played last. All files with the same `id` stay or go together.
 
 - **Nothing goes before the player has said so**: the first time something would, the menu asks (`home/limits.rs`), and until there is an
   answer everything stays. Only a match of which nobody has played a second goes by itself, a day later.
+- Whatever is too old stays for another seven days after that was found out (`due.json` in the folder says since when), and only goes
+  if it has been so all the time: the clock may be wrong for an evening. A match that was written down with a date before 2027 had a wrong clock:
+  it stays as long as the option says, counted from when that was found out, and is the last to go when there is no room.
 - A favourite never goes: a file `<name>.keep` lies beside it. Favourites may take a tenth of the room; the next one is refused, with the reason.
 - Savegames and replays (`.wuselreplay`) of older versions are never deleted for this.
