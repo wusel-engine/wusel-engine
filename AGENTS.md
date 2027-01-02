@@ -138,7 +138,8 @@ missing. Widelands is free, but it has to be installed all the same.
 - Old mistakes in the rules are repaired in "Original", too. For Settlers IV the reference is the History Edition.
 - In Settlers IV the two differ only in transport and balance: what else there was to choose is decided for both
   (`DECIDED` in `crates/wusel-options/src/table.rs`), or off and only found by the search (`SOUGHT`).
-- The interface is a choice of its own. It begins with Wusel's own, whichever rules are chosen.
+- The interface is a choice of its own: "Classic" (the one of the original game) or "Wusel". It begins with Wusel's own,
+  whichever rules are chosen.
 - The main menu is no choice: each game has one, ours, and nothing anybody has saved leads to another.
 
 This holds for Settlers I to IV.

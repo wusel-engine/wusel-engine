@@ -525,6 +525,22 @@ fn search_and_filter() {
             assert!(keys(search(word, &[Game::S4], |k| text(&texts, k))).contains(&"ask_crush"), "{lang}: {word}");
         }
     }
+    // (the interface "Classic" was called "Original" before)
+    for (lang, words) in [
+        ("en", ["Original", "Classic"]),
+        ("de", ["Original", "Klassisch"]),
+        ("fr", ["Original", "Classique"]),
+        ("es", ["Original", "Clásica"]),
+        ("pl", ["Oryginał", "Klasyczny"]),
+        ("ru", ["Оригинал", "Классический"]),
+        ("zh-Hans", ["原版", "经典"]),
+    ] {
+        let texts = catalog(lang);
+        for word in words {
+            assert!(keys(search(word, &[Game::S4], |k| text(&texts, k))).contains(&"overview"), "{lang}: {word}");
+        }
+        assert_eq!(texts["opt-overview-classic"], words[1], "{lang}");
+    }
     // by game
     assert!(keys(search("woodcutter", &[Game::S2], |k| text(&en, k))).contains(&"woodcutter_range"));
     assert!(!keys(search("woodcutter", &[Game::S4], |k| text(&en, k))).contains(&"woodcutter_range"));
