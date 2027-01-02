@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
-use wusel_files::carry;
+use wusel_files::carry::{self, Plan, Watch};
 use wusel_formats::home::{self, Lock};
 
 /// The name of the folder, wherever it goes.
@@ -297,7 +297,7 @@ pub fn remove(there: &Installed, data: &Path, goes: Goes) -> Result<bool, Troubl
     _ = std::fs::remove_dir(&there.folder);
     if data == home::usual() {
         let cache = home::usual_cache();
-        _ = std::fs::remove_dir_all(&cache);
+        if goes.settings { _ = std::fs::remove_dir_all(&cache) } else { drop_cache(&cache, data) }
         _ = cache.parent().map(std::fs::remove_dir);
     }
     if goes.settings { remove_all(data)? } else { tidy(data) }
@@ -391,13 +391,42 @@ fn remove_all(data: &Path) -> Result<(), Trouble> {
     Ok(())
 }
 
-/// What is made again by itself. (The caches up to 0.5, too.)
-const CACHES: [&str; 6] = ["cache", "lib-cache", "map-copies", "handed", "running", "updates"];
+/// In the folder for data: what the editor of maps has saved by itself. Whoever has not saved a map yet has it only here, so it
+/// is no cache.
+pub const MAP_COPIES: &str = "map-copies";
+
+/// They lay in the cache for a while: now they are in `data`, and none is lost.
+pub fn maps_out(cache: &Path, data: &Path) -> std::io::Result<()> {
+    let (old, to) = (cache.join(MAP_COPIES), data.join(MAP_COPIES));
+    if !std::fs::symlink_metadata(&old).is_ok_and(|m| m.is_dir()) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(data)?;
+    if !to.exists() && wusel_files::rename(&old, &to).is_ok() {
+        return Ok(());
+    }
+    Plan::new(&old, &["".into()]).bring(&to, true, &Watch::default())?;
+    std::fs::remove_dir_all(old)
+}
+
+/// It goes, but no map that somebody has not saved yet.
+fn drop_cache(cache: &Path, data: &Path) {
+    match maps_out(cache, data) {
+        Ok(()) => _ = std::fs::remove_dir_all(cache),
+        Err(e) => log::warn!("{} stays: {e}", cache.display()),
+    }
+}
+
+/// What is made again by itself. (Up to 0.5 there were two caches.)
+const AGAIN: [&str; 4] = ["lib-cache", "handed", "running", "updates"];
 
 fn tidy(data: &Path) {
-    for folder in CACHES {
+    drop_cache(&data.join("cache"), data);
+    for folder in AGAIN {
         _ = std::fs::remove_dir_all(data.join(folder));
     }
+    // (only if it is empty)
+    _ = std::fs::remove_dir(data.join(MAP_COPIES));
     // other releases go, savegames that were made with them stay
     for release in std::fs::read_dir(data.join("releases")).into_iter().flatten().flatten().map(|e| e.path()) {
         for part in ["program", "new"] {

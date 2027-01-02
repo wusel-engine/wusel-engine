@@ -72,8 +72,9 @@ fn folder() -> PathBuf {
     crate::paths::user_dir().join("maps")
 }
 
+/// (Not in the cache: whoever has not saved a map yet has it only here.)
 fn copies() -> PathBuf {
-    wusel_formats::home::cache().join(crate::whereabouts::MAP_COPIES)
+    crate::paths::user_dir().join(wusel_setup::MAP_COPIES)
 }
 
 fn is_own(path: &Path) -> bool {

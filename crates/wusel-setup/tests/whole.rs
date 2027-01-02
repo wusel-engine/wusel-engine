@@ -114,7 +114,7 @@ fn there_and_gone_again() {
     for f in ["wusel-tool", "extra/new.txt", "wusel-engine.old", "wusel-engine.1.old", "games/s4/map.map"] {
         put(folder.join(f));
     }
-    for f in ["settings.cfg", "saves/a.s4ms", "cache/looks/x", "running/1", "releases/0.4.1/program/x", "releases/0.4.1/release.json", "releases/0.4.2/program/x", "releases/0.4.2/home/saves/b"] {
+    for f in ["settings.cfg", "saves/a.s4ms", "cache/looks/x", "cache/map-copies/b.map", "map-copies/a.map", "running/1", "releases/0.4.1/program/x", "releases/0.4.1/release.json", "releases/0.4.2/program/x", "releases/0.4.2/home/saves/b"] {
         put(data.join(f));
     }
     let there = installed().unwrap();
@@ -131,7 +131,8 @@ fn there_and_gone_again() {
     let there = installed().unwrap();
     assert!(!remove(&there, &data, Goes::default()).unwrap());
     assert_eq!(all(&folder), ["games/s4/map.map"], "the player's own stays");
-    assert_eq!(all(&data), ["releases/0.4.2/home/saves/b", "saves/a.s4ms", "settings.cfg"]);
+    // (maps of the editor that nobody has saved yet, also where they lay for a while)
+    assert_eq!(all(&data), ["map-copies/a.map", "map-copies/b.map", "releases/0.4.2/home/saves/b", "saves/a.s4ms", "settings.cfg"]);
     assert_eq!(installed(), None);
 
     // with everything; but never a folder that has another name
@@ -155,6 +156,7 @@ fn there_and_gone_again() {
         put(data.join("settings.cfg"));
         put(data.join("cache/looks/x"));
         put(home::usual_cache().join("looks/x"));
+        put(home::usual_cache().join("map-copies/a.map"));
         install(&wish, "0.5.2", &|_| {}).unwrap();
         let copy = copies.join("The Settlers IV");
         if !copy.exists() {
@@ -178,7 +180,7 @@ fn there_and_gone_again() {
         assert_eq!((copy.exists(), patch.exists()), (!goes.copies, !goes.copies), "{}", copy.display());
         assert!(theirs.join("S3.exe").is_file() && !data.join("cache").exists() && !home::usual_cache().exists());
         assert!(!copies.join("unfinished").exists() && copies.join("mine/map.map").is_file());
-        assert_eq!(data.join("settings.cfg").exists(), !goes.settings);
+        assert_eq!((data.join("settings.cfg").exists(), data.join("map-copies/a.map").exists()), (!goes.settings, !goes.settings));
     }
     fs::remove_dir_all(data.join("games")).unwrap();
     assert!(original.join("Gfx/1.gfx").is_file());

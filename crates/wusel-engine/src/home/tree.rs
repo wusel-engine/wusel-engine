@@ -6,7 +6,7 @@
 //! <program>/games/The Settlers II/Add-ons/10th Anniversary, Widelands
 //! <program>/games/The Settlers IV/Plugins/HDPatch
 //! <program>/games/unfinished/               only while something is being made
-//! the cache (`wusel_formats::home::cache`)  one for everything, was: cache, lib-cache, map-copies
+//! the cache (`wusel_formats::home::cache`)  one for everything, was: cache, lib-cache
 //! ```
 //!
 //! Only what is one step on the disk is done here, so that nobody waits; what has to be copied from one disk to another comes
@@ -14,11 +14,10 @@
 //! whatever ends the program in the middle, the next start goes on.
 
 use super::{gather, own, settling};
-use crate::whereabouts::MAP_COPIES;
 use crate::{paths, remembered, settings};
 use std::io::Result;
 use std::path::{Path, PathBuf};
-use wusel_files::carry::{self, Plan, Watch};
+use wusel_files::carry;
 use wusel_formats::home;
 use wusel_library::store;
 use wusel_match::files;
@@ -50,15 +49,24 @@ pub(crate) fn in_use(copies: &Path, name: &str) -> bool {
 
 // ---- the caches ----
 
-/// The three from before, in our data. (Not through links, should somebody have put one there.)
+/// The two from before, in our data. (Not through links, should somebody have put one there.)
 fn caches(data: &Path, cache: &Path) {
-    for (name, to) in [("cache", cache.to_path_buf()), ("lib-cache", cache.join("archives")), (MAP_COPIES, cache.join(MAP_COPIES))] {
+    // (maps that nobody has saved yet lay in it for a while)
+    let without_maps = |cache: &Path| match wusel_setup::maps_out(cache, data) {
+        Ok(()) => true,
+        Err(e) => {
+            log::warn!("maps that nobody has saved yet stay in {} for now: {e}", cache.display());
+            false
+        }
+    };
+    without_maps(cache);
+    for (name, to) in [("cache", cache.to_path_buf()), ("lib-cache", cache.join("archives"))] {
         let old = data.join(name);
         let same = || old == to || old.canonicalize().ok().zip(to.canonicalize().ok()).is_some_and(|(a, b)| a == b);
-        if !is_folder(&old) || same() {
+        if !is_folder(&old) || same() || !without_maps(&old) {
             continue;
         }
-        match if name == MAP_COPIES { move_all(&old, &to) } else { move_or_drop(&old, &to) } {
+        match move_or_drop(&old, &to) {
             Ok(()) => log::info!("{} is in {} now", old.display(), to.display()),
             Err(e) => log::warn!("{} stays for now: {e}", old.display()),
         }
@@ -67,15 +75,6 @@ fn caches(data: &Path, cache: &Path) {
 
 fn is_folder(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
-}
-
-/// Somebody's maps that they have not saved yet: none of them is lost.
-fn move_all(old: &Path, to: &Path) -> Result<()> {
-    if !to.exists() && to.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| wusel_files::rename(old, to)).is_ok() {
-        return Ok(());
-    }
-    Plan::new(old, &["".into()]).bring(to, true, &Watch::default())?;
-    std::fs::remove_dir_all(old)
 }
 
 /// What is made again by itself: what cannot be moved, or is there already, goes.
@@ -188,30 +187,32 @@ mod tests {
         all.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
     }
 
-    /// As 0.5 had it: three folders among the settings, and (on Windows) one elsewhere that is in use already.
+    /// As 0.5 had it: two folders among the settings, and (on Windows) one elsewhere that is in use already. The maps of the
+    /// editor are no cache: they stay, and come out of it.
     #[test]
-    fn three_caches_become_one() {
+    fn two_caches_become_one() {
         let top = Top::new("caches");
         top.write(&["data/settings.cfg", "data/cache/seen/1", "data/cache/models", "data/lib-cache/a.zip", "data/map-copies/x.map", "data/map-copies/y.map"]);
-        top.write(&["local/cache/models"]);
+        top.write(&["local/cache/models", "local/cache/map-copies/z.map"]);
         let (data, cache) = (top.0.join("data"), top.0.join("local/cache"));
         caches(&data, &cache);
         let after = named(&[
+            ("data/map-copies/x.map", "data/map-copies/x.map"),
+            ("data/map-copies/y.map", "data/map-copies/y.map"),
+            ("data/map-copies/z.map", "local/cache/map-copies/z.map"),
             ("data/settings.cfg", "data/settings.cfg"),
             ("local/cache/archives/a.zip", "data/lib-cache/a.zip"),
-            ("local/cache/map-copies/x.map", "data/map-copies/x.map"),
-            ("local/cache/map-copies/y.map", "data/map-copies/y.map"),
             ("local/cache/models", "local/cache/models"),
             ("local/cache/seen/1", "data/cache/seen/1"),
         ]);
         assert_eq!(top.all(), after);
-        assert!(!data.join("cache").exists() && !data.join("lib-cache").exists() && !data.join("map-copies").exists());
-        // once more, as an older version has run in between: a map with the same name is not lost
-        top.write(&["data/map-copies/x.map", "data/cache/seen/1"]);
-        std::fs::write(data.join("map-copies/x.map"), "another").unwrap();
+        assert!(!data.join("cache").exists() && !data.join("lib-cache").exists() && !cache.join("map-copies").exists());
+        // once more: a map with the same name is not lost
+        top.write(&["local/cache/map-copies/x.map", "data/cache/seen/1"]);
+        std::fs::write(cache.join("map-copies/x.map"), "another").unwrap();
         caches(&data, &cache);
         let maps: Vec<String> = top.all().into_iter().filter(|f| f.0.contains("map-copies")).map(|f| f.1).collect();
-        assert!(maps.len() == 3 && maps.contains(&"another".to_string()) && maps.contains(&"data/map-copies/x.map".to_string()), "{maps:?}");
+        assert!(maps.len() == 4 && maps.contains(&"another".to_string()) && maps.contains(&"data/map-copies/x.map".to_string()), "{maps:?}");
     }
 
     /// Beside the program, or on Linux: the cache is where one of them was.

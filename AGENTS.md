@@ -655,7 +655,8 @@ distribution:
   portable program. Two running programs may share the folder: write files with
   `wusel_files::replace`, and what has a fixed name with a name of
   `home::instance`. Nothing is ever written into the folder of a game. What is made again by itself has one
-  folder, `home::cache`: deleting it loses nothing;
+  folder, `home::cache`: deleting it loses nothing, so what people have made
+  never lies in it, not even for a while;
 - our own copies of the games lie in `home::copies`, each with a note that says
   where it is from (`wusel_files::carry`). A game has to be installed only while
   its copy is made, after the player has said that they have bought it

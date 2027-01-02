@@ -256,7 +256,7 @@ pub fn usual_copies() -> PathBuf {
 /// In [`folder`], or where [`large`] puts it.
 const CACHE: &str = "cache";
 
-/// What is made again by itself, all of it in one folder: whoever deletes it loses nothing. (Up to 0.5 there were three of them,
+/// What is made again by itself, all of it in one folder: whoever deletes it loses nothing. (Up to 0.5 there were two of them,
 /// all in [`folder`].)
 pub fn cache() -> PathBuf {
     large(folder()).join(CACHE)

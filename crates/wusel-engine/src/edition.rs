@@ -45,8 +45,9 @@ const OF_SAVES: [&str; 4] = ["saves", "replays", "screenshots", "widelands-scena
 /// These need more than copying.
 const SETTINGS_FILE: &str = "settings.cfg";
 const PROGRESS: [&str; 3] = ["campaigns.json", "campaigns.old.json", "progress.cfg"];
-/// Whoever plays on two computers at once is two players; the others come again by themselves.
-const LEFT_OUT: [&str; 5] = ["player-id", "shared", "release-notes.json", "whats-new.json", "campaigns.damaged.json"];
+/// Whoever plays on two computers at once is two players, and what the editor saves by itself is not finished; the others come
+/// again by themselves.
+const LEFT_OUT: [&str; 6] = ["player-id", wusel_setup::MAP_COPIES, "shared", "release-notes.json", "whats-new.json", "campaigns.damaged.json"];
 
 /// These are packed already.
 const PACKED: [&str; 12] = ["png", "jpg", "jpeg", "ogg", "mp3", "flac", "zip", "7z", "gz", "webm", "mp4", "bik"];

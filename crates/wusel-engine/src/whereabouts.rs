@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use wusel_files::carry;
 use wusel_formats::home;
 use wusel_menu::world::Lies;
-use wusel_setup::{Goes, Installed, PROGRAM, Trouble};
+use wusel_setup::{Goes, Installed, MAP_COPIES, PROGRAM, Trouble};
 
 /// What the setup and "as on the first day" put aside.
 pub const OLD: &str = "wusel-engine-old-";
@@ -20,11 +20,9 @@ const BEFORE: &str = "before-reset-";
 /// Our own folder for the data has one of these names.
 const DATA: [&str; 2] = [OURS, home::PORTABLE];
 const OURS: &str = "wusel-engine";
-/// Made again by itself. (What is unpacked of the games, too: the next start does that.) Up to 0.5 there were three such folders
-/// among our data; now there is one, [`home::cache`], and `home/tree.rs` moves the others into it.
-pub const CACHES: [&str; 3] = ["cache", "lib-cache", "map-copies"];
-/// In the cache: what the editor of maps has saved by itself. Whoever has not saved a map yet has it only here.
-pub const MAP_COPIES: &str = "map-copies";
+/// Made again by itself. (What is unpacked of the games, too: the next start does that.) Up to 0.5 there were two such folders
+/// among our data; now there is one, [`home::cache`], and `home/tree.rs` moves the other into it.
+pub const CACHES: [&str; 2] = ["cache", "lib-cache"];
 
 /// The folders to begin with.
 #[derive(Clone, Debug, Default)]
@@ -196,7 +194,7 @@ impl Places {
     }
 }
 
-/// What is in the cache and can go.
+/// What is in the cache and can go. (Maps that nobody has saved yet lay there for a while, and the next start takes them out.)
 fn cached(cache: &Path) -> Vec<PathBuf> {
     all_in(cache).filter(|p| !p.ends_with(MAP_COPIES)).collect()
 }
