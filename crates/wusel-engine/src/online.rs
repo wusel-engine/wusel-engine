@@ -625,6 +625,10 @@ impl HostMap {
         }
         let rules = setup.rules().into();
         wusel_options::settle(&mut setup.options, rules);
+        // (what a script has fixed stays as it says)
+        for (key, v) in setup.fixed_options().into_iter().filter(|_| !setup.campaign) {
+            setup.options.iter_mut().filter(|o| o.0 == key).for_each(|o| o.1 = v);
+        }
         let land = self.land(&setup.repeat)?;
         let network = !wusel_match::options::values_alone(&setup.options, setup.campaign);
         let begun = setup.begin(&*land, Some(&self.path), &rulebook(network)?, seed);
