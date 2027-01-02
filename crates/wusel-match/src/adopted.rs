@@ -323,6 +323,23 @@ mod tests {
         }
     }
 
+    /// Up to 0.5.6056 there was a switch for the Dark Tribe and one for those of Settlers III: whoever had chosen one of them
+    /// in a match that is kept still has it, and everybody can choose from the same ones.
+    #[test]
+    fn a_kept_match_of_an_older_release_has_its_tribes() {
+        for tribe in [DARK_TRIBE, S4(5), S4(8), S4(2)] {
+            let mut s = setup(GameId::S4, false);
+            only(&mut s, wusel_options::tribes::ALL);
+            assert!(takes(&mut s, Some(tribe)));
+            let mut old = serde_json::to_value(&s).unwrap();
+            old["options"] = serde_json::json!([["more_tribes", 1], ["dark_tribe", 1]]);
+            let mut old: Setup = serde_json::from_value(old).unwrap();
+            old.check_tribes();
+            old.one_in_each_team();
+            assert_eq!((old.place(1).unwrap().tribe, old.offered()), (Some(tribe), s.offered()));
+        }
+    }
+
     fn only(s: &mut Setup, tribes: i32) {
         s.set_options(vec![("tribes".into(), tribes)]);
     }

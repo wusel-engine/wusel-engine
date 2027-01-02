@@ -181,6 +181,9 @@ fn an_older_setup_has_them() {
     let old: Setup = serde_json::from_value(old).unwrap();
     assert_eq!(old.has_start_goods(2), Some(true));
     assert!(s.set_start_goods(2, true));
+    // (the switch for the Dark Tribe is one of the tribes of the match now, and means the same)
+    assert!(s.offered().len() > 5 && old.offered() == s.offered());
+    wusel_options::renew_rules(&mut s.options);
     assert_eq!(old, s);
     let hash = |s: &Setup| s.begin(&map, None, &book, 5).unwrap().state_hash();
     assert_eq!(hash(&old), hash(&s));

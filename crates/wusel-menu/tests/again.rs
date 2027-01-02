@@ -716,7 +716,10 @@ fn tribes_for_one_match() {
     let now = |d: &Desk| allowed(&setup(d).options);
     d.show("free");
     assert_eq!(now(&d), OWN);
-    d.say("allow:3", What::Press);
+    d.say("opt:tribes", What::Press);
+    d.wait(0.3);
+    d.click("allow:3");
+    d.click("tribes-done");
     assert_eq!(now(&d), OWN | DARK);
     let mut d = desk(with_option(later(&d)));
     d.show("free");

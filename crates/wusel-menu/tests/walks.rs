@@ -4639,7 +4639,11 @@ fn experimental_things() {
     d.wait(0.3);
     // once the host allows them they are there for everybody, also without the experimental things
     d.menu.world.options.iter_mut().filter(|o| o.key == "experimental").for_each(|o| o.value = 0);
-    d.say("allow:5", What::Press);
+    d.say("opt:tribes", What::Press);
+    d.wait(0.3);
+    d.click("allow:5");
+    d.click("tribes-done");
+    d.wait(0.3);
     assert_eq!(rules(&d), own | 1 << 5);
     let all = tribes(&mut d);
     assert!(!all.contains("Dark Tribe") && all.contains("By the rules of the map"), "{all}");
