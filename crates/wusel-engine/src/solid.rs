@@ -28,31 +28,41 @@ pub fn card(gpu: &Gpu) {
         log::info!("the land in 3D cannot be drawn with {backend:?}: {can:?}");
     }
     let known = remembered::get(LEVELS)[&gpu.name].as_u64().and_then(|level| level.try_into().ok());
-    *card_known() = (gpu.name.clone(), known);
+    // (only a card on a board of its own has memory of its own)
+    let shared = matches!(gpu.adapter.get_info().device_type, wgpu::DeviceType::IntegratedGpu | wgpu::DeviceType::Cpu);
+    *card_known() = Card { name: gpu.name.clone(), known, memory: if shared { wusel_map::memory::here() } else { 0 } };
 }
 
 /// What each card has turned out to have time for, by its name.
 const LEVELS: &str = "view_3d_levels";
 
 /// The window's card, and what is known of it.
-static CARD: Mutex<(String, Option<usize>)> = Mutex::new((String::new(), None));
+struct Card {
+    name: String,
+    known: Option<usize>,
+    /// See [`Detail::memory`]
+    memory: u32,
+}
 
-fn card_known() -> MutexGuard<'static, (String, Option<usize>)> {
+static CARD: Mutex<Card> = Mutex::new(Card { name: String::new(), known: None, memory: 0 });
+
+fn card_known() -> MutexGuard<'static, Card> {
     CARD.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// How much there is to be seen: what the player wants, or else what the card has time for.
 pub fn detail() -> Detail {
     let wanted = crate::options::value("view_3d_detail") - 1;
-    Detail { wanted: wanted.try_into().ok(), known: card_known().1 }
+    let card = card_known();
+    Detail { wanted: wanted.try_into().ok(), known: card.known, memory: card.memory }
 }
 
 /// That is what the card has time for: the next match begins with it.
 pub fn found(level: usize) {
     let mut card = card_known();
-    if card.1.replace(level) != Some(level) {
+    if card.known.replace(level) != Some(level) {
         let mut all = remembered::get(LEVELS).as_object().cloned().unwrap_or_default();
-        all.insert(card.0.clone(), level.into());
+        all.insert(card.name.clone(), level.into());
         remembered::set(LEVELS, all.into());
     }
 }

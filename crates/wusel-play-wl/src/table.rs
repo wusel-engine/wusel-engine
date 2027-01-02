@@ -46,6 +46,7 @@ use wusel_input::seat::{KeyboardMouse, SeatEvent};
 use wusel_looks::wardrobe::Folders;
 use wusel_players::marks::Mark;
 use wusel_s2::geometry::{Dir, Pt};
+use wusel_gpu3d::Drawn;
 use wusel_view_3d::view::Played;
 use wusel_view_wl::pictures::{Index, Sign};
 use wusel_view_wl::scene::{Scene, road};
@@ -293,12 +294,10 @@ impl Table {
         self.viewers.get(viewer)?.solid(wants_solid(&self.options, self.solid_stays, self.bare, self.blind))
     }
 
-    /// The part of the window's size the land in 3D is drawn in, each way, and the milliseconds the card took
-    /// for the last picture it has told of.
-    pub fn solid_size(&self) -> Option<(f32, f32)> {
+    /// How the last picture of the land in 3D was drawn, and what it took.
+    pub fn solid_drawn(&self) -> Option<Drawn> {
         let shown = self.places.iter().find_map(|p| self.shown(p.viewer))?;
-        let pace = &shown.played.show.renderer.pace;
-        Some((pace.part(), pace.last))
+        Some(shown.played.show.renderer.drawn())
     }
 
     /// Where something grows or lies that is missing in 3D because nobody has a model of it.

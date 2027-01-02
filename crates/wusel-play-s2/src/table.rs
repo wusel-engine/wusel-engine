@@ -63,6 +63,7 @@ use wusel_ui_s2::game::{self as ui, Action, Click, Game, Point, Road, Setting};
 use wusel_ui_s2::gpu::Renderer;
 use wusel_ui_s2::paint::Painter;
 use wusel_ui_s2::told;
+use wusel_gpu3d::Drawn;
 use wusel_view_3d::view::Played;
 use wusel_view_s2::look::{Look, MarkInfo, Site};
 use wusel_view_s2::s2look::S2Look;
@@ -370,12 +371,10 @@ impl Table {
         self.solid.state(&self.shared)
     }
 
-    /// The part of the window's size the land in 3D is drawn in, each way, and the milliseconds the card took
-    /// for the last picture it has told of.
-    pub fn solid_size(&self) -> Option<(f32, f32)> {
+    /// How the last picture of the land in 3D was drawn, and what it took.
+    pub fn solid_drawn(&self) -> Option<Drawn> {
         let shown = self.places.iter().find_map(|p| self.shared.solid(p.viewer))?;
-        let pace = &shown.show.renderer.pace;
-        Some((pace.part(), pace.last))
+        Some(shown.show.renderer.drawn())
     }
 
     /// Where something grows or lies that is missing in 3D because nobody has a model of it.

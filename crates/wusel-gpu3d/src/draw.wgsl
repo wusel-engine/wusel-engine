@@ -353,7 +353,7 @@ fn fs_leaf(in: Leaf) -> @location(0) vec4f {
     let is_fine = !WIDE || max(abs(in.fine.x), abs(in.fine.y)) < 0.98;
     let at = select(in.coarse, in.fine, is_fine);
     var sunny = 1.0;
-    if at.z < 1.0 && max(abs(at.x), abs(at.y)) < 0.98 {
+    if SHADES && at.z < 1.0 && max(abs(at.x), abs(at.y)) < 0.98 {
         sunny = textureSampleCompareLevel(shades, shade_sampler, vec2f(at.x, -at.y) * 0.5 + 0.5, select(1, 0, is_fine), at.z);
     }
     let light = snowed(dried(c.rgb, in.haze.w), in.haze.w) * (in.sun.rgb * sunny + in.sky.rgb) + in.sun.w * sunny * frame.sun.rgb + in.haze.rgb;

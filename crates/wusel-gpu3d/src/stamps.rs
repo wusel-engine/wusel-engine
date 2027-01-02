@@ -10,7 +10,7 @@ use wusel_gpu::gpu::Gpu;
 use wusel_model::Alpha;
 
 use crate::Vec3;
-use crate::draw::{ALONE, DEPTH, FILTER, PICTURE, Renderer, STACK, UNIFORM, bind, buffers, depth, layout, uniform};
+use crate::draw::{ALONE, Count, DEPTH, FILTER, PICTURE, Renderer, STACK, UNIFORM, bind, buffers, depth, layout, uniform};
 use crate::load::Loaded;
 
 /// So many sides in a row and so many rows, as in `stamp.wgsl`.
@@ -256,8 +256,9 @@ impl Stamps {
         Stamps { dots: renderer.care.stamps, count: 0, shared: Vec::new() }
     }
 
-    /// (the places are bound already, as for everything that stands somewhere)
-    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, stood: &[Stood]) {
+    /// Tells how much that is. (The places are bound already, as for everything that stands somewhere)
+    pub(crate) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, stood: &[Stood]) -> Count {
+        let mut count = Count::default();
         let mut bound = None;
         for (number, places) in stood {
             let (shared, layer) = (*number as usize / SHARED, *number % SHARED as u32);
@@ -266,6 +267,8 @@ impl Stamps {
                 bound = Some(shared);
             }
             pass.draw(layer * 6..layer * 6 + 6, places.clone());
+            count.one(6, places.len() as u32);
         }
+        count
     }
 }

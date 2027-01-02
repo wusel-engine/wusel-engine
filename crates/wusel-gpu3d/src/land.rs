@@ -14,7 +14,7 @@ use wusel_land::{Area, DEEP, Land, Net, SEA, Shape, Touched};
 use wusel_model::Picture;
 
 use crate::camera::Edges;
-use crate::draw::{Renderer, bind};
+use crate::draw::{Count, Renderer, bind};
 use crate::grass::Grass;
 use crate::load::{self, Use};
 use crate::pages::{self, Pages, Shown};
@@ -663,43 +663,51 @@ impl Terrain {
         self.grass.look(gpu, view, |place| self.tiles.height(place));
     }
 
-    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, runs: &[Run], edges: bool) {
+    /// Tells how much that is, as all of these do.
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, runs: &[Run], edges: bool) -> Count {
+        let mut count = Count::default();
         pass.set_bind_group(1, &self.bind, &[]);
         pass.set_vertex_buffer(0, self.told.slice(..));
         pass.set_index_buffer(self.net.0.slice(..), wgpu::IndexFormat::Uint16);
         for run in runs {
             let [net, edge] = &self.net.1[run.cells];
-            pass.draw_indexed(net.start..if edges { edge.end } else { net.end }, 0, run.copies.clone());
+            let corners = net.start..if edges { edge.end } else { net.end };
+            count.one(corners.len() as u32, run.copies.len() as u32);
+            pass.draw_indexed(corners, 0, run.copies.clone());
         }
+        count
     }
 
-    pub(crate) fn draw_ground(&self, pass: &mut wgpu::RenderPass<'_>) {
+    pub(crate) fn draw_ground(&self, pass: &mut wgpu::RenderPass<'_>) -> Count {
         pass.set_bind_group(2, &self.pages.bind, &[]);
-        self.draw(pass, &self.ground, true);
+        self.draw(pass, &self.ground, true)
     }
 
     /// For one of the pictures of the sun.
-    pub(crate) fn draw_shade(&self, pass: &mut wgpu::RenderPass<'_>, picture: usize) {
-        self.draw(pass, &self.shading[picture], false);
+    pub(crate) fn draw_shade(&self, pass: &mut wgpu::RenderPass<'_>, picture: usize) -> Count {
+        self.draw(pass, &self.shading[picture], false)
     }
 
-    pub(crate) fn draw_water(&self, pass: &mut wgpu::RenderPass<'_>) {
-        self.draw(pass, &self.water, false);
+    pub(crate) fn draw_water(&self, pass: &mut wgpu::RenderPass<'_>) -> Count {
+        self.draw(pass, &self.water, false)
     }
 
     /// The water beyond the edge of a map that ends.
-    pub(crate) fn draw_sea(&self, pass: &mut wgpu::RenderPass<'_>) {
+    pub(crate) fn draw_sea(&self, pass: &mut wgpu::RenderPass<'_>) -> Count {
+        let mut count = Count::default();
         if let Some((vertices, indices)) = &self.sea {
             pass.set_bind_group(1, &self.bind, &[]);
             pass.set_vertex_buffer(0, vertices.slice(..));
             pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..24, 0, 0..1);
+            count.one(24, 1);
         }
+        count
     }
 
-    pub(crate) fn draw_grass(&self, pass: &mut wgpu::RenderPass<'_>) {
+    pub(crate) fn draw_grass(&self, pass: &mut wgpu::RenderPass<'_>) -> Count {
         pass.set_bind_group(1, &self.bind, &[]);
-        self.grass.draw(pass);
+        self.grass.draw(pass)
     }
 
     /// Triangles of the last picture: ground, water, grass.

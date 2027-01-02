@@ -40,6 +40,7 @@ use wusel_match::signals::Signal;
 use wusel_match::{GameId, Match, Order};
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_gpu::{Camera, Other, WorldView};
+use wusel_gpu3d::Drawn;
 use wusel_players::color::By;
 use wusel_players::marks::Mark;
 
@@ -241,8 +242,8 @@ pub trait Table {
     /// Waits for pictures that are still being read: for screenshots without a
     /// window, and tests.
     fn finish(&mut self, _gpu: &Gpu, _m: &Match) {}
-    /// How large the land in 3D is drawn, and how long the card takes: [`wusel_play_s2::Table::solid_size`].
-    fn solid_size(&self) -> Option<(f32, f32)> {
+    /// How the last picture of the land in 3D was drawn, and what it took.
+    fn solid_drawn(&self) -> Option<Drawn> {
         None
     }
     /// Finer pictures of what was drawn last are still being read.
@@ -1300,9 +1301,9 @@ impl Play {
         }
     }
 
-    /// [`Table::solid_size`]
-    pub fn solid_size(&self) -> Option<(f32, f32)> {
-        self.table.solid_size()
+    /// [`Table::solid_drawn`]
+    pub fn solid_drawn(&self) -> Option<Drawn> {
+        self.table.solid_drawn()
     }
 
     /// One frame. What is left over in the answer is for the client.

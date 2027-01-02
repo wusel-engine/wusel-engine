@@ -15,6 +15,11 @@ const WEAK: f32 = 0.6;
 
 const LAST: usize = Care::LEVELS.len() - 1;
 
+/// Less memory than this, as [`Detail::memory`] counts it, is not enough for pictures of models as large as the level has
+/// them (a telephone with 3 GB): from the third one on they get [`SMALL`] dots a side.
+const TIGHT: u32 = 1600;
+const SMALL: u32 = 256;
+
 /// As one of [`Care::LEVELS`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Detail {
@@ -22,6 +27,26 @@ pub struct Detail {
     pub wanted: Option<usize>,
     /// What that was the last time.
     pub known: Option<usize>,
+    /// Megabytes that the program and the card have together, if the card has none of its own: half of what the machine
+    /// has. 0: it has, or nobody knows.
+    pub memory: u32,
+}
+
+impl Detail {
+    /// The finest level there is room for. Somebody who wants a finer one gets it all the same.
+    fn finest(&self) -> usize {
+        match self.memory {
+            1..1300 => 2,
+            // (less than 5 GB in all)
+            1300..2500 => 1,
+            _ => 0,
+        }
+    }
+
+    fn care(&self, level: usize) -> Care {
+        let care = Care::LEVELS[level];
+        if level > 1 && (1..TIGHT).contains(&self.memory) { Care { paint: care.paint.min(SMALL), ..care } } else { care }
+    }
 }
 
 /// Which of [`Care::LEVELS`] it is by now.
@@ -51,14 +76,15 @@ impl Level {
     }
 
     pub fn care(&mut self, gpu: &Gpu) -> Care {
-        Care::LEVELS[self.now(gpu)]
+        let now = self.now(gpu);
+        self.detail.care(now)
     }
 
     fn now(&mut self, gpu: &Gpu) -> usize {
-        let Detail { wanted, known } = self.detail;
+        let Detail { wanted, known, .. } = self.detail;
         *self.now.get_or_insert_with(|| {
-            (self.tries, self.best) = (false, Care::level(gpu));
-            wanted.or(known).unwrap_or(self.best).min(LAST)
+            (self.tries, self.best) = (false, Care::level(gpu).max(self.detail.finest()));
+            wanted.or(known.map(|known| known.max(self.detail.finest()))).unwrap_or(self.best).min(LAST)
         })
     }
 
@@ -67,7 +93,7 @@ impl Level {
         let now = self.now(gpu);
         let (mut some, mut short, mut idle) = (false, false, true);
         for renderer in all {
-            if renderer.care != Care::LEVELS[now] {
+            if renderer.care != self.detail.care(now) {
                 return;
             }
             (some, short, idle) = (true, short | renderer.pace.is_short(), idle & renderer.pace.is_idle());
@@ -107,7 +133,7 @@ impl Level {
     /// What the card has turned out to have time for, if it had to be found out and is there.
     pub fn found<'a>(&self, mut all: impl Iterator<Item = &'a Renderer>) -> Option<usize> {
         let now = self.now.filter(|_| self.detail.wanted.is_none())?;
-        all.any(|renderer| renderer.care == Care::LEVELS[now]).then_some(now)
+        all.any(|renderer| renderer.care == self.detail.care(now)).then_some(now)
     }
 }
 
@@ -161,5 +187,18 @@ mod tests {
         assert_eq!([level.next(2, false, true), level.next(1, false, true), level.next(0, true, false)], [1, 0, 1]);
         assert_eq!([level.next(1, false, true), level.next(1, true, false), level.next(2, false, true)], [1, 2, 1]);
         assert_eq!([level.next(1, true, false), level.next(2, false, true), level.next(LAST, true, false)], [2, 2, LAST]);
+    }
+
+    #[test]
+    fn little_memory_takes_less() {
+        let of = |memory| Detail { memory, ..Detail::default() };
+        assert_eq!([0, 1000, 1400, 1900, 4000].map(|memory| of(memory).finest()), [0, 2, 1, 1, 0]);
+        // A telephone with 3 GB, and one with 4
+        assert_eq!([1400, 1900, 0].map(|memory| of(memory).care(2).paint), [SMALL, Care::LEAN.paint, Care::LEAN.paint]);
+        assert_eq!([0, 1].map(|level| of(1000).care(level)), [Care::FULL, Care::FAIR]);
+        for memory in [0, 1000, 2000] {
+            let all: Vec<Care> = (0..=LAST).map(|level| of(memory).care(level)).collect();
+            assert!(all.windows(2).all(|two| two[0].covers(&two[1]) && two[0] != two[1]));
+        }
     }
 }

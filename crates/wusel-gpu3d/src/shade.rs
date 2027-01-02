@@ -137,6 +137,11 @@ impl Suns {
         };
         Suns { all: [fine(near), far], to }
     }
+
+    /// Nobody asks for their pictures, so that none has to be painted.
+    pub(crate) fn none(self) -> Suns {
+        Suns { all: self.all.map(|sun| Sun { new: false, ..sun }), ..self }
+    }
 }
 
 #[cfg(test)]
@@ -202,6 +207,15 @@ mod tests {
             let ([one, other], [fine, coarse]) = (suns(false), suns(true));
             assert!(one.new && !other.new && other.matrix == one.matrix);
             assert!(fine.pixel < one.pixel && one.pixel < coarse.pixel);
+        }
+    }
+
+    #[test]
+    fn without_shadows_nothing_is_painted() {
+        for (focus, wide) in [(0.0, true), (73.0, true), (73.0, false)] {
+            let view = Eye::around([0.0; 3], 73.0, 0.4, -0.616, 0.75).view(1.6).focusing(focus);
+            let suns = Suns::new(&view, [-0.55, 0.72, 0.42], (170.0, 16), wide, [None; 2]).none();
+            assert!(suns.all.iter().all(|sun| !sun.new));
         }
     }
 

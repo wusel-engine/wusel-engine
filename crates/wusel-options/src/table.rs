@@ -419,6 +419,7 @@ pub const OPTIONS: &[Opt] = &[
             ("high", "opt-view-3d-detail-high"),
             ("low", "opt-view-3d-detail-low"),
             ("lowest", "opt-view-3d-detail-lowest"),
+            ("plain", "opt-view-3d-detail-plain"),
         ]),
         [0, 0, 0],
     ),
