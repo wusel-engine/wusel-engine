@@ -5559,7 +5559,6 @@ dependencies = [
  "wusel-input",
  "wusel-match",
  "wusel-menu",
- "wusel-skin-village",
  "wusel-ui",
  "zune-jpeg",
 ]

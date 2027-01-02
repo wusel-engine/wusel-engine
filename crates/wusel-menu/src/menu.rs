@@ -337,8 +337,8 @@ impl Menu {
         const SEEN: usize = 12;
         let next: &[&str] = match self.page() {
             _ if self.world.only.is_none() || !self.is_drawn() => &[],
-            "start" => &["saves", "maps"],
-            "single" => &["campaigns", "maps"],
+            // (what is behind "Single player" is this page, too)
+            "start" => &["saves", "campaigns", "maps"],
             _ => &[],
         };
         let mut all = Vec::new();

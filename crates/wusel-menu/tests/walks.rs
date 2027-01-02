@@ -2263,7 +2263,7 @@ fn settlers_iv_has_two_menus() {
     assert_eq!((d.asked(|o| *o == Out::Set { key: "experimental".into(), value: 1 }), line(&d).1), (1, 1));
     let mut d = desk(world(true));
     d.show("start");
-    assert!(d.at("continue").is_some() && d.at("showcase").is_some() && d.at("campaigns").is_none());
+    assert!(d.at("continue").is_some() && d.at("showcase").is_none() && d.at("campaigns").is_none());
     assert!(["support", "report", "intro"].iter().all(|n| d.at(*n).is_none()), "they are behind the options");
     d.click("options");
     d.click("extras");
@@ -2284,9 +2284,50 @@ fn settlers_iv_has_two_menus() {
         if behind {
             d.click("single");
             d.wait(0.3);
+            assert!(d.at("showcase").is_some(), "what can be tried out is no way on the first page");
         }
         d.click(name);
         assert_eq!(d.menu.page(), page);
+    }
+}
+
+/// In our own menus the pictures of the pages that somebody can open next are known before they do.
+#[test]
+fn the_next_pages_are_ready() {
+    for game in [GameId::S1, GameId::S2, GameId::S3, GameId::S4] {
+        let mut d = desk(sample::drawn(sample::original(game), true));
+        let ahead = d.menu.pictures_ahead();
+        assert!(!ahead.is_empty(), "{game:?}");
+        d.show("maps");
+        let page = d.menu.shown();
+        let chosen = if let Some(Body::Story { pic, .. }) = page.part("story") { *pic } else { None };
+        assert!(chosen.is_none_or(|p| ahead.contains(&p)), "{game:?}: the map that is chosen at first");
+        assert!(d.menu.pictures_ahead().is_empty(), "nothing is made for pages further away");
+    }
+    // (the menus of the originals make theirs when they are opened)
+    let mut d = desk(sample::drawn(sample::original(GameId::S4), false));
+    d.show("start");
+    assert!(d.menu.pictures_ahead().is_empty());
+}
+
+/// The map editor of our menus is one page with a tab for each way to a map, and whoever has gone from one to the next is
+/// back on the first page with one step.
+#[test]
+fn the_editor_has_three_tabs() {
+    for game in [GameId::S2, GameId::S4] {
+        let mut d = desk(sample::drawn(sample::original(game), true));
+        d.show("start");
+        d.click("editor");
+        assert_eq!(d.menu.page(), "editor", "{game:?}");
+        let tab = |d: &Desk| if let Some(Body::Pick(k)) = d.menu.shown().part("folders") { (k.names.len(), k.at) } else { (0, 0) };
+        let (all, _) = tab(&d);
+        assert!(all >= 2, "{game:?}");
+        for n in (0..all).rev() {
+            d.say("editor-tabs", What::Choose(n));
+            assert_eq!((d.menu.page(), tab(&d)), ("editor", (all, n)), "{game:?}");
+        }
+        d.click("back");
+        assert_eq!(d.menu.page(), "start", "{game:?}");
     }
 }
 
