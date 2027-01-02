@@ -12,6 +12,7 @@ use crate::sprite::SpriteRef;
 use wusel_formats::gamedata::{BuildingInfo, GameData};
 use wusel_game::folk;
 use wusel_game::ids::building;
+use wusel_gpu::fine::Fine;
 
 /// Who can look like whom: the option of a tribe, and the tribes behind its values. The first one
 /// is the tribe itself. (The Dark Tribe has hardly a house or a trade in common with the others.)
@@ -154,7 +155,9 @@ impl Fit {
     /// The picture as large as it is seen.
     pub fn sized(self, sprite: SpriteRef) -> SpriteRef {
         let to = |v: [f32; 2]| v.map(|v| v * self.scale);
-        SpriteRef { size: to(sprite.size), offset: to(sprite.offset), ..sprite }
+        // (an HD picture has a size of its own)
+        let fine = sprite.fine.map(|f| Fine { size: to(f.size), offset: to(f.offset), ..f });
+        SpriteRef { size: to(sprite.size), offset: to(sprite.offset), fine, ..sprite }
     }
 }
 
@@ -210,6 +213,16 @@ mod tests {
         let fit = Fit { scale: 0.8, by: [10.0, -5.0] };
         assert_eq!((fit.at((0, 0)), fit.at((-20, 50)), fit.place([1.0, 2.0])), ((10, -5), (-6, 35), [11.0, -3.0]));
         assert_eq!(Fit::OWN.at((-7, 9)), (-7, 9));
+    }
+
+    /// The HD picture is drawn instead of the original's: both become smaller.
+    #[test]
+    fn hd_pictures_become_smaller_too() {
+        let fine = Fine { layer: 3, uv: [0.0; 4], size: [90.0, 60.0], offset: [-40.0, -50.0], team: [0; 4] };
+        let sprite = SpriteRef { page: 0, uv: [0.0; 4], size: [100.0, 80.0], offset: [-50.0, -60.0], fine: Some(fine) };
+        let seen = Fit { scale: 0.5, by: [0.0; 2] }.sized(sprite);
+        assert_eq!((seen.size, seen.offset), ([50.0, 40.0], [-25.0, -30.0]));
+        assert_eq!(seen.fine, Some(Fine { size: [45.0, 30.0], offset: [-20.0, -25.0], ..fine }));
     }
 
     /// With the game: every house that another tribe has, too, can be seen as that one's and stays
