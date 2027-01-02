@@ -10,6 +10,7 @@ mod mixed;
 mod numbers;
 mod past;
 mod random;
+mod reaction;
 mod releases;
 mod show;
 mod starts;

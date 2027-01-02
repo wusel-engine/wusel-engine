@@ -379,6 +379,30 @@ fn read_me(root: &Path, language: Language) -> String {
         .unwrap_or_default()
 }
 
+/// What these texts lack comes from another copy of the game, if that has it.
+pub fn fill(texts: &mut Texts, other: &Path) {
+    let whole = !texts.game.is_empty() && !texts.names.is_empty() && !texts.help.is_empty();
+    if whole {
+        return;
+    }
+    let more = self::texts(other, texts.language);
+    if texts.game.is_empty() {
+        texts.game = more.game;
+    }
+    if texts.names.is_empty() {
+        texts.names = more.names;
+    }
+    if texts.keys.is_empty() {
+        texts.keys = more.keys;
+    }
+    if texts.read_me.is_empty() {
+        texts.read_me = more.read_me;
+    }
+    if texts.help.is_empty() {
+        texts.help = more.help;
+    }
+}
+
 /// The editions keep their texts in different folders. What is not found
 /// stays empty: the interface can be used without, by its pictures.
 /// The game's texts, as far as the folder has them.

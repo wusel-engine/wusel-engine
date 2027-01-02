@@ -396,7 +396,7 @@ fn topics() -> Vec<(String, Vec<String>)> {
 }
 
 fn news() -> Vec<News> {
-    let of = |version: &str, new, lines: &[&str]| News { version: version.into(), date: "24.12.2026".into(), lines: lines.iter().map(|l| format!("• {l}")).collect(), new };
+    let of = |version: &str, new, lines: &[&str]| News { version: version.into(), date: "24.12.2026".into(), lines: lines.iter().map(|l| format!("• {l}")).collect(), new, ..News::default() };
     let long = "The Settlers III and IV: you can set how much of a good shall lie in stock, on the page of the goods in stock or in the window of the workshop; workshops pause while there is enough.";
     // (the one that comes next brings more than any page has room for)
     let coming = [
@@ -1269,6 +1269,7 @@ pub fn first(name: &str) -> World {
         edition: "History Edition".into(),
         folder: Some(format!("/storage/emulated/0/WuselEngine/{folder}").into()),
         problem: problem.map(String::from),
+        incomplete: None,
         intro: false,
         manual: false,
     };

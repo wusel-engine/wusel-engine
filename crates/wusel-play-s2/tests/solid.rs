@@ -208,8 +208,8 @@ fn the_flat_picture_stays_until_it_is_there() {
 #[test]
 fn it_stays_until_the_other_pictures_are_there() {
     let (Some(fourth), Some(second)) = (folder4(), folders().into_iter().next()) else { return };
-    let mut matches = vec![(wusel_play_s2::Files { s2: second, s3: None, s4: Some(fourth.clone()), s1: None }, wild(3))];
-    let one = new_land().map(|(folder, state)| (wusel_play_s2::Files { s2: PathBuf::new(), s3: None, s4: Some(fourth.clone()), s1: Some(folder) }, state));
+    let mut matches = vec![(wusel_play_s2::Files { s2: second, more: Vec::new(), s3: None, s4: Some(fourth.clone()), s1: None }, wild(3))];
+    let one = new_land().map(|(folder, state)| (wusel_play_s2::Files { s2: PathBuf::new(), more: Vec::new(), s3: None, s4: Some(fourth.clone()), s1: Some(folder) }, state));
     matches.extend(one);
     for (files, state) in matches {
         let Some(gpu) = gpu() else { return };

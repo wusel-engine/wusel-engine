@@ -136,8 +136,9 @@ jobs:
           ../.github/scripts/online-setup.sh .
           sha256sum wusel-engine-* wusel-tool-* Wusel-Engine-* > SHA256SUMS
           cat SHA256SUMS
-          # (what the updater of an older version shows in the player's language)
-          cp history.json whats-new.json
+          # (what the updater of an older version and the players' site show, in all languages; the
+          # program itself has only history.json)
+          ../.github/scripts/history.sh --all history.json > whats-new.json
           gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Wusel Engine $V" --notes-file release.md \
             wusel-engine-* wusel-tool-* Wusel-Engine-* SHA256SUMS whats-new.json

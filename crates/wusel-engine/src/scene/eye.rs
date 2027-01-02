@@ -36,6 +36,13 @@ impl<'a> Eye<'a> {
         Some((to_screen(&self.flat, self.size.0, self.size.1, [x, y - up]), self.flat.zoom))
     }
 
+    /// Which pixel of the flat picture of the land is at a point, and how large one is there. `None`: in 3D.
+    pub fn on_land(&self, at: [f32; 2]) -> Option<([f32; 2], f32)> {
+        let Camera { center, zoom } = self.flat;
+        let size = [self.size.0 as f32, self.size.1 as f32];
+        self.sight.is_none().then(|| (std::array::from_fn(|i| (at[i] - size[i] / 2.0) / zoom + center[i]), zoom))
+    }
+
     /// Where a place between the nodes is, by its column and row. Only in 3D.
     pub fn point(&self, at: [f32; 2]) -> Option<[f32; 2]> {
         Some(first(self.sight.as_ref()?.over(at, 0.0), self.size)?.at)
