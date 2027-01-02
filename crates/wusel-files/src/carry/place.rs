@@ -600,6 +600,8 @@ mod tests {
         assert!(take_over(&place, &[("b".into(), sum.clone())], &place, false).is_err() && origin(&place).is_none());
         take_over(&place, &[("a".into(), sum)], &place, false).unwrap();
         assert!(!origin(&place).unwrap().made && is_locked(&place.join("a")) && !is_locked(&place.join("mine")));
+        // (by this word earlier versions know what is theirs to delete)
+        assert!(!p.read("games/III/wusel-copy.txt").unwrap().lines().any(|l| l.starts_with("from")));
         assert!(look(&place, &Watch::default()).unwrap().is_empty());
         // no copy takes its place, and it stays when our copies go
         assert!(p.plan("new").anew(&p.copies(), "III", &place, &Watch::default()).is_err());

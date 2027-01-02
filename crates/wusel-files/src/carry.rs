@@ -28,6 +28,8 @@ pub use place::{ADDED, added, all, bring_in, clear, is_free, let_be, only_added,
 pub const UNFINISHED: &str = "unfinished";
 /// In a copy: a few words for people who find it, and where it is from.
 const NOTE: &str = "wusel-copy.txt";
+/// In the note of a folder that was there before, what `from` is in that of a copy.
+const TAKEN: &str = "folder";
 /// Behind the name of a file while it is being copied.
 const PART: &str = ".part";
 /// In a copy: its files, each with its sum.
@@ -245,11 +247,12 @@ impl Plan {
     }
 }
 
-/// What the note of a copy says. `made`: by us.
+/// What the note of a copy says. `made`: by us. Else it has no word `from`: programs before 0.6 take each folder with one for
+/// a copy of theirs, and would delete it or put other files into it.
 fn words(from: &Path, bytes: u64, made: bool, form: u32) -> String {
     let text = if made { "Wusel Engine has made this copy for you alone. It can be deleted: the program does it, or you." } else { "Wusel Engine plays with this folder. It was there before: the program does not delete it." };
-    let taken = if made { "" } else { "made = no\r\n" };
-    format!("{text}\r\nWhat is in it belongs to its makers: please do not pass it on.\r\n\r\nfrom = {}\r\nbytes = {bytes}\r\nform = {form}\r\n{taken}", from.display())
+    let key = if made { "from" } else { TAKEN };
+    format!("{text}\r\nWhat is in it belongs to its makers: please do not pass it on.\r\n\r\n{key} = {}\r\nbytes = {bytes}\r\nform = {form}\r\n", from.display())
 }
 
 fn bring_one(from: &Path, when: Option<SystemTime>, to: &Path, watch: &Watch) -> Result<String> {
@@ -578,7 +581,10 @@ pub struct Origin {
 pub fn origin(copy: &Path) -> Option<Origin> {
     let text = String::from_utf8_lossy(&std::fs::read(copy.join(NOTE)).ok()?).into_owned();
     let value = |key: &str| text.lines().find_map(|l| l.strip_prefix(key)?.trim_start().strip_prefix('=').map(|v| v.trim().to_owned()));
-    Some(Origin { from: value("from")?.into(), bytes: value("bytes").and_then(|b| b.parse().ok()).unwrap_or(0), made: value("made").is_none_or(|m| m != "no"), form: value("form").and_then(|f| f.parse().ok()).unwrap_or(1) })
+    let from = value("from");
+    let made = from.is_some();
+    let number = |key: &str| -> Option<u64> { value(key)?.parse().ok() };
+    Some(Origin { from: from.or_else(|| value(TAKEN))?.into(), bytes: number("bytes").unwrap_or(0), made, form: number("form").and_then(|f| f.try_into().ok()).unwrap_or(1) })
 }
 
 /// Brings what a copy of ours lacks ([`Plan::bring`]). Its note says how large it is afterwards: also when somebody
