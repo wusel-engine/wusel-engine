@@ -147,7 +147,8 @@ impl Menu {
         let (now, t) = (&self.at.settling, tag(g));
         let choice = |id: &str, name: String, pic: Option<Picture>, on: bool| Choice { id: self.id(id), name, pic: pic.and_then(|p| self.pic(p)), on };
         let has = |key: &str| self.world.options.iter().find(|o| o.key == key && o.off.is_none());
-        let looks = match has("menus_drawn") {
+        // (whoever has our menu is not asked for another one)
+        let looks = match has("menus_drawn").filter(|_| !self.is_drawn()) {
             Some(_) => vec![
                 choice("settle:ours", self.t("preset-recommended"), Some(Picture::Menu(t.into(), true)), !now.old),
                 // (across its picture lies a ribbon that says it is experimental)
