@@ -70,7 +70,8 @@ pub enum Need {
     Promoted,
     /// The neighbour's barracks are ours.
     Captured,
-    /// A storehouse collects something.
+    /// A storehouse collects something, or goods are taken out of any store of ours. (Collecting is
+    /// an option of its own, without it only the second is there.)
     Collects,
     /// A road has a donkey.
     DonkeyRoad,
@@ -304,7 +305,11 @@ impl Need {
                 let ours = state.building_at(Pt::new(x, y)).is_some_and(|id| state.node(id).player == PUPIL);
                 ours || state.players.get(usize::from(NEIGHBOUR)).is_none_or(|n| n.military.is_empty())
             }
-            Need::Collects => stores(state).any(|id| Good::ALL.iter().any(|&g| state.warehouse(id).good_orders(g).collect)),
+            Need::Collects => pupil.warehouses.iter().any(|&id| {
+                let orders = |&g: &Good| state.warehouse(id).good_orders(g);
+                let other = state.building(id).typ == B::Storehouse;
+                Good::ALL.iter().any(|g| orders(g).send || other && orders(g).collect)
+            }),
             Need::DonkeyRoad => pupil.roads.iter().map(|&id| state.road(id)).any(|r| r.kind == RoadKind::Donkey && r.carriers[1].is_some()),
             Need::Donkeys => {
                 let first = state.numbers().start(StartWares::Normal).people[Job::PackDonkey];
