@@ -68,9 +68,9 @@ static DRAWINGS: [Drawing; LESSONS.len()] = [
         rocks: &[(22, 38, 2)],
         ..USUAL
     },
-    // stores, catapults, ships
+    // stores, catapults, ships: the coast as near that a harbour has room within the borders
     Drawing {
-        land: &[(25, 32, 15), (54, 32, 6)],
+        land: &[(25, 32, 14), (54, 32, 6)],
         hills: &[(18, 41, 4)],
         woods: &[(18, 24, 3), (54, 30, 2)],
         rocks: &[(20, 37, 2)],
