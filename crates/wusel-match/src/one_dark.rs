@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Each team can have one Dark Tribe, whoever plays it: people or computer players. It is chosen, chance never gives it, and
-//! the host has to allow it for the match (option `dark_tribe`). Whoever is in no team is a team of their own. What a map
+//! the host has to allow it for the match ([`wusel_options::tribes`]). Whoever is in no team is a team of their own. What a map
 //! itself says stays, and so do campaigns and the settlements of a replay.
 //!
 //! Nobody can choose it where the map has no place for its temple, as far as that is known before; else whoever has it there

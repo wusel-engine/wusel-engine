@@ -13,7 +13,8 @@
 //! | Settlers III, 3 | Settlers IV, 1 | the Amazons of Settlers III with other pictures ([`crate::guise`]) |
 //! | Settlers III, 4 | – | the Vikings of Settlers III, a tribe of their own |
 //!
-//! The option `more_tribes` allows them ([`Setup::offered`]). Campaigns do not have them.
+//! The option `more_tribes` allows them in Settlers III, the host's choice of tribes each by itself in Settlers IV
+//! ([`wusel_options::tribes`], [`Setup::offered`]). Campaigns do not have them.
 
 use crate::GameId;
 use crate::setup::{DARK_TRIBE, Setup, Tribe};
@@ -70,21 +71,52 @@ impl Tribe {
 }
 
 impl Setup {
-    /// Whether [adopted](crate::adopted) tribes can be chosen.
-    pub fn more_tribes(&self) -> bool {
-        !self.campaign && wusel_options::value_in(&self.options, "more_tribes") != 0
+    /// Whether the host chooses each tribe of Settlers IV and III by itself ([`wusel_options::tribes`]).
+    pub fn chooses_tribes(&self) -> bool {
+        self.rules() == GameId::S4 && !self.campaign && self.show.is_none()
     }
 
     /// The tribes to choose from where the map leaves it open, those of its game first. Where the
-    /// options allow the Dark Tribe it follows the game's own.
+    /// host allows the Dark Tribe it follows the game's own.
     pub fn offered(&self) -> Vec<Tribe> {
         let mut all = crate::ai::tribes_of(self.playable());
-        all.retain(|t| !t.is_adopted() || self.more_tribes());
-        if self.map.game == GameId::S4 && !self.campaign && wusel_options::value_in(&self.options, "dark_tribe") != 0 {
-            let own = all.iter().filter(|t| t.game == GameId::S4 && !t.is_adopted()).count();
-            all.insert(own, DARK_TRIBE);
+        if self.campaign || self.rules() != GameId::S4 {
+            let more = !self.campaign && wusel_options::value_in(&self.options, "more_tribes") != 0;
+            all.retain(|t| !t.is_adopted() || more);
+            return all;
         }
+        let own = all.iter().filter(|t| t.game == GameId::S4 && !t.is_adopted()).count();
+        all.insert(own, DARK_TRIBE);
+        let allowed = wusel_options::tribes::allowed(&self.options);
+        all.retain(|t| t.game != GameId::S4 || allowed & 1 << t.number != 0);
         all
+    }
+
+    /// Whether chance can give this tribe to somebody. In a match of Settlers IV it draws from the game's own four alone:
+    /// whoever wants another one chooses it.
+    pub fn by_chance(&self, tribe: Tribe) -> bool {
+        tribe != DARK_TRIBE && (self.rules() != GameId::S4 || tribe.game == GameId::S4 && !tribe.is_adopted())
+    }
+
+    /// The tribe this player had chosen until the host excluded it. They have none now.
+    pub fn excluded(&self, player: u8) -> Option<Tribe> {
+        self.place(player).filter(|p| p.tribe.is_none()).and_then(|p| p.excluded)
+    }
+
+    /// Whether this player has no tribe and chance has none for them, as the host excluded all it could draw.
+    pub fn has_to_choose(&self, player: u8) -> bool {
+        let Some(p) = self.place(player).filter(|p| p.tribe.is_none() && self.chooses_tribes()) else { return false };
+        let has = |all: Vec<Tribe>| all.into_iter().any(|t| self.by_chance(t));
+        match p.computer.is_some() {
+            true => !self.is_foreign(player) && !has(self.all_tribes(player)),
+            false => !has(self.offered()),
+        }
+    }
+
+    /// Whether the computer player here only plays by the rules of other games: chance gives it a tribe of theirs.
+    pub(crate) fn is_foreign(&self, player: u8) -> bool {
+        let computer = self.place(player).and_then(|p| p.computer.as_ref()).and_then(crate::ai::find);
+        computer.is_some_and(|a| !a.about().tribes.iter().any(|t| t.game == self.rules()))
     }
 
     /// Host: the options of the match. Whoever has a tribe that they do not offer any more gets
@@ -96,19 +128,47 @@ impl Setup {
         self.share_tribes(None);
     }
 
-    /// Tribes that cannot be chosen go: one that was adopted keeps its pictures and gets the
-    /// economy that usually goes with them, everybody else a tribe by chance.
+    /// Tribes that cannot be chosen go: in Settlers III one that was adopted keeps its pictures and gets the
+    /// economy that usually goes with them, everybody else a tribe by chance. What the host of a match of Settlers IV
+    /// has excluded comes back if it is allowed again before somebody has chosen another one.
     pub(crate) fn check_tribes(&mut self) {
         let offered = self.offered();
-        for p in self.places.iter_mut().filter(|p| !p.fixed) {
+        let chooses = self.chooses_tribes();
+        let mut without = Vec::new();
+        for (n, p) in (1..).zip(&mut self.places) {
+            if p.fixed || !chooses || p.tribe.is_some() {
+                p.excluded = None;
+            }
+            p.tribe = p.tribe.or_else(|| p.excluded.take_if(|t| offered.contains(t)));
+            if p.fixed {
+                continue;
+            }
             let Some(tribe) = p.tribe.filter(|t| !offered.contains(t)) else { continue };
+            if chooses && tribe.game == GameId::S4 {
+                (p.tribe, p.guise, p.excluded) = (None, None, Some(tribe).filter(|_| !p.given));
+                p.given = false;
+                without.push(n);
+                continue;
+            }
             let home = tribe.home();
             let computer = p.computer.as_ref().and_then(crate::ai::find);
             let plays = |t: &Tribe| offered.contains(t) && computer.as_ref().is_none_or(|c| c.about().plays(*t));
             p.tribe = home.usual_variant(tribe.game).filter(|v| home != tribe && plays(v));
             p.guise = p.tribe.map(|_| home);
         }
+        for p in self.people.iter_mut().filter(|p| p.place.is_some_and(|n| without.contains(&n))) {
+            p.ready = false;
+        }
         self.check_guises();
+    }
+
+    /// Nobody is told what somebody else had at their place.
+    pub(crate) fn forget_excluded(&mut self) {
+        for n in 1..=self.places.len() as u8 {
+            if !self.taken(n) {
+                self.places[usize::from(n) - 1].excluded = None;
+            }
+        }
     }
 
     /// The tribe of a place on another map: the same people if they can play there, best at home.
@@ -123,7 +183,7 @@ impl Setup {
 mod tests {
     use super::*;
     use crate::ai::{self, About, Ai, Brain, Computer, Seat};
-    use crate::setup::{Device, Map, S3_PEOPLES, Wish};
+    use crate::setup::{Device, Map, Problem, S3_PEOPLES, Wish};
     use crate::{Match, Order};
 
     const S3: fn(u8) -> Tribe = |number| Tribe { game: GameId::S3, number };
@@ -209,7 +269,8 @@ mod tests {
             assert_eq!((p.tribe, p.guise, p.looks_like()), (Some(adopted), None, Some(home)));
             assert_eq!((s.games(), s.touched()), (vec![game], vec![GameId::S3, GameId::S4]), "rules of one, files of both");
             assert!(s.guises(1).contains(&(home, usual)), "and the pictures alone can be had as well");
-            // chance knows them too
+            // in Settlers III chance knows them too, in Settlers IV whoever wants one chooses it
+            let by_chance = game == GameId::S3;
             let all = s.tribes(1);
             let drawn = |seed| {
                 let mut s = s.clone();
@@ -217,11 +278,12 @@ mod tests {
                 s.draw_tribes(&all, seed);
                 s.place(1).unwrap().tribe.unwrap()
             };
-            assert!((0..60).any(|n| drawn(n).is_adopted()) && (0..60).any(|n| !drawn(n).is_adopted()));
-            // no longer allowed: the same pictures, with the economy that goes with them
+            assert!((0..60).any(|n| drawn(n).is_adopted()) == by_chance && (0..60).any(|n| !drawn(n).is_adopted()));
+            // no longer allowed: the same pictures, with the economy that goes with them, or chance
             s.set_options(Vec::new());
             let p = s.place(1).unwrap();
-            assert_eq!((p.tribe, p.guise), (Some(usual), Some(home)));
+            assert_eq!((p.tribe, p.guise), if by_chance { (Some(usual), Some(home)) } else { (None, None) });
+            assert_eq!(s.excluded(1), Some(adopted).filter(|_| !by_chance));
             s.set_options(vec![("more_tribes".into(), 1)]);
             s.campaign = true;
             assert!(!s.offered().contains(&adopted), "not in campaigns");
@@ -240,9 +302,110 @@ mod tests {
             assert!(s.set_computer(3, Some(own)));
             assert!(!s.tribes(3).contains(&adopted) && s.all_tribes(3).contains(&adopted), "somebody else would come");
             s.set_options(Vec::new());
-            assert_eq!(s.place(2).unwrap().looks_like(), Some(home));
-            assert_eq!(s.place(2).unwrap().tribe, Some(usual));
+            let (looks, tribe) = if game == GameId::S3 { (Some(home), Some(usual)) } else { (None, None) };
+            assert_eq!(s.place(2).unwrap().looks_like(), looks);
+            assert_eq!(s.place(2).unwrap().tribe, tribe);
         }
+    }
+
+    fn only(s: &mut Setup, tribes: i32) {
+        s.set_options(vec![("tribes".into(), tribes)]);
+    }
+
+    fn takes(s: &mut Setup, tribe: Option<Tribe>) -> bool {
+        s.apply(0, Wish::Tribe { local: 0, tribe })
+    }
+
+    #[test]
+    fn the_host_allows_each_by_itself() {
+        let own = |s: &Setup| s.offered().into_iter().filter(|t| t.game == GameId::S4).map(|t| t.number).collect::<Vec<_>>();
+        let mut s = setup(GameId::S4, false);
+        s.set_options(Vec::new());
+        assert_eq!(own(&s), [0, 1, 2, 4], "every match begins with these");
+        only(&mut s, 1 << 1 | 1 << 3 | 1 << 6);
+        assert_eq!(own(&s), [1, 3, 6]);
+        assert!(!takes(&mut s, Some(S4(0))) && !takes(&mut s, Some(S4(5))) && takes(&mut s, Some(S4(6))));
+        // (the Dark Tribe cannot be the only one)
+        only(&mut s, 1 << 3);
+        assert_eq!(own(&s), [0, 1, 2, 4, 3]);
+        // campaigns and other games do not know it
+        only(&mut s, 1 << 1);
+        s.campaign = true;
+        assert_eq!(own(&s), [0, 1, 2, 4]);
+        let mut three = setup(GameId::S3, false);
+        only(&mut three, 1 << 1);
+        assert_eq!(own(&three), [0, 1, 2, 4], "guests there");
+    }
+
+    #[test]
+    fn chance_draws_from_those_of_settlers_four() {
+        let all = wusel_options::tribes::ALL;
+        for seed in 0..100 {
+            for (tribes, drawn) in [(all, vec![0, 1, 2, 4]), (all & !0b101, vec![1, 4]), (1 << 2 | 1 << 3 | 1 << 8, vec![2])] {
+                let mut s = setup(GameId::S4, false);
+                s.fill(&Computer::new(ai::S4_OWN, 2));
+                only(&mut s, tribes);
+                let choices = s.offered();
+                // (as the host draws them, and as the match itself does for computer players)
+                for choices in [choices, Vec::new()] {
+                    let mut s = s.clone();
+                    s.draw_tribes(&choices, seed);
+                    for (n, p) in s.places.iter().enumerate().filter(|(n, _)| *n > 0 || !choices.is_empty()) {
+                        assert!(p.tribe.is_some_and(|t| t.game == GameId::S4 && drawn.contains(&t.number)), "{seed}: {n} has {:?} of {tribes:b}", p.tribe);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_excluded_tribe_is_left_to_chance() {
+        let mut s = setup(GameId::S4, false);
+        s.add_machine(1, "Guest");
+        s.apply(1, Wish::Join { local: 0, name: "B".into(), device: Device::Mouse });
+        let chosen = |s: &mut Setup| {
+            only(s, wusel_options::tribes::ALL);
+            assert!(s.apply(1, Wish::Tribe { local: 0, tribe: Some(S4(2)) }) && s.apply(1, Wish::Ready { local: 0, on: true }));
+        };
+        let without = wusel_options::tribes::ALL & !(1 << 2);
+        chosen(&mut s);
+        only(&mut s, without);
+        assert_eq!((s.place(2).unwrap().tribe, s.excluded(2), s.excluded(1)), (None, Some(S4(2)), None));
+        assert!(!s.person(1, 0).unwrap().ready, "they may want another one");
+        // it comes back, unless something else was chosen
+        only(&mut s, wusel_options::tribes::ALL);
+        assert_eq!((s.place(2).unwrap().tribe, s.excluded(2)), (Some(S4(2)), None));
+        for other in [Some(S4(5)), None] {
+            only(&mut s, without);
+            s.apply(1, Wish::Tribe { local: 0, tribe: other });
+            only(&mut s, wusel_options::tribes::ALL);
+            assert_eq!((s.place(2).unwrap().tribe, s.excluded(2)), (other, None));
+            chosen(&mut s);
+        }
+        // whoever comes there later has nothing to do with it
+        only(&mut s, without);
+        s.apply(1, Wish::Leave { local: 0 });
+        s.apply(1, Wish::Join { local: 0, name: "C".into(), device: Device::Mouse });
+        only(&mut s, wusel_options::tribes::ALL);
+        assert_eq!((s.place(2).unwrap().tribe, s.excluded(2)), (None, None));
+        // what the map says stays
+        s.set_map(s.map.clone(), vec![None, Some(S4(2)), None]);
+        only(&mut s, without);
+        assert_eq!((s.place(2).unwrap().tribe, s.excluded(2)), (Some(S4(2)), None));
+    }
+
+    /// With none of Settlers IV chance has nothing to give: everybody chooses, and the host does for computer players.
+    #[test]
+    fn without_chance_everybody_chooses() {
+        let mut s = setup(GameId::S4, false);
+        assert!(s.set_computer(2, Some(Computer::new(ai::S4_OWN, 2))));
+        only(&mut s, 1 << 3 | 1 << 6);
+        let waits = |s: &Setup| s.problems().into_iter().filter_map(|p| if let Problem::Tribe { player } = p { Some(player) } else { None }).collect::<Vec<_>>();
+        assert_eq!(waits(&s), [1, 2]);
+        assert!(takes(&mut s, Some(S4(6))) && s.give_tribe(2, Some(S4(3))));
+        assert!(waits(&s).is_empty());
+        only(&mut s, 1 << 0 | 1 << 6);
+        assert!(s.give_tribe(2, None) && waits(&s).is_empty());
     }
 
     #[test]

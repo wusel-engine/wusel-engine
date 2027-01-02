@@ -10,6 +10,7 @@
 //! | [`preset`] | presets, built in or a player's own, and what differs between two |
 //! | [`text`] | presets as files and as a line of text for a chat, with a report of what could not be read |
 //! | [`store`] | the player's presets in a folder, and those deleted lately |
+//! | [`tribes`] | whom people may play in Settlers IV |
 //! | [`mark`] | stars, groups, when it was used, and the few that arrows go through |
 //!
 //! This crate only describes. The rules of the games do not know it, and it does
@@ -51,6 +52,7 @@ pub mod preset;
 pub mod store;
 pub mod table;
 pub mod text;
+pub mod tribes;
 
 pub use preset::{BUILTIN, DEFAULT, Difference, FIRST, Preset, ORIGINALS, RECOMMENDED, VANILLA, VANILLA_PLUS, base_of, by_name, clean_name, former, is_built_in, originals, working, working_id};
 pub use mark::{Mark, clean_group, in_order, short_list};
@@ -398,6 +400,9 @@ pub fn value_in(rules: &[(String, i32)], key: &str) -> i32 {
         return 0;
     };
     let v = rules.iter().find(|(k, _)| k == o.key || o.old.contains(&k.as_str())).map_or(0, |(_, v)| o.clean(*v));
+    if o.key == tribes::KEY && !rules.iter().any(|(k, _)| k == o.key) {
+        return o.clean(tribes::before(rules));
+    }
     let was = |b: &&(&str, &str, i32)| v == 0 && b.1 == o.key && rules.iter().any(|(k, on)| k == b.0 && *on != 0);
     BECAME.iter().find(was).map_or(v, |b| b.2)
 }
@@ -414,4 +419,5 @@ pub fn renew_rules(rules: &mut Vec<(String, i32)>) {
             None => rules.push((choice.to_string(), if on { *value } else { 0 })),
         }
     }
+    tribes::renew(rules);
 }

@@ -91,7 +91,7 @@ fn shared_or_personal() {
         "computer_pioneers",
         "computer_provoked",
         "paths_planted",
-        "dark_tribe",
+        "tribes",
         "archers_retreat",
         "leader_for_all",
         "signs_stay",
@@ -709,7 +709,7 @@ fn what_is_decided_in_a_game() {
             assert_eq!(o.presets, [0; 3], "{key}");
         }
     }
-    assert!(is_decided("trade_first", Game::S4) && !is_decided("transport_order", Game::S4) && !is_decided("dark_tribe", Game::S4));
+    assert!(is_decided("trade_first", Game::S4) && !is_decided("transport_order", Game::S4) && !is_decided("tribes", Game::S4));
     // the other games have what they had
     assert!(OPTIONS.iter().all(|o| !is_decided(o.key, Game::S3) && !is_sought(o.key, Game::S3)));
 }

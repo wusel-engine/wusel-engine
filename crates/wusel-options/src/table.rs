@@ -72,10 +72,10 @@ pub const SETTLED: [&str; 4] = ["river_mouths", "priests_apart", "replays", "uni
 /// Agreed for a match like its other rules, but chosen for each of them anew and seen on their own: a match
 /// with an hour of peace still has the rules of its preset.
 pub const BESIDE: [&str; 10] =
-    ["start_kind", "start_choose", "start_time", "start_apart", "start_secret", "repeat_map", "peace_time", "same_tribes", "more_tribes", "dark_tribe"];
+    ["start_kind", "start_choose", "start_time", "start_apart", "start_secret", "repeat_map", "peace_time", "same_tribes", "more_tribes", "tribes"];
 
-/// Off in every new match, whatever a preset says: the host allows it for that one match.
-pub const ANEW: [&str; 1] = ["dark_tribe"];
+/// As in the original in every new match, whatever a preset says: the host chooses it for that one match.
+pub const ANEW: [&str; 1] = ["tribes"];
 
 /// What is decided for every new match of a game, in "Original" as in "Wusel": nobody is asked for it and nobody finds it
 /// there. Presets, files and codes still carry a value, other games have the option as before, and a match that has begun
@@ -141,7 +141,6 @@ pub(crate) const WAS: &[(Game, &[(&str, [i32; 3])])] = &[(
         ("seats_count", [0; 3]),
         ("unload_there", [0; 3]),
         ("dark_full", [0; 3]),
-        ("dark_tribe", [0, 0, 1]),
         ("stone_mine", [0, 0, 1]),
         ("transport_order", [0, 2, 1]),
         ("transport_limit_grows", [0; 3]),
@@ -755,8 +754,8 @@ pub const OPTIONS: &[Opt] = &[
         Kind::Choice(&[ORIGINAL, ("computers", "opt-paths-planted-computers"), ("all", "opt-paths-planted-all")]),
         [0, 1, 1],
     ),
-    // (a tribe more to choose, if the host allows it: see [`ANEW`])
-    rule("dark_tribe", C::Gameplay, &[S4], Kind::Switch, [0; 3]),
+    // (whom people may play, a bit for each tribe: see [`crate::tribes`]. The host chooses it for each match, see [`ANEW`])
+    rule("tribes", C::Gameplay, &[S4], amount(Unit::Pieces, crate::tribes::OWN, (1, crate::tribes::ALL), 1), [0; 3]),
     rule("archers_retreat", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     // (before there was a third way, 0 and 1 were off and on)
     rule(
@@ -820,8 +819,8 @@ pub const OPTIONS: &[Opt] = &[
     rule("first_fog", C::Gameplay, &[S1], Kind::Switch, [0, 0, 0]),
     rule("first_pace", C::Gameplay, &[S1], Kind::Choice(&[ORIGINAL, ("quick", "opt-first-pace-quick")]), [0, 0, 0]),
     rule("pace", C::Gameplay, &[S2], Kind::Choice(&[ORIGINAL, ("roots", "opt-pace-roots")]), [0, 0, 0]),
-    // (tribes to choose besides the game's own: nothing changes for whoever does not)
-    rule("more_tribes", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 1]),
+    // (tribes to choose besides the game's own: nothing changes for whoever does not. Settlers IV has "tribes")
+    rule("more_tribes", C::Gameplay, &[S3], Kind::Switch, [0, 0, 1]),
     // (something to set for each player: nothing changes for whoever does not)
     rule("handicap", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 0]),
     rule("open_map", C::Gameplay, &[S2, S3], Kind::Switch, [0, 0, 0]),
@@ -1289,7 +1288,7 @@ pub const GROUPS: &[Group] = &[
             ("start", &["start_kind", "start_choose", "usual_goods"]),
             ("goal", &["goal", "goal_time"]),
             ("peace", &["peace_time", "match_speed"]),
-            ("players", &["guests", "dark_tribe", "more_tribes", "same_tribes", "cheats"]),
+            ("players", &["guests", "more_tribes", "same_tribes", "cheats"]),
         ],
         more: &[
             "random_peace",

@@ -97,7 +97,7 @@ pub struct Tribe {
 }
 
 /// The Dark Tribe of Settlers IV. The original has it as the enemy of its
-/// campaigns only; the option `dark_tribe` makes it a tribe to choose
+/// campaigns only; the host can make it a tribe to choose
 /// ([`Setup::offered`]), by people and for computer players. Chance never draws it. Each team can have
 /// one ([`Setup::stands_against`]).
 pub const DARK_TRIBE: Tribe = Tribe { game: GameId::S4, number: 3 };
@@ -187,6 +187,9 @@ pub struct Place {
     /// ([`Setup::most_soldiers`]).
     #[serde(default)]
     pub most_soldiers: u16,
+    /// The tribe that was chosen here until the host excluded it ([`Setup::excluded`]).
+    #[serde(default)]
+    pub excluded: Option<Tribe>,
 }
 
 impl Place {
@@ -585,6 +588,8 @@ pub enum Problem {
     Mode { id: String, why: Unfit },
     /// Two people at one machine whose games cannot be shown side by side.
     Screens { machine: u32 },
+    /// This player has to choose a tribe ([`Setup::has_to_choose`]); for a computer player the host does.
+    Tribe { player: u8 },
     /// Somebody is not ready.
     Waiting { machine: u32, local: u8 },
     /// The repeated map is more than this machine can bear. Both in MB.
@@ -874,6 +879,7 @@ impl Setup {
                 handicap: Handicap::NONE,
                 plain_start: false,
                 most_soldiers: 0,
+                excluded: None,
             });
             // (whoever was adopted elsewhere is at home here)
             let moves = |t: Tribe| !self.playable().contains(&t.game) || t.is_adopted() && t.home().game == self.rules();
@@ -970,7 +976,7 @@ impl Setup {
         self.places.truncate(count);
         while self.places.len() < count {
             let color = self.free_color(self.places.len());
-            self.places.push(Place { tribe: None, fixed: false, team: 0, color, computer: None, closed: false, at: None, guise: None, temper: Temper::Usual, given: false, handicap: Handicap::NONE, plain_start: false, most_soldiers: 0 });
+            self.places.push(Place { tribe: None, fixed: false, team: 0, color, computer: None, closed: false, at: None, guise: None, temper: Temper::Usual, given: false, handicap: Handicap::NONE, plain_start: false, most_soldiers: 0, excluded: None });
         }
         for p in self.people.iter_mut().filter(|p| p.place.is_some_and(|at| usize::from(at) > count)) {
             (p.place, p.ready) = (None, false);
@@ -1137,7 +1143,7 @@ impl Setup {
                     && !p.fixed
                     && tribe.is_none_or(|t| offered.contains(&t))
                 {
-                    (p.tribe, p.guise, p.given) = (tribe, None, false);
+                    (p.tribe, p.guise, p.given, p.excluded) = (tribe, None, false, None);
                 }
             }
             Wish::Guise { local, tribe, guise } => {
@@ -1147,7 +1153,7 @@ impl Setup {
                     false => tribe.is_none_or(|t| offered.contains(&t)),
                 };
                 if let Some(p) = self.own_place(machine, local).filter(|p| can(p)) {
-                    (p.tribe, p.guise, p.given) = (tribe, guise, false);
+                    (p.tribe, p.guise, p.given, p.excluded) = (tribe, guise, false, None);
                     self.check_guises();
                     // (one that does not go with the tribe changes nothing at all)
                     if self.own_place(machine, local).is_some_and(|p| p.guise != guise) {
@@ -1191,6 +1197,7 @@ impl Setup {
         }
         self.fit_repeat(0);
         self.free_starts();
+        self.forget_excluded();
         // (whoever comes does not take it from those who are there)
         if let Some(n) = comes.and_then(|local| self.person(machine, local)).and_then(|p| p.place) {
             self.gives_way(n);
@@ -1553,7 +1560,7 @@ impl Setup {
         let fits = tribe.is_none_or(|t| self.tribes(player).contains(&t));
         match self.place_mut(player) {
             Some(p) if fits && !p.fixed && p.computer.is_some() => {
-                (p.tribe, p.guise, p.given) = (tribe, None, false);
+                (p.tribe, p.guise, p.given, p.excluded) = (tribe, None, false, None);
                 true
             }
             _ => false,
@@ -1652,6 +1659,7 @@ impl Setup {
                 v.push(Problem::Screens { machine: m.number });
             }
         }
+        v.extend(self.players().into_iter().filter(|n| self.has_to_choose(*n)).map(|player| Problem::Tribe { player }));
         v.extend(
             self.people
                 .iter()
@@ -1663,13 +1671,15 @@ impl Setup {
 
     /// Draw the tribes left to chance, from `choices` (those of the games
     /// everybody has). `random` comes from the host, so do the results. Tribes
-    /// of another game than the map's are only drawn where no other will do.
+    /// of another game than the map's are only drawn where no other will do, and
+    /// in Settlers IV only for a computer player that knows no other ([`Setup::by_chance`]).
     pub fn draw_tribes(&mut self, choices: &[Tribe], mut random: u64) {
         let rules = self.rules();
         for n in self.players() {
             if self.place(n).is_some_and(|p| p.tribe.is_none()) && self.takes_from_others(n) {
                 continue;
             }
+            self.can_play_by_chance(n, random);
             // a computer player gets one it can play
             let own = self.tribes(n);
             let computer = self.places[n as usize - 1].computer.is_some();
@@ -1678,9 +1688,9 @@ impl Setup {
             if choices.is_empty() && computer {
                 choices = own;
             }
-            // (this one has to be chosen; only a computer player that knows no other gets it)
-            if choices.iter().any(|t| *t != DARK_TRIBE) {
-                choices.retain(|t| *t != DARK_TRIBE);
+            // (all others have to be chosen)
+            if choices.iter().any(|t| self.by_chance(*t)) || !self.is_foreign(n) {
+                choices.retain(|t| self.by_chance(*t));
             }
             // (and nobody one whose games somebody lacks)
             if choices.iter().any(|t| self.everybody_has(*t)) {
@@ -1707,6 +1717,21 @@ impl Setup {
                 // (where each team has every tribe somebody may have had this one)
                 self.spread_tribes(Some(n));
             }
+        }
+    }
+
+    /// A computer player that plays none of the tribes chance can give makes room for one that does. (One that only plays by
+    /// the rules of other games stays.)
+    fn can_play_by_chance(&mut self, player: u8, random: u64) {
+        let open = self.place(player).is_some_and(|p| p.tribe.is_none() && p.computer.is_some());
+        if !open || !self.chooses_tribes() || self.is_foreign(player) || self.tribes(player).iter().any(|t| self.by_chance(*t)) {
+            return;
+        }
+        let mut others = self.all_tribes(player);
+        others.retain(|t| self.by_chance(*t));
+        let at = random.wrapping_add(player.into()) % others.len().max(1) as u64;
+        if let Some(t) = others.get(at as usize) {
+            self.give_tribe(player, Some(*t));
         }
     }
 
@@ -1750,7 +1775,9 @@ impl Setup {
         for i in 0..s.places.len() {
             // people without a tribe play the first one
             if s.places[i].computer.is_none() && s.places[i].tribe.is_none() {
-                let tribes = s.tribes(i as u8 + 1);
+                let mut tribes = s.tribes(i as u8 + 1);
+                // (one that chance could give them, too, if there is any)
+                tribes.sort_by_key(|t| !s.by_chance(*t));
                 let usual = s.places[i].guise.and_then(|g| tribes.iter().copied().find(|t| t.usual_variant(g.game) == Some(g)));
                 s.places[i].tribe = usual.or_else(|| tribes.first().copied());
             }
