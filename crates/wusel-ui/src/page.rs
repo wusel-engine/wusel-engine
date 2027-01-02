@@ -262,6 +262,8 @@ pub struct Entry {
     pub mark: Option<(Sign, Rc<str>)>,
     /// Stands below it, whoever looks at it or not: what is chosen there means, or what is behind it.
     pub note: Rc<str>,
+    /// Of a slider for something that is heard: what turns it off and on again, and what that says.
+    pub mute: Option<(Id, Rc<str>)>,
     /// More lines are behind this one, which is a [`Value::Press`], and whether they stand after it now.
     pub folds: Option<bool>,
 }
@@ -531,7 +533,7 @@ impl Value {
 
 impl Entry {
     pub fn new(id: impl Into<Id>, name: &str, help: &str, value: Value) -> Entry {
-        Entry { id: id.into(), name: name.into(), help: help.into(), place: "".into(), sought: "".into(), value, changed: false, off: false, shut: 0, leads: false, fine: 0.0, undo: None, mark: None, note: "".into(), folds: None }
+        Entry { id: id.into(), name: name.into(), help: help.into(), place: "".into(), sought: "".into(), value, changed: false, off: false, shut: 0, leads: false, fine: 0.0, undo: None, mark: None, note: "".into(), mute: None, folds: None }
     }
 }
 

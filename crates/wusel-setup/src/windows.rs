@@ -89,10 +89,11 @@ pub(crate) fn renewed(_: &Installed) -> Vec<PathBuf> {
 
 /// Our files: how their names end, what Windows calls them itself, and what it shows as their type. Their
 /// symbols are in the program, in this order after its own (`packaging/windows/resources.rs`).
-const TYPES: [(&str, &str, &str); 3] = [
+const TYPES: [(&str, &str, &str); 4] = [
     (".wuselsave", "WuselEngine.Save", "Wusel Engine savegame"),
     (".wuselreplay", "WuselEngine.Replay", "Wusel Engine replay"),
     (".wuselmap", "WuselEngine.Map", "Wusel Engine map"),
+    (".wuselmatch", "WuselEngine.Match", "Wusel Engine match"),
 ];
 const CLASSES: &str = r"Software\Classes";
 
@@ -133,7 +134,8 @@ fn types_changed() {
 pub(crate) fn sign_up(of: &Installed) -> Result<()> {
     let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(KEY)?;
     let program = of.program();
-    let size = program.metadata().map_or(0, |m| m.len() / 1024);
+    // (in KB; of the program alone: the games and savegames are not a part of it, and stay unless somebody says otherwise)
+    let size = crate::size(&of.folder).div_ceil(1024);
     let shown = |p: &Path| p.display().to_string();
     let remove = format!("\"{}\" {REMOVE}", shown(&program));
     let silent = format!("{remove} --silent");

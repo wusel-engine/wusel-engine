@@ -27,5 +27,4 @@ winreg = "0.56.0"
 png = "0.17"
 wgpu = "30.0.1"
 wusel-gpu = { path = "../wusel-gpu" }
-wusel-skin-village = { path = "../wusel-skin-village" }
 wusel-ui = { path = "../wusel-ui" }

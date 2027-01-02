@@ -15,8 +15,18 @@ use wusel_ui::{
     ui::{Event, Ui, What},
 };
 
+/// The tabs of the editor in our own menus for the games.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Tab {
+    #[default]
+    New,
+    Random,
+    Open,
+}
+
 pub struct Editor {
     pub recent: List,
+    tab: Tab,
     game: usize,
     size: (u32, u32),
     players: u8,
@@ -27,7 +37,7 @@ pub struct Editor {
 
 impl Default for Editor {
     fn default() -> Editor {
-        Editor { recent: List::default(), game: 0, size: (128, 128), players: 2, ground: 0, touched: false }
+        Editor { recent: List::default(), tab: Tab::default(), game: 0, size: (128, 128), players: 2, ground: 0, touched: false }
     }
 }
 
@@ -42,6 +52,13 @@ fn sides(g: GameId) -> (u32, u32, u32) {
     }
 }
 
+/// The sides people can choose from a list: the larger they are, the further apart.
+fn lengths(g: GameId) -> Vec<u32> {
+    let (from, to, step) = sides(g);
+    let next = |v: &u32| Some(v + if *v < 256 { step } else { step.max(if *v < 1024 { 64 } else { 256 }) }).filter(|v| *v <= to);
+    std::iter::successors(Some(from), next).collect()
+}
+
 /// The files of Settlers III and IV have room for square maps only.
 fn is_square(g: GameId) -> bool {
     matches!(g, GameId::S3 | GameId::S4)
@@ -49,6 +66,9 @@ fn is_square(g: GameId) -> bool {
 
 /// As in `Land::ALL`. Names for ever: they are in `Out::NewMap`.
 const GROUNDS: [&str; 6] = ["green", "desert", "winter", "swamp", "wasteland", "dark"];
+
+/// Nothing but water.
+const SEA: &str = "water";
 
 /// What a whole map of the game can be made of, by number: in Settlers II and Widelands
 /// nobody can walk on a swamp, and only Settlers IV has a Dark Tribe's land. In Settlers I
@@ -98,14 +118,84 @@ impl Menu {
         })
     }
 
+    /// The tabs there are here.
+    fn editor_tabs(&self) -> Vec<Tab> {
+        let random = self.world.can.generator && !self.games_with_maps().is_empty();
+        [Tab::New, Tab::Random, Tab::Open].into_iter().filter(|t| *t != Tab::Random || random).collect()
+    }
+
+    /// The editor is open, and in it a random map.
+    pub(crate) fn is_random_editor(&self) -> bool {
+        self.page() == "editor" && self.editor_tab() == Some(Tab::Random)
+    }
+
+    fn editor_tab(&self) -> Option<Tab> {
+        let tab = self.at.editor.tab;
+        self.is_ours().then(|| if self.editor_tabs().contains(&tab) { tab } else { Tab::New })
+    }
+
+    /// Like which page it is arranged.
+    pub(crate) fn editor_looks(&self) -> &'static str {
+        match self.editor_tab() {
+            Some(Tab::New) => "new-map",
+            Some(Tab::Random) => "generator",
+            Some(Tab::Open) | None => "editor",
+        }
+    }
+
+    /// Somebody comes there.
+    pub(crate) fn come_to_editor(&mut self) {
+        if self.editor_tab() == Some(Tab::Random) {
+            self.at.generator.for_editor = true;
+            self.start_generator();
+        }
+    }
+
+    /// All of it on one page, with a tab for each way to a map.
+    fn our_editor(&self, tab: Tab) -> Page {
+        let p = match tab {
+            Tab::New => self.new_map(),
+            Tab::Random => self.generator(),
+            Tab::Open => self.own_maps(),
+        };
+        let tabs = self.editor_tabs();
+        let names = tabs.iter().map(|t| self.t(match t {
+            Tab::New => "new-map",
+            Tab::Random => "generator",
+            Tab::Open => "maps-open",
+        }));
+        let names = names.collect();
+        let pick = Pick { tabs: true, ..self.pick("editor-tabs", "", names, tabs.iter().position(|t| *t == tab).unwrap_or(0)) };
+        let parts = std::iter::once(Part { slot: "folders", body: Body::Pick(pick) }).chain(p.parts).collect();
+        Page { title: self.t("editor-short").into(), parts, ..p }
+    }
+
+    /// What somebody has worked on, and the way to all other maps.
+    fn own_maps(&self) -> Page {
+        let mut p = self.worked_on(Page::new("editor", "editor", ""));
+        if let Some(Body::Items(l)) = p.part("list") {
+            p.first = l.chosen.and_then(|n| l.items.get(n)).map(|i| i.id).unwrap_or_default();
+        }
+        let all = Item { help: self.t("maps-edit-help").into(), ..self.small("maps", "maps-from-0", Some(Sign::Search)) };
+        p.with("more", self.small_items("editor-more", vec![all]))
+    }
+
     pub(crate) fn editor(&self) -> Page {
-        let items = self.recent_items();
+        if let Some(tab) = self.editor_tab() {
+            return self.our_editor(tab);
+        }
         let mut main = vec![self.button("new-map", "new-map", Some(Sign::Plus), Rank::Main)];
         if self.world.can.generator {
             main.push(self.button("generator", "generator-start", Some(Sign::Dice), Rank::Main));
         }
         main.push(self.button("maps", "maps-edit", Some(Sign::Search), Rank::Main));
-        let mut p = Page::new("editor", "editor", &self.t("editor")).with("main", Body::Items(Items::new("editor-main", main)));
+        let p = Page::new("editor", "editor", &self.t("editor")).with("main", Body::Items(Items::new("editor-main", main)));
+        self.worked_on(p).with("help", Body::Explain(2)).first("new-map")
+    }
+
+    /// The list of those maps, what there is to say about one, and how to open it.
+    fn worked_on(&self, mut p: Page) -> Page {
+        let items = self.recent_items();
         if items.items.is_empty() {
             p = p.with("story", self.empty("recent-none", "recent-none-text"));
         } else {
@@ -117,7 +207,7 @@ impl Menu {
             }
             p = p.with("act", Body::Items(Items::new("editor-act", vec![self.main("open", "maps-open", Some(Sign::Check))])));
         }
-        p.with("help", Body::Explain(2)).first("new-map")
+        p
     }
 
     fn recent_name(&self, r: &Recent) -> String {
@@ -136,7 +226,8 @@ impl Menu {
             return p.with("story", self.empty("editor-no-game", "files-how"));
         };
         let (from, to, step) = sides(game);
-        let side = |v: u32| Value::Slider { v: v.clamp(from, to) as f32, from: from as f32, to: to as f32, step: step as f32, unit: " ".into() };
+        let ours = self.is_ours();
+        let side = |v: u32| if ours { self.length_line(game, v) } else { Value::Slider { v: v.clamp(from, to) as f32, from: from as f32, to: to as f32, step: step as f32, unit: " ".into() } };
         let high = if is_square(game) { ed.size.0 } else { ed.size.1 };
         let memory = self.memory_of_land(game, (ed.size.0.clamp(from, to), high.clamp(from, to)));
         let entry = |name: &str, v: Value| {
@@ -160,9 +251,23 @@ impl Menu {
             entries.remove(2);
         }
         let act = vec![self.main("create", "create", Some(Sign::Check)), self.small("sketch", "sketch", Some(Sign::Brush))];
+        if ours {
+            // (only how large it is: it begins as open sea, and all else is painted)
+            entries.retain(|e| ["new-size", "new-width", "new-height"].iter().any(|n| e.id == self.id(n)));
+            let story = Body::Story { title: "".into(), text: plain(&self.t("new-map-sea")).into(), pic: None };
+            return p.with("main", Body::Options(entries.into())).with("story", story).with("act", Body::Items(Items::new("new-map-act", act)));
+        }
         p.with("main", Body::Options(entries.into()))
             .with("act", Body::Items(Items::new("new-map-act", act)))
             .with("help", Body::Explain(2))
+    }
+
+    /// The side of a new map as one of a few.
+    fn length_line(&self, game: GameId, now: u32) -> Value {
+        let all = lengths(game);
+        let at = all.iter().enumerate().min_by_key(|(_, v)| v.abs_diff(now)).map_or(0, |x| x.0);
+        let name = |v: &u32| if is_square(game) { self.size(*v, *v) } else { v.to_string() };
+        Value::Choice { names: all.iter().map(|v| name(v).into()).collect(), at }
     }
 
     /// For land larger than the originals knew: what a match on it takes, and what is there.
@@ -179,6 +284,16 @@ impl Menu {
     }
 
     pub(crate) fn on_editor(&mut self, ui: &mut Ui, e: &Event, name: &str) {
+        if let (What::Choose(n), "editor-tabs") = (&e.what, name) {
+            let tab = self.editor_tabs().get(*n).copied().unwrap_or_default();
+            self.at.editor.tab = tab;
+            self.at.generator.for_editor = tab == Tab::Random;
+            return self.come_to_editor();
+        }
+        if self.is_random_editor() {
+            return self.on_generator(ui, e, name);
+        }
+        let ours = self.is_ours();
         let game = {
             let games = self.editor_games();
             games.get(self.at.editor.game).or(games.first()).copied()
@@ -188,6 +303,12 @@ impl Menu {
         match (&e.what, name) {
             (What::Choose(n), "new-game") => ed.game = *n,
             (What::Choose(n), "new-ground") => ed.ground = game.and_then(|g| grounds(g).get(*n).copied()).unwrap_or(0),
+            (What::Choose(n), "new-width" | "new-size" | "new-height") => {
+                if let Some(v) = game.and_then(|g| lengths(g).get(*n).copied()) {
+                    let side = if name == "new-height" { &mut ed.size.1 } else { &mut ed.size.0 };
+                    *side = v;
+                }
+            }
             (What::Slide(v), "new-width" | "new-size") => ed.size.0 = v.round() as u32,
             (What::Slide(v), "new-height") => ed.size.1 = v.round() as u32,
             (What::Slide(v), "new-players") => ed.players = v.round().clamp(1.0, 20.0) as u8,
@@ -197,7 +318,7 @@ impl Menu {
                 let high = if is_square(game) { ed.size.0 } else { ed.size.1 };
                 let (width, height) = (ed.size.0.clamp(from, to), high.clamp(from, to));
                 let ground = if grounds(game).contains(&ed.ground) { ed.ground } else { 0 };
-                let (players, ground) = (ed.players.min(most_players(game)), GROUNDS[ground].into());
+                let (players, ground) = (ed.players.min(most_players(game)), if ours { SEA } else { GROUNDS[ground] }.into());
                 self.out(if name == "sketch" { Out::NewSketch { game, width, height, players } } else { Out::NewMap { game, width, height, players, ground } });
             }
             (What::Press, "maps") => {

@@ -11,6 +11,6 @@ Comment[zh_CN]=一个程序玩 The Settlers I 至 IV
 Exec=wusel-engine %f
 Icon=io.github.wusel_engine
 Categories=Game;StrategyGame;
-MimeType=application/x-wusel-save;application/x-wusel-replay;application/x-wusel-map;
+MimeType=application/x-wusel-save;application/x-wusel-replay;application/x-wusel-map;application/x-wusel-match;
 StartupWMClass=io.github.wusel_engine
 Terminal=false

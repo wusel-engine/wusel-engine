@@ -557,6 +557,7 @@ impl Table {
     /// Who sits here, up to 12. Those who stay keep their windows and views.
     pub fn set_seats(&mut self, gpu: &Gpu, state: &State, seats: Vec<Seat>) -> anyhow::Result<()> {
         let count = seats.len().clamp(1, wusel_input::seat::MAX_SEATS);
+        let before: Vec<usize> = self.places.iter().map(|place| place.viewer).collect();
         let mut old: Vec<Option<Place>> = std::mem::take(&mut self.places).into_iter().map(Some).collect();
         for (i, seat) in seats.into_iter().take(count).enumerate() {
             let sees = seat.player.filter(|_| !self.shared.cheats_of(seat.player).sight);
@@ -569,6 +570,7 @@ impl Table {
             (place.seat, place.viewer) = (seat, viewer);
             self.places.push(place);
         }
+        solid::hand_on(&mut self.shared, &before, &self.places);
         let seats = &mut self.input.seats;
         seats.single = count == 1;
         seats.limit = count;
@@ -1630,7 +1632,7 @@ impl Table {
             let alone = round.first().filter(|_| goes_on && round.len() == 1).map(|&i| self.places[i].viewer);
             for &i in &round {
                 if let Some(solid) = &mut self.shared.viewers[self.places[i].viewer].solid {
-                    solid.show.whole = alone.is_some();
+                    (solid.show.whole, solid.show.days) = (alone.is_some(), self.shared.options.days);
                     // (they share the time)
                     solid.show.renderer.pace.aim(solid::GOAL / solids.max(1) as f32);
                 }

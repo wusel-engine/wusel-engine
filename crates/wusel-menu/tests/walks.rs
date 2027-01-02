@@ -13,7 +13,7 @@ use wusel_match::{
     script::state::Setting as OfMode,
     setup::{GOODS, Tribe, Wish},
 };
-use wusel_menu::{Errand, KINDS, Menu, Out, Question, Solid, sample, words, world::*};
+use wusel_menu::{Errand, KINDS, Menu, Out, OwnStep, Question, SetupStep, Solid, sample, words, world::*};
 use wusel_ui::{
     node::{Sign, id},
     page::{Body, Cell, Rank, Value},
@@ -1699,7 +1699,7 @@ fn a_few_options_and_all_of_them() {
     d.show("options");
     let slots = |d: &Desk| d.menu.shown().parts.iter().map(|p| p.slot).collect::<Vec<_>>();
     assert_eq!(slots(&d), ["main", "search", "tabs", "more"]);
-    let few = ["opt:hints", "opt:updates", "opt:widelands", "news", "report-waiting", "changes"];
+    let few = ["opt:hints", "opt:updates", "opt:widelands", "news", "my-reports", "changes"];
     assert_eq!(entries(&d), few);
     assert_eq!(chosen_tab(&d), ("General".into(), 5));
     // what is about the player comes first, then each game, and it says so
@@ -1982,7 +1982,7 @@ fn every_option_can_be_reached() {
     for (n, g) in GROUPS.iter().enumerate().take(GROUPS.len() - 1) {
         d.say("category", What::Choose(n));
         let lines = entries(&d).iter().filter(|n| !n.starts_with("head:")).count();
-        assert!((1..=9).contains(&lines), "{lines} lines in {}: {:?}", g.name, entries(&d));
+        assert!((1..=10).contains(&lines), "{lines} lines in {}: {:?}", g.name, entries(&d));
         let here = keys(&d);
         assert!(here.iter().enumerate().all(|(n, k)| !here[..n].contains(k)), "{}: something stands there twice: {here:?}", g.name);
         assert!(!here.iter().any(|k| wusel_options::QUIET.contains(&k.as_str())), "{}: {here:?}", g.name);
@@ -2006,8 +2006,7 @@ fn every_option_can_be_reached() {
     }
 }
 
-/// Whose pictures one sees is chosen on the page of each game, for that game: in no other place, and no
-/// other game changes with it. Where no game stands above it, its sign says which one is meant.
+/// Whose pictures one sees is chosen for each game by itself: only the search finds it, and its sign says which game is meant.
 #[test]
 fn pictures_of_one_game() {
     let mut w = with_the_table();
@@ -2015,31 +2014,20 @@ fn pictures_of_one_game() {
     w.options.iter_mut().filter(|o| wusel_options::APART.iter().any(|a| a.0 == wusel_options::shared(&o.key))).for_each(|o| o.kind = whose.clone());
     let mut d = desk(w);
     d.show("options");
-    let line = |d: &Desk| {
-        let page = d.menu.shown();
-        let Some(Body::Options(all)) = page.part("main") else { panic!("no options") };
-        let of = |e: &wusel_ui::page::Entry| match &e.value {
-            Value::Choice { names, at } => names[*at].to_string(),
-            _ => panic!("no choice"),
-        };
-        all.iter().filter(|e| d.menu.name_of(e.id).starts_with("all:look")).map(|e| (d.menu.name_of(e.id).to_string(), of(e))).collect::<Vec<_>>()
-    };
-    let at = |d: &mut Desk, group: &str| {
-        let n = wusel_options::GROUPS.iter().position(|g| g.name == group).unwrap();
+    // no page has them
+    for n in 0..wusel_options::GROUPS.len() - 1 {
         d.say("category", What::Choose(n));
-        line(d)
-    };
-    let one = |name: &str, value: &str| vec![(format!("all:{name}"), value.to_string())];
-    assert_eq!(at(&mut d, "s2"), one("look", "Original"));
-    d.say("all:look", What::Choose(2));
-    assert_eq!(at(&mut d, "s2"), one("look", "III"));
-    for (group, name) in [("s1", "look_s1"), ("s3", "look_s3"), ("widelands", "look_widelands")] {
-        assert_eq!(at(&mut d, group), one(name, "Original"), "{group}");
+        assert!(!entries(&d).iter().any(|e| e.contains("look_")), "{:?}", entries(&d));
     }
-    assert!(["general", "s4"].iter().all(|g| at(&mut d, g).is_empty()));
-    at(&mut d, "s1");
-    d.say("all:look_s1", What::Choose(1));
-    assert_eq!((at(&mut d, "s1"), at(&mut d, "s2")), (one("look_s1", "IV"), one("look", "III")));
+    for o in wusel_options::OPTIONS.iter().filter(|o| o.key.starts_with("look_buildings")) {
+        d.say("search", What::Text(o.name_key()));
+        assert!(entries(&d).contains(&format!("opt:{}", o.key)), "{}: {:?}", o.key, entries(&d));
+    }
+    d.say("opt:look_buildings", What::Choose(2));
+    d.say("opt:look_buildings_s1", What::Choose(1));
+    let now = |d: &Desk, key: &str| d.menu.world.presets[d.menu.world.preset].values.get(key).copied();
+    assert_eq!(["look_buildings", "look_buildings_s1", "look_buildings_s3"].map(|k| now(&d, k)), [Some(2), Some(1), None]);
+    d.say("search", What::Text(String::new()));
     // what was changed, in words
     let own = format!("preset:{}", d.menu.world.presets[d.menu.world.preset].id);
     d.show("presets");
@@ -2263,7 +2251,7 @@ fn settlers_iv_has_two_menus() {
     assert_eq!((d.asked(|o| *o == Out::Set { key: "experimental".into(), value: 1 }), line(&d).1), (1, 1));
     let mut d = desk(world(true));
     d.show("start");
-    assert!(d.at("continue").is_some() && d.at("showcase").is_some() && d.at("campaigns").is_none());
+    assert!(d.at("continue").is_some() && d.at("showcase").is_none() && d.at("campaigns").is_none());
     assert!(["support", "report", "intro"].iter().all(|n| d.at(*n).is_none()), "they are behind the options");
     d.click("options");
     d.click("extras");
@@ -2284,9 +2272,50 @@ fn settlers_iv_has_two_menus() {
         if behind {
             d.click("single");
             d.wait(0.3);
+            assert!(d.at("showcase").is_some(), "what can be tried out is no way on the first page");
         }
         d.click(name);
         assert_eq!(d.menu.page(), page);
+    }
+}
+
+/// In our own menus the pictures of the pages that somebody can open next are known before they do.
+#[test]
+fn the_next_pages_are_ready() {
+    for game in [GameId::S1, GameId::S2, GameId::S3, GameId::S4] {
+        let mut d = desk(sample::drawn(sample::original(game), true));
+        let ahead = d.menu.pictures_ahead();
+        assert!(!ahead.is_empty(), "{game:?}");
+        d.show("maps");
+        let page = d.menu.shown();
+        let chosen = if let Some(Body::Story { pic, .. }) = page.part("story") { *pic } else { None };
+        assert!(chosen.is_none_or(|p| ahead.contains(&p)), "{game:?}: the map that is chosen at first");
+        assert!(d.menu.pictures_ahead().is_empty(), "nothing is made for pages further away");
+    }
+    // (the menus of the originals make theirs when they are opened)
+    let mut d = desk(sample::drawn(sample::original(GameId::S4), false));
+    d.show("start");
+    assert!(d.menu.pictures_ahead().is_empty());
+}
+
+/// The map editor of our menus is one page with a tab for each way to a map, and whoever has gone from one to the next is
+/// back on the first page with one step.
+#[test]
+fn the_editor_has_three_tabs() {
+    for game in [GameId::S2, GameId::S4] {
+        let mut d = desk(sample::drawn(sample::original(game), true));
+        d.show("start");
+        d.click("editor");
+        assert_eq!(d.menu.page(), "editor", "{game:?}");
+        let tab = |d: &Desk| if let Some(Body::Pick(k)) = d.menu.shown().part("folders") { (k.names.len(), k.at) } else { (0, 0) };
+        let (all, _) = tab(&d);
+        assert!(all >= 2, "{game:?}");
+        for n in (0..all).rev() {
+            d.say("editor-tabs", What::Choose(n));
+            assert_eq!((d.menu.page(), tab(&d)), ("editor", (all, n)), "{game:?}");
+        }
+        d.click("back");
+        assert_eq!(d.menu.page(), "start", "{game:?}");
     }
 }
 
@@ -2299,11 +2328,12 @@ fn which_games_somebody_has_bought() {
     assert_eq!(opening, "bought");
     d.menu.open(&mut d.ui, opening);
     d.wait(0.3);
-    // (nothing is ticked, so nothing can be confirmed)
+    // (all have a tick, but nobody has said that they have bought them)
     d.say("bought-ok", What::Press);
     assert_eq!(d.menu.page(), "bought");
+    d.say("bought-all", What::Switch(true));
+    d.say("bought:s4", What::Switch(false));
     d.say("bought:s4", What::Switch(true));
-    d.say("bought:s1", What::Switch(true));
     d.say("bought:s1", What::Switch(false));
     d.say("bought-ok", What::Press);
     assert_eq!((d.menu.page(), d.asked(|o| *o == Out::Confirmed(vec![GameId::S4]))), ("start", 1));
@@ -5206,6 +5236,102 @@ fn saves_of_a_map() {
     assert_eq!(first(&d).len(), d.menu.world.saves.len());
 }
 
+/// A match writes itself down, and what it has written is savegame and replay in one: it is listed once, and
+/// everything that can be done with it is beside it.
+#[test]
+fn a_match_is_listed_once() {
+    let mut w = sample::full();
+    w.saves.truncate(4);
+    w.replays.truncate(3);
+    for (n, s) in w.saves.iter_mut().enumerate() {
+        (s.name, s.map) = (format!("Evening {n}"), "Green Valley".into());
+        (s.auto, s.unsaved, s.network, s.elsewhere, s.whole) = (false, false, false, false, n < 3);
+        (s.broken, s.build) = (None, None);
+        // (two of three have something to watch, and the third file is of a build that says nothing of it)
+        if let Some(r) = w.replays.get_mut(n).filter(|_| n < 2) {
+            (r.id, r.network, r.still, r.kept, r.needs, r.parent) = (s.id.clone(), false, Still::Over, false, None, None);
+        }
+    }
+    w.replays[1].needs = Some(Needs { version: "0.2.900".into(), way: Way::Here });
+    let mut d = desk(w);
+    d.show("saves");
+    d.wait(0.3);
+    let on = |d: &Desk, name: &str| d.menu.shown().item(name.into()).map(|i| !i.locked);
+    let all = ["load", "earlier", "watch", "together", "keep", "rename", "delete"];
+    assert_eq!(all.map(|b| on(&d, b)), [Some(true); 7]);
+    let named = |d: &Desk, name: &str| d.menu.shown().item(name.into()).map_or(String::new(), |i| i.name.to_string());
+    assert_eq!(["load", "keep"].map(|b| named(&d, b)), ["Play on", "Favourite"]);
+    let people = d.menu.world.replays[0].players.join(", ");
+    assert!(d.reads(&people), "{:?}", d.texts());
+    d.say("earlier", What::Press);
+    assert_eq!(d.asked(|o| *o == Out::StartEarlier("save-0".into())), 1);
+    d.show("saves");
+    d.say("watch", What::Press);
+    assert_eq!(d.asked(|o| *o == Out::WatchReplay("save-0".into())), 1);
+    d.show("saves");
+    d.say("keep", What::Press);
+    assert_eq!(d.asked(|o| *o == Out::KeepReplay { id: "save-0".into(), keep: true }), 1);
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    let signs = |d: &Desk| match d.menu.shown().part("list") {
+        Some(Body::Items(l)) => l.items.iter().map(|i| i.sign).collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    assert_eq!(signs(&d), [Some(Sign::Star), None, None, None]);
+    assert_eq!(named(&d, "keep"), "No longer a favourite");
+    // rules that are others now: it goes on, and the release that made it shows it
+    d.say("save:save-1", What::Press);
+    assert_eq!(["load", "earlier", "watch", "together"].map(|b| on(&d, b)), [Some(true), Some(false), Some(true), Some(false)]);
+    d.say("watch", What::Press);
+    assert_eq!(d.asked(|o| *o == Out::OtherRelease { version: "0.2.900".into(), errand: Errand::Replay("save-1".into()) }), 1);
+    // nothing to watch: everything stays where it is, and nothing says why
+    for other in ["save:save-2", "save:save-3"] {
+        d.show("saves");
+        d.say(other, What::Press);
+        assert_eq!(all.map(|b| on(&d, b)), [Some(true), Some(false), Some(false), Some(false), Some(false), Some(true), Some(true)], "{other}");
+    }
+    // the page of the replays has what is left, and whoever comes from the profile finds the match
+    d.show("replays");
+    d.wait(0.3);
+    let names = |d: &Desk| match d.menu.shown().part("list") {
+        Some(Body::Items(l)) => l.items.iter().map(|i| i.name.to_string()).collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    assert_eq!(names(&d), ["Match 3"]);
+    d.show("profile");
+    d.say("last:save-1", What::Press);
+    d.wait(0.3);
+    assert_eq!((d.menu.page(), names(&d).len()), ("saves", 4));
+    d.say("watch", What::Press);
+    assert_eq!(d.asked(|o| matches!(o, Out::OtherRelease { .. })), 2);
+    d.show("profile");
+    d.say("last:replay-2", What::Press);
+    assert_eq!(d.menu.page(), "replays");
+}
+
+/// The match that runs writes itself down: the page for saving says so, and does not offer it its own file.
+#[test]
+fn the_match_below_is_written_down() {
+    let mut w = sample::full();
+    w.saves.truncate(3);
+    for (n, s) in w.saves.iter_mut().enumerate() {
+        (s.name, s.map) = (format!("Evening {n}"), "Green Valley".into());
+        (s.auto, s.unsaved, s.network, s.elsewhere, s.whole) = (false, false, false, false, n < 2);
+        (s.broken, s.build) = (None, None);
+    }
+    w.saving = Some(Saving { lost: String::new(), seconds: 3725, file: "save-0".into(), ..sample::saving() });
+    let mut d = desk(w);
+    d.menu.open_saving(&mut d.ui, false);
+    d.wait(0.3);
+    assert_eq!(&*d.menu.shown().note, "Green Valley · 1:02:05 · saved");
+    let there = |d: &Desk, name: &str| d.menu.shown().item(name.into()).is_some();
+    assert!(!d.reads("Evening 0") && d.reads("Evening 1") && d.reads("Evening 2"), "{:?}", d.texts());
+    // another match is not written over (it is the first here), a savegame is
+    assert!(there(&d, "load") && !there(&d, "overwrite"));
+    d.say("save:save-2", What::Press);
+    assert!(there(&d, "overwrite"));
+}
+
 /// The savegames of a match that runs below.
 #[test]
 fn saving_a_match() {
@@ -5545,12 +5671,25 @@ fn the_program_sets_itself_up() {
     d.wait(0.3);
     assert!(!d.reads("There is nothing to do"));
     d.say("setup-remove", What::Press);
-    for (answer, step) in [(0, None), (1, Some(Remove { all: true })), (2, Some(Remove { all: false }))] {
-        d.say("setup-ok", What::Press);
-        assert_eq!(last(&mut d), None, "asked first");
-        d.click(&format!("answer:{answer}"));
-        assert_eq!(last(&mut d), step);
+    let s = d.menu.world.installing.as_mut().unwrap();
+    (s.program, s.copies, s.drops_copies) = (124 << 20, 4 << 30, true);
+    d.say("setup-ok", What::Press);
+    d.wait(0.3);
+    assert_eq!(last(&mut d), None, "first a page that says what goes and what stays");
+    assert!(d.reads("124.0 MB") && d.reads("4.0 GB") && d.reads("your games from Ubisoft and GOG"));
+    for (settings, copies) in [(true, true), (true, false), (false, true)] {
+        d.say("setup-stay-settings", What::Switch(!settings));
+        d.say("setup-stay-copies", What::Switch(!copies));
+        for (answer, step) in [(0, None), (1, Some(Remove { settings, copies }))] {
+            d.say("setup-ok", What::Press);
+            assert_eq!(last(&mut d), None, "asked first");
+            d.click(&format!("answer:{answer}"));
+            assert_eq!(last(&mut d), step);
+        }
     }
+    d.say("setup-stay-copies", What::Switch(true));
+    d.say("setup-ok", What::Press);
+    assert_eq!(last(&mut d), Some(Remove { settings: false, copies: false }), "nothing is lost: there is nothing to ask");
     // nothing twice
     d.menu.world.installing.as_mut().unwrap().part = Some(0.5);
     d.say("setup-ok", What::Press);
@@ -5748,6 +5887,128 @@ fn a_copy_of_the_games() {
     assert_eq!((last(&mut d), d.menu.page()), (None, "places"));
 }
 
+/// Copies of an earlier version are made anew after a yes, and the button is the bar; whoever says "later" is asked at the next
+/// start.
+#[test]
+fn copies_are_made_anew_once() {
+    use wusel_menu::world::Anew;
+    let world = || World { anew: Anew { games: vec!["s3".into(), "s4".into()], ..Anew::default() }, ..sample::full() };
+    let asked = || {
+        let mut d = desk(world());
+        d.show("options");
+        d.menu.tell_anew(&mut d.ui);
+        assert_eq!(d.menu.page(), "options", "not away from another page");
+        d.menu.open(&mut d.ui, "start");
+        d.wait(0.5);
+        d.menu.tell_anew(&mut d.ui);
+        d.wait(0.5);
+        assert_eq!(d.menu.page(), "anew");
+        d
+    };
+    let begun = |d: &Desk| d.asked(|o| *o == Out::Own(OwnStep::Anew));
+    let mut d = asked();
+    assert!(d.reads("Savegames, settings and your maps stay") && d.reads("The Settlers III, The Settlers IV"));
+    d.say("anew-later", What::Press);
+    d.wait(0.5);
+    d.menu.tell_anew(&mut d.ui);
+    assert_eq!((d.menu.page(), begun(&d)), ("start", 0));
+    let mut d = asked();
+    d.say("anew-ok", What::Press);
+    // (the client tells how far it is)
+    d.menu.world.own_copies.as_mut().unwrap().now = Some(("s3".into(), 0.42));
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(d.reads("42 %"));
+    d.say("anew-ok", What::Press);
+    assert_eq!(begun(&d), 1);
+    // the program runs once more, and then it goes on by itself
+    d.menu.world.own_copies.as_mut().unwrap().waits = true;
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(d.reads("Close the other window"));
+    d.menu.world.own_copies.as_mut().unwrap().waits = false;
+    d.menu.world.anew = Anew { told: true, ..Anew::default() };
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(d.reads("Everything is ready"));
+    d.say("anew-ok", What::Press);
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "start");
+}
+
+/// A folder with a path that is too long for the files of the games: a shorter one is proposed before anything is copied.
+#[test]
+fn a_folder_that_lies_too_deep() {
+    let asked = || {
+        let mut w = sample::full();
+        w.installing.as_mut().unwrap().shorter = Some(r"D:\Wusel Engine".into());
+        let mut d = desk(w);
+        d.show("setup");
+        d.say("setup-ok", What::Press);
+        d.wait(0.4);
+        assert!(d.ui.is_open("message") && d.reads("The folder lies too deep"));
+        assert_eq!(d.asked(|o| matches!(o, Out::Installing(_) | Out::Folder { .. })), 0);
+        d
+    };
+    let mut d = asked();
+    d.click("answer:0");
+    assert_eq!(d.asked(|o| *o == Out::Installing(SetupStep::Choose)), 1);
+    let mut d = asked();
+    d.click("answer:1");
+    assert_eq!(d.asked(|o| *o == Out::Folder { tag: "setup".into(), folder: r"D:\Wusel Engine".into() }), 1);
+}
+
+/// Gigabytes of finer pictures for Settlers IV are loaded only after a yes, and it is asked once.
+#[test]
+fn the_finer_pictures_are_asked_about() {
+    let away = Settles { finer: Some(Fetch::Away), finer_bytes: 2_159_913_124, copy: None };
+    let yes = |d: &Desk| d.asked(|o| *o == Out::Fetch { finer: true, on: true });
+    for answer in [0, 1] {
+        let mut d = desk(World { only: Some(GameId::S4), unsettled: vec!["s4".into()], preset: 2, ..sample::full() });
+        d.menu.open(&mut d.ui, "landscape");
+        d.wait(0.3);
+        d.menu.settling(&mut d.ui, Some(away.clone()));
+        d.wait(0.4);
+        assert!(d.ui.is_open("message") && d.reads("2.2 GB"));
+        d.click(&format!("answer:{answer}"));
+        d.wait(0.3);
+        assert_eq!(yes(&d), answer);
+        // (the line with its button stays)
+        d.menu.settling(&mut d.ui, Some(Settles { copy: Some(Fetch::Coming(0.1)), ..away.clone() }));
+        d.wait(0.3);
+        assert!(!d.ui.is_open("message") && d.reads("HD patch"));
+    }
+}
+
+/// The first set-up asks in each game: the whole screen, or a window. It waits for the copy, and nothing leads past that.
+#[test]
+fn the_first_set_up_of_each_game() {
+    for (g, t) in [(GameId::S1, "s1"), (GameId::S2, "s2"), (GameId::S3, "s3"), (GameId::S4, "s4")] {
+        let mut w = World { only: Some(g), unsettled: vec![t.into()], preset: 2, ..sample::full() };
+        w.games.iter_mut().filter(|x| x.tag == t).for_each(|x| x.folder = Some("/games/it".into()));
+        let any = w.options[0].clone();
+        w.options.push(Opt { key: "fullscreen".into(), kind: OptKind::Switch, presets: None, value: 1, rule: false, off: None, ..any });
+        let mut d = desk(w);
+        d.menu.open(&mut d.ui, "landscape");
+        d.wait(0.5);
+        assert!(d.reads("Full screen") && d.reads("Window"), "{t}");
+        d.say("screen:window", What::Press);
+        assert_eq!(d.asked(|o| *o == Out::Set { key: "fullscreen".into(), value: 0 }), 1);
+        d.menu.settling(&mut d.ui, Some(Settles { copy: Some(Fetch::Coming(0.42)), ..Settles::default() }));
+        d.wait(0.3);
+        assert!(d.reads("42 %") && !d.reads("wait"), "{t}");
+        d.say("settle-ok", What::Press);
+        d.key(Key::Escape);
+        d.wait(0.3);
+        assert_eq!(d.menu.page(), "landscape");
+        d.menu.settling(&mut d.ui, Some(Settles { copy: Some(Fetch::Here), ..Settles::default() }));
+        d.wait(0.3);
+        d.click("settle-ok");
+        d.wait(0.5);
+        assert_eq!(d.menu.page(), "start");
+    }
+}
+
 /// Where everything lies, and only what somebody has ticked can go.
 #[test]
 fn where_it_all_is() {
@@ -5883,10 +6144,17 @@ fn odd_files_are_told() {
     let mut d = told(&odd);
     // (a story has each `\` twice, and shows it once)
     assert!(d.reads("The Settlers III has been changed") && d.reads(r"In C:\\games\\III files") && d.reads("GameData/file5.xml and 2 more") && !d.reads("file6") && d.reads("Map/a.map") && d.reads("afresh once"));
-    d.click("answer:1");
+    // all of them for whoever wants to see them
+    d.click("show-all");
+    assert!(d.reads("GameData/file7.xml") && !d.reads("and 2 more"));
+    d.click("answer:2");
     assert_eq!((d.asked(|o| *o == Out::OddTold(true)), d.asked(|o| *o == Out::AskReport)), (1, 0));
     d.menu.tell_odd(&mut d.ui);
     assert!(!d.ui.is_open("message"), "once");
+    // the game has been installed afresh meanwhile
+    let mut d = told(&odd);
+    d.click("answer:1");
+    assert_eq!((d.asked(|o| *o == Out::Rescan), d.asked(|o| matches!(o, Out::OddTold(_)))), (1, 0));
     // another copy, or the same one again when it is whole
     let mut d = told(&odd);
     d.click("answer:0");
@@ -5897,7 +6165,7 @@ fn odd_files_are_told() {
     assert!(d.ui.is_open("message"), "nothing has been answered yet");
     // from 0.6 on there is no way round
     let mut d = told(&OddFiles { may_go_on: false, ..odd.clone() });
-    assert_eq!(d.at("answer:1"), None);
+    assert!(d.at("answer:1").is_some() && d.at("answer:2").is_none());
     // one that is only missing: nobody has changed anything, and they read what does not work without it
     let less = OddFiles { changed: Vec::new(), missing: vec!["GameData/less.xml".into()], lacks: vec!["smoke"], ..odd.clone() };
     let d = told(&less);
@@ -5905,20 +6173,55 @@ fn odd_files_are_told() {
     assert!(!d.reads("has been changed") && !d.reads("afresh once") && !d.reads("different from every edition"));
     let d = told(&OddFiles { changed: files(1), ..less });
     assert!(d.reads("has been changed") && d.reads("GameData/file0.xml") && d.reads("GameData/less.xml") && d.reads("smoke and moving parts"));
-    // a copy of ours that is damaged: the way out is to install the game once more
-    let mut d = told(&OddFiles { copy: true, edition: "GOG".into(), missing: vec!["GameData/less.xml".into()], maps: Vec::new(), ..odd.clone() });
-    assert!(d.reads("copy of The Settlers III") && d.reads("GameData/file5.xml and 2 more") && d.reads("GameData/less.xml") && d.reads("GOG") && !d.reads("every edition we know"));
+    // a copy of ours that is damaged: the way out is to install the game once more, and nobody plays all the same
+    let copy = OddFiles { copy: true, may_go_on: false, missing: vec!["GameData/less.xml".into()], maps: Vec::new(), ..odd.clone() };
+    let mut d = told(&copy);
+    assert!(d.reads("The original is missing") && d.reads("copy of The Settlers III") && d.reads("GameData/file5.xml and 2 more") && d.reads("GameData/less.xml") && d.reads("GOG") && !d.reads("every edition we know"));
+    assert_eq!(d.at("answer:2"), None);
+    d.click("answer:0");
+    assert_eq!((d.menu.page(), d.asked(|o| *o == Out::OddTold(false))), ("start", 1), "the other games are there");
+    let mut d = told(&copy);
     d.click("answer:1");
-    assert_eq!(d.asked(|o| matches!(o, Out::OddTold(_))), 1);
-    let d = told(&OddFiles { copy: true, ..odd.clone() });
-    assert!(d.reads("the same edition") && !d.reads("GOG"));
-    let d = told(&OddFiles { copy: true, hd: true, ..odd.clone() });
-    assert!(d.reads("HD patch") && !d.reads("same edition"));
+    assert_eq!((d.menu.page(), d.asked(|o| *o == Out::OddTold(false))), ("files", 1));
+    let mut d = told(&OddFiles { hd: true, ..copy });
+    assert!(d.reads("HD patch") && !d.reads("Ubisoft") && d.at("answer:1").is_none());
+    d.click("answer:0");
+    assert_eq!((d.menu.page(), d.asked(|o| *o == Out::OddTold(false))), ("start", 1));
     // only maps: nothing is wrong with the game
     let mut d = told(&OddFiles { changed: Vec::new(), ..odd });
     assert!(d.reads("Everything else works") && !d.reads("afresh once"));
     d.click("answer:0");
     assert_eq!((d.asked(|o| *o == Out::OddTold(false)), d.asked(|o| *o == Out::AskReport)), (1, 0));
+}
+
+/// A copy of ours is damaged and the game is not here: what can be done about it. The copy goes only after a question, and only
+/// if it is ours.
+#[test]
+fn the_original_is_missing() {
+    let desk_of = |made: bool| {
+        let mut w = sample::full();
+        let g = w.games.iter_mut().find(|g| g.tag == "s3").unwrap();
+        (g.folder, g.problem, g.broken, g.made) = (Some("/games/III".into()), Some("Install the game".into()), true, made);
+        let mut d = desk(w);
+        // (it opens with the game that something is wrong with)
+        d.show("files");
+        d
+    };
+    let mut d = desk_of(true);
+    assert!(d.reads("Install the game") && d.reads("original missing") && d.at("choose").is_some());
+    d.click("rescan");
+    assert_eq!(d.asked(|o| *o == Out::Rescan), 1);
+    d.click("drop-copy");
+    d.wait(0.4);
+    assert!(d.reads("Delete the copy of The Settlers III?") && d.reads("Savegames, settings and your own maps stay"));
+    d.click("answer:0");
+    let gone = |d: &Desk| d.asked(|o| *o == Out::Forget("own-copy:/games/III".into()));
+    assert_eq!(gone(&d), 0);
+    d.click("drop-copy");
+    d.wait(0.4);
+    d.click("answer:1");
+    assert_eq!(gone(&d), 1);
+    assert_eq!(desk_of(false).at("drop-copy"), None, "somebody has put it there");
 }
 
 /// A release that changes much: whoever has played before has to agree to begin with new settings, and nothing else is asked
@@ -8280,12 +8583,13 @@ fn a_report_says_what_became_of_it() {
     // what waits can be thrown away
     let mut d = desk(sample::full());
     d.show("options");
-    d.say("report-waiting", What::Press);
+    d.say("my-reports", What::Press);
     d.wait(0.3);
-    let id = d.menu.world.report.waiting[0].id.clone();
-    d.click(&format!("drop:{id}"));
+    let id = d.menu.world.report.mine[0].waits.clone().unwrap().0;
+    d.click("report-drop");
+    d.wait(0.3);
+    d.click("answer:1");
     assert_eq!(d.asked(|o| *o == Out::DropReport(id.clone())), 1);
-    assert!(d.menu.world.report.waiting.is_empty());
 }
 
 /// Whoever has the file gets to it, and to the place where it is wanted.

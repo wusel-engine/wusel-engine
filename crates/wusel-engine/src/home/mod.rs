@@ -17,6 +17,7 @@ pub(crate) mod chains;
 pub(crate) mod cheating;
 mod choosing;
 pub mod controls;
+pub(crate) mod drawings;
 mod drawn;
 mod first_day;
 pub mod folders;
@@ -30,6 +31,7 @@ pub(crate) mod leave;
 mod installing;
 pub(crate) mod into_3d;
 mod library;
+mod limits;
 pub(crate) mod look;
 pub(crate) mod lookup;
 mod matching;
@@ -58,6 +60,7 @@ pub(crate) mod saving;
 pub mod sources;
 pub mod window;
 mod tidying;
+pub(crate) mod tree;
 mod waiting;
 mod wrapping;
 
@@ -89,7 +92,7 @@ use wusel_menu::{BESIDE, Menu, words::Say};
 use wusel_net::msg::Stand;
 use wusel_ui::draw::{List, Pic};
 use wusel_ui::geom::Rect;
-use wusel_ui::node::{LIVE, id};
+use wusel_ui::node::{Id, LIVE, id};
 use wusel_ui::render::Renderer;
 use wusel_ui::screen::Screen;
 use wusel_ui::text::{Faces, Fonts};
@@ -102,6 +105,8 @@ pub enum Act {
     Watch(PathBuf),
     /// The same from this second on.
     WatchFrom(PathBuf, u32),
+    /// The same shortly before its end, where it stands still: they go back from there, and play on.
+    Earlier(PathBuf),
     /// A savegame that somebody plays alone.
     Load(PathBuf),
     /// The settings changed the window.
@@ -229,6 +234,9 @@ pub struct Home {
     later: Option<Receiver<drawn::Ready>>,
     /// Another look that is being drawn, and for how many pixels per unit.
     changing: Option<(Which, f32, Receiver<drawn::Drawn>)>,
+    /// For which page, which game and whether with all maps the pictures of the next pages were asked for, see
+    /// [`Self::look_ahead`].
+    ahead: Option<(Id, Option<GameId>, bool)>,
     /// Those that are made, for the renderer.
     fresh: std::collections::VecDeque<(Pic, Image)>,
     /// Until its first picture is on the screen.
@@ -294,6 +302,8 @@ pub struct Home {
     /// What the platform asks, and the last answer.
     question: Option<crate::menu::Question>,
     answer: Option<(&'static str, u8)>,
+    /// What is said about old matches before one begins.
+    old: limits::Old,
     /// The player's savegames elsewhere.
     remote_saves: Vec<crate::platform::RemoteSave>,
     /// So many savegames were written when they were read last, see [`Home::look_saves`].
@@ -786,6 +796,7 @@ impl Home {
             size,
             question: None,
             answer: None,
+            old: Default::default(),
             remote_saves: Vec::new(),
             written: ready.of.0,
             saved: None,
@@ -830,6 +841,7 @@ impl Home {
             painted: None,
             left: None,
             goes: None,
+            ahead: None,
         };
         // (the place that was free for the match before)
         let there = home.last_behind(size);
@@ -1234,6 +1246,7 @@ impl Home {
         self.go_on();
         // (another page may be open now)
         self.fit();
+        self.look_ahead();
         match self.shows_match() {
             // (its last picture is there; to read the match again would take the time of the first frames)
             Some(_) if self.is_coming() => {}
@@ -1293,6 +1306,21 @@ impl Home {
             self.click();
         }
         std::mem::take(&mut self.acts)
+    }
+
+    /// Asks for the pictures of the pages that somebody may open next, once for every page and game, and when the maps are
+    /// known.
+    fn look_ahead(&mut self) {
+        // (a small memory has no room for what may never be seen)
+        if self.changing.is_some() || !crate::memory::is_plenty() {
+            return;
+        }
+        let now = (self.menu.top(), self.menu.world.only, self.menu.world.maps_done);
+        if self.ahead != Some(now) {
+            self.ahead = Some(now);
+            let pics = self.menu.pictures_ahead();
+            self.ui.ahead(pics);
+        }
     }
 
     /// Seconds until the picture has to be drawn again; 0: now.
@@ -2002,7 +2030,7 @@ fn maps_to_read() -> Request {
     let mut own_folders = gather::own_maps();
     let (more, without) = wusel_library::kept::map_places(&gather::library_folders());
     own_folders.extend(more);
-    Request { own_folders, without, cache: Some(crate::paths::user_dir().join("cache")), ..Request::new(gather::language()) }
+    Request { own_folders, without, cache: Some(wusel_formats::home::cache()), ..Request::new(gather::language()) }
 }
 
 /// The missions won so far, also those the older menu of Settlers IV knows.

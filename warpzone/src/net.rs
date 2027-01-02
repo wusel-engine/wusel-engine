@@ -392,6 +392,7 @@ pub fn join(code: &str, book: Rulebook) -> Result<(Session, u32)> {
 /// back when they join with the new room code; it starts paused.
 pub fn host_resume(path: &std::path::Path, book: Rulebook) -> Result<(Session, u32)> {
     let (saved, roster) = wusel_engine::savegame::load_network(path, book)?;
+    saved.begins();
     let texture_set = saved.texture_set;
     let mut t = transport()?;
     login(&mut t)?;

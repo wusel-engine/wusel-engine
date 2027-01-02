@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Somebody has chosen 3D among the graphics for Settlers I, II and IV ([`crate::look_choice`]), and it is not switched
+//! Somebody has chosen 3D among the graphics for Settlers I to IV ([`crate::look_choice`]), and it is not switched
 //! on yet: they are asked whether they want it. What it still needs is loaded while the match goes on, and then the
 //! land is in 3D by itself. Whoever plays in 3D and has trees and stones from an older version, which lack what this
 //! match needs, is asked the same as soon as it begins.
@@ -58,7 +58,7 @@ impl Needs {
 /// Matches with these games can be seen in 3D.
 fn is_able(games: &[GameId]) -> bool {
     let all = |of: &[GameId]| !games.is_empty() && games.iter().all(|g| of.contains(g));
-    all(&[GameId::S1, GameId::S2]) || all(&[GameId::S4])
+    all(&[GameId::S1, GameId::S2]) || all(&[GameId::S3]) || all(&[GameId::S4])
 }
 
 /// The land of a match with these games can be seen in 3D on this computer, or could be with what is missing.
@@ -97,13 +97,13 @@ pub(super) fn answered(r: &mut Running, yes: bool) {
     let needs = Needs::now(&games(r));
     options::choose([("view_3d", 1)]);
     match needs {
-        Some(Needs::Pack | Needs::NewPack) => r.fetch = Some(Fetch { library: library::start(), asked: false }),
+        Some(Needs::Pack | Needs::NewPack) => r.fetch = Some(Fetch::new(PACK, Some(solid::FREE))),
         _ => tell(r, None, Some(&tr!("look-now-3d"))),
     }
 }
 
 /// `loads`: how far it is, for as long as that takes.
-fn tell(r: &mut Running, loads: Option<String>, message: Option<&str>) {
+pub(super) fn tell(r: &mut Running, loads: Option<String>, message: Option<&str>) {
     if let Some(t) = &mut r.table {
         t.loads = loads;
         message.iter().for_each(|m| t.message(m));
@@ -112,14 +112,17 @@ fn tell(r: &mut Running, loads: Option<String>, message: Option<&str>) {
     }
 }
 
-/// What is being loaded for it while the match goes on.
+/// What is being loaded for a match while it goes on.
 pub(crate) struct Fetch {
-    library: Library,
+    pub(super) library: Library,
+    entry: String,
+    /// Its source, if that is switched on for it.
+    switch: Option<&'static str>,
     asked: bool,
 }
 
 /// How far it is.
-enum Step {
+pub(super) enum Step {
     /// In percent.
     Loads(u32),
     Done,
@@ -127,20 +130,27 @@ enum Step {
 }
 
 impl Fetch {
+    /// `entry` of the library. `switch`: the source to switch on; without one it is left as it is.
+    pub(super) fn new(entry: impl Into<String>, switch: Option<&'static str>) -> Fetch {
+        Fetch { library: library::start(), entry: entry.into(), switch, asked: false }
+    }
+
     /// `None`: as before.
-    fn step(&mut self) -> Option<Step> {
+    pub(super) fn step(&mut self) -> Option<Step> {
         if !self.asked {
             if !self.library.status().ready {
                 return None;
             }
             self.asked = true;
             // (somebody may have switched it off, or their download stopped half-way)
-            self.library.switch(solid::FREE, true);
-            self.library.download(PACK);
+            if let Some(source) = self.switch {
+                self.library.switch(source, true);
+            }
+            self.library.download(&self.entry);
         } else if !self.library.poll() {
             return None;
         }
-        Some(match self.library.state(PACK) {
+        Some(match self.library.state(&self.entry) {
             State::Installed | State::AlreadyThere(_) => Step::Done,
             State::Failed(e) => Step::Failed(library::why(&e)),
             State::Unknown | State::OnlyOnPage | State::Offline => Step::Failed(tr!("lib-gone")),
@@ -204,6 +214,14 @@ pub(super) fn look(r: &mut Running) {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    /// Settlers I and II are one kind of land; whatever else is mixed stays flat.
+    #[test]
+    fn which_matches() {
+        use GameId::*;
+        assert!([&[S1][..], &[S2], &[S1, S2], &[S3], &[S4]].into_iter().all(is_able));
+        assert!(![&[][..], &[Wl], &[S3, S4], &[S2, S3], &[S2, S4], &[S4, Wl]].into_iter().any(is_able));
+    }
 
     /// The question says how much it is, and the library knows it by this name.
     #[test]

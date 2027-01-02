@@ -91,6 +91,12 @@ impl Frame {
         Self { far, near: with(NEAR), around: with(AROUND), close: with(CLOSE) }
     }
 
+    /// For a picture that is not seen from straight above: everything near in `of`, a list for `around`, and the
+    /// buildings and ships of `whole`.
+    pub fn about(of: Visible, around: Visible, whole: Visible) -> Self {
+        Self { far: whole, near: of, around, close: of }
+    }
+
     /// Everything in some part of the land.
     pub fn all(of: Visible) -> Self {
         Self { far: of, near: of, around: of, close: of }
@@ -532,37 +538,36 @@ impl Eyes {
         }
         for e in &self.passing {
             let at = names::point(e.at);
-            let what = match e.what {
-                Effect::Dust => EffectInfo::Collapse,
-                Effect::Puff => EffectInfo::Smoke { fire: false },
-                Effect::Ghost => {
-                    if let Some(f) = self.fallen.iter().find(|f| (f.at, f.since) == (e.at, e.since)) {
-                        let progress = now.share(e.since, e.until.saturating_sub(e.since));
-                        scene.effects.push(EffectView { x: at.x, y: at.y, what: f.what, progress, player: e.player });
-                    }
-                    EffectInfo::Ghost
-                }
-                // It belongs to the pictures of the building.
-                Effect::Smoke | Effect::SmokeWithFire => continue,
-                Effect::Arrow(dir) => {
-                    scene.shots.push(ShotView {
-                        from: (at.x, at.y),
-                        to: (at.x, at.y),
-                        kind: ShotKind::Arrow,
-                        direction: names::direction(dir),
-                        progress: 1.0,
-                    });
-                    continue;
-                }
-                Effect::Spell(spell) => match (names::own_miracle(spell), spell.animation()) {
-                    (Some(miracle), _) => EffectInfo::Miracle(miracle),
-                    (None, Some(sequence)) => EffectInfo::Spell(sequence),
-                    (None, None) => continue,
-                },
-            };
+            if let Effect::Arrow(dir) = e.what {
+                scene.shots.push(ShotView {
+                    from: (at.x, at.y),
+                    to: (at.x, at.y),
+                    kind: ShotKind::Arrow,
+                    direction: names::direction(dir),
+                    progress: 1.0,
+                });
+            }
+            if let Some(what) = fallen(&self.fallen, e) {
+                let progress = now.share(e.since, e.until.saturating_sub(e.since));
+                scene.effects.push(EffectView { x: at.x, y: at.y, what, progress, player: e.player });
+            }
+            let Some(what) = effect(e.what) else { continue };
             let progress = now.share(e.since, e.until.saturating_sub(e.since));
             scene.effects.push(EffectView { x: at.x, y: at.y, what, progress, player: e.player });
         }
+    }
+
+    /// What ends by itself near the last picture, and since when it is there; those who died fall where their souls rise.
+    pub(crate) fn passing(&self) -> impl Iterator<Item = (Pos, EffectInfo, u8, u32)> {
+        self.passing.iter().flat_map(move |e| {
+            let both = [fallen(&self.fallen, e), effect(e.what)];
+            both.into_iter().flatten().map(move |what| (e.at, what, e.player, e.since))
+        })
+    }
+
+    /// The blows of machines that live on mana, and how many milliseconds ago each could be seen first.
+    pub(crate) fn blows(&self, now: Now) -> impl Iterator<Item = (Pos, f32)> {
+        self.blows.iter().filter_map(move |b| Some((b.at, b.progress(now)? * BLOW as f32)))
     }
 
     /// What stands and lies on the land: it changes with the state only.
@@ -799,6 +804,26 @@ impl Eyes {
     }
 }
 
+/// What is seen of an effect: nothing of what belongs to the pictures of a building, and an arrow is none.
+fn effect(effect: Effect) -> Option<EffectInfo> {
+    Some(match effect {
+        Effect::Dust => EffectInfo::Collapse,
+        Effect::Puff => EffectInfo::Smoke { fire: false },
+        Effect::Ghost => EffectInfo::Ghost,
+        Effect::Smoke | Effect::SmokeWithFire | Effect::Arrow(_) => return None,
+        Effect::Spell(spell) => match (names::own_miracle(spell), spell.animation()) {
+            (Some(miracle), _) => EffectInfo::Miracle(miracle),
+            (None, sequence) => EffectInfo::Spell(sequence?),
+        },
+    })
+}
+
+/// Whose soul that is, if somebody saw them.
+fn fallen(fallen: &[Fallen], ghost: &Passing) -> Option<EffectInfo> {
+    let whose = fallen.iter().filter(|_| ghost.what == Effect::Ghost).find(|f| (f.at, f.since) == (ghost.at, ghost.since));
+    whose.map(|f| f.what)
+}
+
 /// Whether a view lies within what was looked up for another one.
 fn covers(outer: &Visible, inner: &Visible) -> bool {
     let (rows, wanted) = (outer.rows(), inner.rows());
@@ -863,7 +888,7 @@ fn tree(p: Pos) -> u8 {
     (kind % (TREE_KINDS as u32 - 4)) as u8
 }
 
-fn nature(p: Pos, n: &Nature, now: u32) -> Option<NatureInfo> {
+pub(crate) fn nature(p: Pos, n: &Nature, now: u32) -> Option<NatureInfo> {
     let progress = n.progress(now) as f32 / 1000.0;
     let crop = |crop| {
         let phase = match n.stage {

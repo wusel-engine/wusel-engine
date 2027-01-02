@@ -8,6 +8,7 @@ use crate::online::{self, Browser, HostVis};
 use crate::options::{self, Kind, Scope};
 use crate::signals;
 use crate::platform::RemoteSave;
+use crate::replay::matches::{self, Listed};
 use crate::savegame::Head;
 use crate::{dates, releases, replay, savegame, settings, updater, whatsnew};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -166,11 +167,13 @@ pub fn games() -> Vec<GameFiles> {
     let of = |tag: &str| {
         let folder = game_of(tag).and_then(files::folder);
         let problem = (tag == "s4" && super::folders::lacks_exe()).then(|| tr!("game-lacks-exe"));
+        let damaged = folder.as_ref().and_then(|f| super::genuine::problem(game_of(tag)?, f));
+        let made = folder.as_ref().is_some_and(|f| wusel_files::carry::origin(f).is_some_and(|o| o.made));
         let intro = game_of(tag).is_some_and(|g| crate::video::intro(g).is_some());
         let manual = folder.is_some() && game_of(tag).is_some_and(crate::outside::has_manual);
         let edition = |f: &PathBuf| super::sources::edition(copies::look(game_of(tag)?, f.clone()).edition).into();
-        let incomplete = game_of(tag).filter(|_| problem.is_none()).and_then(incomplete);
-        GameFiles { tag: tag.into(), edition: folder.as_ref().and_then(edition).unwrap_or_default(), folder, problem, incomplete, intro, manual }
+        let incomplete = game_of(tag).filter(|_| problem.is_none() && damaged.is_none()).and_then(incomplete);
+        GameFiles { tag: tag.into(), edition: folder.as_ref().and_then(edition).unwrap_or_default(), broken: damaged.is_some(), made, problem: damaged.or(problem), folder, incomplete, intro, manual }
     };
     TAGS.map(of).into()
 }
@@ -182,21 +185,22 @@ pub fn originals() -> Vec<GameId> {
     all
 }
 
-/// Where downloaded maps and data of free games are.
+/// Where downloaded maps and data of free games are, and the games that some of it belongs to.
 pub fn library_folders() -> wusel_library::store::Folders {
     wusel_library::store::Folders {
         maps: crate::platform::get().save_dir().join("library"),
         data: crate::paths::user_dir().join("data"),
+        // (a phone has one place for everything, and no copies of ours)
+        games: (!cfg!(target_os = "android")).then(wusel_formats::home::copies),
     }
 }
 
 // ---- options and presets ----
 
 /// Numbers of the options as the pages show them: an amount shows itself where
-/// the table has 0 for "the original", volumes are percent.
+/// the table has 0 for "the original".
 pub(super) fn shown(o: &options::Opt, v: i32) -> i32 {
     match o.kind {
-        Kind::Volume => v * 10,
         Kind::Amount(a) if v == 0 => a.original,
         // (a preset of somebody who has more here)
         Kind::Choice(_) => options::there(o, v),
@@ -207,7 +211,6 @@ pub(super) fn shown(o: &options::Opt, v: i32) -> i32 {
 /// And back.
 pub fn meant(o: &options::Opt, v: i32) -> i32 {
     match o.kind {
-        Kind::Volume => (v + 5) / 10,
         Kind::Amount(a) if v == a.original => 0,
         _ => v,
     }
@@ -267,7 +270,7 @@ pub fn options() -> Vec<Opt> {
             Kind::Choice(words) => OptKind::Choice(words[..options::choices(o)].iter().map(|w| Named::key(w.0, w.1)).collect()),
             Kind::Listed if o.key == "sound_output" => OptKind::Choice(crate::outputs::names().iter().map(|n| Named::is(n, n)).collect()),
             Kind::Listed => OptKind::Choice(settings::LANGUAGES.iter().map(|l| Named::is(l.1, l.1)).collect()),
-            Kind::Volume => OptKind::Amount { from: 0, to: 100, step: 10, unit: "%".into() },
+            Kind::Volume => OptKind::Amount { from: 0, to: 100, step: 5, unit: "%".into() },
             Kind::Amount(a) => OptKind::Amount {
                 from: a.min.min(a.original),
                 to: a.max.max(a.original),
@@ -276,7 +279,7 @@ pub fn options() -> Vec<Opt> {
             },
         },
         presets: decides(o).then(|| o.presets.map(|v| shown(o, v))),
-        value: shown(o, options::set_to(o.key)),
+        value: if o.key == "menus_drawn" { super::look::drawn().into() } else { shown(o, options::set_to(o.key)) },
         rule: o.scope == Scope::Rule,
         lobby: o.scope == Scope::Rule,
         restart: o.key == "graphics",
@@ -286,6 +289,10 @@ pub fn options() -> Vec<Opt> {
         row: row(o),
     };
     let mut all: Vec<Opt> = options::OPTIONS.iter().filter(|o| options::offered(o) || lacks(o).is_some()).map(one).collect();
+    // (an add-on of Settlers II: nobody begins with it without that. Whoever has it on already keeps it, and can turn it off.)
+    if files::folder(GameId::S2).is_none() {
+        all.iter_mut().filter(|o| o.key == "widelands" && o.value == 0).for_each(|o| o.off = Some(tr!("widelands-needs-s2")));
+    }
     // over a match: whose signals are to be seen
     if let Some(n) = all.iter().position(|o| o.key == "signals") {
         let of = |(i, name): (usize, String)| {
@@ -581,7 +588,28 @@ fn saves_in(folder: &Path) -> Vec<Save> {
             all.push(Save { network: true, ..one(&path, savegame::display_name(&path), dates::moment(seconds(at) as i64), at, head) });
         }
     }
+    let matches: Vec<Listed> = matches::list_in(&folder.join("matches")).into_iter().filter(|l| !l.older).collect();
+    all.retain(|s| !matches.iter().any(|m| has_as_well(m, s)));
+    for l in matches {
+        let (at, network) = (l.played().1, l.about.chapter.header.multiplayer);
+        let at_that = std::time::UNIX_EPOCH + std::time::Duration::from_secs(at.max(0) as u64);
+        all.push(Save { network, whole: true, auto: false, ..one(&l.path, l.name, dates::moment(at), at_that, l.about.note.head) });
+    }
     all
+}
+
+/// Whether a match that is listed has what one of these savegames has: the match has written that by itself,
+/// beside its own file. (They stay on the disk, and are shown again if the file is damaged.)
+fn has_as_well(m: &Listed, s: &Save) -> bool {
+    /// Until the thread that writes the savegame is done, in seconds.
+    const LATER: i64 = 180;
+    let (began, last) = m.played();
+    let head = &m.about.note.head;
+    (s.auto || s.unsaved)
+        && (began..=last + LATER).contains(&(s.written as i64))
+        && (&s.map, s.network, &s.games) == (&head.map, m.about.chapter.header.multiplayer, &head.listed_under())
+        && !matches::is_broken(&m.path)
+        && !matches::is_open(&m.path)
 }
 
 /// What "Continue" goes on with: the newest savegame that is here, and ours.
@@ -594,14 +622,14 @@ pub fn last(saves: &[Save]) -> Option<Last> {
 
 pub fn replays() -> Vec<Replay> {
     let one = |e: replay::Entry| Replay {
-        name: e.map.clone(),
+        name: if e.name.is_empty() { e.map.clone() } else { e.name },
         map: e.map,
         games: e.games,
         when: dates::moment(e.started),
         seconds: e.seconds,
         network: e.multiplayer,
         players: e.players,
-        kept: replay::is_kept(&e.path),
+        kept: e.kept || replay::is_kept(&e.path),
         needs: e.needs.map(|v| releases::needs(&v, true)),
         parent: e.parent.map(|(began, at)| (if began > 0 { dates::moment(began) } else { String::new() }, at)),
         still: match crate::secret::own().still(&e.path) {
@@ -842,6 +870,34 @@ mod tests {
         assert_eq!(from.iter().filter(|s| s.network).count(), 2);
         assert!(last(&list).and_then(|l| l.save).is_some_and(|id| Path::new(&id).starts_with(&own)));
         std::fs::remove_dir_all(&all).unwrap();
+    }
+
+    /// What a match has saved by itself beside its own file is in that one as well: there is one line for it, and the
+    /// others stay.
+    #[test]
+    fn a_match_is_listed_once() {
+        use crate::replay::matches::tests::{Folder, played};
+        let folder = Folder::new("listed");
+        let (then, game, path) = played(&folder.0.join("matches"));
+        for (name, map) in [("autosave", "Meadow"), ("autosave-2", "Hill"), ("By hand", "Meadow")] {
+            let desk = savegame::Desk { map: map.into(), ..Default::default() };
+            let crew = wusel_match::ai::Crew::default().to_bytes();
+            savegame::save_with(&folder.0.join(format!("{name}.{}", savegame::EXT)), &game, &crew, 0, &desk).unwrap();
+        }
+        let all = saves_in(&folder.0);
+        let mut names: Vec<_> = all.iter().map(|s| (&*s.name, s.whole, s.auto)).collect();
+        names.sort();
+        assert_eq!(names, [("By hand", false, false), ("Meadow", true, false), ("autosave-2", false, true)]);
+        let whole = all.iter().find(|s| s.whole).unwrap();
+        assert_eq!((Path::new(&whole.id), &*whole.map, whole.seconds, whole.network), (&*path, "Meadow", then.seconds(), false));
+        assert_eq!(whole.games, [GameId::S2]);
+        // as long as somebody plays it, all of them are there
+        let m = &matches::list_in(&folder.0.join("matches"))[0];
+        let save = |written: i64| Save { auto: true, written: written as u64, network: false, ..whole.clone() };
+        let (began, last) = m.played();
+        assert!(has_as_well(m, &save(last)) && has_as_well(m, &save(began)));
+        assert!(!has_as_well(m, &save(began - 1)) && !has_as_well(m, &save(last + 3600)), "that was another match");
+        assert!(!has_as_well(m, &Save { network: true, ..save(last) }));
     }
     use wusel_catalog::{Text, What};
 

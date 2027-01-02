@@ -48,11 +48,12 @@ pub fn numbers(place: &Place, a: Around, p: &mut Painter) {
     let (width, height) = place.ui.size();
     let scale = place.ui.scale() as f32;
     let eyes = &a.shared.viewers[place.me.viewer].eyes;
-    let heights = eyes.scene.land.heights();
+    let seen = place.seen(a.shared);
     let high = p.look.height(Font::Text, p.size);
     for b in a.state.buildings.iter().filter(|b| b.kind.is_military() && eyes.sees(b.pos)) {
         let (x, y) = b.pos.xy();
-        let [x, y] = place.me.eye.to_view(heights.place(x, y)).map(|v| (v / scale) as i32);
+        let Some(at) = seen.place(x, y) else { continue };
+        let [x, y] = at.map(|v| (v / scale) as i32);
         if x < 0 || y < 0 || x > width || y > height {
             continue;
         }
@@ -91,27 +92,25 @@ pub fn routes(place: &Place, a: Around, p: &mut Painter) {
         };
         Some(Route { from: of(m.pos), ways: way.places.into_iter().map(of).collect(), going })
     });
-    let heights = a.shared.viewers[place.me.viewer].eyes.scene.land.heights();
+    let land = place.seen(a.shared);
     let scale = place.ui.scale() as f32;
     let at = |(x, y): (i32, i32)| {
         let (x, y) = Pos::new(x, y).xy();
-        let [x, y] = place.me.eye.to_view(heights.place(x, y));
-        (x / scale, y / scale)
+        let [x, y] = land.place(x, y)?;
+        Some((x / scale, y / scale))
     };
     let (width, height) = place.ui.size();
     let seen = |(x, y): (f32, f32)| x >= -8.0 && y >= -8.0 && x < width as f32 + 8.0 && y < height as f32 + 8.0;
     let routes = ring::groups(all);
     for r in &routes {
         for (from, to) in ring::lines(r) {
-            ring::dots(at(from), at(to), 9.0, a.shared.clock).filter(|d| seen(*d)).for_each(|d| square(p, d, 2, r.going.color()));
+            let (Some(from), Some(to)) = (at(from), at(to)) else { continue };
+            ring::dots(from, to, 9.0, a.shared.clock).filter(|d| seen(*d)).for_each(|d| square(p, d, 2, r.going.color()));
         }
     }
     for r in &routes {
         for (n, &to) in r.ways.iter().enumerate() {
-            let (x, y) = at(to);
-            if !seen((x, y)) {
-                continue;
-            }
+            let Some((x, y)) = at(to).filter(|to| seen(*to)) else { continue };
             square(p, (x, y), 5, r.going.color());
             if r.ways.len() > 1 && r.going != Going::Patrol {
                 p.text(Font::Text, &(n + 1).to_string(), x as i32 + 6, y as i32 - 12, Align::Left, WHITE);

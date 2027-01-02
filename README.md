@@ -214,10 +214,11 @@ handhelds, and environment variables that name a folder.
   achievements after that.)
 - **Try things out**: place houses, people and goods by hand, let computer players take over, and
   compare two ways. **Who wins?** lets two armies of your choice fight up to a thousand times.
+- **Every match saves itself** while you play it: go on where you were or from an earlier moment, or watch it.
 - **Saves that keep working**: a game saved with an older version loads in every newer one.
 - **No fuss about versions**: if a match or a replay needs another one, one press fetches it.
-- **A double click opens them**: savegames (`.wuselsave`), replays (`.wuselreplay`) and maps (`.wuselmap`),
-  on Windows and Linux once Wusel Engine is installed.
+- **A double click opens them**: matches (`.wuselmatch`), savegames (`.wuselsave`), replays (`.wuselreplay`) and
+  maps (`.wuselmap`), on Windows and Linux once Wusel Engine is installed.
 
 ### <img src="https://raw.githubusercontent.com/wusel-engine/media/main/brand/emblem-controls.webp" width="44" align="center" alt=""> At home everywhere
 

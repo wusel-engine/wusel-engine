@@ -189,6 +189,9 @@ pub enum Sign {
     Copy,
     /// A clipboard with an arrow into it.
     Paste,
+    /// A loudspeaker that is heard, or not.
+    Loud,
+    Mute,
 }
 
 impl Sign {
@@ -207,7 +210,7 @@ impl Sign {
 }
 
 /// With their names in a skin (`sign.check`).
-pub const SIGNS: [(Sign, &str); 70] = [
+pub const SIGNS: [(Sign, &str); 72] = [
     (Sign::Ready, "ready"),
     (Sign::Unready, "unready"),
     (Sign::Curves, "curves"),
@@ -276,6 +279,8 @@ pub const SIGNS: [(Sign, &str); 70] = [
     (Sign::Eye, "eye"),
     (Sign::Copy, "copy"),
     (Sign::Paste, "paste"),
+    (Sign::Loud, "loud"),
+    (Sign::Mute, "mute"),
     (Sign::Larger, "larger"),
     (Sign::Smaller, "smaller"),
 ];

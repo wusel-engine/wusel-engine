@@ -13,6 +13,7 @@
 //! server this build knows (`WUSEL_REPORT_URL` when it is compiled, the address of a Warpzone
 //! server's interface, see [`post`]). A build without one writes a file that people can pass on.
 
+pub mod became;
 pub mod crashed;
 pub mod measured;
 pub mod notes;

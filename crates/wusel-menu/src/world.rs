@@ -190,6 +190,8 @@ pub struct World {
     pub installing: Option<Installing>,
     /// Copies of the games in a folder of ours; `None`: this is not the place for it.
     pub own_copies: Option<OwnCopies>,
+    /// Those that an earlier version has made.
+    pub anew: Anew,
     /// Everything in one folder, to take along. `None`: not here, as on a phone.
     pub edition: Option<Edition>,
     /// Where everything lies. `None`: there is nothing to say about it, as on a phone.
@@ -237,8 +239,8 @@ pub struct Report {
     /// Width by height of the picture among them.
     pub ratio: f32,
     pub state: Reporting,
-    /// Reports that wait to be sent.
-    pub waiting: Vec<WaitingReport>,
+    /// What they have reported from here: first what waits to be sent, then the newest.
+    pub mine: Vec<MyReport>,
 }
 
 /// `picture`, `match`, `log`, `system`, `setup` or `measured`.
@@ -266,11 +268,32 @@ pub enum Reporting {
     Written(String),
 }
 
+/// One of their own reports, as this machine knows it.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct WaitingReport {
-    pub id: String,
+pub struct MyReport {
+    /// What the server calls it. Empty: it has not arrived.
+    pub number: String,
     pub title: String,
-    pub bytes: u64,
+    /// A wish, not a problem.
+    pub idea: bool,
+    /// The day it was written, in the reader's language.
+    pub day: String,
+    /// The version it was written in.
+    pub version: String,
+    pub state: ReportState,
+    /// It waits to be sent under this name, whole or with what is large of it, and so many bytes of it.
+    pub waits: Option<(String, u64)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum ReportState {
+    /// It is not sent yet.
+    #[default]
+    Waiting,
+    Arrived,
+    InWork,
+    /// This version has it.
+    Released(String),
 }
 
 /// See [`World::vote`].
@@ -334,6 +357,8 @@ pub struct Installing {
     pub installed: Option<String>,
     /// Where it goes.
     pub folder: String,
+    /// That is too long for the files of the games: a shorter one on the same disk.
+    pub shorter: Option<String>,
     /// Entries in the system's menu and on the desktop, where the system has such.
     pub in_menu: Option<bool>,
     pub on_desktop: Option<bool>,
@@ -358,6 +383,14 @@ pub struct Installing {
     pub done: Option<Settled>,
     /// Why it did not work, ready to read.
     pub failed: Option<String>,
+    /// For whoever removes it: how large the program is, the copies of games it has made, and which of these could not be made
+    /// again, as the original is gone.
+    pub program: u64,
+    pub copies: u64,
+    pub only: Vec<String>,
+    /// What goes with it.
+    pub drops_settings: bool,
+    pub drops_copies: bool,
 }
 
 /// Settings and savegames that are there already.
@@ -520,6 +553,9 @@ pub struct Aside {
     pub parts: Vec<String>,
 }
 
+/// So begins what `Out::Forget` calls a copy of a game that the program has made; its folder follows.
+pub const OWN_COPY: &str = "own-copy:";
+
 /// What is odd about the files of a game.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OddFiles {
@@ -539,8 +575,6 @@ pub struct OddFiles {
     pub copy: bool,
     /// Of our copy, the graphics that the community has made.
     pub hd: bool,
-    /// `History Edition`; empty: nobody knows.
-    pub edition: String,
 }
 
 /// Where the files of a game are.
@@ -553,6 +587,10 @@ pub struct GameFiles {
     pub folder: Option<PathBuf>,
     /// Why it cannot be played although it is there, ready to read.
     pub problem: Option<String>,
+    /// It is our copy, and damaged, and the game that it could be made anew from is not here. (`problem` says so.)
+    pub broken: bool,
+    /// The program has made this folder, so it can delete it.
+    pub made: bool,
     /// What it lacks although it can be played, ready to read.
     pub incomplete: Option<String>,
     /// The film it begins with is there and can be shown.
@@ -594,7 +632,22 @@ pub struct OwnCopies {
     pub looking: bool,
     /// What is being copied (the tag of a row), and how much of all (0 to 1).
     pub now: Option<(String, f32)>,
+    /// The program runs once more and is at the copies: it goes on when that one has ended.
+    pub waits: bool,
     /// Why it did not work, ready to read.
+    pub failed: Option<String>,
+}
+
+/// Copies as an earlier version made them, which are made anew once.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Anew {
+    /// Their games.
+    pub games: Vec<String>,
+    /// The player has said yes, and it goes on until there are none left.
+    pub begun: bool,
+    /// They were asked: not again before the next start.
+    pub told: bool,
+    /// Why some are left, ready to read.
     pub failed: Option<String>,
 }
 
@@ -931,6 +984,9 @@ pub struct Save {
     pub players: u8,
     /// Of a match that was left without saving it: it stands before all others.
     pub unsaved: bool,
+    /// The match itself with all that was played of it, and not what somebody has saved of it once. What can be
+    /// watched of it is the [`Replay`] with the same id.
+    pub whole: bool,
     /// Seconds since 1970, to compare them.
     pub written: u64,
     /// What the rules of the match are called. (Older ones do not say it.)
@@ -962,6 +1018,10 @@ pub struct Saving {
     pub name: String,
     /// What is lost when another one is loaded; empty: nothing worth a question.
     pub lost: String,
+    /// So long it has been played.
+    pub seconds: u64,
+    /// Id of the [`Save`] that it writes itself. Empty: it has none.
+    pub file: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -986,6 +1046,14 @@ pub struct Replay {
     pub still: Still,
     /// As in [`Save`].
     pub cheated: bool,
+}
+
+impl Replay {
+    /// The match itself can go on from it, whichever release made it. (With others it does so from its
+    /// savegame.)
+    pub fn goes_on(&self) -> bool {
+        !self.network && self.still == Still::Over
+    }
 }
 
 /// A replay shows what the match hides from its players.

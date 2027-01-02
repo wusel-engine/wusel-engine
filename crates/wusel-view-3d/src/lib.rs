@@ -8,6 +8,7 @@
 
 pub mod air;
 pub mod cast;
+pub mod day;
 pub mod detail;
 pub mod free;
 pub mod gait;
@@ -24,6 +25,7 @@ pub mod sizes;
 pub mod stage;
 pub mod stock;
 pub mod terms;
+pub mod third;
 pub mod view;
 pub mod wild;
 

@@ -317,7 +317,7 @@ pub fn shade() -> Image {
     const W: usize = 960;
     const H: usize = 8;
     /// How dark it is where: parts of the width, and how much of the match is covered there.
-    const AT: [(f32, f32); 5] = [(0.0, 0.88), (0.36, 0.84), (0.5, 0.58), (0.64, 0.18), (0.78, 0.0)];
+    const AT: [(f32, f32); 5] = [(0.0, 0.88), (0.37, 0.83), (0.47, 0.5), (0.54, 0.24), (0.63, 0.0)];
     let line = (0..W).flat_map(|x| {
         let x = x as f32 / W as f32;
         let n = AT.iter().rposition(|a| a.0 <= x).unwrap_or(0);
@@ -327,7 +327,7 @@ pub fn shade() -> Image {
         };
         // (the card mixes light, not what the eye sees of it: a tenth of the light still looks like a third)
         let covered = 1.0 - (1.0 - covered).powf(2.2);
-        [5, 6, 4, (covered * 255.0) as u8]
+        [10, 12, 15, (covered * 255.0) as u8]
     });
     let line: Vec<u8> = line.collect();
     Image { w: W as u32, h: H as u32, rgba: line.repeat(H) }

@@ -75,5 +75,5 @@ mod things;
 mod view;
 
 pub use scene::SceneData;
-pub use things::{Thing, needs_worker};
+pub use things::{Pin, Pinned, Thing, needs_worker};
 pub use view::{Statistics, View, ZOOM, look_at};

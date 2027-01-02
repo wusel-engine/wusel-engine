@@ -121,6 +121,8 @@ pub enum Out {
     WatchReplay(String),
     /// The same from this second on.
     WatchFrom(String, u32),
+    /// The same, standing still shortly before its end: they play on from an earlier point.
+    StartEarlier(String),
     /// The match behind the pages as a replay, from this second on (`Outcome::rewatch`).
     Rewatch(u32),
     /// Open a room in which everybody watches it together: show the page `loading` until it begins.
@@ -270,7 +272,7 @@ pub enum Out {
     SendReport(Box<Written>),
     /// These places on its picture are circled now: show it with them.
     Circle(Vec<Ring>),
-    /// This one (`WaitingReport::id`) is not sent any more.
+    /// This one ([`MyReport::waits`](crate::world::MyReport::waits)) is not sent any more.
     DropReport(String),
     // ---- the next time ----
     /// Keep this for the next time the program runs: `World::memory`.
@@ -390,6 +392,8 @@ pub enum OwnStep {
     Stop,
     /// Bring into the copies what another edition has besides.
     More,
+    /// Make those of an earlier version anew (`World::anew`).
+    Anew,
     /// Delete the copies and use the games where they were again.
     Drop,
 }
@@ -416,8 +420,8 @@ pub enum SetupStep {
     Install,
     /// The installed one, as it is.
     Open,
-    /// `all`: with settings and savegames.
-    Remove { all: bool },
+    /// What goes with it: everything in the folder for data, and the copies of games.
+    Remove { settings: bool, copies: bool },
     /// It is installed: start it.
     Play,
     /// Nothing more to do.

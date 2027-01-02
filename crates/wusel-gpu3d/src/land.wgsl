@@ -136,7 +136,69 @@ fn vs_water(@builtin(vertex_index) number: u32, tile: Tile) -> Wet {
     if tile.more.w == 0.0 {
         high = stands(spot).y;
     }
-    return wet(vec3f(flat.x, high, flat.y), spot);
+    return wet(vec3f(flat.x, high + lifted(spot, tile.at.xy), flat.y), spot);
+}
+
+// Long waves roll over open water, in groups and never in quite straight rows: how high it stands, from about -1 to 1,
+// and how that rises to the east and to the south
+fn swell(q: vec2f, seconds: f32) -> vec3f {
+    let bend = 4.0 * hills(q * 0.021 - 0.003 * seconds).x;
+    let long = vec2f(0.359, 0.269);
+    let a = dot(q, long) - 0.75 * seconds + bend;
+    if !WAVES {
+        return 0.6 * vec3f(sin(a), cos(a) * long);
+    }
+    let middle = vec2f(0.314, 0.623);
+    let small = vec2f(0.983, -0.243);
+    let b = dot(q, middle) - 0.95 * seconds + bend;
+    let c = dot(q, small) - 1.15 * seconds - bend;
+    let group = 0.4 + 1.2 * hills(q * 0.034 - 0.01 * seconds + 17.0).x;
+    return group * vec3f(0.5 * sin(a) + 0.3 * sin(b) + 0.2 * sin(c),
+        0.5 * cos(a) * long + 0.3 * cos(b) * middle + 0.2 * cos(c) * small);
+}
+
+// Where there is depth enough for them: not in brooks, and nowhere at a shore, or the land would be flooded
+fn is_open(depth: f32) -> f32 {
+    return smoothstep(0.8, 2.5, depth);
+}
+
+// So far from the eye, as in `land.rs`
+const SWELL: f32 = 90.0;
+
+// So much higher or lower the water stands because of them, near the eye (only there the net is fine enough),
+// and not where the even sea around a map begins. Nets of neighbours may be of different kinds: only corners as far
+// apart as in the coarsest have waves of their own, all others lie on the lines between them, or there would be gaps
+fn lifted(spot: vec2f, moved: vec2f) -> f32 {
+    if !WAVES || frame.eye.w == 0.0 {
+        return 0.0;
+    }
+    let before = floor(spot / look.more.z) * look.more.z;
+    let next = min(before + look.more.z, look.grid.zw);
+    let part = (spot - before) / max(next - before, vec2f(1e-4));
+    var lift = 0.0;
+    for (var i = 0; i < 4; i++) {
+        let other = vec2f(f32(i & 1), f32(i >> 1u));
+        let share = mix(1.0 - part, part, other);
+        if share.x * share.y > 0.0 {
+            lift += share.x * share.y * lifted_at(mix(before, next, other), moved);
+        }
+    }
+    return lift;
+}
+
+fn lifted_at(spot: vec2f, moved: vec2f) -> f32 {
+    let flat = place_of(spot) + moved;
+    let high = stands(spot);
+    let far = distance(vec3f(flat.x, high.y, flat.y), frame.eye.xyz) / look.shallow.w;
+    if far > SWELL {
+        return 0.0;
+    }
+    var much = (1.0 - smoothstep(0.5 * SWELL, SWELL, far)) * is_open(high.y - high.x);
+    if look.net.y == 0.0 {
+        let edge = min(spot, look.grid.zw - spot) * look.grid.xy;
+        much *= saturate(min(edge.x, edge.y) / 10.0);
+    }
+    return 0.14 * look.shallow.w * saturate(look.more.x) * much * swell(flat / look.shallow.w, frame.rays[0].w).x;
 }
 
 // The sea beyond the edge of a map that ends
@@ -201,8 +263,18 @@ fn water(p: vec3f, depth: f32, river: f32, across: vec2f, sunny: f32, haze: f32)
     let moved = waves(p.xz, wave_size, seconds);
     let rise = moved.xy;
     let lost = moved.z;
+    let away = pixel / look.shallow.w;
+    // (gone before its rows are as narrow as a pixel)
+    var rolling = vec3f(0.0);
+    // (a moor is no sea)
+    let lively = saturate(look.more.x);
+    let open = lively * is_open(depth) * (1.0 - river) * (1.0 - smoothstep(0.7, 2.2, away));
+    if open > 0.0 {
+        rolling = open * swell(q, seconds);
+    }
     let shallow = saturate(depth / 0.8);
-    let normal = normalize(vec3f(-rise.x, 1.0, -rise.y) * vec3f(0.35 + 0.65 * shallow, 1.0, 0.35 + 0.65 * shallow));
+    let slope = rise + 0.3 * rolling.yz;
+    let normal = normalize(vec3f(-slope.x, 1.0, -slope.y) * vec3f(0.35 + 0.65 * shallow, 1.0, 0.35 + 0.65 * shallow));
     let to_eye = normalize(frame.eye.xyz - p * frame.eye.w);
     let facing = max(dot(normal, to_eye), 0.02);
     // (less of a mirror than real water: its colour is what one wants to see)
@@ -221,9 +293,23 @@ fn water(p: vec3f, depth: f32, river: f32, across: vec2f, sunny: f32, haze: f32)
     let cloud = hills_of(q * vec2f(0.075, 0.12) + 0.012 * seconds, own - 3.3).x * 0.6
         + hills_of(q * vec2f(0.26, 0.4) - 0.02 * seconds, own - 1.6).x * 0.4;
     let deep = smoothstep(0.6, 5.6, depth + 5.0 * (cloud - 0.5)) * (1.0 - 0.75 * river);
-    let light = 0.35 + 0.65 * sunny;
+    // (by day about 1)
+    let light = (0.35 + 0.65 * sunny) * (frame.sun.rgb * frame.to.y + frame.sky.rgb);
     let ripple = hills_of(q * vec2f(0.6, 1.0) + 40.0, own - 0.4).x;
-    let wave = clamp(1.0 + 0.7 * rise.x + 0.5 * rise.y, 0.72, 1.3) * (0.86 + 0.28 * ripple);
+    let far_off = smoothstep(0.09, 0.3, away);
+    // At the coast rows of waves come in, one after the other, as far as it is shallow: about how far the shore is tells
+    // where they are. What arrives runs up the beach and back
+    var row = 0.0;
+    var beach = 0.0;
+    var back_again = 0.5;
+    if depth < 1.9 {
+        let arrives = seconds * 1.1 + hills(q * 0.11).x * 9.0;
+        row = sin(depth / (0.35 * look.shallow.w) * 1.7 + arrives);
+        beach = lively * (1.0 - river) * smoothstep(1.9, 0.9, depth) * smoothstep(0.05, 0.3, depth) * (1.0 - far_off);
+        back_again = 0.5 - 0.5 * sin(arrives);
+    }
+    let wave = clamp(1.0 + 0.7 * rise.x + 0.5 * rise.y, 0.72, 1.3) * (0.86 + 0.28 * ripple)
+        * (1.0 + 0.1 * rolling.x + 0.13 * beach * row);
     var colour = mix(look.shallow.rgb, look.water.rgb, deep) * wave * light;
     // (brooks are never deep, and one has to see them from far away)
     var hides = 1.0 - exp(-max(depth, 0.0) * look.water.w * (1.0 + 3.0 * river));
@@ -232,8 +318,6 @@ fn water(p: vec3f, depth: f32, river: f32, across: vec2f, sunny: f32, haze: f32)
     let swarm = hills_of(q * vec2f(0.1, 0.17) + 0.03 * seconds + 7.0, own - 2.9).x * 0.55
         + hills_of(q * vec2f(0.34, 0.6) - 0.07 * seconds, own - 1.1).x * 0.45;
     // (from far away they are only a lighter blue)
-    let away = pixel / look.shallow.w;
-    let far_off = smoothstep(0.09, 0.3, away);
     var stroke = 0.0;
     let swarming = smoothstep(0.34, 0.66, swarm);
     // (a stroke is where a wave is just so high, but never all of the line around it)
@@ -257,14 +341,16 @@ fn water(p: vec3f, depth: f32, river: f32, across: vec2f, sunny: f32, haze: f32)
     }
     let sparkle = mix(stroke, mix(0.24, 0.08, smoothstep(0.25, 0.9, away)) * smoothstep(0.4, 0.85, swarm), far_off) * (0.25 + 0.75 * sunny);
 
-    // Foam at the shore: a line that comes and goes, and what the last wave left
+    // Foam at the shore: a line that comes and goes, and what the last wave left; and a little on waves that break
     var foam = 0.0;
-    if depth < 0.34 {
+    // (deeper than the line gets there are only waves that break)
+    if depth < 0.34 || (depth < 1.3 && beach > 0.0) {
         let mess = hills_of(q * 2.1 + rise * 2.0, own + 1.1).x * 0.6 + hills_of(q * 5.3 - seconds * 0.1, own + 2.4).x * 0.4;
-        let comes = 0.5 + 0.5 * sin(seconds * 0.9 + hills(q * 0.21).x * 9.0);
-        let reach = 0.08 + 0.16 * comes;
+        let reach = 0.08 + 0.17 * back_again;
         let line = smoothstep(0.09, 0.0, abs(depth - reach)) + 0.7 * smoothstep(reach, 0.0, depth);
         foam = saturate(line * smoothstep(0.4, 0.62, mess)) * (0.75 - 0.5 * river);
+        let breaks = smoothstep(0.75, 0.97, row) * smoothstep(1.3, 0.7, depth) * smoothstep(0.46, 0.62, hills(q * 0.37 + 0.04 * seconds).x);
+        foam = max(foam, 0.5 * beach * breaks * smoothstep(0.36, 0.6, mess));
     }
 
     colour = colour * (1.0 - back) + image * back;
@@ -273,7 +359,7 @@ fn water(p: vec3f, depth: f32, river: f32, across: vec2f, sunny: f32, haze: f32)
     colour = mix(colour * hides, vec3f(0.93, 0.98, 1.0) * light, white);
     hides = mix(hides, 1.0, white);
     // Where it ends it is thin
-    let thin = saturate(depth / 0.05);
+    let thin = saturate((depth - 0.14 * back_again * lively * (1.0 - river)) / 0.05);
     let air = between(haze, known(p.xz), low(p));
     colour = colour * air.x + frame.haze.rgb * hides * air.y;
     // (the light of what is below is already as it is kept: so is this)

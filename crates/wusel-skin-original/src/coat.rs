@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Our own menus for the games: all of them work in the same way and have the same sizes, and each game
-//! gives them its colours and what they are made of. Nothing in them is cut out of a game's files
+//! Our own menus for the games: all of them work in the same way and have the same sizes, and look alike
+//! but for one colour, which only what counts has: the button a page is about, what is chosen, and the
+//! signs of the start page. Everything else is dark and calm. Nothing in them is cut out of a game's files
 //! but its name, which stands above the entries of the start page.
 
 use crate::{
     Keep,
     calm::{Calm, DUSK},
-    stuff::{self, CALM, Glass, Hue, Made, Mood, Rim, Stuff, mix, plate},
+    stuff::{self, Hue, Made, Stuff, mix},
 };
 use std::{borrow::Cow, fmt::Write, path::Path};
 use wusel_input::draw::Image;
 use wusel_match::GameId;
-use wusel_menu::usual::front;
+use wusel_menu::usual::{begin, front};
 use wusel_ui::{
     node::{Node, id},
     page::Page,
@@ -20,87 +21,119 @@ use wusel_ui::{
     theme::{MEASURES, Theme},
 };
 
-/// So large is the ground of a page before it begins again, in pixels.
+/// So large is the ground of a page over a match before it begins again, in pixels.
 const PAGE: (u32, u32) = (1344, 832);
 
-/// The one button a page is about, from its top to its bottom: red, and golden where all others are red.
-fn main(game: GameId) -> (u32, u32) {
-    if game == GameId::S1 { (0xa8_74_1e, 0x7c_50_0e) } else { (0xb0_33_2a, 0x86_1f_17) }
+/// The colour of a game, and the darker one it goes into.
+fn colour(game: GameId) -> (u32, u32) {
+    match game {
+        GameId::S1 => (0x7a_4f_a3, 0x52_30_72),
+        GameId::S2 => (0xbd_5c_1a, 0x8d_42_0e),
+        GameId::S3 | GameId::Wl => (0x3f_68_b8, 0x23_44_87),
+        GameId::S4 => (0x1f_7c_84, 0x12_53_5a),
+    }
 }
 
-/// Colours as they are written in a theme. Everything is dark, so that what somebody can press is seen at once.
-struct Coat {
-    /// What the pages stand on: from its dark to its light places.
-    board: (Made, u32, u32),
-    /// A button, at its top and at its bottom.
-    button: (u32, u32),
-    /// The metal around all of it: light, middle, dark.
-    metal: [u32; 3],
-    ink: u32,
-    note: u32,
-    title: u32,
+/// What all of it stands on, and the letters on it.
+const PANEL: u32 = 0x0f_13_17;
+const INK: u32 = 0xf4_f6_f8;
+const NOTE: u32 = 0xc4_c9_cf;
+/// Deeper than that: lists and fields.
+const DEEP: u32 = 0x0a_0d_10;
+/// The button of what deletes something, from its top to its bottom. Nothing else is red.
+const WARN: (u32, u32) = (0xc6_3f_35, 0xa5_2c_24);
+
+/// One colour over another, as the eye sees it. (The card mixes light: whatever lies on something known is made here.)
+fn over(c: u32, much: f32, on: u32) -> u32 {
+    let m = mix(hue(on), hue(c), much).map(|v| v.round() as u32);
+    m[0] << 16 | m[1] << 8 | m[2]
 }
 
-fn coat(game: GameId) -> Coat {
-    let (board, button, metal, note) = match game {
-        GameId::S1 => ((Made::Wood(4), 0x20_0b_08, 0x36_15_10), (0xa0_2c_22, 0x72_1a_13), [0xe0_b0_6a, 0x9c_70_38, 0x2c_12_09], 0xec_cc_b0),
-        GameId::S2 => ((Made::Wood(4), 0x24_12_06, 0x3a_20_0c), (0xb8_5a_16, 0x8c_3e_0b), [0xec_c0_72, 0xa4_7c_3c, 0x2e_18_08], 0xea_d3_b0),
-        GameId::S3 => ((Made::Wood(4), 0x0a_13_2c, 0x15_24_4c), (0x3a_61_ae, 0x23_43_86), [0xe0_b8_4e, 0xa4_82_30, 0x2b_20_0a], 0xc4_d2_f2),
-        GameId::S4 => ((Made::Wood(4), 0x08_20_0e, 0x13_38_1c), (0x2c_76_38, 0x1a_52_25), [0xdc_c6_7c, 0x9a_86_48, 0x14_22_10], 0xcc_dc_c4),
-        GameId::Wl => ((Made::Wood(5), 0x1e_13_0d, 0x32_21_17), (0x86_60_40, 0x5c_3f_28), [0xc9_a9_7b, 0x8a_68_44, 0x1c_11_0a], 0xdc_c8_a8),
-    };
-    Coat { board, button, metal, ink: 0xff_f6_de, note, title: 0xf3_cf_72 }
+/// White over something, so much of it.
+fn light(much: f32, on: u32) -> u32 {
+    over(0xff_ff_ff, much, on)
+}
+
+/// How much the card has to cover for the eye to see this much covered.
+fn cover(much: f32) -> u8 {
+    ((1.0 - (1.0 - much).powf(2.2)) * 255.0).round() as u8
+}
+
+/// What the pages over a match of this game stand on: from its dark to its light places.
+fn board(game: GameId) -> (u32, u32) {
+    match game {
+        GameId::S1 => (0x20_0b_08, 0x36_15_10),
+        GameId::S2 => (0x24_12_06, 0x3a_20_0c),
+        GameId::S3 => (0x0a_13_2c, 0x15_24_4c),
+        GameId::S4 => (0x08_20_0e, 0x13_38_1c),
+        GameId::Wl => (0x1e_13_0d, 0x32_21_17),
+    }
 }
 
 fn hue(c: u32) -> Hue {
     [16, 8, 0].map(|s| (c >> s & 255) as f32)
 }
 
-/// Its theme: the sizes, what all share, and its own colours.
+/// Its theme: the sizes, what all share, and its own colour.
 pub fn theme(game: GameId) -> String {
-    let c = coat(game);
+    let (own, deep) = colour(game);
     let mut t = [MEASURES, include_str!("coat.theme")].concat();
-    let edges = format!("edges = {}", stuff::EDGE);
-    // plate, and its pictures (as it is, with the focus, chosen, pressed)
-    for (name, of) in [
-        ("panel", ["panel", "", "", ""]),
-        ("bar", ["panel", "", "", ""]),
-        ("sheet", ["panel", "", "", ""]),
-        ("button", ["button", "button-lit", "button-lit", "button-down"]),
-        ("main", ["main", "main-lit", "main-down", "main-down"]),
-        // (what somebody chooses from is dark, and what is chosen looks like a button)
-        ("tab", ["dark", "dark-lit", "button", "button-down"]),
-        ("key", ["button", "button-lit", "button-lit", "button-down"]),
-        ("card", ["field", "field-lit", "button", "field"]),
-        ("row", ["field", "field-lit", "button", "field"]),
-        ("field", ["field", "field-lit", "field-lit", "field"]),
-        ("look.dark", ["dark", "dark-lit", "button", "button-down"]),
-    ] {
-        for (state, picture) in ["", "_focus", "_chosen", "_down"].iter().zip(of).filter(|p| !p.1.is_empty()) {
-            _ = writeln!(t, "{name}.picture{state} = coat.{picture}");
+    // (round corners, a thin line, no shadow)
+    for name in ["button", "main", "tab", "key", "card", "row", "field"] {
+        _ = writeln!(t, "{name}.radius = 11\n{name}.line = 1.3\n{name}.shadow = 0");
+    }
+    for name in ["panel", "sheet", "bar"] {
+        _ = writeln!(t, "{name}.line = 1.3\n{name}.shadow = 0");
+    }
+    // (as good as opaque: the landscape behind it is only a guess)
+    let mut plate = |name: &str, fill: u32, fill2: u32, much: f32, line: u32, note: u32| {
+        let a = cover(much);
+        _ = writeln!(t, "{name}.fill = {fill:06x}{a:02x}\n{name}.fill2 = {fill2:06x}{a:02x}\n{name}.line_color = {line:06x}\n{name}.ink = {INK:06x}\n{name}.note = {note:06x}");
+    };
+    let rim = light(0.14, PANEL);
+    plate("panel", PANEL, PANEL, 0.935, rim, NOTE);
+    plate("bar", PANEL, PANEL, 0.95, rim, NOTE);
+    plate("sheet", 0x14_18_1d, 0x14_18_1d, 0.97, light(0.2, 0x14_18_1d), NOTE);
+    plate("bubble", 0x1b_20_26, 0x1b_20_26, 0.98, light(0.2, 0x1b_20_26), NOTE);
+    let button = light(0.11, PANEL);
+    for name in ["button", "tab", "key"] {
+        plate(name, button, button, 1.0, light(0.22, PANEL), INK);
+    }
+    plate("card", light(0.05, PANEL), light(0.05, PANEL), 1.0, rim, NOTE);
+    let field = over(DEEP, 0.55, PANEL);
+    plate("row", field, field, 1.0, light(0.08, PANEL), NOTE);
+    plate("field", field, field, 1.0, light(0.2, PANEL), NOTE);
+    let edge = light(0.35, own);
+    plate("main", light(0.1, own), own, 1.0, edge, INK);
+    for name in ["quiet", "strip", "page"] {
+        _ = writeln!(t, "{name}.ink = {INK:06x}\n{name}.note = {NOTE:06x}");
+    }
+    _ = writeln!(t, "chosen.fill = {own:06x}\nchosen.ink = {INK:06x}\nchosen.note = {INK:06x}\nchosen.line_color = {edge:06x}");
+    // (words in this colour are read on the dark panel)
+    let bright = light(0.55, own);
+    _ = writeln!(t, "accent = {bright:06x}\nring_color = {bright:06x}");
+    let way = light(0.2, PANEL);
+    _ = writeln!(t, "groove.fill = {way:06x}\nlevel.fill = {own:06x}\nknob.fill = {INK:06x}\nrail.fill = {:06x}\ngrip.fill = {:06x}", light(0.06, PANEL), light(0.35, PANEL));
+    _ = writeln!(t, "look.thin-line.fill = {rim:06x}\nlook.chip.line_color = {:06x}", light(0.3, PANEL));
+    // the button of what deletes something
+    let (top, bottom) = WARN;
+    _ = writeln!(t, "look.warn = main\nlook.warn.fill = {top:06x}\nlook.warn.fill2 = {bottom:06x}\nlook.warn.line_color = {:06x}", light(0.35, top));
+    // a line of the settings, and the number in front of a player
+    _ = writeln!(t, "look.line = row\nlook.number = row\nlook.number.fill = {:06x}\nlook.number.line = 0\nlook.number.pad_x = 0\nlook.number.pad_y = 0", light(0.12, PANEL));
+    // what lies over the landscape on the start page: its buttons, those that are seldom needed, and the fields of their signs
+    let much = cover(0.95);
+    for (name, fill) in [("start", 0x14_19_1e), ("dark", 0x17_1c_21), ("small", 0x17_1c_21), ("switch", 0x17_1c_21)] {
+        if name != "small" && name != "switch" {
+            _ = writeln!(t, "look.{name} = button");
         }
-        _ = writeln!(t, "{name}.{edges}\n{name}.edge_scale = {}\n{name}.shadow = 0", stuff::SCALE);
-        // (the others go from light to dark and are stretched)
-        if ["panel", "bar", "sheet", "card", "row", "field"].contains(&name) {
-            _ = writeln!(t, "{name}.repeat = both");
-        }
+        _ = writeln!(t, "look.{name}.fill = {fill:06x}{much:02x}\nlook.{name}.line_color = {:06x}", light(0.2, fill));
     }
-    for name in ["panel", "sheet"] {
-        _ = writeln!(t, "{name}.wide = coat.page\n{name}.wide_dusk = {DUSK}");
+    _ = writeln!(t, "look.mark = row\nlook.mark.fill = {own:06x}\nlook.mark.fill2 = {deep:06x}\nlook.mark.line = 0\nlook.mark.pad_x = 0\nlook.mark.pad_y = 0");
+    _ = writeln!(t, "look.mark-quiet = row\nlook.mark-quiet.fill = {:06x}\nlook.mark-quiet.line = 0\nlook.mark-quiet.pad_x = 0\nlook.mark-quiet.pad_y = 0", light(0.12, 0x17_1c_21));
+    _ = writeln!(t, "look.rule.fill = {:06x}", light(0.25, PANEL));
+    for name in ["small", "version", "name", "dark", "start", "switch", "mark", "mark-quiet"] {
+        _ = writeln!(t, "look.{name}.ink = {INK:06x}\nlook.{name}.note = {INK:06x}");
     }
-    for name in ["panel", "bar", "sheet", "button", "main", "tab", "key", "card", "row", "field", "quiet", "strip", "bubble", "page"] {
-        _ = writeln!(t, "{name}.ink = {:06x}\n{name}.note = {:06x}", c.ink, if ["button", "main", "tab", "key"].contains(&name) { c.ink } else { c.note });
-    }
-    _ = writeln!(t, "chosen.fill = none\nchosen.ink = {:06x}\nchosen.note = {:06x}", c.ink, c.ink);
-    _ = writeln!(t, "accent = {0:06x}\nring_color = {0:06x}", c.title);
-    _ = writeln!(t, "bubble.fill = {:06x}f4\nbubble.line_color = {:06x}\nlook.switch.line_color = {1:06x}\nlook.switch.ink = {:06x}", c.board.1, c.metal[1], c.ink);
-    let line = mix(hue(c.board.1), hue(c.metal[0]), 0.35).map(|v| v as u32);
-    _ = writeln!(t, "look.rule.fill = {0:02x}{1:02x}{2:02x}\nlook.rule.fill2 = {0:02x}{1:02x}{2:02x}", line[0], line[1], line[2]);
-    for name in ["small", "version", "name", "dark"] {
-        _ = writeln!(t, "look.{name}.ink = {:06x}\nlook.{name}.note = {0:06x}", c.ink);
-    }
-    _ = writeln!(t, "groove.fill = {:06x}\nlevel.fill = {:06x}\nknob.fill = {:06x}\nknob.line_color = {:06x}", c.metal[2], c.button.0, c.metal[0], c.metal[2]);
-    _ = writeln!(t, "groove.line = 2\ngroove.line_color = {:06x}\ngrip.fill = {:06x}\ngrip.fill2 = {0:06x}", c.metal[1], c.metal[0]);
     t
 }
 
@@ -112,60 +145,21 @@ pub fn fonts() -> Vec<(String, Cow<'static, [u8]>)> {
     ]
 }
 
-/// What a large page stands on, with its frame: [`stuff::EDGE`] pixels at each side, each of them
+/// What a large page over a match stands on, with its frame: [`stuff::EDGE`] pixels at each side, each of them
 /// [`stuff::SCALE`] units. Between them it goes on in itself.
 pub fn ground(game: GameId) -> Image {
-    let c = coat(game);
-    let seed = seed(game);
+    let (low, high) = board(game);
+    let seed = game as u32 * 100 + 7;
     // (boards make a pattern where they begin again: a page is of one piece)
-    let stuff = Stuff::new(&Made::Wood(0), hue(c.board.1), hue(c.board.2), seed);
+    let stuff = Stuff::new(&Made::Wood(0), hue(low), hue(high), seed);
     stuff::framed(&stuff.calm(PAGE, Calm { endless: true, seen: 0.75, bright: 0.9 }, seed), DUSK)
-}
-
-fn seed(game: GameId) -> u32 {
-    game as u32 * 100 + 7
 }
 
 /// `folder`: where the game is, for its name. `fine`: as [`crate::Original::fine`].
 pub fn pictures(game: GameId, folder: &Path, language: &str, keep: Keep) -> Vec<(String, Image)> {
-    let c = coat(game);
-    let seed = seed(game);
-    let light = hue(c.metal[0]);
-    let board = Stuff::new(&c.board.0, hue(c.board.1), hue(c.board.2), seed);
-    // lists and fields are cut into the page
-    let field = Stuff::new(&Made::Stone(0.3), hue(c.board.1).map(|v| v * 0.52), hue(c.board.1).map(|v| v * 0.66), seed + 80);
-    let thin = |t: f32| {
-        let line = mix(hue(c.board.1), light, t);
-        Rim { light: line, middle: line, dark: hue(c.board.1).map(|v| v * 0.4), wide: 1.6, round: 3.5, nails: false }
-    };
-    let mut all: Vec<(String, Image)> = [
-        ("field", &field, thin(0.3), Mood { sunk: true, ..CALM }),
-        ("field-lit", &field, thin(1.0), Mood { bright: 1.5, sunk: true }),
-    ]
-    .into_iter()
-    .map(|(name, of, rim, mood)| (format!("coat.{name}"), plate(of, &rim, mood)))
-    .collect();
-    all.push(("coat.panel".into(), stuff::framed(&board, 0.0)));
-    let solid = |(top, bottom): (u32, u32), by: f32| -> (Glass, Glass) { ((hue(top).map(|v| v * by), 1.0), (hue(bottom).map(|v| v * by), 1.0)) };
-    let glass = |v: f32, much: f32| -> (Glass, Glass) { (([v, v * 0.92, v * 0.8], much), ([0.0; 3], much + 0.1)) };
-    let main = main(game);
-    let quiet = (mix(hue(c.board.1), light, 0.6), 1.0);
-    for (name, of, line, nails) in [
-        ("button", solid(c.button, 1.0), (light, 1.0), true),
-        ("button-lit", solid(c.button, 1.28), (mix(light, [255.0; 3], 0.5), 1.0), true),
-        ("button-down", solid((c.button.1, c.button.0), 0.8), (light, 1.0), true),
-        ("main", solid(main, 1.0), (light, 1.0), true),
-        ("main-lit", solid(main, 1.25), (mix(light, [255.0; 3], 0.5), 1.0), true),
-        ("main-down", solid((main.1, main.0), 0.85), (light, 1.0), true),
-        ("dark", glass(14.0, 0.6), quiet, false),
-        ("dark-lit", glass(60.0, 0.8), (light, 1.0), false),
-    ] {
-        all.push((format!("coat.{name}"), stuff::button(of, line, nails)));
-    }
-    all.push(("coat.shade".into(), stuff::shade()));
+    let mut all = vec![("coat.shade".into(), stuff::shade())];
     let (w, h, rgba) = wusel_ui::files::decode(include_bytes!("../../wusel-menu/signs/wusel.webp")).unwrap_or_default();
     all.push(("coat.sign".into(), Image { w, h, rgba }));
-    all.push(("coat.page".into(), ground(game)));
     // (Widelands has a large one)
     let name = crate::name(game, folder, language, keep);
     all.extend(name.or_else(|| crate::logo(game, folder, language, false)).map(|i| ("coat.logo".into(), i)));
@@ -175,58 +169,60 @@ pub fn pictures(game: GameId, folder: &Path, language: &str, keep: Keep) -> Vec<
 /// Every page but the first stands as in our other looks, and so does the first of Wusel where it is
 /// plain.
 pub fn arrange(page: &Page, room: &Room, theme: &Theme, named: bool) -> Option<Node> {
-    (&*page.kind == "start").then(|| front::arrange(page, room, theme, named.then(|| id("coat.logo")), Some(id("coat.sign"))))
+    let (logo, sign) = (named.then(|| id("coat.logo")), Some(id("coat.sign")));
+    (&*page.kind == "start").then(|| begin::arrange(page, room, theme, logo, sign).unwrap_or_else(|| front::arrange(page, room, theme, logo, sign)))
 }
 
 /// What is seen until the match behind the pages is there, and without one.
-pub fn dark(game: GameId) -> [u8; 3] {
-    let c = coat(game);
-    mix(hue(c.board.1), hue(c.board.2), 0.4).map(|v| v as u8)
+pub fn dark() -> [u8; 3] {
+    [0x0b, 0x0d, 0x10]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::GAMES;
+    use wusel_ui::theme::{Look, Plate, contrast};
 
+    fn read(game: GameId) -> Theme {
+        let mut t = Theme::default();
+        t.read(&theme(game)).unwrap();
+        t
+    }
+
+    /// Whatever stands on one of the plates can be read, also on what is chosen and on the one button a page is about. (Their
+    /// letters are large.)
     #[test]
-    fn their_themes_can_be_read() {
+    fn letters_differ_from_what_they_stand_on() {
         for game in GAMES {
-            Theme::default().read(&theme(game)).unwrap();
+            let t = read(game);
+            let named = |n: &str| t.named.iter().find(|l| l.0 == n).map(|l| &l.1).unwrap();
+            let see = |name: &str, l: &Look, least: f32| {
+                for (fill, ink) in [(l.fill, l.ink), (l.fill2, l.ink), (l.fill, l.note), (l.fill2, l.note)] {
+                    let c = contrast(fill, ink);
+                    assert!(c >= least && fill[3] >= 0xf8, "{game:?} {name}: {c:.1}");
+                }
+            };
+            for p in [Plate::Panel, Plate::Bar, Plate::Sheet, Plate::Button, Plate::Tab, Plate::Key, Plate::Card, Plate::Row, Plate::Field, Plate::Bubble] {
+                see(&format!("{p:?}"), t.look(p), 7.0);
+            }
+            see("main", t.look(Plate::Main), 3.0);
+            ["start", "dark", "small", "switch", "mark-quiet", "number", "line"].iter().for_each(|n| see(n, named(n), 7.0));
+            ["warn", "mark"].iter().for_each(|n| see(n, named(n), 3.0));
+            let chosen = contrast(t.chosen.fill.unwrap(), t.chosen.ink.unwrap());
+            assert!(chosen >= 4.0, "{game:?} chosen: {chosen:.1}");
+            for words in [t.accent, t.warn, t.good] {
+                assert!(contrast(words, t.look(Plate::Panel).fill) >= 5.0, "{game:?}: {words:?}");
+            }
         }
     }
 
-    /// Whatever stands on one of the plates can be read.
+    /// Only a few things have the colour of the game; whatever else there is looks the same in all of them.
     #[test]
-    fn letters_differ_from_what_they_stand_on() {
-        let light = |c: Hue| {
-            let of = |v: f32| if v / 255.0 <= 0.04045 { v / 255.0 / 12.92 } else { ((v / 255.0 + 0.055) / 1.055).powf(2.4) };
-            0.2126 * of(c[0]) + 0.7152 * of(c[1]) + 0.0722 * of(c[2])
-        };
-        for game in GAMES {
-            let c = coat(game);
-            let all = pictures(game, Path::new(""), "en", |_, make| make());
-            for (name, i) in &all {
-                // (what is smaller than its rims has nothing written on it, and of glass there is only a rim)
-                if name.ends_with("-lit") && name.contains("button") || i.w <= 80 || i.h <= 80 || ["coat.shade", "coat.sign", "coat.logo"].contains(&&**name) {
-                    continue;
-                }
-                let (mut sum, mut n) = ([0.0; 3], 0.0);
-                for y in 40..i.h - 40 {
-                    for x in 40..i.w - 40 {
-                        let p = &i.rgba[((y * i.w + x) * 4) as usize..];
-                        sum = [0, 1, 2].map(|k| sum[k] + f32::from(p[k]));
-                        n += 1.0;
-                    }
-                }
-                let ground = light(sum.map(|v| v / n));
-                for ink in [c.ink, if name.contains("panel") || name.contains("page") { c.note } else { c.ink }] {
-                    let contrast = (light(hue(ink)) + 0.05) / (ground + 0.05);
-                    // (what lies under the pointer is lighter, and its letters are large)
-                    let least = if name.ends_with("-lit") { 3.0 } else { 4.5 };
-                    assert!(contrast >= least, "{game:?} {name}: {contrast:.1}");
-                }
-            }
-        }
+    fn one_colour_is_the_games_own() {
+        let (a, b) = (read(GameId::S1), read(GameId::S4));
+        let same = [Plate::Panel, Plate::Sheet, Plate::Bar, Plate::Button, Plate::Tab, Plate::Card, Plate::Row, Plate::Field, Plate::Bubble, Plate::Groove];
+        assert!(same.iter().all(|p| a.look(*p) == b.look(*p)));
+        assert!([Plate::Main, Plate::Level].iter().all(|p| a.look(*p) != b.look(*p)) && a.chosen != b.chosen);
     }
 }

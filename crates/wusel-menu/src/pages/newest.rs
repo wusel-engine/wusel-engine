@@ -23,6 +23,9 @@ use wusel_ui::{
 const POINTS: usize = 2;
 const LONG: usize = 170;
 
+/// So many lines stand on the page with the help.
+const NEWEST: usize = 3;
+
 /// Whether the version `a` came after `b`.
 pub(super) fn after(a: &str, b: &str) -> bool {
     let numbers = |v: &str| v.split(['.', '-', '+']).map_while(|n| n.parse::<u64>().ok()).collect::<Vec<_>>();
@@ -92,6 +95,20 @@ impl Menu {
     fn all_that_comes(&self) -> String {
         let w = &self.world;
         self.brought(&w.news.iter().filter(|n| after(&n.version, &w.version)).collect::<Vec<_>>())
+    }
+
+    /// The newest version that brought something for this game, with that in a few lines: first what is about the game, then the rest.
+    pub(crate) fn newest_lines(&self, g: GameId) -> Option<(&str, String)> {
+        use crate::telling::{Change, Part, change};
+        let here = self.world.news.iter().filter(|n| !after(&n.version, &self.world.version));
+        let of = |n: &News| {
+            let read = || n.lines.iter().filter_map(|l| l.strip_prefix("• ")).map(|l| change(l, l, None, None)).collect();
+            let all: Vec<Change> = if n.changes.is_empty() { read() } else { n.changes.clone() };
+            let part = |p: Part| all.iter().filter(move |c| c.part == p).map(|c| format!("• {}", plain(&brief(&c.text))));
+            let lines: Vec<String> = part(Part::Game(g)).chain(part(Part::All)).take(NEWEST).collect();
+            (!lines.is_empty()).then(|| lines.join("\n"))
+        };
+        here.filter_map(|n| Some((n.version.as_str(), of(n)?))).next()
     }
 
     /// The first of them, in few words.

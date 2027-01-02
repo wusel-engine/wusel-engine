@@ -6,7 +6,7 @@
 //! On the disk they are as the interface wants them, packed: only what is seen is unpacked.
 
 use super::{hour, look::Which};
-use crate::{online, paths, settings};
+use crate::{online, settings};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, channel};
@@ -102,6 +102,19 @@ pub fn all(which: Which, unit: f32) -> Ready {
     (0..parts(which)).flat_map(one).collect()
 }
 
+/// They are drawn and kept, if they are not yet, for the menu of a game that is not open. Not on the thread that draws.
+pub(super) fn ahead(which: Which) {
+    for n in 0..parts(which) {
+        let file = file(which, 1.0, n);
+        if !file.is_file() {
+            let (some, kept) = part(which, 1.0, n, 1);
+            if !kept {
+                keep(&file, &some);
+            }
+        }
+    }
+}
+
 /// How many parts the pictures of a look have.
 fn parts(which: Which) -> usize {
     if which == Which::Ours(2) { 3 } else { 1 }
@@ -141,7 +154,7 @@ pub(super) fn cache(what: &str) -> PathBuf {
     if let Some(dir) = crate::android::cache_dir() {
         return dir.join(what);
     }
-    paths::user_dir().join("cache").join(what)
+    wusel_formats::home::cache().join(what)
 }
 
 /// This program: its version, and for whoever works on it when it was built.

@@ -89,6 +89,7 @@
 //! | [`answers`], [`census`], [`letters`], [`names`] | from the state to the pages |
 //! | [`orders`], [`selection`] | from the pages and the pointer to commands |
 //! | [`sounds`], [`words`], [`keys`], [`options`], [`layout`], [`camera`] | as they say |
+//! | [`solid`] | the land in 3D instead of the flat picture |
 //! | [`trial`] | invented worlds, for tests and for trying things out |
 //!
 //! Views of the same player share a scene and the pictures on the graphics
@@ -131,6 +132,7 @@ pub mod seat;
 pub mod selection;
 pub mod shared;
 mod signs;
+pub mod solid;
 pub mod sounds;
 pub mod table;
 pub mod terrain;
@@ -143,6 +145,7 @@ pub use options::Options;
 pub use out::Out;
 pub use seat::Seat;
 pub use shared::{Mode, Who};
+pub use solid::{Detail, Find, Solid};
 pub use sounds::Listening;
 pub use table::{Files, Table};
 pub use terrain::Among;

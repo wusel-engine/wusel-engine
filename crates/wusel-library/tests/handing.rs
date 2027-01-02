@@ -194,7 +194,7 @@ fn games_and_graphics() {
     let at = got.folder.unwrap();
     assert!(at.join("paks-lite/20/20-0.dds").is_file() && at.join("settings/hd-settings.json").is_file() && at.join("cursor/NORMAL.cur").is_file());
     assert!(at.join("movies/ALL/intro.mp4").is_file() && !at.join("HDPatch.asi").exists());
-    // of the 10th Anniversary, too: the program, sounds and films stay out. Whose it is, is clear
+    // of the 10th Anniversary only the program stays out. Whose it is, is clear
     // however it is called, and it is no ground for the flat Settlers II
     let tenth = [
         ("app/data/settings/buildings.xml", &b"<x/>"[..]),
@@ -207,8 +207,8 @@ fn games_and_graphics() {
     let got = give(&library, from.file("x.zip", &zip(&tenth))).unwrap();
     assert_eq!((got.what, got.source.as_deref()), (What::Graphics(Graphics::Tenth), Some("s2-10th")));
     let at = got.folder.unwrap();
-    assert!(["settings/buildings.xml", "scripts/effects/a.pfx"].iter().all(|f| at.join(f).is_file()));
-    assert!(!at.join("Video").exists() && !at.join("bin").exists());
+    assert!(["settings/buildings.xml", "scripts/effects/a.pfx", "Video/intro.wmv"].iter().all(|f| at.join(f).is_file()));
+    assert!(!at.join("bin").exists() && !at.join("game.dll").exists());
     assert_eq!((library.graphics(Graphics::Tenth), library.graphics(Graphics::Ground).len()), (vec![at], 1));
     // the free trees and stones, in a folder that stays where it is
     from.file("nature/things/fir.glb", b"glTF");
