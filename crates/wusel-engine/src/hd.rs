@@ -15,7 +15,8 @@
 //! zoom that shows any of it. Where the card has no room for all of them, and
 //! farther out, small ones do: half the size, a quarter of the memory. That is
 //! decided for all houses in the view at once, and for all people ([`Grades`]),
-//! so that nobody stands sharp beside a blurred one. The small ones
+//! so that nobody stands sharp beside a blurred one. Where not even the small
+//! ones have room (a phone), a whole kind stays as the originals are. The small ones
 //! are made here from the full ones, which is nearer to those than the
 //! installation's own small files are; these serve only where there is
 //! nothing else.
@@ -217,6 +218,14 @@ fn sizes(form: Form) -> [Size; 2] {
     }
 }
 
+/// What has more pixels than this is not loaded as a whole, see [`LARGE`].
+fn most_at_once(form: Form) -> u64 {
+    match form {
+        Form::Blocks => u64::MAX,
+        Form::Pixels => LARGE,
+    }
+}
+
 /// The interface's sets stay the originals: they are drawn 1:1.
 fn drawn_in_hd(set: u32) -> bool {
     !matches!(set, 0 | 9 | 18 | 19 | 28 | 29 | 39 | 40)
@@ -336,6 +345,10 @@ impl Family {
     }
 }
 
+/// A card that cannot read compressed pictures has room for some thirty millions of pixels, as the full pictures
+/// count them. There what takes more than this (a ship in all directions) is loaded one animation at a time.
+const LARGE: u64 = 8 << 20;
+
 struct Families {
     /// First pictures of the animations, in order.
     starts: Vec<u32>,
@@ -347,8 +360,8 @@ struct Families {
 }
 
 impl Families {
-    /// `full`: there can be full pictures, so their size matters.
-    fn read(gfx: &GfxFile, full: bool) -> Self {
+    /// `most`: what has more pixels than this is not loaded as a whole.
+    fn read(gfx: &GfxFile, most: u64) -> Self {
         let jobs = match gfx.number {
             8 | 10..=14 | 20..=25 | 30..=34 => gfx.job_count(),
             _ => 0,
@@ -357,22 +370,26 @@ impl Families {
         let jobs = (0..jobs).filter_map(|j| gfx.building_layers(j)).map(|slots| slots.map(first).collect());
         // (its frames are about as large as the one in the middle)
         let pixels = |(first, count): (u32, u32)| {
-            let Some(o) = Some(first + count / 2).filter(|_| full).and_then(|i| Original::read(gfx, i as usize)) else { return 0 };
+            let Some(o) = Original::read(gfx, (first + count / 2) as usize) else { return 0 };
             let side = |v: u32| u64::from((v * if o.half { 1 } else { 2 } + 4).next_multiple_of(CELL));
             side(o.width) * side(o.height) * u64::from(count)
         };
-        Self::join(animation_starts(gfx), gfx.len() as u32, (10..=14).contains(&gfx.number), jobs, pixels)
+        Self::join(animation_starts(gfx), gfx.len() as u32, (10..=14).contains(&gfx.number), jobs, pixels, most)
     }
 
     /// `jobs`: the first pictures of what belongs together. `houses`: they begin with the scaffold, which nobody sees
     /// any more when the house is there.
-    fn join(starts: Vec<u32>, all: u32, houses: bool, jobs: impl Iterator<Item = Vec<Option<u32>>>, pixels: impl Fn((u32, u32)) -> u64) -> Self {
+    fn join(starts: Vec<u32>, all: u32, houses: bool, jobs: impl Iterator<Item = Vec<Option<u32>>>, pixels: impl Fn((u32, u32)) -> u64, most: u64) -> Self {
         let mut families: Vec<Family> = Vec::new();
         let mut of: Vec<Option<u32>> = vec![None; starts.len()];
         let mut add = |parts: &[u32], whose: &[u32]| {
             let mut parts: Vec<(u32, u32)> = parts.iter().filter_map(|&first| animation(&starts, all, first)).collect();
             parts.sort_unstable();
             parts.dedup();
+            let size: u64 = parts.iter().map(|p| pixels(*p)).sum();
+            if size > most && parts.len() > 1 {
+                return;
+            }
             let id = families.len() as u32;
             let mut new = false;
             for at in whose.iter().filter_map(|first| starts.binary_search(first).ok()) {
@@ -381,7 +398,7 @@ impl Families {
                 of[at].get_or_insert(id);
             }
             if new {
-                families.push(Family { id, pixels: parts.iter().map(|p| pixels(*p)).sum(), parts });
+                families.push(Family { id, pixels: size, parts });
             }
         };
         for slots in jobs {
@@ -526,6 +543,8 @@ pub struct Hd {
     /// By set and family.
     things: HashMap<(u32, u32), Thing, Quickly>,
     grades: Grades,
+    /// The same for the small pictures of all others: what has no room for these either stays as it was.
+    small: Grades,
     frame: u64,
     now: Instant,
     /// `None`: off. Else whether full pictures are wanted.
@@ -569,6 +588,7 @@ impl Hd {
             families: HashMap::default(),
             things: HashMap::default(),
             grades: Grades::default(),
+            small: Grades::default(),
             frame: 0,
             now: Instant::now(),
             full: Some(false),
@@ -582,8 +602,8 @@ impl Hd {
         if self.full.is_none() || !may_be_finer(gfx.number, image) {
             return None;
         }
-        let blocks = self.shared.form == Form::Blocks;
-        let families = self.families.entry(gfx.number).or_insert_with(|| Arc::new(Families::read(gfx, blocks))).clone();
+        let most = most_at_once(self.shared.form);
+        let families = self.families.entry(gfx.number).or_insert_with(|| Arc::new(Families::read(gfx, most))).clone();
         let (first, family) = families.find(image as u32)?;
         let Shown { mut fine, coloured } = self.shown(store, gfx.number, image as u32, first, &family)?;
         if coloured && is_player_colored(gfx.number) {
@@ -620,7 +640,10 @@ impl Hd {
         if let Some(t) = self.things.get(&(set, family.id)).filter(|t| t.frame == self.frame) {
             return t.show;
         }
-        let (show, ask) = choose(wanted, self.there(store, set, family, true), self.there(store, set, family, false));
+        let (show, ask) = match wanted || self.small.full[kind(set)] {
+            true => choose(wanted, self.there(store, set, family, true), self.there(store, set, family, false)),
+            false => (Show::Original, None),
+        };
         for full in [true, false] {
             let kept = ask == Some(full) || show == if full { Show::Full } else { Show::Half };
             for &(first, count) in family.parts.iter().filter(|_| kept) {
@@ -659,10 +682,11 @@ impl Hd {
         there
     }
 
-    /// Full pictures did not fit on the card: room is made where hardly anything of a layer is still in the view, or
-    /// small ones have to do.
-    fn no_room(&mut self, store: &mut FineStore) {
-        if !self.grades.refuse(self.now) {
+    /// Pictures did not fit on the card: room is made where hardly anything of a layer is still in the view, or
+    /// small ones have to do for the full ones, and the originals for those.
+    fn no_room(&mut self, store: &mut FineStore, full: bool) {
+        let grades = if full { &mut self.grades } else { &mut self.small };
+        if !grades.refuse(self.now) {
             return;
         }
         let mut alive: HashMap<u32, u64> = HashMap::new();
@@ -675,11 +699,11 @@ impl Hd {
             }
         }
         let page = u64::from(PAGE) * u64::from(PAGE);
-        let mut empty = store.extra_layers();
+        let mut empty = store.layers(full);
         empty.retain(|l| alive.get(l).copied().unwrap_or(0) < page / 3);
-        log::debug!("HD graphics: no room for {:?} pixels, {} layers are nearly empty", self.grades.need, empty.len());
+        log::debug!("HD graphics: no room for {:?} pixels (full: {full}), {} layers are nearly empty", grades.need, empty.len());
         if empty.is_empty() {
-            self.grades.lower();
+            grades.lower();
         }
         for layer in empty {
             store.clear(layer);
@@ -712,9 +736,14 @@ impl Hd {
         }
         // (between the pictures there are gaps)
         self.grades.look(store.extra_pixels() / 10 * 7, need);
+        // (a quarter of the pixels, and what their borders take)
+        let sharp: [bool; 3] = self.grades.full.map(|full| full && self.full == Some(true));
+        let taken: u64 = need.iter().zip(sharp).filter(|n| n.1).map(|n| n.0).sum();
+        let rest = std::array::from_fn(|k| if sharp[k] { 0 } else { need[k] / 3 });
+        self.small.look((store.pixels() / 10 * 7).saturating_sub(taken), rest);
         self.arrived.extend(self.results.try_iter());
         let mut left = UPLOAD;
-        let mut refused = false;
+        let mut refused = [false; 2];
         while let Some(done) = self.arrived.front() {
             let bytes: usize = done.pictures.iter().flatten().map(|l| l.picture.bytes()).sum();
             if bytes > left && left < UPLOAD {
@@ -725,11 +754,13 @@ impl Hd {
             self.offered.remove(&done.key);
             self.taken.remove(&done.key);
             let state = put(store, device, queue, &done.pictures, done.key.full, now);
-            refused |= done.key.full && matches!(state, State::Later(_));
+            refused[usize::from(done.key.full)] |= matches!(state, State::Later(_));
             self.states.insert(done.key, state);
         }
-        if refused {
-            self.no_room(store);
+        for full in [true, false] {
+            if refused[usize::from(full)] {
+                self.no_room(store, full);
+            }
         }
         // Only what was asked for in the last frame: things that have left
         // the view need not be loaded any more.
@@ -790,10 +821,10 @@ struct Known {
 }
 
 impl Known {
-    fn read(gfx: &Path, set: u32, full: bool) -> Option<Self> {
+    fn read(gfx: &Path, set: u32, most: u64) -> Option<Self> {
         let gfx = GfxFile::open(gfx, set).ok()?;
         let half = (0..gfx.len()).map(|i| Original::read(&gfx, i).is_some_and(|o| o.half)).collect();
-        Some(Self { families: Families::read(&gfx, full), half })
+        Some(Self { families: Families::read(&gfx, most), half })
     }
 }
 
@@ -821,8 +852,8 @@ impl Finer for ForLooks {
         let gfx = &self.hd.shared.gfx;
         let known = self.sets.entry(set).or_insert_with(|| {
             let known = Arc::<OnceLock<_>>::default();
-            let (cell, gfx, full) = (known.clone(), gfx.clone(), self.hd.shared.form == Form::Blocks);
-            let read = move || _ = cell.set(Known::read(&gfx, set, full));
+            let (cell, gfx, most) = (known.clone(), gfx.clone(), most_at_once(self.hd.shared.form));
+            let read = move || _ = cell.set(Known::read(&gfx, set, most));
             if let Err(e) = std::thread::Builder::new().name("hd-set".into()).spawn(read) {
                 log::warn!("HD graphics: {e}");
                 _ = known.set(None);
@@ -1049,7 +1080,7 @@ mod tests {
         // scaffold, house, a puppet; the second one has nothing to build; the last animation belongs to nobody
         let starts = vec![0, 1, 2, 10, 11, 20];
         let jobs = [vec![Some(0), Some(1), None, Some(2)], vec![None, Some(10), Some(11)]];
-        let houses = Families::join(starts.clone(), 25, true, jobs.clone().into_iter(), count);
+        let houses = Families::join(starts.clone(), 25, true, jobs.clone().into_iter(), count, u64::MAX);
         let parts = |f: &Families, image| f.find(image).map(|(first, f)| (first, f.parts.clone(), f.pixels));
         assert_eq!(parts(&houses, 5), Some((2, vec![(1, 1), (2, 8)], 9)));
         assert_eq!(parts(&houses, 1), Some((1, vec![(1, 1), (2, 8)], 9)));
@@ -1057,10 +1088,15 @@ mod tests {
         assert_eq!(parts(&houses, 19), Some((11, vec![(10, 1), (11, 9)], 10)));
         assert_eq!(parts(&houses, 24), Some((20, vec![(20, 5)], 5)));
         assert_eq!(parts(&houses, 25), None);
-        let people = Families::join(starts, 25, false, jobs.into_iter(), count);
+        let people = Families::join(starts.clone(), 25, false, jobs.clone().into_iter(), count, u64::MAX);
         assert_eq!(parts(&people, 0), Some((0, vec![(0, 1), (1, 1), (2, 8)], 10)));
         assert_eq!(people.find(0).unwrap().1.id, people.find(9).unwrap().1.id);
         assert_ne!(people.find(0).unwrap().1.id, people.find(10).unwrap().1.id);
+        // with little room only what is not too large; a scaffold without the rest then, too
+        let some = Families::join(starts, 25, true, jobs.into_iter(), count, 9);
+        assert_eq!(parts(&some, 5), Some((2, vec![(1, 1), (2, 8)], 9)));
+        assert_eq!(parts(&some, 0), Some((0, vec![(0, 1)], 1)));
+        assert_eq!(parts(&some, 19), Some((11, vec![(11, 9)], 9)));
     }
 
     #[test]

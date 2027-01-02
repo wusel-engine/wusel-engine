@@ -390,14 +390,19 @@ impl FineStore {
         self.space.layers.get(layer as usize).is_some_and(|l| l.age == age)
     }
 
-    /// So many pixels there are for pictures one can do without, with the gaps between them.
+    /// So many pixels there are, with the gaps between the pictures.
+    pub fn pixels(&self) -> u64 {
+        self.space.most as u64 * u64::from(PAGE) * u64::from(PAGE)
+    }
+
+    /// So many of them for pictures one can do without.
     pub fn extra_pixels(&self) -> u64 {
         self.space.most_extra() as u64 * u64::from(PAGE) * u64::from(PAGE)
     }
 
-    /// The layers that hold such pictures.
-    pub fn extra_layers(&self) -> Vec<u32> {
-        (0..).zip(&self.space.layers).filter(|(_, l)| l.extra).map(|(i, _)| i).collect()
+    /// The layers that hold such pictures, or those with the others.
+    pub fn layers(&self, extra: bool) -> Vec<u32> {
+        (0..).zip(&self.space.layers).filter(|(_, l)| l.extra == extra).map(|(i, _)| i).collect()
     }
 
     /// Everything on this layer goes, to make room.
