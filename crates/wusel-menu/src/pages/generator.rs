@@ -318,9 +318,10 @@ impl Menu {
         if self.is_page_of_four() && !g.for_editor {
             return self.our_random_of_four();
         }
-        // (it is one of the tabs of the maps)
+        // (it is one of the tabs of the maps, or of those of the editor: never both)
         let ours = self.is_ours();
-        if (self.comes_from("generator", "maps") || ours && !g.for_editor)
+        let of_maps = if ours { !g.for_editor } else { self.comes_from("generator", "maps") };
+        if of_maps
             && let Some(tabs) = self.map_folders(true)
         {
             p = p.with("folders", tabs);
