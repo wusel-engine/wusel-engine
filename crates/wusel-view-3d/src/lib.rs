@@ -13,6 +13,7 @@ pub mod free;
 pub mod gait;
 mod hand;
 pub mod houses;
+pub mod drawn;
 pub mod fourth;
 mod many;
 pub mod maps;

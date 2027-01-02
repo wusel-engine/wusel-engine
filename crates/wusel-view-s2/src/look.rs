@@ -647,6 +647,8 @@ pub enum MarkInfo {
     RoadBlocked,
     /// The first game: beside the place the player has chosen.
     Beside,
+    /// Only what the match's own game has for it ([`crate::scene::Mark::other`]).
+    Own,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

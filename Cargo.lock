@@ -5709,6 +5709,7 @@ dependencies = [
  "log",
  "pollster",
  "wgpu",
+ "wusel-drawings",
  "wusel-formats",
  "wusel-formats-s1",
  "wusel-formats-s2",

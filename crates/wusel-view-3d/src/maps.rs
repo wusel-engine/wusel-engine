@@ -310,6 +310,7 @@ pub struct Found {
 }
 
 /// Units from node to node, so that a person is about 1.9 high in all games.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Scale {
     pub field: f32,
     pub pixels: [f32; 2],
