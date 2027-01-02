@@ -116,6 +116,9 @@ pub struct World {
     /// Ground that stays what it is ([`EARTH_STAYS`], [`PAVING_STAYS`], [`EARTH_BUILT`], 0: it does
     /// not). Empty without the rule `Tweaks::lasting_ground`.
     pub kept: Pieces<u8>,
+    /// While the wall of peace stands: whose side a cell is on, 0 the wall itself (`wall.rs`).
+    /// Empty without one.
+    pub side: Pieces<u8>,
     /// Bumped whenever ground types/heights change (renderer refresh).
     pub ground_version: u64,
     /// Cells whose ground changed since the ship water map last looked at
@@ -255,6 +258,16 @@ impl World {
         self.walk[i] = (self.walk[i] & !7) | (c & 7);
     }
 
+    /// Nobody gets from `a` to `b`, two places on the map: the wall of peace is between them. (Whoever
+    /// stands on the wall itself gets off it.)
+    #[inline]
+    pub fn walled_off(&self, a: Pos, b: Pos) -> bool {
+        !self.side.is_empty() && {
+            let (from, to) = (self.side[self.idx(a)], self.side[self.idx(b)]);
+            from != 0 && from != to
+        }
+    }
+
     pub fn owner_at(&self, p: Pos) -> u8 {
         if self.inside(p) {
             self.owner[self.idx(p)]
@@ -283,6 +296,7 @@ impl World {
             walk: Pieces::of(cost::NORMAL, cells),
             owner: Pieces::of(0, cells),
             kept: Pieces::default(),
+            side: Pieces::default(),
             ground_version: 0,
             ground_dirty: None,
             deco_version: 0,
@@ -502,6 +516,7 @@ pub(crate) mod tests {
             walk: Pieces::of(0, n),
             owner: Pieces::of(0, n),
             kept: Pieces::default(),
+            side: Pieces::default(),
             ground_version: 0,
             ground_dirty: None,
             deco_version: 0,

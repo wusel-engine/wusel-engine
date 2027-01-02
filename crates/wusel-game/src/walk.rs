@@ -148,13 +148,18 @@ impl Walker {
                         continue;
                     }
                     self.aim = self.target;
-                    if ctx.tiling.sector(w, self.target) != my_sector {
+                    // (the search tells whether there is a way over the wall)
+                    let same = |c: Pos| {
+                        let sector = ctx.tiling.sector(w, c);
+                        sector == my_sector || sector != 0 && ctx.kind == WalkerKind::Crossing
+                    };
+                    if !same(self.target) {
                         if self.flags & wflag::TARGET_OBJECT != 0 {
                             // aim at a neighbour of the object that is in our sector
                             match crate::grid::DIRS
                                 .iter()
                                 .map(|&(dx, dy)| self.target.offset(dx, dy))
-                                .find(|&c| w.inside(c) && ctx.tiling.sector(w, c) == my_sector)
+                                .find(|&c| w.inside(c) && same(c))
                             {
                                 Some(c) => self.aim = c,
                                 None => {
@@ -298,7 +303,7 @@ impl Walker {
                         }
                         onward = true;
                     }
-                    if w.blocked(next) {
+                    if w.blocked(next) || ctx.kind != WalkerKind::Crossing && w.walled_off(pos, next) {
                         self.next = None;
                         if blocked_once {
                             self.state = State::GoalCheck;

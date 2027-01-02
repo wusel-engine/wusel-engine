@@ -356,7 +356,7 @@ impl Game {
                 for _ in 0..if surely { 0 } else { lvl.max(1) } {
                     let e = Spiral::get().entries[self.rng.modulo(64) as usize];
                     let cell = at.offset(e.dx as i32, e.dy as i32);
-                    if !self.world.inside(cell) {
+                    if !self.world.inside(cell) || self.world.walled_off(at, cell) {
                         continue;
                     }
                     let i = self.world.idx(cell);
@@ -398,7 +398,7 @@ impl Game {
         let entries = &Spiral::get().entries[..64];
         entries.iter().cycle().skip(from).take(64).find_map(|e| {
             let c = at.offset(e.dx as i32, e.dy as i32);
-            let i = self.world.inside(c).then(|| self.world.idx(c))?;
+            let i = (self.world.inside(c) && !self.world.walled_off(at, c)).then(|| self.world.idx(c))?;
             let r = self.world.resource[i];
             (r >> 4 == kind && r & 15 > 0).then_some(i)
         })

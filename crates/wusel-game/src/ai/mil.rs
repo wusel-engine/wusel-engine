@@ -1331,9 +1331,9 @@ impl MilAi {
         if waits {
             self.attack.against = provoked.unwrap_or(0);
         }
-        // in peace they gather their army and set out when it is nearly over (with an axis they may not go near the
-        // enemy before)
-        let early = if g.tweaks.agreed.axis { 0 } else { crate::agreed::SET_OUT };
+        // in peace they gather their army and set out when it is nearly over (with an axis or a
+        // wall they may not go near the enemy before)
+        let early = if g.tweaks.agreed.axis || g.wall_stands() { 0 } else { crate::agreed::SET_OUT };
         if g.peace_left() > early {
             return 0;
         }

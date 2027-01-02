@@ -15,6 +15,9 @@ pub const FIRST_REAL: u32 = u8::MAX as u32 + 1;
 
 /// The bits of [`Tile::ty`] with the owner.
 const OWNER: u32 = 0xFF;
+/// Those with the side of the wall of peace, all zero without one ([`World::side`]).
+const SIDE: u32 = 0xFF << SIDE_SHIFT;
+const SIDE_SHIFT: u32 = 8;
 
 pub const CLASS_LANDING: u32 = 1 << 26;
 pub const CLASS_CATAPULT: u32 = 1 << 27;
@@ -37,6 +40,11 @@ pub struct Tile {
 impl Tile {
     pub fn owner(&self) -> u8 {
         (self.ty & OWNER) as u8
+    }
+
+    /// No wall of peace between them.
+    pub fn same_side(&self, other: &Tile) -> bool {
+        (self.ty ^ other.ty) & SIDE == 0
     }
 }
 
@@ -72,10 +80,11 @@ const BONDS: [Bond; 2] = [Bond::Sector, Bond::Eco];
 impl Bond {
     /// Whether two neighbours do.
     fn joins(self, a: &Tile, b: &Tile) -> bool {
-        match self {
-            Bond::Sector => a.ty & b.ty & CLASSES != 0,
-            Bond::Eco => self.has(a) && self.has(b) && a.owner() == b.owner(),
-        }
+        a.same_side(b)
+            && match self {
+                Bond::Sector => a.ty & b.ty & CLASSES != 0,
+                Bond::Eco => self.has(a) && self.has(b) && a.owner() == b.owner(),
+            }
     }
 
     /// Whether the tile is part of anything.
@@ -95,7 +104,7 @@ impl Bond {
     /// for itself. Land beside it belongs to the first of them if that has a lower number than all of
     /// the land.
     fn shore(self, a: &Tile, b: &Tile) -> bool {
-        self == Bond::Eco && self.has(a) && b.ty & CLASS_WATER != 0 && a.owner() == b.owner()
+        self == Bond::Eco && self.has(a) && b.ty & CLASS_WATER != 0 && a.owner() == b.owner() && a.same_side(b)
     }
 }
 
@@ -188,6 +197,9 @@ fn cell_type(w: &World, p: Pos) -> Option<u32> {
         return None;
     }
     let mut t = w.owner[i] as u32;
+    if let Some(&side) = w.side.get(i) {
+        t |= u32::from(side) << SIDE_SHIFT;
+    }
     t |= if water { CLASS_WATER } else { CLASS_LAND };
     if props & ground::SLOW != 0 {
         t |= CLASS_SLOW;
@@ -367,7 +379,7 @@ impl Tiling {
             if !t.alive || numbers[start as usize] != 0 || bond == Bond::Eco && t.owner() == 0 {
                 continue;
             }
-            let (class, owner) = (t.ty & CLASSES, t.owner());
+            let (class, owner, side) = (t.ty & CLASSES, t.owner(), t.ty & SIDE);
             firsts.push(self.square_index(t.center.x / SQUARE, t.center.y / SQUARE));
             let number = firsts.len() as u32;
             numbers[start as usize] = number;
@@ -379,7 +391,7 @@ impl Tiling {
                         Bond::Sector => t.ty & class != 0,
                         Bond::Eco => t.owner() == owner && t.ty & CLASS_LAND != 0,
                     };
-                    if *own == 0 && t.alive && joins {
+                    if *own == 0 && t.alive && joins && t.ty & SIDE == side {
                         *own = number;
                         open.push(n);
                     }
@@ -490,6 +502,18 @@ impl Tiling {
         {
             self.all_anew += kept.contains(&false) as u32;
         }
+    }
+
+    /// The wall of peace has gone; `along`: the cells beside which it was. All else of the land is
+    /// what it was, so the other squares need not be cut anew.
+    pub(crate) fn wall_gone(&mut self, w: &World, along: &[Pos]) {
+        for i in FIRST_REAL as usize..self.tiles.len() {
+            if self.tiles[i].ty & SIDE != 0 {
+                self.tiles[i].ty &= !SIDE;
+            }
+        }
+        self.update(w, along);
+        BONDS.into_iter().for_each(|bond| self.recompute_components(bond));
     }
 
     /// Renumber tiles in square order, as `new` would number them, so the

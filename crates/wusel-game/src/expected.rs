@@ -84,7 +84,7 @@ impl Game {
         let (kind, _) = mine_kind(btype)?;
         let ore = |e: &crate::grid::SpiralEntry| {
             let c = at.offset(e.dx.into(), e.dy.into());
-            let r = if self.world.inside(c) { self.world.resource[self.world.idx(c)] } else { 0 };
+            let r = if self.world.inside(c) && !self.world.walled_off(at, c) { self.world.resource[self.world.idx(c)] } else { 0 };
             if r >> 4 == kind { u32::from(r & 15) } else { 0 }
         };
         let cells = &Spiral::get().entries[..64];
