@@ -173,6 +173,9 @@ pub enum Command {
     Fall { player: u8 },
     /// Everything he has is gone, his people, too; also after he has lost.
     Vanish { player: u8 },
+    /// Only the ground of a building site is levelled for now (`Tweaks::level_first`); nothing is
+    /// brought and nobody builds there until the player turns it off again.
+    LevelOnly { id: Id, on: bool },
 }
 
 /// What a player wants of the free people in one part of their land ([`Command::WantHere`]).
@@ -291,6 +294,7 @@ impl Command {
             | Command::Demolish { id }
             | Command::SetWorking { id, .. }
             | Command::SitePriority { id }
+            | Command::LevelOnly { id, .. }
             | Command::FoundSettlement { id }
             | Command::MorphFoundationCart { id }
             | Command::SetStorageAccept { id, .. }
@@ -587,6 +591,9 @@ pub struct Tweaks {
     /// that carriers have trodden always goes again when nobody uses it. In the original all of
     /// them become grass as soon as somebody has walked there often enough.
     pub lasting_ground: bool,
+    /// The ground of a building site can be levelled now and the house built later
+    /// ([`Command::LevelOnly`]).
+    pub level_first: bool,
     /// What the players have agreed on (`agreed.rs`).
     pub agreed: crate::agreed::Agreed,
 }
@@ -1182,6 +1189,7 @@ impl Game {
             }
             Command::Demolish { id } => self.demolish_cmd(id),
             Command::SitePriority { id } => self.toggle_site_priority(id),
+            Command::LevelOnly { id, on } => self.level_only(id, on),
             Command::FoundSettlement { id } => {
                 let owner = self.entities.get(id).map_or(0, |e| e.owner);
                 self.found_settlement(owner, id)

@@ -1170,6 +1170,7 @@ impl Ui {
         }
         if site.is_some() {
             self.show_site_buttons(way, self.context_container(g, tribe, btype, false));
+            self.offer_level_only(g, id);
         }
         // small labels left of the picture: site progress
         let small: Vec<Control> = cont

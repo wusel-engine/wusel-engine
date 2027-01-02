@@ -489,6 +489,7 @@ impl Game {
             cost,
             piles: [0; 3],
             digger_came: false,
+            only_level: false,
         };
         let id = self.new_building(player, btype, at, Some(site))?;
         self.mark_footprint(&info, at, id);
@@ -560,6 +561,7 @@ impl Game {
         }
         let info = self.building_info(self.tribe_of(owner), btype).unwrap();
         let site = self.entities.building(id).unwrap().site.clone().unwrap();
+        let waits = self.stays_level(id, &site);
         match site.stage {
             2 | 3 => {
                 self.call_digger(id, &site);
@@ -571,10 +573,12 @@ impl Game {
                     self.site_mut(id).stage = 3;
                 }
                 // (while there is still much to dig nothing is brought: it would only lie about)
-                if self.entities.building(id).and_then(|b| b.site.as_ref()).is_some_and(|s| s.stage == 3) {
+                if !waits && self.entities.building(id).and_then(|b| b.site.as_ref()).is_some_and(|s| s.stage == 3) {
                     self.order_material(id);
                 }
             }
+            // (level, and that is all its owner wants for now)
+            4 if waits => {}
             4 => {
                 self.order_material(id);
                 // whoever stands about there leaves, and those on their way go round it
@@ -662,6 +666,33 @@ impl Game {
         }
     }
 
+    /// Whether the ground of a site is still to be levelled, so that it may stay at that for now.
+    pub fn can_only_level(&self, id: Id) -> bool {
+        let site = self.entities.building(id).and_then(|b| b.site.as_ref());
+        self.tweaks.level_first && site.is_some_and(|s| s.stage < 4 && s.level_left > 0)
+    }
+
+    /// The ground of a site is levelled and nothing else happens there, or the house is built after
+    /// all ([`crate::game::Command::LevelOnly`]). What lies there or is on its way stays there.
+    pub(crate) fn level_only(&mut self, id: Id, on: bool) {
+        if on && !self.can_only_level(id) {
+            return;
+        }
+        let Some(site) = self.entities.building_mut(id).and_then(|b| b.site.as_mut()) else { return };
+        site.only_level = on;
+        if on {
+            for r in &mut self.requests {
+                r.retain(|&b| b != id);
+            }
+        }
+    }
+
+    /// Nothing is brought to the site for now. (A computer player who goes on for somebody builds
+    /// what was begun.)
+    fn stays_level(&self, id: Id, site: &Site) -> bool {
+        site.only_level && self.entities.get(id).is_some_and(|e| self.ai_level(e.owner) == 0)
+    }
+
     /// Priority sites of a player's eco-sector.
     fn priority_sites(&self, owner: u8, eco: u32) -> Vec<(Id, Site)> {
         self.entities
@@ -714,7 +745,7 @@ impl Game {
             .map(|(pid, s)| {
                 if stype == settler::DIGGER {
                     if s.level_left > 0 { s.max_diggers as u32 } else { 0 }
-                } else if s.stage <= 5 {
+                } else if s.stage <= 5 && !self.stays_level(*pid, s) {
                     let bt = self.entities.building(*pid).map_or(0, |b| b.btype);
                     self.building_info(tribe, bt).map_or(1, |i| i.builders.len().max(1) as u32)
                 } else {
@@ -745,7 +776,7 @@ impl Game {
         } else {
             let (owner, eco) = (self.entities.get(id).map_or(0, |e| e.owner), self.entity_eco(id));
             let prio = self.priority_sites(owner, eco);
-            let needs = |k: usize| prio.iter().any(|(_, s)| s.cost[k] > s.consumed[k]);
+            let needs = |k: usize| prio.iter().any(|(id, s)| s.cost[k] > s.consumed[k] && !self.stays_level(*id, s));
             [needs(0), needs(1)]
         };
         let goods = [good::BOARD, good::STONE, good::GOLDBAR];

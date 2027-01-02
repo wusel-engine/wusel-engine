@@ -46,15 +46,15 @@ fn lacks(g: &Game, site: &Site, m: usize) -> [u32; 2] {
 /// What `player` has left of a good, or how much of it is missing (less than nothing): what lies free,
 /// without what carriers are fetching, less what building sites still have to be brought. Each part
 /// of the land has to do with its own; if one of them lacks something, that is what counts. (A site
-/// that was stopped asks for nothing; whoever works up a good always asks for more of it, and that is
-/// no lack.)
+/// that was stopped or is only levelled asks for nothing; whoever works up a good always asks for more of
+/// it, and that is no lack.)
 pub(super) fn left_of(g: &Game, player: u8, good: u8) -> i64 {
     let free = g.free_goods(player, good);
     let mut asked: BTreeMap<u32, u32> = BTreeMap::new();
     if let Some(m) = MATERIAL.iter().position(|&x| x == good) {
         for e in g.entities.of(player).filter(|e| e.alive && e.owner == player) {
             let Kind::Building(b) = &e.kind else { continue };
-            if let Some(site) = b.site.as_ref().filter(|_| b.working) {
+            if let Some(site) = b.site.as_ref().filter(|s| b.working && !s.only_level) {
                 *asked.entry(g.entity_eco(e.id)).or_default() += lacks(g, site, m)[1];
             }
         }

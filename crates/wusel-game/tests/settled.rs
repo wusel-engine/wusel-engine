@@ -2,7 +2,8 @@
 //! from before. They skip silently when the game data is not installed.
 use std::sync::{Arc, OnceLock};
 use wusel_formats::install;
-use wusel_game::game::{Game, Tweaks};
+use wusel_game::entity::{Id, Site};
+use wusel_game::game::{Command, Game, Tweaks};
 use wusel_game::grid::{Pos, Spiral};
 use wusel_game::military::fight_part;
 use wusel_game::randmap::{Params, map_for_path, name_of};
@@ -119,4 +120,52 @@ fn earth_under_buildings_stays() {
             }
         }
     }
+}
+
+/// Only the ground of a site is levelled: nothing is brought and nobody builds until its owner wants
+/// the house after all.
+#[test]
+fn a_site_can_be_levelled_first() {
+    const HUT: u16 = 1;
+    let uneven = |g: &mut Game| -> Id {
+        let start = g.players[0].start;
+        let mut near = Spiral::get().up_to(50).iter().map(|e| start.offset(e.dx as i32, e.dy as i32));
+        let at = near.find(|&p| g.check_build(1, HUT, p).is_some_and(|c| c.cost > 1)).expect("an uneven place");
+        g.place_site(1, HUT, at).expect("a site")
+    };
+    let site = |g: &Game, id: Id| -> Option<Site> { g.entities.building(id).expect("it stands").site.clone() };
+    let there = |g: &Game, s: &Site| -> u32 { s.piles.iter().filter_map(|&p| g.entities.pile(p)).map(|p| u32::from(p.amount + p.coming)).sum() };
+    let wants = |g: &Game, id: Id| site(g, id).unwrap().only_level;
+    // In a match from before the order does nothing.
+    let Some(mut old) = match_of(&[0, 0], Tweaks::default()) else { return };
+    let id = uneven(&mut old);
+    old.step(&[(1, Command::LevelOnly { id, on: true })]);
+    assert!(!wants(&old, id) && !old.can_only_level(id));
+
+    let Some(mut g) = match_of(&[0, 0], Tweaks { level_first: true, ..Tweaks::default() }) else { return };
+    let id = uneven(&mut g);
+    assert!(g.can_only_level(id));
+    g.step(&[(1, Command::LevelOnly { id, on: true })]);
+    g.step(&[(2, Command::LevelOnly { id, on: false })]);
+    assert!(wants(&g, id), "another player turned it off");
+    let level = (0..20_000).any(|_| {
+        g.step(&[]);
+        site(&g, id).unwrap().stage == 4
+    });
+    assert!(level, "nobody levels it");
+    for _ in 0..2000 {
+        g.step(&[]);
+        let s = site(&g, id).unwrap();
+        assert_eq!((s.stage, s.level_left, there(&g, &s), s.builders.len()), (4, 0, 0, 0));
+        assert!(!g.requests.iter().flatten().any(|&b| b == id));
+    }
+    // After all; and then there is nothing left to level first.
+    g.step(&[(1, Command::LevelOnly { id, on: false })]);
+    g.step(&[(1, Command::LevelOnly { id, on: true })]);
+    assert!(!wants(&g, id));
+    let built = (0..20_000).any(|_| {
+        g.step(&[]);
+        site(&g, id).is_none()
+    });
+    assert!(built, "nobody builds it");
 }

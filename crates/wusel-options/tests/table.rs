@@ -117,6 +117,7 @@ fn shared_or_personal() {
         "quarter_strength",
         "converted_beside",
         "lasting_ground",
+        "level_first",
         "first_fog",
         "more_tribes",
         "handicap",
