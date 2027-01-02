@@ -157,7 +157,7 @@ pub struct SiteEv {
     pub pos: Pos,
     /// 1 planned, 2 waiting for the site, 4 placed, 5 placed and paused.
     pub state: u8,
-    /// Turns waited, or (planned) that it will still wait until its place is free.
+    /// Turns waited, or (planned) that it will still wait until its place is free; once it is there see `minutes_alone`.
     pub wait: u8,
     pub id: Id,
     pub uid: u32,

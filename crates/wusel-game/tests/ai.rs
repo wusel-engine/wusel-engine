@@ -789,7 +789,8 @@ fn without_a_pickaxe_the_toolsmith_comes_first() {
     assert!(pickaxe, "he makes something else first");
 }
 
-/// A site without a way to it lies there for ever, and a town waits for it. Easy and normal ones give it up; the original's do not.
+/// A site without a way to it lies there for ever, and a town waits for it. Easy and normal ones give it up, after ten minutes however
+/// large the town is by then; the original's do not.
 #[test]
 fn a_site_nobody_can_reach_is_given_up() {
     const WOODCUTTER: u16 = 1;
@@ -802,13 +803,14 @@ fn a_site_nobody_can_reach_is_given_up() {
         let site = far.into_iter().find_map(|c| if g.put_land(1, c, 8) { g.place_site(1, WOODCUTTER, c) } else { None }).expect("a site far away");
         let uid = g.entities.get(site).unwrap().uid;
         g.step(&[(0, Command::SetAi { player: 1, level: 2 })]);
-        Some((0..40 * 840).any(|_| {
+        Some((0..40 * 840).position(|_| {
             g.step(&[]);
             g.entities.get(site).is_none_or(|e| !e.alive || e.uid != uid)
         }))
     };
-    let Some(sturdy) = gone(true) else { return };
-    assert_eq!((sturdy, gone(false)), (true, Some(false)));
+    let (Some(sturdy), Some(original)) = (gone(true), gone(false)) else { return };
+    let minute = sturdy.map(|tick| tick / 840);
+    assert!(minute.is_some_and(|m| (9..=15).contains(&m)) && original.is_none(), "given up in minute {minute:?}, the original's {original:?}");
 }
 
 /// Without room for a barracks there are no soldiers, and without them no tower that brings room: it says so, and looks for land.
