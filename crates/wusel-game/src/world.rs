@@ -72,6 +72,9 @@ pub mod cost {
 pub const EARTH_STAYS: u8 = 1;
 /// A paved way that never becomes earth again.
 pub const PAVING_STAYS: u8 = 2;
+/// Earth laid bare for a building: it stays as long as one stands there, then it wears off like a
+/// trodden way.
+pub const EARTH_BUILT: u8 = 3;
 
 /// What lies beyond the map's edge.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -110,8 +113,8 @@ pub struct World {
     pub walk: Pieces<u8, 256>,
     /// Owner: player from 1 on, 0 = nobody.
     pub owner: Pieces<u8>,
-    /// Ground that stays what it is ([`EARTH_STAYS`], [`PAVING_STAYS`], 0: it does not). Empty without
-    /// the rule `Tweaks::lasting_ground`.
+    /// Ground that stays what it is ([`EARTH_STAYS`], [`PAVING_STAYS`], [`EARTH_BUILT`], 0: it does
+    /// not). Empty without the rule `Tweaks::lasting_ground`.
     pub kept: Pieces<u8>,
     /// Bumped whenever ground types/heights change (renderer refresh).
     pub ground_version: u64,
@@ -323,8 +326,8 @@ impl World {
         };
     }
 
-    /// The ways and the bare earth of the map stay for ever from now on, and so does the earth under
-    /// buildings (`Tweaks::lasting_ground`).
+    /// The ways and the bare earth of the map stay for ever from now on, the earth under a building
+    /// as long as that stands (`Tweaks::lasting_ground`).
     pub(crate) fn keep_ground(&mut self) {
         let keep = |g: &u8| match *g {
             ground::DUSTY_PATH => EARTH_STAYS,
@@ -401,6 +404,17 @@ impl World {
         if !ground::grass_family(self.ground[i]) || self.paving_stays(i) {
             return;
         }
+        if self.kept[i] == EARTH_BUILT {
+            if self.flags[i] & flag::BUILDING != 0 {
+                return;
+            }
+            // the building is gone: from now on this is like a way that was trodden just now
+            self.kept.set(i, 0);
+            if self.ground[i] == ground::DUSTY_PATH {
+                self.walk.set(i, (self.walk[i] & 7) | ((self.walk[i] >> 3).max(10) << 3));
+                return;
+            }
+        }
         let (n, class) = ((self.walk[i] >> 3).saturating_sub(1), self.walk[i] & 7);
         self.walk.set(i, class | (n << 3));
         let g = self.ground[i];
@@ -428,7 +442,8 @@ impl World {
             self.ground_changed(i);
         }
         if !self.kept.is_empty() && self.ground[i] == ground::DUSTY_PATH {
-            self.kept.set(i, EARTH_STAYS);
+            // (what was the map's own way or earth is earth for ever)
+            self.kept.set(i, if matches!(self.kept[i], EARTH_STAYS | PAVING_STAYS) { EARTH_STAYS } else { EARTH_BUILT });
             self.walk.set(i, if self.walk[i] & 7 == cost::REPELLED { cost::REPELLED } else { cost::DUSTY });
         }
     }
@@ -569,8 +584,7 @@ pub(crate) mod tests {
         let wait = |w: &mut World, p: Pos, long: usize| (0..long).for_each(|_| w.decrease_walk_count(w.idx(p)));
 
         let mut w = begin(true);
-        w.bare_earth(site);
-        for p in [of_earth, of_paving, site] {
+        for p in [of_earth, of_paving] {
             let first = look(&w, p);
             assert_eq!(first, if p == of_paving { (paved, cost::PAVED) } else { (earth, cost::DUSTY) });
             wait(&mut w, p, 40);
@@ -604,6 +618,21 @@ pub(crate) mod tests {
         assert_eq!(look(&w, trodden), (paved, cost::PAVED));
         wait(&mut w, trodden, 2);
         assert_eq!(look(&w, trodden), (grass, cost::NORMAL));
+        // under a building there is earth as long as it stands, then it wears off
+        let i = w.idx(site);
+        w.flags[i] |= flag::BUILDING;
+        w.bare_earth(site);
+        wait(&mut w, site, 40);
+        assert_eq!((look(&w, site), w.kept[i]), ((earth, cost::DUSTY), EARTH_BUILT));
+        w.flags[i] &= !flag::BUILDING;
+        wait(&mut w, site, 4);
+        assert_eq!((look(&w, site), w.kept[i]), ((earth, cost::DUSTY), 0));
+        wait(&mut w, site, 1);
+        assert_eq!(look(&w, site), (grass, cost::NORMAL));
+        // on the map's own earth it stays afterwards, too
+        w.bare_earth(of_earth);
+        wait(&mut w, of_earth, 40);
+        assert_eq!(look(&w, of_earth), (earth, cost::DUSTY));
         // a building on the map's own way: there is earth afterwards
         w.bare_earth(of_paving);
         wait(&mut w, of_paving, 40);

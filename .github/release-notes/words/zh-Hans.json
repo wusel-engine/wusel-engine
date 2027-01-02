@@ -845,7 +845,7 @@
  "Settlers I: geologists search only on the mountain, no longer in the meadow beside it, and go home when nothing is left to search, as in the original": "《工人物语 I》：地质学家只在山上勘探，不再到旁边的草地上勘探；没有可勘探的地方时就回家，与原版一致",
  "Settlers I: mines can also be built at the lower edge of the snow, as in the original": "《工人物语 I》：矿井也可以建在雪线下缘，与原版一致",
  "The Settlers IV: rivers have a bank everywhere, also at bends, ends, forks and mouths, and with the HD pictures there are no thin lines in the ground any more": "《工人物语4》：河流处处都有河岸，弯道、尽头、分叉和河口也不例外；使用高清图片时，地面上不再出现细线",
- "Settlers IV: A new option, \"Where grounds meet\": with \"Wusel\", grass, desert, rock, snow, mud and beach go softly into each other without straight cuts; rivers and paths stay as they are.": "工人物语4：新选项“地面过渡”：选择“Wusel”后，草地、沙漠、岩石、积雪、泥地和海滩柔和相接，没有笔直的切边；河流和道路保持不变。",
+ "Settlers IV: A new option, \"Ground and waves\": with \"Wusel\", grass, desert, rock, snow, mud and beach go softly into each other without straight cuts, and new waves roll over the sea and up the beaches; rivers and paths stay as they are.": "工人物语4：新选项“地面与波浪”：选择“Wusel”后，草地、沙漠、岩石、积雪、泥地和海滩柔和相接，没有笔直的切边，新的波浪在海面涌动并冲上海滩；河流和道路保持不变。",
  "Settlers IV: With HD graphics there are no more fine horizontal lines in paths, paved roads and other edges between two kinds of ground.": "《工人物语4》：使用高清画面时，小路、石板路和其他两种地面的交界处不再有细小的横线。",
  "Settlers IV: Foam on the sea no longer lies beyond the edge of the map.": "《工人物语4》：海上的泡沫不再超出地图边缘。",
  "Settlers IV: Patches of foam fade away at their sides instead of ending in a straight cut.": "《工人物语4》：成片的泡沫在边缘逐渐淡出，不再被整齐切断。",
@@ -1548,5 +1548,6 @@
  "The menu of one game no longer tells you to remove a filter when nothing of this game is saved yet.": "某一款游戏还没有任何存档时，它的菜单不再提示你去掉筛选条件。",
  "In a small window all buttons of a recording's bar are on the bar, and its labels are no longer cut off.": "在小窗口中，录像控制条的所有按钮都在控制条之内，文字也不再被截断。",
  "Long names of players above the table of the statistics are no longer cut.": "统计表格上方较长的玩家名称不再被截断。",
+ "Settlers IV: Ways and dusty or stony ground of a map stay for ever. Dust under a building wears off some time after it was pulled down, and stone ways that carriers have trodden become dust again when nobody uses them.": "工人物语4：地图上的道路以及尘土或石质地面永久保留。建筑拆除后，其下的尘土过一段时间会消失；搬运工踩出的石路在无人使用时会重新变成尘土。",
  "Settlers IV: each team can have one Dark Tribe if whoever opens the match switches it on; it has to be chosen, chance never gives it.": "工人物语4：房主为一局游戏开启后，每队可以有一个黑暗部族；必须自己选择，随机选择永远不会选到它。"
 }

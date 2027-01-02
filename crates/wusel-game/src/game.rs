@@ -605,9 +605,9 @@ pub struct Tweaks {
     /// What a spell turns into another good while it is in stock lies beside the store afterwards. In
     /// the original a whole pile becomes the other good in its place.
     pub converted_beside: bool,
-    /// Ways and bare earth of the map stay for ever, and so does the earth under buildings; a road
-    /// that carriers have trodden always goes again when nobody uses it. In the original all of
-    /// them become grass as soon as somebody has walked there often enough.
+    /// Ways and bare earth of the map stay for ever, and the earth under a building as long as it
+    /// stands; a road that carriers have trodden always goes again when nobody uses it. In the
+    /// original all of them become grass as soon as somebody has walked there often enough.
     pub lasting_ground: bool,
     /// The ground of a building site can be levelled now and the house built later
     /// ([`Command::LevelOnly`]).

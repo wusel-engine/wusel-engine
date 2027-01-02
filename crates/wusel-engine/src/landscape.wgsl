@@ -1,4 +1,4 @@
-struct Globals { view: mat4x4<f32>, smoothed: vec4<f32>, waters: array<vec4<f32>, 16> };
+struct Globals { view: mat4x4<f32>, smoothed: vec4<f32>, waters: array<vec4<f32>, 16>, seas: array<vec4<f32>, 2> };
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var pages: texture_2d_array<f32>;
 @group(0) @binding(2) var samp: sampler;
@@ -270,4 +270,106 @@ fn fs_soft(i: SoftOut) -> @location(0) vec4<f32> {
         sum += much;
     }
     return vec4<f32>(lit(s / max(sum, 0.00001), i.diffuse, i.spec).rgb, 1.0 - pictures);
+}
+
+// The waves, see landscape/waves.rs. Lengths are in steps to the right on the map, and so they are on the screen.
+
+const ROUND = 6.2831853;
+
+struct WaveOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) at: vec2<f32>,
+    /// Water or land, its depth in steps, how open the sea is, and how much of the land is sand.
+    @location(1) sea: vec4<f32>,
+    /// The mean colour of the sea's picture, and the light on it.
+    @location(2) colour: vec4<f32>,
+    /// Where the waves are, how much there is to see of them, and which line sand has in `fs_soft`.
+    @location(3) @interpolate(flat) now: vec3<f32>,
+    /// How near the land is.
+    @location(4) coast: f32,
+};
+
+@vertex
+fn vs_waves(@location(0) point: vec2<u32>, @location(1) marks: vec4<f32>, @location(2) more: vec4<f32>) -> WaveOut {
+    let at = vec2<f32>(f32(point.x) - f32(point.y) * 0.5, f32(point.y));
+    var o: WaveOut;
+    // (as `landscape::point_pos`)
+    o.pos = g.view * vec4<f32>(at.x * 24.0, at.y * 12.0 - floor(floor(marks.x * 255.0 + 0.5) * 1.2375), 0.0, 1.0);
+    o.at = at;
+    o.sea = vec4<f32>(marks.z, marks.w * 255.0 / 31.0, more.x * 255.0 / 31.0, more.y);
+    o.colour = vec4<f32>(mix(g.seas[0].rgb, g.seas[1].rgb, more.z), marks.y);
+    o.now = vec3<f32>(g.smoothed.zw, mix(13.0, 23.0, more.z));
+    o.coast = smoothstep(0.0, 0.12, more.w);
+    return o;
+}
+
+/// From 0 to 1: narrow crests, wide valleys.
+fn crest(at: f32) -> f32 {
+    let h = 0.5 + 0.5 * sin(at);
+    return h * h * h;
+}
+
+/// The noise again, wider and from as far as it is seen.
+fn wide(at: vec2<f32>) -> vec2<f32> {
+    return textureSample(uneven, uneven_samp, at).rg * 2.0 - 1.0;
+}
+
+@fragment
+fn fs_waves(i: WaveOut) -> @location(0) vec4<f32> {
+    let p = vec2<f32>(i.at.x, i.at.y * 0.5);
+    // (everything comes round after the same time, so the numbers before it are whole)
+    let time = i.now.x;
+    let bend = wide(p * 0.0043);
+    let groups = wide(vec2<f32>(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8) * 0.0083 + time * vec2<f32>(3.0, -2.0));
+    let small = wide(vec2<f32>(p.x * 0.6 + p.y * 0.8, p.y * 0.6 - p.x * 0.8) * 0.045 + time * vec2<f32>(-5.0, 4.0));
+    let dot_wide = max(fwidth(p.x), fwidth(p.y));
+
+    // Where the land begins: as in `fs_soft`, between water and sand. 0 there, 1 on the sea.
+    let wet = i.sea.x;
+    let meets = min(min(wet, 1.0 - wet) * 6.0, 1.0);
+    var shore = 2.0 * wet - 1.0;
+    if meets > 0.0 {
+        shore += (LINE * (noise(i.at + vec2<f32>(1.37, 2.61)).x - noise(i.at + i.now.z * vec2<f32>(1.37, 2.61)).x) - 0.16) * meets;
+    }
+    // (at a bank there are stones in the water)
+    let there = mix(smoothstep(0.55, 1.0, wet), smoothstep(0.0, 0.25, shore), i.sea.w);
+    let depth = i.sea.y;
+    // (foam has holes and torn edges)
+    let torn = 0.7 * small.x + 0.6 * wide(p * vec2<f32>(0.075, 0.13) + time * vec2<f32>(6.0, 5.0)).y;
+
+    // Two long waves on the open sea.
+    let far = smoothstep(1.2, 4.0, i.sea.z) * max(smoothstep(1.5, 4.5, depth), 1.0 - i.coast) * there;
+    let first = crest(ROUND * (time * 52.0) - 1.75 * (p.y + 0.38 * p.x) + 7.0 * bend.x + 1.2 * groups.y);
+    let second = crest(ROUND * (time * 71.0) - 2.60 * (p.y * 0.75 - 0.66 * p.x) + 6.0 * bend.y + 1.5 * groups.x);
+    let high = first * (0.62 + 0.5 * groups.x) + second * (0.38 - 0.4 * groups.x);
+    var swell = (high - 0.30) * far;
+    // (its foam: thin flecks along the ridge, and the sea is seen through them)
+    let ridge = vec2<f32>(p.x - 0.38 * p.y, p.y + 0.38 * p.x);
+    let flecks = wide(ridge * vec2<f32>(0.11, 0.30) + time * vec2<f32>(6.0, 7.0));
+    let holes = wide(ridge * vec2<f32>(0.34, 0.62) + time * vec2<f32>(-5.0, 9.0)).x;
+    let top = smoothstep(0.50, 0.95, high + 0.45 * groups.y + 0.35 * small.x);
+    var foam = top * smoothstep(-0.05, 0.75, flecks.x + 0.7 * holes) * 0.8 * far;
+
+    // At a beach they run up to the land, on lines of equal depth.
+    let near = i.coast * i.sea.w * smoothstep(0.3, 1.0, i.sea.z) * there * clamp(1.5 - 0.27 * depth, 0.0, 1.0);
+    let parts = smoothstep(-0.35, 0.25, groups.x + 0.4 * bend.y);
+    let run = ROUND * (time * 60.0) + 7.5 * sqrt(depth + 0.35) + 3.0 * bend.x + 1.1 * groups.y + 0.5 * small.y;
+    let surf = crest(run) * mix(0.5, 1.0, parts);
+    swell += (surf - 0.20) * near * 1.3;
+    foam = max(foam, smoothstep(0.55, 1.15, surf + 0.5 * torn) * near * 0.8);
+
+    // The last of them goes to and fro.
+    let reaches = 0.24 + 0.17 * sin(run - 1.9) + 0.10 * small.y;
+    let thin = min(0.12 + 2.0 * dot_wide, 0.4);
+    let rim = (1.0 - smoothstep(thin * 0.4, thin, abs(shore - reaches))) * smoothstep(0.0, 0.08, shore);
+    let behind = smoothstep(0.0, 0.08, shore) * (1.0 - smoothstep(reaches - 0.05, reaches + 0.02, shore)) * 0.22;
+    foam = max(foam, max(rim * 0.8, behind) * meets * i.sea.w * smoothstep(0.2, 0.7, i.sea.z));
+
+    foam = clamp(foam, 0.0, 1.0) * i.now.y;
+    swell *= i.now.y;
+    let sea = light(i.colour.rgb * i.colour.a);
+    let white = light(vec3<f32>(0.90, 0.97, 0.98) * i.colour.a);
+    // (what is there is as bright as before, lighter by some of the sea's own light or darker, and foam lies on it)
+    let darker = max(-swell, 0.0) * 0.9;
+    return vec4<f32>(sea * max(swell, 0.0) * (1.0 - foam) + white * foam, 1.0 - (1.0 - darker) * (1.0 - foam));
 }
