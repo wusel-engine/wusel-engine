@@ -18,6 +18,7 @@
 //! - which options this machine can offer, and how their values are shown;
 //! - the key that shows other pictures for now ([`show_pictures`]).
 
+use crate::replay::space;
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use wusel_match::{GameId, Match};
@@ -1005,6 +1006,8 @@ pub fn global_value(o: &Opt, s: &crate::settings::Settings) -> i32 {
         "desktop_entry" => crate::desktop::is_on() as i32,
         "show_changelog" => s.show_changelog as i32,
         "crash_reports" => s.crash_reports as i32,
+        "match_days" => space::DAYS.iter().position(|d| *d == space::Limits::of(s).days).unwrap_or(0) as i32,
+        "match_room" => space::ROOM.iter().position(|r| *r == s.match_room).unwrap_or(0) as i32,
         "offer_warpzone" => s.offer_warpzone as i32,
         "online_service" => s.online_service as i32,
         "join_copies" => s.join_copies as i32,
@@ -1037,6 +1040,8 @@ fn set_global(o: &Opt, v: i32, s: &mut crate::settings::Settings) {
         "desktop_entry" => crate::desktop::set(on),
         "show_changelog" => s.show_changelog = on,
         "crash_reports" => s.crash_reports = on,
+        "match_days" => s.match_days = space::DAYS.get(v as usize).copied(),
+        "match_room" => s.match_room = space::ROOM.get(v as usize).copied().unwrap_or(s.match_room),
         "offer_warpzone" => s.offer_warpzone = on,
         "online_service" => s.online_service = on,
         "join_copies" => {
@@ -1252,6 +1257,25 @@ mod tests {
                 assert_eq!(global_value(o, &s), v, "{}", o.key);
             }
         }
+    }
+
+    /// Each choice about old matches is one of its numbers.
+    #[test]
+    fn old_matches_go_as_the_player_has_said() {
+        let mut s = crate::settings::Settings::default();
+        let [days, room] = ["match_days", "match_room"].map(|key| find(key).unwrap());
+        // (shown is what would be usual, and nothing goes until somebody has said it)
+        assert_eq!((global_value(days, &s), global_value(room, &s), s.match_days), (1, 0, None));
+        for (o, numbers) in [(days, space::DAYS), (room, space::ROOM)] {
+            let wusel_options::Kind::Choice(words) = o.kind else { panic!("{}", o.key) };
+            assert_eq!(words.len(), numbers.len(), "{}", o.key);
+            for (v, number) in numbers.into_iter().enumerate() {
+                set_global(o, v as i32, &mut s);
+                assert_eq!(global_value(o, &s), v as i32, "{}", o.key);
+                assert!(words[v].0.parse::<u32>().unwrap_or(0) == number, "{}: {}", o.key, words[v].0);
+            }
+        }
+        assert_eq!(space::Limits::of(&s), space::Limits { days: 0, bytes: 50_000_000_000 });
     }
 
     /// The button of the side panel goes through all that can be seen, once each.

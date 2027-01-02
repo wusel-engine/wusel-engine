@@ -42,6 +42,7 @@ pub mod behind;
 pub(crate) mod file;
 pub mod matches;
 pub(crate) mod onward;
+pub mod space;
 
 use behind::{Behind, Pack, Tick};
 use matches::Whole;
@@ -229,7 +230,12 @@ pub fn is_kept(replay: &Path) -> bool {
     keeper(replay).is_file()
 }
 
+/// A favourite, or no longer one. Those among the matches have only so much room ([`space`]).
 pub fn keep(replay: &Path, on: bool) -> Result<()> {
+    if matches::is_one(replay) { space::favourite(replay, on) } else { mark(replay, on) }
+}
+
+fn mark(replay: &Path, on: bool) -> Result<()> {
     let file = keeper(replay);
     match on {
         true => std::fs::write(&file, "")?,
@@ -240,13 +246,19 @@ pub fn keep(replay: &Path, on: bool) -> Result<()> {
 }
 
 pub fn delete(replay: &Path) -> Result<()> {
+    if matches::is_one(replay) {
+        return matches::delete(replay);
+    }
     std::fs::remove_file(replay).with_context(|| replay.display().to_string())?;
-    keep(replay, false)
+    mark(replay, false)
 }
 
 /// Replays are named after the map; the beginning of the file's name (when,
 /// which kind) stays.
 pub fn rename(replay: &Path, name: &str) -> Result<()> {
+    if matches::is_one(replay) {
+        return matches::rename(replay, name);
+    }
     let old = replay.file_stem().and_then(|s| s.to_str()).context("a replay without a name")?;
     let head = old.splitn(3, '-').take(2).collect::<Vec<_>>().join("-");
     let extension = replay.extension().and_then(|e| e.to_str()).unwrap_or(EXTENSION);
@@ -257,8 +269,8 @@ pub fn rename(replay: &Path, name: &str) -> Result<()> {
     anyhow::ensure!(!new.exists(), "{} is there already", new.display());
     let kept = is_kept(replay);
     std::fs::rename(replay, &new)?;
-    keep(replay, false)?;
-    keep(&new, kept)
+    mark(replay, false)?;
+    mark(&new, kept)
 }
 
 /// The same for a recording of which only these are known; `rules` may be empty.
@@ -479,6 +491,7 @@ impl Recorder {
         rec.own.iter_mut().for_each(|o| o.streams = stream);
         rec.give_stream(&game);
         crate::report::crashed::records(Some(rec.path.clone()));
+        space::tidy();
         Ok(rec)
     }
 

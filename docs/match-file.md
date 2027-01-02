@@ -117,3 +117,14 @@ While a match is played there is a file with the ending `.open` beside it, which
 and nobody deletes it.
 
 Matches are in `matches` beside the savegames: `<started>-<sp or mp><texture set>-<name>.wuselmatch`.
+
+## How long a match stays
+
+`replay/space.rs`. The options `match_days` (7, 30, 90 days or never) and `match_room` (5, 10, 20 or 50 GB **for the matches of each
+game**; one that mixes games counts for the game its map is from) say when old matches go, whenever one begins. It counts when a match was
+played last. All files with the same `id` stay or go together.
+
+- **Nothing goes before the player has said so**: the first time something would, the menu asks (`home/limits.rs`), and until there is an
+  answer everything stays. Only a match of which nobody has played a second goes by itself, a day later.
+- A favourite never goes: a file `<name>.keep` lies beside it. Favourites may take a tenth of the room; the next one is refused, with the reason.
+- Savegames and replays (`.wuselreplay`) of older versions are never deleted for this.

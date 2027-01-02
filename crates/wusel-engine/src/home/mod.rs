@@ -30,6 +30,7 @@ pub(crate) mod leave;
 mod installing;
 pub(crate) mod into_3d;
 mod library;
+mod limits;
 pub(crate) mod look;
 pub(crate) mod lookup;
 mod matching;
@@ -294,6 +295,8 @@ pub struct Home {
     /// What the platform asks, and the last answer.
     question: Option<crate::menu::Question>,
     answer: Option<(&'static str, u8)>,
+    /// What is said about old matches before one begins.
+    old: limits::Old,
     /// The player's savegames elsewhere.
     remote_saves: Vec<crate::platform::RemoteSave>,
     /// So many savegames were written when they were read last, see [`Home::look_saves`].
@@ -786,6 +789,7 @@ impl Home {
             size,
             question: None,
             answer: None,
+            old: Default::default(),
             remote_saves: Vec::new(),
             written: ready.of.0,
             saved: None,

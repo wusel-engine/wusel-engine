@@ -112,7 +112,7 @@ impl Whole {
     }
 }
 
-fn now() -> i64 {
+pub(super) fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
@@ -737,8 +737,14 @@ impl Listed {
     }
 }
 
-/// The files in this folder, those that were played last first.
+/// The matches in this folder that somebody has played, the last ones first.
 pub fn list_in(folder: &Path) -> Vec<Listed> {
+    let mut all = all_in(folder);
+    all.retain(|l| l.seconds() > 0);
+    all
+}
+
+pub(super) fn all_in(folder: &Path) -> Vec<Listed> {
     let files = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path());
     let ours = files.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION)));
     let one = |path: PathBuf| {
@@ -759,17 +765,58 @@ pub fn list() -> Vec<Listed> {
     list_in(&folder())
 }
 
+// --------------------------------------------------------------- what the player does
+
+fn taken(path: &Path) -> Result<Open> {
+    Open::of(path).with_context(|| tr!("match-is-open"))
+}
+
+/// Deletes the file of a match, unless somebody plays it.
+pub fn delete(path: &Path) -> Result<()> {
+    settled(path);
+    remove(path)
+}
+
+/// The same at once, also where somebody waits for this thread.
+pub(super) fn remove(path: &Path) -> Result<()> {
+    let _open = taken(path)?;
+    std::fs::remove_file(path).with_context(|| path.display().to_string())?;
+    super::mark(path, false)
+}
+
+/// The beginning of the file's name (when, which kind) stays: others know it by that.
+pub fn rename(path: &Path, name: &str) -> Result<()> {
+    settled(path);
+    let _open = taken(path)?;
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let head = match super::parse_name(path) {
+        Some(_) => stem.splitn(3, '-').take(2).collect::<Vec<_>>().join("-"),
+        // (somebody has called it otherwise)
+        None => format!("{}-sp0", glance(path).map_or(0, |g| g.chapter.header.started)),
+    };
+    let name = savegame::clean(name).unwrap_or_else(|| "game".into());
+    let new = path.with_file_name(format!("{head}-{name}.{EXTENSION}"));
+    if new == path {
+        return Ok(());
+    }
+    ensure!(!new.exists(), "{}", tr!("save-exists", name = name.as_str()));
+    let kept = super::is_kept(path);
+    std::fs::rename(path, &new).with_context(|| path.display().to_string())?;
+    super::mark(path, false)?;
+    super::mark(&new, kept)
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::super::onward::tests::meadow;
     use super::super::{KEYFRAME_TICKS, Recorder, SeatInfo};
     use super::*;
 
     /// A folder that goes at the end.
-    struct Folder(PathBuf);
+    pub(crate) struct Folder(pub PathBuf);
 
     impl Folder {
-        fn new(name: &str) -> Folder {
+        pub(crate) fn new(name: &str) -> Folder {
             let folder = std::env::temp_dir().join(format!("wusel-matches-{name}-{}", std::process::id()));
             _ = std::fs::remove_dir_all(&folder);
             Folder(folder)
@@ -782,7 +829,7 @@ mod tests {
         }
     }
 
-    fn whole(game: &Match) -> Whole {
+    pub(crate) fn whole(game: &Match) -> Whole {
         let mut whole = Whole::bare(Arc::new(game.clone()), 0, "Meadow");
         whole.desk.people = vec![(1, "Ann".into())];
         whole.desk.curves = vec![1, 2, 3];
@@ -823,7 +870,7 @@ mod tests {
     }
 
     /// A match that was played for two states and a while, left without another word, and its file.
-    fn played(folder: &Path) -> (Match, Match, PathBuf) {
+    pub(crate) fn played(folder: &Path) -> (Match, Match, PathBuf) {
         let mut game = meadow();
         let mut rec = start(folder, None, &game);
         play(&mut rec, &mut game, 2 * KEYFRAME_TICKS);
@@ -887,6 +934,38 @@ mod tests {
             let wanted = states.iter().rev().find(|s| s.place.end() <= at as u64).map(|s| s.tick);
             assert_eq!(load(&cut).ok().map(|l| l.0.game.tick()), wanted, "byte {at}");
         }
+    }
+
+    /// Its name, the star and the file itself, as long as nobody plays it.
+    #[test]
+    fn a_match_gets_another_name() {
+        let folder = Folder::new("name");
+        let (_, _, path) = played(&folder.0);
+        super::super::mark(&path, true).unwrap();
+        rename(&path, "Spring: 2 / 3").unwrap();
+        let all = list_in(&folder.0);
+        assert_eq!((all.len(), &*all[0].name), (1, "Spring_ 2 _ 3"));
+        let new = all[0].path.clone();
+        // (by this others know it)
+        let head = |p: &Path| p.file_stem().unwrap().to_string_lossy().splitn(3, '-').take(2).collect::<Vec<_>>().join("-");
+        assert!(!path.exists() && super::super::is_kept(&new) && head(&new) == head(&path));
+        rename(&new, "Spring: 2 / 3").unwrap();
+        // one that somebody has called otherwise, and a name that is taken
+        let own = folder.0.join("holiday.wuselmatch");
+        std::fs::copy(&new, &own).unwrap();
+        assert_eq!(name_of(&own), None);
+        rename(&own, "Holiday").unwrap();
+        let (own, _) = list_in(&folder.0).into_iter().map(|l| (l.path, l.name)).find(|l| l.1 == "Holiday").unwrap();
+        assert!(load(&own).is_ok());
+        let other = new.with_file_name(format!("{}-Autumn.{EXTENSION}", head(&new)));
+        std::fs::copy(&new, &other).unwrap();
+        assert!(rename(&new, "Autumn").is_err() && new.exists());
+        // nobody takes it away from whoever plays it
+        let open = Open::of(&new).unwrap();
+        assert!(rename(&new, "Winter").is_err() && delete(&new).is_err() && new.exists());
+        drop(open);
+        delete(&new).unwrap();
+        assert!(!new.exists() && !super::super::is_kept(&new));
     }
 
     /// The same file as a release with other rules has written it.
