@@ -796,6 +796,10 @@ impl Platform for Warpzone {
         cloud::saved(path);
     }
 
+    fn keys_changed(&self, _match_id: &str, _known: &wusel_engine::keyring::Known) {
+        cloud::key_came();
+    }
+
     fn game_started(&self, launch: Option<&launch::Launch>) {
         if let Some(l) = launch {
             warp::record_new(l);

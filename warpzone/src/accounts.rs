@@ -371,6 +371,8 @@ fn unite(from: &Path, to: &Path) {
         copy(&from.join(OPTIONS), &to.join(OPTIONS));
     }
     link_tree(&from.join("library"), &to.join("library"));
+    // (the savegame of a secret match is no use without them)
+    link_tree(&from.join(wusel_engine::keyring::FOLDER), &to.join(wusel_engine::keyring::FOLDER));
 }
 
 /// The same files under another name, where the disk can do that: they may be large.

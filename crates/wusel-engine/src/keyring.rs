@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The keys of secret matches ([`wusel_net::keys`]) that belong to this player: a small file for each match in `keys/`,
-//! in the folder with everything else of theirs. Nobody has to see or to type one.
+//! beside their savegames. Nobody has to see or to type one.
 //!
 //! In it are the share of the player's own team, from the beginning of the match on, and the key itself once the match is
 //! over: so a copy of the savegame that was made earlier opens, too. Where the player has an account that keeps such things,
 //! it gets them as well ([`crate::platform::Platform::keys_changed`]).
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use wusel_net::keys::{self, Key, Lock, Secret};
@@ -54,10 +55,13 @@ pub struct Keyring {
     folder: PathBuf,
 }
 
-/// This player's.
+/// This player's. (Somebody else with an account of their own at this machine has others.)
 pub fn own() -> Keyring {
-    Keyring::in_folder(&crate::paths::set_in(crate::paths::user_dir()).join("keys"))
+    Keyring::in_folder(&crate::paths::set_in(crate::platform::get().save_dir()).join(FOLDER))
 }
+
+/// In the folder with what is the player's.
+pub const FOLDER: &str = "keys";
 
 /// The same for a room.
 pub fn ring() -> Arc<dyn Ring> {
@@ -121,11 +125,21 @@ impl Keyring {
         ids.iter().filter_map(|id| Some((id.clone(), self.of(id).key?))).collect()
     }
 
+    /// Everything that is known, match by match.
+    pub fn all(&self) -> BTreeMap<String, Known> {
+        let files = std::fs::read_dir(&self.folder).into_iter().flatten().flatten().map(|f| f.path());
+        let ids = files.filter(|p| p.extension().is_some_and(|e| e == "json")).filter_map(|p| Some(p.file_stem()?.to_str()?.to_owned()));
+        ids.filter(|id| is_id(id)).map(|id| (id.clone(), self.of(&id))).collect()
+    }
+
+    /// What another folder of this player knows is known here, too.
+    pub fn take(&self, other: &Keyring) {
+        other.all().into_iter().for_each(|(id, known)| self.add(&id, known));
+    }
+
     /// The matches whose end this player has not seen.
     pub fn waiting(&self) -> Vec<String> {
-        let files = std::fs::read_dir(&self.folder).into_iter().flatten().flatten().map(|f| f.path());
-        let ids = files.filter_map(|p| Some(p.file_stem()?.to_str()?.to_owned()));
-        ids.filter(|id| is_id(id) && self.of(id).key.is_none()).collect()
+        self.all().into_iter().filter(|(_, known)| known.key.is_none()).map(|(id, _)| id).collect()
     }
 }
 
@@ -204,6 +218,13 @@ mod tests {
         assert!(ring.of(id).key.is_none(), "a share is not the key");
         Ring::found(&ring, id, &s.key());
         assert_eq!((ring.of(id).key, Ring::waiting(&ring).len()), (Some(s.key()), 0));
+        // another release that the player has tried has a folder of its own, and may know of another match
+        let (theirs, other) = (Keyring::in_folder(&folder.join("other")), secret());
+        theirs.follow(&other, &[1]);
+        theirs.add(id, Known { shares: vec![s.share(0).unwrap().clone()], ..Known::default() });
+        ring.take(&theirs);
+        assert_eq!((ring.all().len(), ring.of(id).shares.len(), ring.of(id).key), (2, 2, Some(s.key())));
+        assert_eq!(Ring::waiting(&ring), [other.lock.id]);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

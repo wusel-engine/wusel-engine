@@ -11,24 +11,39 @@
 //! was played last goes the same way (`last_game.rs`).
 //!
 //! Synced keys of this game (`wz::GAME_ID`): `progress` (won campaign maps, sorted
-//! map stems) and `settings` (`Settings::portable`: language, tooltips,
+//! map stems), `settings` (`Settings::portable`: language, tooltips,
 //! messages, autosave, difficulty, videos — not the display or volumes,
-//! which belong to the machine).
+//! which belong to the machine) and `key/<match>` for each secret match
+//! (`wusel_engine::keyring`): what this player needs to open its savegame. These
+//! go there at once: a phone may be empty before the match is over.
 
 use anyhow::Context;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use warpzone_core::sync::{Choice, SaveInfo, Store};
 use warpzone_kit::core_store::HomeAccounts;
 use warpzone_kit::sync::{Answer, FlowEvent, SyncFlow};
 use warpzone_protocol::sync::{Ask, BlobMeta, Prefs};
+use wusel_engine::keyring::{self, Known};
 use wusel_engine::platform::RemoteSave;
 use wusel_engine::savegame;
 
 const PROGRESS: &str = "progress";
 const SETTINGS: &str = "settings";
+/// With the number of a match behind it.
+const KEY: &str = "key/";
+
+/// Something new is known of a secret match.
+static KEY_CAME: AtomicBool = AtomicBool::new(false);
+
+/// The player has got the key of a secret match.
+pub fn key_came() {
+    KEY_CAME.store(true, Ordering::Relaxed);
+}
 
 /// Savegames written since the last time some were sent.
 static SESSION_SAVES: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
@@ -175,6 +190,9 @@ fn empty(home: &HomeAccounts, store: &Store) -> anyhow::Result<()> {
     for key in [PROGRESS, SETTINGS, warpzone_kit::sync::keys::WARP] {
         store.set_queued(key, Value::Null)?;
     }
+    for key in of_matches(&store.entries()?).keys() {
+        store.set_queued(&format!("{KEY}{key}"), Value::Null)?;
+    }
     for _ in 0..20 {
         let r = store.flush(&api)?;
         if let Some(e) = r.error {
@@ -187,6 +205,12 @@ fn empty(home: &HomeAccounts, store: &Store) -> anyhow::Result<()> {
         std::thread::sleep(Duration::from_millis(500));
     }
     anyhow::bail!("busy")
+}
+
+/// What the account knows of secret matches, by their numbers.
+fn of_matches(all: &BTreeMap<String, Value>) -> BTreeMap<String, Known> {
+    let known = |v: &Value| serde_json::from_value(v.clone()).unwrap_or_default();
+    all.iter().filter_map(|(key, v)| Some((key.strip_prefix(KEY)?.to_string(), known(v)))).collect()
 }
 
 /// What is to be sent, and whether somebody is at it.
@@ -323,8 +347,7 @@ impl Cloud {
                 // Something else is in the account than here. That is nothing to ask about: with the
                 // switch on, both are united; without it, the account's stays where it is.
                 FlowEvent::Prompt(_) if is_on(&self.store) => {
-                    let taken = self.store.resolve_key(PROGRESS, Choice::UseRemote).and_then(|()| self.store.resolve(Choice::Newest));
-                    if let Err(e) = taken {
+                    if let Err(e) = self.take_theirs() {
                         log::info!("sync: {e}");
                     }
                     self.flow.answer(Answer::Yes);
@@ -344,6 +367,19 @@ impl Cloud {
                 _ => {}
             }
         }
+        if self.flow.ready() && KEY_CAME.swap(false, Ordering::Relaxed) && is_on(&self.store) && self.publish_keys() {
+            send(&self.store);
+        }
+    }
+
+    /// What two machines have written. Of what is united with this machine's afterwards nothing gets lost by taking the
+    /// account's; of everything else the later one counts.
+    fn take_theirs(&self) -> anyhow::Result<()> {
+        let keys = of_matches(&self.store.entries()?).into_keys().map(|id| format!("{KEY}{id}"));
+        for key in keys.chain([PROGRESS.to_string()]) {
+            self.store.resolve_key(&key, Choice::UseRemote)?;
+        }
+        Ok(self.store.resolve(Choice::Newest)?)
     }
 
     /// The account has been read: its options if they are other ones than before, the campaigns of
@@ -363,6 +399,10 @@ impl Cloud {
             if p.won.len() != before {
                 p.save();
             }
+        }
+        if self.is_current() {
+            let ring = keyring::own();
+            of_matches(&self.store.entries().unwrap_or_default()).into_iter().for_each(|(id, known)| ring.add(&id, known));
         }
         self.publish();
         send(&self.store);
@@ -387,7 +427,31 @@ impl Cloud {
             let won: Vec<String> = wusel_engine::campaign::Progress::load().won.into_iter().collect();
             self.put(PROGRESS, json!(won));
             self.put(SETTINGS, wusel_engine::settings::get().portable());
+            self.publish_keys();
         }
+    }
+
+    /// Nobody else has begun to play here in the meantime: the keys on this machine are those of the account.
+    fn is_current(&self) -> bool {
+        self.store.account() == crate::accounts::current()
+    }
+
+    /// The keys that this player has, as far as the account does not know them. `true`: there are some.
+    fn publish_keys(&self) -> bool {
+        if !self.is_current() {
+            return false;
+        }
+        let there = of_matches(&self.store.entries().unwrap_or_default());
+        let mut new = false;
+        for (id, known) in keyring::own().all() {
+            let before = there.get(&id).cloned().unwrap_or_default();
+            let all = before.clone().and(known);
+            if all != before {
+                self.put(&format!("{KEY}{id}"), json!(all));
+                new = true;
+            }
+        }
+        new
     }
 
     /// A game is over, or the player quits: what is new goes to the account, if they want that.
@@ -462,6 +526,7 @@ fn keep_download(name: &str, path: &Path, list: &[RemoteSave]) -> Option<PathBuf
 mod tests {
     use super::*;
     use wusel_engine::platform::Keeps;
+    use wusel_net::keys::Secret;
 
     /// `None`: this process only started the one that does the test (`accounts::tests::alone_in`).
     fn begun(name: &str) -> Option<Store> {
@@ -538,6 +603,50 @@ mod tests {
         cloud.send_new();
         sent();
         assert_eq!(waiting(&store), ["evening"]);
+    }
+
+    /// Somebody plays a secret match on one machine and wants to go on on another one: their key has to be in the account
+    /// as soon as they have it. Only if they keep such things there, and nothing of it stays there when they delete it all.
+    #[test]
+    fn keys_of_secret_matches_go_along() {
+        let Some(store) = begun("keys_of_secret_matches_go_along") else { return };
+        let read = || {
+            let (mut cloud, begun) = (Cloud::start().unwrap(), Instant::now());
+            while !cloud.flow.ready() {
+                assert!(begun.elapsed() < Duration::from_secs(60), "the account is never read");
+                cloud.poll();
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            cloud.poll();
+            cloud
+        };
+        let secret = || Secret::new(vec![(1, vec![(1, "Ann".into())]), (2, vec![(2, "Cora".into())])]).unwrap();
+        let known = || of_matches(&store.entries().unwrap());
+        let first = secret();
+        let id = first.lock.id.clone();
+        keyring::own().follow(&first, &[2]);
+        let mut cloud = read();
+        cloud.poll();
+        assert!(known().is_empty(), "nobody has said yes");
+
+        keep(true).unwrap();
+        cloud = read();
+        assert_eq!(known(), keyring::own().all());
+        assert_eq!(known()[&id].shares, [first.share(1).unwrap().clone()], "only that of their own team");
+        // one that comes during a match does not wait for its end
+        let second = secret();
+        keyring::own().follow(&second, &[1]);
+        cloud.poll();
+        sent();
+        assert_eq!(known().len(), 2);
+        // another machine has none of them yet
+        std::fs::remove_dir_all(wusel_engine::platform::get().save_dir().join(keyring::FOLDER)).unwrap();
+        assert!(keyring::own().of(&id).all().is_empty());
+        cloud.unite();
+        sent();
+        assert_eq!(keyring::own().all(), known());
+        // (the server is not there: that is said, and it is done as soon as it is)
+        assert!(forget().is_err());
     }
 
     /// Two savegames with one name in the account: the second would replace the first there.

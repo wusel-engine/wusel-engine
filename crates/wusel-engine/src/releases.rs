@@ -18,7 +18,7 @@
 //! Not on phones, and not where a launcher installs the game: there it is said in words what
 //! to do, unless the platform knows a way (`Platform::release_way`).
 
-use crate::{paths, platform, updater};
+use crate::{keyring, paths, platform, updater};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
@@ -279,6 +279,8 @@ fn furnish(home: &Path) -> Result<()> {
     let presets = std::fs::read_dir(own.join("presets")).into_iter().flatten().flatten();
     files.extend(presets.map(|e| (e.path(), Path::new("presets").join(e.file_name()))).filter(|f| f.0.is_file()));
     std::fs::create_dir_all(home.join("presets"))?;
+    // (the savegame of a secret match is no use without them)
+    keyring::Keyring::in_folder(&home.join(keyring::FOLDER)).take(&keyring::own());
     for (from, to) in files {
         if from.is_file() {
             std::fs::copy(&from, home.join(&to)).with_context(|| format!("copying {}", from.display()))?;
@@ -292,6 +294,7 @@ fn furnish(home: &Path) -> Result<()> {
 fn bring_back(folder: &Path, version: &str) {
     let home = folder.join("home");
     move_all(&home.join("replays"), &paths::user_dir().join("replays"), version);
+    keyring::own().take(&keyring::Keyring::in_folder(&home.join(keyring::FOLDER)));
     if !updater::newer(version, updater::VERSION) {
         move_all(&home.join("saves"), &paths::saves_dir(), version);
     }

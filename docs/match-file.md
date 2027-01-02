@@ -114,7 +114,7 @@ closed:  kind      1 byte: what it is
 
 **The key** is 32 random bytes and in no file as long as the match is a secret. There is a share of it for every team with people
 in it: all but one are random, too, and the last one is the key XOR all others. All shares XOR each other are the key; if one is missing, the others say
-nothing about it. Each team's share lies with the players of that team, in `keys/<id>.json` in the folder with their settings (and with
+nothing about it. Each team's share lies with the players of that team, in `keys/<id>.json` beside their savegames (and with
 their account, where there is one that keeps such things). `wusel_net::keys` does all of this.
 
 - `lock`: `id` of the match, 32 hexadecimal digits; `teams`, each with `number`, `people` (place and name), `check` and, once the team is beaten, its

@@ -42,7 +42,7 @@ pub const HD_PLACE: [&str; 2] = ["Plugins", "HDPatch"];
 
 /// Of what lies in our own folder. The rest belongs to the settings.
 const OF_FETCHED: [&str; 3] = ["library", "maps", "data"];
-const OF_SAVES: [&str; 4] = ["saves", "replays", "screenshots", "widelands-scenarios.json"];
+const OF_SAVES: [&str; 5] = ["saves", "replays", "screenshots", "widelands-scenarios.json", crate::keyring::FOLDER];
 /// These need more than copying.
 const SETTINGS_FILE: &str = "settings.cfg";
 const PROGRESS: [&str; 3] = ["campaigns.json", "campaigns.old.json", "progress.cfg"];

@@ -409,6 +409,19 @@ every `Link`.
 - A replay shows what a match hides: `secret.rs` refuses one of a match that is being played at this
   machine, and whoever has watched the one of a match they left cannot go back into it.
 
+## Secret matches
+
+With the option `secret_match` nobody sees more of a match than their own team until it is over: not in its
+savegame, not in its recording, not as its host and not as a spectator. `wusel_net::keys` says how files are closed,
+`wusel_net::secret` what the machines tell each other, `docs/match-file.md` what the files look like. So:
+
+- Whatever writes, sends or shows something of a running match asks `Session::is_closed` first. If it is closed, only
+  the map, the time played and who takes part may be told: that holds for lists, pictures, reports, the log and
+  what a platform gets (`Platform::saved` and the like), and for everything that is added later.
+- One's own key is never in such a file, only in `keys/` (`keyring.rs`). Keys are never in the log or in a report.
+- There is no second key: nothing may be promised to somebody whose teammates do not come back.
+- Ciphers and hashes come from the crates that are there. Nothing of that kind is made by ourselves.
+
 ## Any number of players
 
 No game has a limit of players of ours: what a computer and a line can take is
@@ -669,7 +682,9 @@ distribution:
   rooms, questions, savegames that are elsewhere. Accounts are
   `Platform::accounts` and `use_account`; whether they have the savegames as well is a
   switch of the menu's account page (`Accounts::keeps`, `keep_saves`, `forget_saves`):
-  nobody is asked about it anywhere else;
+  nobody is asked about it anywhere else. The keys of secret matches belong to the savegames:
+  `Platform::keys_changed` says when there is a new one, `keyring::own()` has all of them and takes what
+  another machine of the same person knew;
 - a platform with a `save_dir` of its own names the others' folders in
   `Platform::neighbours`, and tells them its own with `neighbours::tell` at its
   start and whenever somebody else signs in: every build then lists the
