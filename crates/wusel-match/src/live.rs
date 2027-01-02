@@ -200,7 +200,10 @@ impl Live {
 
     /// The same for a tick that was begun without some of these orders.
     pub fn begin_again(&mut self, orders: &[(u8, Order)]) {
-        self.next = None;
+        if let Some(old) = self.next.take() {
+            // (if no thread has come to it yet, none is to: it would be work for nothing, before the new one)
+            drop(old.made.if_begun());
+        }
         self.begin(orders);
     }
 
