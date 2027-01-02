@@ -48,8 +48,8 @@ fn settings() -> World {
     w.options.extend([
         option("hd_graphics", &[], words(&["off", "small", "full"]), None, 0),
         option("hd_ground", &s4, OptKind::Switch, None, 0),
-        option("sharpen", &s4, words(&["off", "light", "strong", "hd", "hd-strong"]), Some([0, 3, 4]), 0),
-        option("soft_pictures", &s4, OptKind::Switch, Some([0, 0, 1]), 0),
+        option("sharpen", &s4, words(&["off", "light", "strong", "hd", "hd-strong"]), Some([0, 4, 4]), 0),
+        option("soft_pictures", &s4, OptKind::Switch, Some([0, 1, 1]), 0),
         option("overview", &s4, words(&["classic", "modern", "folded"]), Some([0, 1, 1]), 0),
         option("zoom_to_pointer", &[], OptKind::Switch, Some([0, 0, 0]), 0),
         option("fx_volume", &[], OptKind::Amount { from: 0, to: 100, step: 5, unit: "%".into() }, None, 65),

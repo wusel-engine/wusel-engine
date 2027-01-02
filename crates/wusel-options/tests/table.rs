@@ -366,7 +366,7 @@ fn shared_or_personal() {
 /// codes of presets carry all their values.)
 #[test]
 fn nothing_released_changes() {
-    let released = "resizable_window 0 1 1|fullscreen_key 1 1 1|hd_graphics 0 2 2 off small full|hd_ground 0 0 1\
+    let released = "resizable_window 0 1 1|fullscreen_key 1 1 1|hd_graphics 0 2 2 off small full|hd_ground 0 1 1\
         |ground_set 0 0 0 map first new-world snow|touch_buttons 0 1 1|replays 0 0 1|repeat_build 0 1 1 off shift always|map_search 0 1 1|transport_order 0 2 1 original balanced plus\
         |settler_limit 0 3 3 original double quadruple none|big_selection 0 1 1|game_speed 0 1 1|split_screen 0 0 0|shared_tribes 0 0 1\
         |coop_campaign 0 0 1|frame_log 0 1 1 off auto on|hd_memory 0 0 0 auto 128 256 512 1024|debug_build_key 0 0 0";
@@ -395,7 +395,8 @@ fn the_wheel_zooms_from_the_middle() {
 }
 
 /// Original and the preset beside it differ in how a game plays, never in its graphics: those are the best there are in
-/// both. (IV: one line for all of its graphics is made in another place.)
+/// both, and IV's in HD and sharp: whoever chooses Original would else have a game that looks worse than the same one beside
+/// it. Only the strict preset has them as they were.
 /// (And night never falls in an original.)
 #[test]
 fn graphics_are_the_same_in_every_preset() {
@@ -403,6 +404,8 @@ fn graphics_are_the_same_in_every_preset() {
     for o in OPTIONS.iter().filter(|o| o.key != "view_3d_days" && o.in_presets() && o.cat == Category::Display && o.games.iter().any(|g| *g != Game::S4)) {
         assert_eq!(o.presets[VANILLA_PLUS], o.presets[RECOMMENDED], "{}", o.key);
     }
+    let sharp = ["hd_graphics", "hd_ground", "sharpen", "soft_pictures"].map(|key| find(key).unwrap().presets);
+    assert_eq!(sharp, [[0, 2, 2], [0, 1, 1], [0, 4, 4], [0, 1, 1]]);
     assert_eq!(find("sharpen").unwrap().games, [Game::S4], "no other game is ever sharpened");
 }
 
