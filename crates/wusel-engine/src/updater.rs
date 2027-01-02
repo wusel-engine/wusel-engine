@@ -213,6 +213,10 @@ struct Pending {
     version: String,
     /// The package's file name in `dir()`.
     file: String,
+    /// The SHA-256 of one that patches have made. (A `.tar` has no sums of its own like the others: what a
+    /// failing disk or a power cut did to it would be installed.)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sum: Option<String>,
 }
 
 fn dir() -> PathBuf {
@@ -654,9 +658,13 @@ fn patches_to(version: &str, ours: &str, known: &[&serde_json::Value], system: &
     Some(all)
 }
 
-/// The new version out of this one and what has changed since: the name of its package in `dir()`.
-/// `None`: it has to be loaded as a whole.
-fn from_patches(version: &str, known: &[&serde_json::Value], suffix: &str, whole: Need, tell: &mut dyn FnMut(f32)) -> Option<String> {
+/// The new version out of this one and what has changed since: the name of its package in `dir()` and its
+/// SHA-256. `None`: it has to be loaded as a whole.
+fn from_patches(version: &str, known: &[&serde_json::Value], suffix: &str, whole: Need, tell: &mut dyn FnMut(f32)) -> Option<(String, String)> {
+    // (it was installed already, and that did not work out: another time in the other way)
+    if tried(version) {
+        return None;
+    }
     let system = system_of(suffix)?;
     let patches = patches_to(version, VERSION, known, system, whole.package)?;
     let (program, _) = install_target().ok()?;
@@ -669,14 +677,14 @@ fn from_patches(version: &str, known: &[&serde_json::Value], suffix: &str, whole
 }
 
 /// Load the patches and make the new package in `to` out of the program in the folder `program`.
-/// Its name; or an error, and nothing is left of it.
-fn patch_up(patches: &[(String, Package)], system: &str, program: &Path, to: &Path, tell: &mut dyn FnMut(f32)) -> Result<String> {
+/// Its name and SHA-256; or an error, and nothing is left of it.
+fn patch_up(patches: &[(String, Package)], system: &str, program: &Path, to: &Path, tell: &mut dyn FnMut(f32)) -> Result<(String, String)> {
     let work = to.join(PATCHES);
     let _ = std::fs::remove_dir_all(&work);
-    let made = (|| -> Result<String> {
+    let made = (|| -> Result<(String, String)> {
         std::fs::create_dir_all(&work)?;
         let all = patches.iter().map(|p| p.1.size).sum::<u64>().max(1) as f32;
-        let (mut here, mut old, mut name) = (0.0, program.to_path_buf(), String::new());
+        let (mut here, mut old, mut name, mut sum) = (0.0, program.to_path_buf(), String::new(), String::new());
         for (n, (version, patch)) in patches.iter().enumerate() {
             let size = patch.size as f32;
             let file = patch.fetch(&work, &mut |part| {
@@ -688,7 +696,7 @@ fn patch_up(patches: &[(String, Package)], system: &str, program: &Path, to: &Pa
             let tar = work.join(&name);
             // (a handheld's package has the program's folder beside a script)
             let in_old = |path: &str| old.join(path.strip_prefix(HANDHELD).and_then(|p| p.strip_prefix('/')).unwrap_or(path));
-            wusel_patch::apply(&file, &mut |path| Ok(Box::new(std::fs::File::open(in_old(path))?)), &tar)?;
+            sum = wusel_patch::apply(&file, &mut |path| Ok(Box::new(std::fs::File::open(in_old(path))?)), &tar)?;
             std::fs::remove_file(&file)?;
             if n + 1 < patches.len() {
                 let between = work.join("between");
@@ -699,7 +707,7 @@ fn patch_up(patches: &[(String, Package)], system: &str, program: &Path, to: &Pa
             }
         }
         wusel_setup::swap(&work.join(&name), &to.join(&name))?;
-        Ok(name)
+        Ok((name, sum))
     })();
     let _ = std::fs::remove_dir_all(&work);
     made
@@ -771,8 +779,8 @@ fn check(load: bool) -> Result<Status> {
         }
     };
     let known: Vec<_> = [&latest].into_iter().chain(all.as_array().into_iter().flatten()).collect();
-    let name = match from_patches(&version, &known, suffix, need, &mut tell) {
-        Some(name) => name,
+    let (name, sum) = match from_patches(&version, &known, suffix, need, &mut tell) {
+        Some((name, sum)) => (name, Some(sum)),
         None => {
             let loaded = package.fetch(&dir(), &mut |part| {
                 tell(part);
@@ -786,10 +794,10 @@ fn check(load: bool) -> Result<Status> {
                 }
                 other => other?,
             };
-            package.name.clone()
+            (package.name.clone(), None)
         }
     };
-    std::fs::write(pending_file(), serde_json::to_vec(&Pending { version: version.clone(), file: name.clone() })?)?;
+    std::fs::write(pending_file(), serde_json::to_vec(&Pending { version: version.clone(), file: name.clone(), sum })?)?;
     // an older package that was put off
     let made = system_of(suffix).map(|s| format!("{s}{TAR}"));
     let is_ours = |n: &str| n.ends_with(suffix) || made.as_ref().is_some_and(|m| n.ends_with(m));
@@ -812,9 +820,14 @@ fn tried_file() -> PathBuf {
     dir().join("tried")
 }
 
+/// However long ago that was.
+fn tried(version: &str) -> bool {
+    std::fs::read_to_string(tried_file()).is_ok_and(|v| v == version)
+}
+
 fn was_tried(version: &str) -> bool {
     let now = |f: &Path| std::fs::metadata(f).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e < AGAIN));
-    std::fs::read_to_string(tried_file()).is_ok_and(|v| v == version) && now(&tried_file())
+    tried(version) && now(&tried_file())
 }
 
 /// At start, before the window: install a waiting update and start the new
@@ -858,6 +871,11 @@ fn install_waiting(arguments: impl Fn() -> Vec<OsString>) -> Result<()> {
         Lock::Taken => bail!("another one installs it right now"),
         ours => ours,
     };
+    if let Some(sum) = &p.sum && !sha256_hex(&file).is_ok_and(|s| s == *sum) {
+        let _ = std::fs::remove_file(pending_file());
+        let _ = std::fs::remove_file(&file);
+        bail!("{} is damaged (checksum), it is loaded anew", p.file);
+    }
     let _ = std::fs::write(tried_file(), &p.version);
     match install(&file) {
         Ok(exe) => {
@@ -1467,8 +1485,9 @@ mod tests {
         std::fs::write(program.join("wusel-engine"), engine(2)).unwrap();
         assert!(make().is_err() && left().is_empty());
         std::fs::write(program.join("wusel-engine"), engine(1)).unwrap();
-        let name = make().unwrap();
+        let (name, sum) = make().unwrap();
         assert!(name == "wusel-engine-3-linux-x86_64.tar" && left() == [name.as_str()], "{name}");
+        assert_eq!(sha256_hex(&to.join(&name)).unwrap(), sum);
         unpack(&to.join(name), &to.join("new")).unwrap();
         let new = top_of(&to.join("new")).unwrap();
         assert!(new.ends_with("wusel-engine-3") && std::fs::read(new.join("wusel-engine")).unwrap() == engine(3));
