@@ -123,5 +123,5 @@ fn tone(at: vec2f, size: f32) -> vec3f {
     let wide = hills_of(q / vec2f(13.0, 9.0), size - 3.2).x * 0.5 + hills_of(q / vec2f(41.0, 33.0) + 5.0, size - 5.0).x * 0.3
         + hills_of(q / vec2f(4.1, 2.6) + 9.0, size - 1.4).x * 0.2;
     let deep = mix(vec3f(0.86, 0.95, 0.9), vec3f(1.0), smoothstep(0.24, 0.46, wide));
-    return deep * mix(vec3f(1.03, 1.0, 1.0), vec3f(1.5, 1.2, 1.1), smoothstep(0.5, 0.74, wide));
+    return deep * mix(vec3f(1.03, 1.0, 1.0), vec3f(1.28, 1.12, 1.08), smoothstep(0.5, 0.74, wide));
 }
