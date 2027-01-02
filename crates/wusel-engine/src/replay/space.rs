@@ -141,6 +141,8 @@ pub fn tidy() {
 }
 
 fn tidy_in(folder: &Path, limits: Option<Limits>, now: i64) {
+    // (another program may be copying now)
+    matches::drop_halves(folder, now - DAY);
     let mut all = matches_in(folder);
     limits.into_iter().for_each(|l| wait(folder, &mut all, l, now));
     for one in going(&all, limits, now) {

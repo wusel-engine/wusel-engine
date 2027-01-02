@@ -149,8 +149,12 @@ fn is_id(id: &str) -> bool {
 }
 
 pub fn is_one(path: &Path) -> bool {
-    let mut first = [0; file::MAGIC.len()];
-    File::open(path).and_then(|mut f| f.read_exact(&mut first)).is_ok() && first == *file::MAGIC
+    begins_with(path, file::MAGIC)
+}
+
+fn begins_with(path: &Path, mark: &[u8; 8]) -> bool {
+    let mut first = [0; 8];
+    File::open(path).and_then(|mut f| f.read_exact(&mut first)).is_ok() && first == *mark
 }
 
 // ---------------------------------------------------------------- whose turn it is
@@ -322,7 +326,9 @@ fn place_for(folder: &Path, theirs: &Path) -> Result<(File, PathBuf, Open)> {
 /// The match goes on in a copy of such a file. That may be a large one: nobody waits for it.
 fn copied((mut file, path, open): (File, PathBuf, Open), theirs: PathBuf, header: Header, whole: Whole) -> Result<MatchWriter> {
     let own = path.clone();
-    let begin = move || match fill(&mut file, &theirs) {
+    // (opened at once: it may be deleted meanwhile)
+    let from = File::open(&theirs);
+    let begin = move || match from.and_then(|mut from| fill(&mut file, &mut from)) {
         Ok(()) => MatchPack::go_on(own, file, header, whole, false),
         Err(e) => {
             log::warn!("{}: {e}; what was played before stays there", theirs.display());
@@ -334,15 +340,38 @@ fn copied((mut file, path, open): (File, PathBuf, Open), theirs: PathBuf, header
     Ok(MatchWriter { behind: Behind::by_hand(begin)?, path, _open: open })
 }
 
-fn fill(to: &mut File, from: &Path) -> std::io::Result<()> {
-    std::io::copy(&mut File::open(from)?, to)?;
+/// So begins a copy until all of it is there. What there is of it up to then would pass for a match that ended earlier, and
+/// the program may end at any time.
+const HALF: &[u8; 8] = b"WUSELMT-";
+
+/// Into an empty file.
+fn fill(to: &mut File, from: &mut File) -> std::io::Result<()> {
+    let mut first = [0; HALF.len()];
+    from.read_exact(&mut first)?;
+    to.write_all(HALF)?;
+    std::io::copy(from, to)?;
+    to.sync_data()?;
+    to.seek(SeekFrom::Start(0))?;
+    to.write_all(&first)?;
     to.sync_data()
+}
+
+/// Deletes what is left of such copies from before this moment, in milliseconds since 1970. They are in no list.
+pub(super) fn drop_halves(folder: &Path, before: i64) {
+    let written = |p: &Path| Some(p.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as i64);
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let is_half = path.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION)) && begins_with(&path, HALF);
+        if is_half && written(&path).is_some_and(|t| t < before) && let Err(e) = remove(&path) {
+            log::warn!("{}: {e:#}", path.display());
+        }
+    }
 }
 
 /// Copies the file of a match. The new one is called like this, or has a number behind its name.
 fn copy(from: &Path, to: &Path) -> Result<PathBuf> {
     let (mut copy, path) = new_file(to)?;
-    if let Err(e) = fill(&mut copy, from) {
+    if let Err(e) = File::open(from).and_then(|mut from| fill(&mut copy, &mut from)) {
         _ = std::fs::remove_file(&path);
         return Err(e).with_context(|| path.display().to_string());
     }
@@ -1398,6 +1427,24 @@ pub(crate) mod tests {
         assert_eq!((list_in(&theirs.0).len(), list_in(&ours.0).len()), (1, 1));
         assert_eq!(load(&own).unwrap().0.game.state_hash(), game.state_hash());
         assert_eq!(glance(&own).unwrap().chapter.id, glance(&path).unwrap().chapter.id);
+    }
+
+    /// Where the end of the program has cut a copy off there is no match, and what there is of it goes a day later.
+    #[test]
+    fn half_a_copy_is_no_match() {
+        let folder = Folder::new("half");
+        let (_, _, path) = played(&folder.0);
+        let bytes = std::fs::read(&path).unwrap();
+        let all = copy(&path, &path).unwrap();
+        assert!(all != path && std::fs::read(&all).unwrap() == bytes);
+        let half = folder.0.join(format!("half.{EXTENSION}"));
+        std::fs::write(&half, [&HALF[..], &bytes[HALF.len()..]].concat()).unwrap();
+        assert!(!is_one(&half) && glance(&half).is_none() && list_in(&folder.0).iter().all(|l| l.path != half));
+        // (somebody may be copying it now)
+        drop_halves(&folder.0, now() - 60_000);
+        assert!(half.exists());
+        drop_halves(&folder.0, now() + 60_000);
+        assert!(!half.exists() && path.exists() && all.exists());
     }
 
     /// Whoever could not go on with a match finds what it has saved by itself.
