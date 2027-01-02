@@ -506,7 +506,8 @@ impl<D: Clone + PartialEq> Sheet<'_, D> {
                 let b = Button::new(deed.clone(), "", icon).repeats();
                 self.plate(&b, at);
                 self.press(&b, at);
-                icon::draw(&mut self.out.list, icon, at.grow(-self.px(1.9)), WHITE);
+                let inner = at.grow(-self.px(1.9));
+                icon::draw(&mut self.out.list, icon, inner, WHITE);
             }
             let field = Rect::new(from + step, y, wanted, high).inset(Sides::of(self.px(0.4), 0.0));
             if let Some(deed) = &r.exact {
@@ -630,7 +631,10 @@ impl<D: Clone + PartialEq> Sheet<'_, D> {
         if let Some(p) = &b.picture {
             let room = Rect { h: inner.h - low, ..inner };
             match p {
-                Picture::Icon(i) => icon::draw(&mut self.out.list, *i, room.anchor(room.w, room.h.min(self.px(6.5)), 0.5, 0.5), ink),
+                Picture::Icon(i) => {
+                    let room = room.anchor(room.w, room.h.min(self.px(6.5)), 0.5, 0.5);
+                    icon::draw(&mut self.out.list, *i, room, ink);
+                }
                 Picture::Game(..) => self.picture(p, room, light),
             }
             self.words(&b.text, Rect::new(inner.x, inner.bottom() - low, inner.w, low), 8.5, true, ink, 0.5, 2);
