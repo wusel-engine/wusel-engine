@@ -209,10 +209,81 @@ fn slaves_carry_the_mana_to_the_nearest_of_both() {
     let (from, to, mana) = carries(&g).expect("nobody carries mana");
     assert_eq!((from, to), (farm, temple(&g)));
     assert!(mana >= full::LOAD);
-    // without one that takes it, nobody sets out and the farm keeps what it has
-    g.collapse_dark_building(temple(&g), ROMANS);
-    let before = g.players[0].mana;
-    run(&mut g, 14 * 120);
-    assert!(carries(&g).is_none() && g.players[0].mana == before);
-    assert!(g.dark.farms[&farm].mana > full::LOAD * full::PART);
+}
+
+/// The open ground around the walls of a house turns green, by a gardener of the Romans.
+fn heal_around(g: &mut Game, id: Id) {
+    for c in g.ground_around(id) {
+        g.gardener_heals(c, ROMANS);
+    }
+}
+
+#[test]
+fn gardeners_stay_in_their_circle() {
+    let Some(rules) = rules() else { return };
+    let Some(mut g) = free_game(rules, &[3, 0], 1, true) else { return };
+    let home = pos(&g, temple(&g));
+    let all = people(&g, DARK, dark::DARK_GARDENER);
+    let mut cells = Spiral::get().entries.iter().map(|e| home.offset(e.dx.into(), e.dy.into()));
+    let at = cells.find(|&c| g.world.inside(c) && g.world.free(c) && !g.is_dark(c) && g.world.owner_at(c) == 0 && home.dist(c) > 20).unwrap();
+    let before: Vec<bool> = g.world.flags.iter().map(|f| f & flag::DARK != 0).collect();
+    g.step(&[(DARK, Command::DarkWork { player: DARK, ids: all.clone(), at })]);
+    let circle = (at, g.dark_circle_radius());
+    assert!(all.iter().all(|&id| g.dark_circle(id) == Some(circle)));
+    run(&mut g, 14 * 180);
+    let new: Vec<Pos> = (0..g.world.cells()).filter(|&i| g.world.flags[i] & flag::DARK != 0 && !before[i]).map(|i| g.world.pos(i)).collect();
+    assert!(new.len() > 30, "only {} cells", new.len());
+    assert!(new.iter().all(|&c| g.world.owner_at(c) == DARK && c.dist(at) <= circle.1 + 2));
+    assert!(all.iter().all(|&id| g.dark_circle(id) == Some(circle)));
+    // somebody else's gardeners cannot be sent, one's own look for work themselves if they are told to
+    g.step(&[(DARK, Command::DarkRoam { player: ROMANS, ids: all.clone() })]);
+    assert!(all.iter().all(|&id| g.dark_circle(id).is_some()));
+    g.step(&[(DARK, Command::DarkRoam { player: DARK, ids: all.clone() })]);
+    assert!(all.iter().all(|&id| g.dark_circle(id).is_none()));
+}
+
+#[test]
+fn land_that_turns_green_is_lost_and_the_temple_falls_with_it() {
+    let Some(rules) = rules() else { return };
+    let Some(mut g) = free_game(rules, &[3, 0], 1, true) else { return };
+    let id = temple(&g);
+    let around = g.ground_around(id);
+    assert!(around.iter().any(|&c| g.is_dark(c)));
+    heal_around(&mut g, id);
+    assert!(around.iter().all(|&c| !g.is_dark(c) && g.world.owner_at(c) != DARK));
+    assert!(houses(&g, DARK, bt::DARK_TEMPLE).is_empty());
+    // who has lost has nothing left: no house, no land
+    run(&mut g, 14 * 30);
+    assert!(g.defeated(DARK) && houses(&g, DARK, bt::MUSHROOM_FARM).is_empty());
+    assert_eq!(land(&g, DARK), (0, 0));
+}
+
+#[test]
+fn a_site_falls_with_its_land() {
+    let Some(rules) = rules() else { return };
+    let Some(mut g) = free_game(rules, &[3, 0], 1, true) else { return };
+    g.players[0].mana = 1000;
+    let at = place(&g, bt::KOPTER_HALL);
+    g.step(&[(DARK, Command::Build { player: DARK, btype: bt::KOPTER_HALL, at })]);
+    let site = houses(&g, DARK, bt::KOPTER_HALL)[0];
+    heal_around(&mut g, site);
+    assert!(houses(&g, DARK, bt::KOPTER_HALL).is_empty());
+    assert!(!houses(&g, DARK, bt::DARK_TEMPLE).is_empty());
+}
+
+#[test]
+fn dark_land_is_seen_but_that_of_another_dark_tribe() {
+    let Some(rules) = rules() else { return };
+    let Some(mut g) = free_game(rules, &[3, 3, 0], 1, true) else { return };
+    let far = pos(&g, houses(&g, 2, bt::DARK_TEMPLE)[0]);
+    // somewhere near the other temple there is dark land of nobody
+    let cells: Vec<Pos> = Spiral::get().up_to(6).iter().map(|e| far.offset(e.dx.into(), e.dy.into())).filter(|&c| g.is_dark(c)).collect();
+    let fog = |g: &Game, who: u8| wusel_game::fog::Fog::new(g, who);
+    assert!(cells.iter().all(|&c| !fog(&g, 1).visible(c)));
+    for &c in &cells {
+        let i = g.world.idx(c);
+        g.world.owner[i] = 0;
+    }
+    let (dark, other) = (fog(&g, 1), fog(&g, 3));
+    assert!(cells.iter().all(|&c| dark.visible(c) && !other.visible(c)));
 }

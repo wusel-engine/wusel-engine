@@ -186,6 +186,89 @@ impl Game {
         cells.len()
     }
 
+    /// These cells have turned green, and whoever held them as dark land has lost them: they go to whose
+    /// towers reach there, or to nobody.
+    pub(crate) fn dark_gives_up(&mut self, cells: &[Pos]) {
+        if !self.any_dark_full() {
+            return;
+        }
+        let lost: Vec<Pos> = cells.iter().copied().filter(|&c| !self.is_dark(c) && self.dark_full(self.world.owner_at(c))).collect();
+        self.dark_land_to_others(&lost);
+    }
+
+    fn dark_land_to_others(&mut self, cells: &[Pos]) {
+        for &c in cells {
+            let (i, owner) = (self.world.idx(c), self.tower_over(c));
+            self.world.owner[i] = owner;
+            if owner == 0 {
+                self.world.flags[i] &= !flag::MILITARY;
+            }
+        }
+        self.apply_owner_changes(cells, &[]);
+    }
+
+    /// Whose towers have the most influence on `c` (as `claims_around` adds it up), 0 if none reaches it.
+    fn tower_over(&self, c: Pos) -> u8 {
+        let mut all = vec![0i32; self.players.len() + 1];
+        for (&id, t) in self.mil.towers.iter().filter(|(_, t)| t.occupied) {
+            let Some((e, b)) = self.entities.get(id).filter(|e| e.alive && e.uid == t.uid).zip(self.entities.building(id)) else {
+                continue;
+            };
+            let d = e.pos.dist(c);
+            if d <= self.numbers().territory_reach(b.btype)
+                && !self.is_guest(e.owner)
+                && let Some(n) = all.get_mut(usize::from(e.owner))
+            {
+                *n += (50 - d).max(1);
+            }
+        }
+        let best = (1..all.len()).filter(|&p| all[p] > 0).max_by_key(|&p| (all[p], std::cmp::Reverse(p)));
+        best.map_or(0, |p| p as u8)
+    }
+
+    /// A house that is not finished falls as the others do, when the ground around its walls is green.
+    pub(super) fn dark_sites_fall(&mut self, turned: &[Pos], reach: i32) {
+        if turned.is_empty() || !self.any_dark_full() {
+            return;
+        }
+        let near = |p: Pos| turned.iter().any(|c| c.dist(p) <= reach);
+        let sites: Vec<(Id, u8, Pos)> = self
+            .entities
+            .iter()
+            .filter(|e| e.alive && matches!(&e.kind, Kind::Building(b) if b.site.is_some()) && self.dark_full(e.owner) && near(e.pos))
+            .map(|e| (e.id, e.owner, e.pos))
+            .collect();
+        for (id, owner, at) in sites {
+            let around = self.ground_around(id);
+            if around.iter().any(|c| turned.contains(c)) && !around.iter().any(|&c| self.is_dark(c)) {
+                self.notice(owner, at, crate::notices::Notice::Destroyed);
+                self.demolish(id, false);
+            }
+        }
+    }
+
+    /// Whoever has lost: what he has built falls after his temple, and his land is free.
+    pub(super) fn dark_ends(&mut self) {
+        for player in 1..=self.players.len() as u8 {
+            if !self.dark_full(player) || !self.defeated(player) {
+                continue;
+            }
+            let own = self.entities.of(player).filter(|e| e.alive && e.owner == player && e.tribe == crate::military::DARK_TRIBE);
+            let house = |e: &crate::entity::Entity| matches!(&e.kind, Kind::Building(b) if !crate::military::bt::is_tower(b.btype));
+            let houses: Vec<Id> = own.filter(|e| house(e)).map(|e| e.id).collect();
+            for id in houses {
+                self.collapse_dark_building(id, 0);
+            }
+            if self.dark_player_ref(player).is_some_and(|p| p.land != 0) {
+                let land: Vec<Pos> = (0..self.world.cells()).filter(|&i| self.world.owner[i] == player).map(|i| self.world.pos(i)).collect();
+                self.dark_land_to_others(&land);
+                if let Some(p) = self.dark_player(player) {
+                    p.land = 0;
+                }
+            }
+        }
+    }
+
     // ------------------------------------------------------------ temple and fortress
 
     /// Farms of `player` that feed the fire of a house at `at`.

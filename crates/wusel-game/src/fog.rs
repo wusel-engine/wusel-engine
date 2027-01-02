@@ -255,6 +255,7 @@ impl Fog {
             };
             spots.push((e.pos, r));
         }
+        self.dark_sight(g, slice);
         if slice == 0 {
             for &(p, owner, until) in &g.mil.fog_spots {
                 if until > g.tick && self.sees_for_us(g, owner) {
@@ -283,6 +284,42 @@ impl Fog {
                 let j = w.idx(q);
                 let v = (e.ring as i32 - r).max(0) as u8;
                 self.dynamic[j] = self.dynamic[j].min(v);
+            }
+        }
+    }
+
+    /// The Dark Tribe that is a tribe of its own sees all dark land but that of an enemy who is one,
+    /// too. (Its own is in the static layer already.) One of 32 parts of the map, by rows.
+    fn dark_sight(&mut self, g: &Game, slice: u32) {
+        let sees = |p: u8| g.dark_full(p) && self.sees_for_us(g, p);
+        if !(1..=g.players.len() as u8).any(sees) {
+            return;
+        }
+        let w = &g.world;
+        let rows = (w.h + 31) / 32;
+        let shows: [bool; 256] = std::array::from_fn(|o| {
+            let o = o as u8;
+            !self.sees_for_us(g, o) && !(g.enemies(self.player, o) && g.dark_full(o))
+        });
+        let seen = |p: Pos| {
+            let i = w.idx(p);
+            w.flags[i] & crate::world::flag::DARK != 0 && shows[usize::from(w.owner[i])]
+        };
+        let sp = Spiral::get();
+        for y in slice as i32 * rows..((slice as i32 + 1) * rows).min(w.h) {
+            for p in (0..w.w).map(|x| Pos::new(x, y)).filter(|&p| seen(p)) {
+                let i = w.idx(p);
+                self.dynamic[i] = 0;
+                if !DIRS.iter().any(|&(dx, dy)| w.inside(p.offset(dx, dy)) && !seen(p.offset(dx, dy))) {
+                    continue;
+                }
+                for e in sp.up_to(EDGE as usize) {
+                    let q = p.offset(e.dx.into(), e.dy.into());
+                    if w.inside(q) {
+                        let j = w.idx(q);
+                        self.dynamic[j] = self.dynamic[j].min(e.ring);
+                    }
+                }
             }
         }
     }

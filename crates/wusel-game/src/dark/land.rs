@@ -87,6 +87,7 @@ impl Game {
                 changed.push(hole);
             }
         }
+        self.dark_gives_up(&changed);
         changed
     }
 
@@ -252,6 +253,7 @@ impl Game {
                 }
             }
         }
+        self.dark_sites_fall(turned, PLAN_REACH);
     }
 
     /// A Dark Tribe building collapses (destroyed by `by`, 0 = nobody):

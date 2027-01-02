@@ -200,7 +200,7 @@ impl Game {
     fn gardener_target(&self, id: Id) -> Option<Pos> {
         let (pos, owner) = self.entities.get(id).map(|e| (e.pos, e.owner))?;
         if self.dark_playable(owner) {
-            return self.dark_garden(owner, pos);
+            return self.dark_garden(owner, pos, self.dark_circle(id));
         }
         let goal = self.dark.workers.get(&id).map(|w| w.goal).filter(|&g| g != Pos::default()).unwrap_or(pos);
         let sector = self.tiling().sector(&self.world, pos);
@@ -258,7 +258,11 @@ impl Game {
         let playable = self.dark_playable(owner);
         match r.task {
             Task::Search => {
-                if !self.gardener_search_start(id) {
+                let begins = self.gardener_search_start(id);
+                if !begins && r.stay {
+                    // (there may be something to do again later, and nobody has sent him away)
+                    self.sched.register(id, RETRY);
+                } else if !begins {
                     self.dark_give_up(id, RETRY);
                 }
             }
@@ -286,6 +290,12 @@ impl Game {
                         w.task = Task::Convert;
                         w.until = tick + n;
                         self.sched.register(id, n);
+                    }
+                    None if r.stay => {
+                        self.release_cell(r.target);
+                        let w = self.dark.workers.get_mut(&id).unwrap();
+                        (w.task, w.reserved) = (Task::Search, false);
+                        self.sched.register(id, 31);
                     }
                     None => self.dark_give_up(id, 31),
                 }
@@ -353,13 +363,47 @@ impl Game {
         }
         let uid = self.entities.get(id).map_or(0, |e| e.uid);
         let mut w = Worker::new(uid, Task::GoPlace);
-        w.goal = at;
+        (w.goal, w.stay) = (at, self.dark_full(player));
         self.dark.workers.insert(id, w);
         if let Some(s) = self.entities.settler_mut(id) {
             s.activity = Activity::Dark;
             s.walker.stop();
         }
         self.sched.register(id, 1);
+    }
+
+    /// The circle a gardener of `full.rs` has been sent to and stays in; `None`: he looks for work himself.
+    pub fn dark_circle(&self, gardener: Id) -> Option<(Pos, i32)> {
+        let uid = self.entities.get(gardener)?.uid;
+        let w = self.dark.workers.get(&gardener).filter(|w| w.stay && w.uid == uid)?;
+        Some((w.goal, self.dark_circle_radius()))
+    }
+
+    /// As wide as that of the other tribes' gardeners.
+    pub fn dark_circle_radius(&self) -> i32 {
+        self.numbers().gardener_radius.clamp(1, 60)
+    }
+
+    /// Player/AI order: these gardeners look for work themselves.
+    pub(super) fn dark_roam(&mut self, player: u8, ids: &[Id]) {
+        for &id in ids.iter().take(self.max_group()) {
+            let Some(uid) = self.entities.get(id).filter(|e| e.alive && e.owner == player && self.dark_full(player)).map(|e| e.uid) else {
+                continue;
+            };
+            if !self.entities.settler(id).is_some_and(|s| s.stype == DARK_GARDENER && s.visible) {
+                continue;
+            }
+            if let Some(r) = self.dark.workers.insert(id, Worker::new(uid, Task::Search))
+                && r.reserved
+            {
+                self.release_cell(r.target);
+            }
+            if let Some(s) = self.entities.settler_mut(id) {
+                s.activity = Activity::Dark;
+                s.walker.stop();
+            }
+            self.sched.register(id, 1);
+        }
     }
 
     // ------------------------------------------------------------ farmers

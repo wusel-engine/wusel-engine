@@ -411,6 +411,7 @@ impl Game {
             2 => {
                 self.dark_spread();
                 self.dark_heal();
+                self.dark_ends();
                 if self.tick / STEP % 10 == 0 {
                     self.count_dark_land();
                 }
@@ -570,15 +571,16 @@ impl Game {
         }
     }
 
-    /// Land for a gardener: near him, further away, anywhere around.
-    pub(crate) fn dark_garden(&self, player: u8, from: Pos) -> Option<Pos> {
+    /// Land for a gardener: near him, further away, anywhere around; or only in this circle.
+    pub(crate) fn dark_garden(&self, player: u8, from: Pos, circle: Option<(Pos, i32)>) -> Option<Pos> {
         let t = self.tiling();
         let sector = t.sector(&self.world, from);
         if sector == 0 {
             return None;
         }
         let good = |c: Pos| {
-            self.dark_could(player, c)
+            circle.is_none_or(|(at, r)| c.dist(at) <= r)
+                && self.dark_could(player, c)
                 && self.world.flags[self.world.idx(c)] & flag::WORK == 0
                 && (t.sector(&self.world, c) == sector
                     || DIRS.iter().any(|&(dx, dy)| t.sector(&self.world, c.offset(dx, dy)) == sector))
@@ -591,7 +593,9 @@ impl Game {
             })
         };
         let mut other = None;
-        for e in Spiral::get().up_to(45) {
+        // (from the edge of his circle to the other one)
+        let far = circle.map_or(45, |(at, r)| from.dist(at) + r).clamp(1, crate::grid::SPIRAL_MAX_RING) as usize;
+        for e in Spiral::get().up_to(far) {
             let c = from.offset(e.dx.into(), e.dy.into());
             if !self.world.inside(c) || !good(c) {
                 continue;

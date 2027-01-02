@@ -177,6 +177,8 @@ pub struct Worker {
     pub goal: Pos,
     /// Farmer with a sphere: its mana, if somebody plays the tribe (`play.rs`).
     pub mana: u32,
+    /// Dark gardener of `full.rs`: he stays in the circle around `goal`.
+    pub stay: bool,
 }
 
 impl Worker {
@@ -192,6 +194,7 @@ impl Worker {
             fails: 0,
             goal: Pos::default(),
             mana: 0,
+            stay: false,
         }
     }
 }
@@ -469,6 +472,7 @@ impl Game {
                     self.dark_send_to_work(*player, id, *at);
                 }
             }
+            Command::DarkRoam { player, ids } => self.dark_roam(*player, ids),
             Command::DarkBoard {
                 player,
                 kopter,

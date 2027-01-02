@@ -179,6 +179,8 @@ pub enum Command {
     /// Ferries with somebody aboard sail to the shore nearest to a place and let them out there, on
     /// the land it is on (`Tweaks::unload_there`).
     UnloadAt { player: u8, ids: Vec<Id>, to: Pos },
+    /// Dark gardeners look for work wherever there is some (`Command::DarkWork`: in a circle).
+    DarkRoam { player: u8, ids: Vec<Id> },
 }
 
 /// What a player wants of the free people in one part of their land ([`Command::WantHere`]).
@@ -268,6 +270,7 @@ impl Command {
             | Command::UnloadAt { player, .. }
             | Command::DarkTempleOrder { player, .. }
             | Command::DarkWork { player, .. }
+            | Command::DarkRoam { player, .. }
             | Command::DarkBoard { player, .. }
             | Command::Screen { player, .. }
             | Command::WantHere { player, .. }
@@ -1387,6 +1390,7 @@ impl Game {
             | Command::SendOff { .. } => self.apply_vehicle(cmd),
             Command::DarkTempleOrder { .. }
             | Command::DarkWork { .. }
+            | Command::DarkRoam { .. }
             | Command::DarkBoard { .. }
             | Command::DarkFly { .. }
             | Command::DarkUnload { .. }
