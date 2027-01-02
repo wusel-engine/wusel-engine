@@ -106,6 +106,19 @@ net-left = { $name } opuszcza grę. Dalej gra za tę osobę komputer.
 net-back = { $name } wraca do gry.
 net-player = gracz { $player }
 net-waiting-for = Oczekiwanie: { $players } — gra ruszy bez nich za { $seconds } s
+net-slow-computer = { $count ->
+    [one] Komputer gracza { $players } jest za wolny
+   *[other] Komputery graczy { $players } są za wolne
+}
+net-slow-line = { $count ->
+    [one] Połączenie z graczem { $players } jest za wolne
+   *[other] Połączenia z graczami { $players } są za wolne
+}
+net-slow-pc = Twój komputer jest za wolny na tę partię: obniż ustawienia grafiki
+net-slow-device = Twoje urządzenie jest za wolne na tę partię: obniż ustawienia grafiki
+net-slow-pc-speed = Twój komputer jest za wolny na to tempo: pomoże wolniejsze
+net-slow-device-speed = Twoje urządzenie jest za wolne na to tempo: pomoże wolniejsze
+net-slow-own-line = Twoje połączenie z innymi jest za wolne: bliżej routera albo po kablu często jest lepiej
 net-host-lost = Utracono połączenie z gospodarzem — ponowne łączenie…
 net-disconnected = Rozłączono: { $reason }
 net-loading-host = Oczekiwanie na gospodarza, który jeszcze wczytuje rozgrywkę

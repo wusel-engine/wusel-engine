@@ -13,6 +13,7 @@ mod random;
 mod reaction;
 mod releases;
 mod show;
+mod slow;
 mod starts;
 mod udp;
 mod wl_on_s2;

@@ -125,6 +125,11 @@ impl Ui {
         }
     }
 
+    /// The line below them is there.
+    pub(crate) fn tells_brake(&self) -> bool {
+        self.pulse_height() > HIGH
+    }
+
     /// They tell the time, so that no other clock has to.
     pub(super) fn pulse_tells_time(&self) -> bool {
         self.pulse.time.is_some() && (!self.pulse_hidden || !crate::options::clock_may_go())
@@ -166,8 +171,10 @@ impl Ui {
         let Some((end, w)) = ends.last().zip(wide.get(ends.len().saturating_sub(1))) else { return };
         let mut from = end - w - SIDE;
         // (where there is no room for the line below, its letters are smaller)
+        let slow = self.pulse.pace.as_ref().and_then(|p| p.slow.clone());
         let low = self.pulse_brake().map(|b| {
             let (colour, whose, speed, why) = below(b);
+            let why = slow.unwrap_or(why);
             let mut wide = |px: f32| [self.text.wide(&whose, px, true), self.speed_place(&speed, (px, true)), self.text.wide(&why, px, false)];
             let room = right - left - 2.0 * SIDE - NEAR - APART;
             let px = (8..=SMALL as u32).rev().map(|px| px as f32).find(|px| wide(*px).iter().sum::<f32>() <= room).unwrap_or(8.0);
@@ -215,7 +222,7 @@ impl Ui {
             let (colour, whose, speed, _) = below(b);
             rows.push((whose, speed, colour));
         }
-        let last = pace.brake.map(advice).map_or(Vec::new(), |t| flat::lines(&mut self.text, &t, inner, flat::TEXT));
+        let last = pace.slow.or(pace.brake.map(advice)).map_or(Vec::new(), |t| flat::lines(&mut self.text, &t, inner, flat::TEXT));
         let between = if last.is_empty() { 0.0 } else { 6.0 };
         let h = 2.0 * flat::PAD[1] + flat::LINE * (1 + rows.len() + last.len()) as f32 + between;
         let spot = self.label.spot().filter(|_| super::explain::at_pointer(self.touch));
@@ -275,7 +282,7 @@ mod tests {
         let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
         let mut ui = Ui::new(&dir, 0, rules.names()).unwrap();
         let some = |s: &str| Some(s.to_owned());
-        ui.pulse = Pulse { time: some("0:00:23"), rate: some("60 FPS"), delay: some("40 ms"), speed: None, pace: Some(Paced { wanted: 1.0, brake: None, net: Some(Some(40)) }) };
+        ui.pulse = Pulse { time: some("0:00:23"), rate: some("60 FPS"), delay: some("40 ms"), speed: None, pace: Some(Paced { wanted: 1.0, brake: None, slow: None, net: Some(Some(40)) }) };
         assert_eq!(ui.pulse_shown(), [vec!["60 FPS", "(40 ms)"], vec!["0:00:23"]]);
         // no key hides it, only what is beside it
         ui.pulse_hidden = true;
@@ -289,8 +296,9 @@ mod tests {
         assert!(ui.pulse_tells_time());
         // the speed is there unless it is the usual one, and a line below only while something slows the match down
         for (wanted, reached, shown, high) in [(1.0, None, 1, HIGH), (30.0, None, 2, HIGH), (30.0, Some(13.0), 2, HIGH + LOW + BELOW), (1.0, Some(0.7), 1, HIGH + LOW + BELOW)] {
-            ui.pulse.pace = Some(Paced { wanted, brake: reached.map(|reached| Brake { reached, by: By::Machine }), net: None });
+            ui.pulse.pace = Some(Paced { wanted, brake: reached.map(|reached| Brake { reached, by: By::Machine }), slow: None, net: None });
             assert_eq!((ui.pulse_shown().len(), ui.pulse_height()), (shown, high), "{wanted} {reached:?}");
+            assert_eq!(ui.tells_brake(), reached.is_some());
         }
         let place = |ui: &mut Ui, s: f32| ui.speed_place(&times(s), LETTERS);
         assert_eq!(place(&mut ui, 0.5), place(&mut ui, 60.0));

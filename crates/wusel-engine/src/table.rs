@@ -292,6 +292,10 @@ pub trait Table {
     fn banner(&mut self, text: Option<&str>);
     /// A small sign at the top as long as there is something to say, `true`: as a warning.
     fn sign(&mut self, _text: Option<(String, bool)>) {}
+    /// There is such a sign.
+    fn has_sign(&self) -> bool {
+        true
+    }
 
     /// Its view shows the speed itself.
     fn tells_speed(&self) -> bool {
@@ -1379,7 +1383,12 @@ impl Play {
             self.table.message(&format!("{}: {}", self.session.sender(line), line.text));
         }
         self.said = self.session.chat().len();
-        let banner = self.session.banner();
+        // (who is too slow stands at the top; where no sign is, it is a line like that somebody is waited for)
+        let (slow, line) = match self.session.slow().map(|s| s.text) {
+            slow if self.table.has_sign() => (slow, None),
+            slow => (None, slow),
+        };
+        let banner = self.session.banner().or(line);
         if banner != self.banner {
             self.table.banner(banner.as_deref());
             self.banner = banner;
@@ -1392,6 +1401,7 @@ impl Play {
             signs.push(tr!("game-speed", speed = pace::said(m.speed, m.reached).as_str()));
         }
         signs.extend(self.loads.clone().or_else(|| self.table.waits_for()));
+        signs.extend(slow);
         self.table.sign((!signs.is_empty()).then(|| (signs.join("   "), peace.is_some_and(|p| p.warns()))));
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         let now = Some((now.as_secs() / 60, savegame::written()));

@@ -356,6 +356,10 @@ impl Table for Screen {
         self.table.set_seats(state, self.people.iter().map(seat).collect());
     }
 
+    fn has_sign(&self) -> bool {
+        false
+    }
+
     fn before(&mut self, all: Vec<&'static [wusel_input::action::Context]>) {
         self.table.set_before(all);
     }

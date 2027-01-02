@@ -22,7 +22,7 @@ use wusel_s2::settings::{PlayerSetup, Settings};
 const TICK: f32 = 50.0;
 const PICTURE: u32 = 16;
 
-fn meadow() -> Match {
+pub(crate) fn meadow() -> Match {
     let land = S2Ground::flat(Size::new(64, 64), Surface::MEADOW);
     let players = [Nation::Romans, Nation::Vikings].map(PlayerSetup::human);
     let mut state = wusel_s2::State::new(Land::S2(land), &players, Settings::default()).unwrap();

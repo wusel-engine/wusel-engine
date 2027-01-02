@@ -1456,7 +1456,7 @@ fn nonsense_reports_change_nothing() {
         hub.borrow_mut().advance(71);
         if i == 50 {
             let to_host = [
-                Msg::Progress { tick: u32::MAX },
+                Msg::Progress { tick: u32::MAX, behind: false },
                 Msg::Hash { tick: u32::MAX, hash: 1, parts: vec![] },
                 Msg::SnapshotPart { id: 9, index: u32::MAX, data: vec![1] },
             ];

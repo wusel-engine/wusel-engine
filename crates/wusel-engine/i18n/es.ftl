@@ -107,6 +107,19 @@ net-left = { $name } se ha ido. El ordenador sigue jugando en su lugar.
 net-back = { $name } ha vuelto.
 net-player = jugador { $player }
 net-waiting-for = Esperando a { $players } — se continúa sin ellos en { $seconds } s
+net-slow-computer = { $count ->
+    [one] El ordenador de { $players } es demasiado lento
+   *[other] Los ordenadores de { $players } son demasiado lentos
+}
+net-slow-line = { $count ->
+    [one] La conexión con { $players } es demasiado lenta
+   *[other] Las conexiones con { $players } son demasiado lentas
+}
+net-slow-pc = Tu PC es demasiado lento para esta partida: baja los gráficos
+net-slow-device = Tu dispositivo es demasiado lento para esta partida: baja los gráficos
+net-slow-pc-speed = Tu PC es demasiado lento para esta velocidad: una más baja ayuda
+net-slow-device-speed = Tu dispositivo es demasiado lento para esta velocidad: una más baja ayuda
+net-slow-own-line = Tu conexión con los demás es demasiado lenta: más cerca del router o con cable suele ir mejor
 net-host-lost = Se perdió la conexión con el anfitrión — reconectando…
 net-disconnected = Desconectado: { $reason }
 net-loading-host = Esperando al anfitrión, que aún está cargando la partida
