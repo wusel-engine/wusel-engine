@@ -2178,7 +2178,7 @@ screenshot-saved = Bild gespeichert: { $file }
 screenshot-failed = Das Bild konnte nicht gespeichert werden: { $error }
 text-saved = Als Datei gespeichert: { $file }
 progress-taken = Fortschritt geladen. Gewonnene Missionen, die hier noch fehlten: { $n }
-progress-original = Fortschritt des Originals geladen. Gewonnene Missionen, die hier noch fehlten: { $n }. Nicht lesbar sind dort die Kampagnen des Grundspiels (Römer, Wikinger, Maya, Dunkles Volk) und die aus „Die Neue Welt“.
+progress-original = Fortschritt des Originals geladen. Gewonnene Missionen, die hier noch fehlten: { $n }. Siege in den Großen Feldzügen und in der Bonusmission der Mission CD speichert das Original nicht.
 
 # Random maps
 gen-group-map = Karte

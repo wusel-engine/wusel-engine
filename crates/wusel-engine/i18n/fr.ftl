@@ -2179,7 +2179,7 @@ screenshot-saved = Image enregistrée : { $file }
 screenshot-failed = L'image n'a pas pu être enregistrée : { $error }
 text-saved = Enregistré dans un fichier : { $file }
 progress-taken = Progression chargée. Missions gagnées qui manquaient ici : { $n }
-progress-original = Progression du jeu original chargée. Missions gagnées qui manquaient ici : { $n }. Ses campagnes du jeu de base (Romains, Vikings, Mayas, Peuple des Ténèbres) et du Nouveau Monde ne peuvent pas être lues.
+progress-original = Progression du jeu original chargée. Missions gagnées qui manquaient ici : { $n }. Le jeu original n'enregistre pas les victoires dans les Grandes campagnes ni dans la mission bonus du Mission CD.
 
 # Random maps
 gen-group-map = Carte

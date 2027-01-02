@@ -90,6 +90,13 @@ fn short(path: &Path, longest: u64) -> Option<Vec<u8>> {
 pub(super) fn original_progress() -> Option<PathBuf> {
     // the Gold Edition writes beside the game, the History Edition into the player's documents
     let games = files::folders(GameId::S4);
+    // (or Windows keeps what it may not write there somewhere else)
+    #[cfg(windows)]
+    let games = {
+        let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+        let aside: Vec<_> = local.iter().flat_map(|l| games.iter().map(|g| kept_aside(l, g))).collect();
+        games.into_iter().chain(aside)
+    };
     #[cfg(windows)]
     let documents = wusel_setup::documents();
     #[cfg(not(windows))]
@@ -98,6 +105,13 @@ pub(super) fn original_progress() -> Option<PathBuf> {
         people.flat_map(|p| ["Documents", "My Documents"].map(|d| p.path().join(d)))
     });
     newest_original(games.into_iter().chain(documents.into_iter().map(|d| d.join("TheSettlers4"))))
+}
+
+/// Where Windows puts what an old program writes into a folder in which it may not write, as in `Program Files`.
+#[cfg(any(windows, test))]
+fn kept_aside(local: &Path, folder: &Path) -> PathBuf {
+    let inside = folder.components().filter(|c| matches!(c, std::path::Component::Normal(_)));
+    local.join("VirtualStore").join(inside.collect::<PathBuf>())
 }
 
 fn newest_original(places: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
@@ -782,6 +796,15 @@ mod tests {
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
+    #[test]
+    fn what_windows_keeps_aside() {
+        #[cfg(windows)]
+        let game = Path::new(r"C:\Games\Settlers 4");
+        #[cfg(not(windows))]
+        let game = Path::new("/Games/Settlers 4");
+        assert_eq!(kept_aside(Path::new("local"), game), Path::new("local/VirtualStore/Games/Settlers 4"));
+    }
+
     /// The original's file is known, too, and found where it lies. Nobody writes it.
     #[test]
     fn progress_of_the_original() {
@@ -800,6 +823,15 @@ mod tests {
         assert!(newest_original(places()).is_some_and(|f| f.join("MiscData2.cfg").is_file()));
         let p = original_in(&file).unwrap();
         assert_eq!((p.campaigns.len(), p.campaigns["s4:ao_roman"].won.len()), (1, 2));
+        // what was won here stays as it was, and nothing that only we have is lost
+        let mut ours = Progress::default();
+        let hard = || wusel_catalog::Win::new(Some(wusel_catalog::campaigns::Difficulty::Hard), Some(5), Some(60));
+        ours.won("s4:ao_roman", "1", hard());
+        ours.won("s4:ao_roman", "4", hard());
+        ours.merge(p.clone());
+        let won = &ours.campaigns["s4:ao_roman"].won;
+        assert_eq!(won.keys().collect::<Vec<_>>(), ["1", "2", "4"]);
+        assert_eq!((&won["1"], &won["4"]), (&hard(), &hard()));
         assert_eq!(progress_in(&file), None);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
         // nor is ours taken for theirs
