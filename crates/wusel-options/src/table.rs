@@ -368,6 +368,8 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 0],
     ),
+    // whether grounds end where the game's pictures do, or go over into each other
+    personal("ground_edges", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("wusel", "opt-ground-edges-wusel")]), [0, 0, 1]),
     // what the player has handed over: other ground for II, winter for III
     local("graphics_packs", C::Display, &[S2, S3], Kind::Switch, [0, 1, 1]),
     // (each game has its own, see `APART`)

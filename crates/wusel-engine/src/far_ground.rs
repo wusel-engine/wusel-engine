@@ -143,8 +143,9 @@ impl FarGround {
     }
 
     /// Paints those of the squares (`which`: their numbers) again that have changed (`dirty`), or
-    /// were painted with other pictures than `means`, which are of this `version`.
-    pub fn paint(&mut self, gpu: &Gpu, land: &Landscape, which: Vec<usize>, dirty: &mut [bool], means: &Means, version: u32) {
+    /// were painted with other pictures than `means`, which are of this `version`. Beside them: whether grounds go over
+    /// into each other.
+    pub fn paint(&mut self, gpu: &Gpu, land: &Landscape, which: Vec<usize>, dirty: &mut [bool], means: (&Means, bool), version: u32) {
         let mut todo = Vec::new();
         for n in which {
             if std::mem::take(&mut dirty[n]) || self.painted[n] != Some(version) {
@@ -207,9 +208,9 @@ fn net() -> Vec<u16> {
 type Level = (Vec<[u8; 4]>, [u32; 2]);
 
 /// Paints one square of the map, in all sizes.
-fn square(land: &Landscape, [x0, y0]: [u32; 2], count: u32, means: &Means) -> Vec<Level> {
+fn square(land: &Landscape, [x0, y0]: [u32; 2], count: u32, (means, soft): (&Means, bool)) -> Vec<Level> {
     let (w, h) = (CHUNK.min(land.w - x0), CHUNK.min(land.h - y0));
-    let mut ground = Ground::new(land, means);
+    let mut ground = Ground::new(land, means, soft);
     let mut dots = Vec::with_capacity((w * h) as usize);
     for y in y0..y0 + h {
         for x in x0..x0 + w {
