@@ -137,6 +137,8 @@ pub(crate) const WAS: &[(Game, &[(&str, [i32; 3])])] = &[(
         ("unload_there", [0; 3]),
         ("dark_tribe", [0, 0, 1]),
         ("stone_mine", [0, 0, 1]),
+        ("transport_order", [0, 2, 1]),
+        ("transport_limit_grows", [0; 3]),
     ],
 )];
 
@@ -713,10 +715,10 @@ pub const OPTIONS: &[Opt] = &[
             ("balanced", "opt-transport-order-balanced"),
             ("plus", "opt-transport-order-plus"),
         ]),
-        [0, 2, 1],
+        [0, 0, 1],
     ),
-    // (off everywhere: only the original's order of transports has a limit that could grow)
-    rule("transport_limit_grows", C::Gameplay, &[S4], Kind::Switch, [0, 0, 0]),
+    // (only the original's order of transports has a limit that could grow, and Wusel has another one)
+    rule("transport_limit_grows", C::Gameplay, &[S4], Kind::Switch, [0, 1, 0]),
     // (where the original's memory ended; nobody has met such an end in the others)
     rule(
         "settler_limit",
