@@ -604,11 +604,11 @@ pub(crate) fn games(page: &Page, room: &Room) -> Node {
 
 /// What a control from 0 to 100 with its button is made of: silence at the left, the number at the right.
 pub(crate) fn volume(e: &Entry, quiet: &Item, size: &Size, w: f32) -> Node {
-    let Value::Slider { v, from, to, step, .. } = &e.value else { return skin::control_of(e) };
+    let Value::Slider { v, from, to, step, unit } = &e.value else { return skin::control_of(e) };
     let off = *v <= *from;
     let mute = press(quiet.id, row(vec![sign(if off { Sign::Cross } else { Sign::Play }, 20.0 * size.t)]).align(Align::Center, Align::Center)).plate(Plate::Quiet);
     let high = size.high();
-    let says: Rc<str> = if off { quiet.note.clone() } else { format!("{:.0}", v).into() };
+    let says: Rc<str> = if off { quiet.note.clone() } else { format!("{v:.0}{unit}").into() };
     let kids = vec![
         mute.rim(Sides::default()).help(&quiet.name).width(Len::Units(high)).height(Len::Units(high)),
         slider(*v, *from, *to, *step).id(e.id).help(&e.help).wide(),

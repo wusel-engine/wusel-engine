@@ -6070,7 +6070,8 @@ fn how_a_game_is_set_up() {
         w.getting = Getting { done: vec![t.into()], finer: Some(Fetch::Here), finer_bytes: 2_159_913_124, ..Getting::default() };
         w.options.retain(|o| !["drag_land", "zoom_to_pointer", "hd_graphics", "sharpen", "music_volume", "fx_volume", "fullscreen"].contains(&&*o.key));
         let number = |to: i32| OptKind::Choice((0..=to).map(|n| Named::is(&n.to_string(), &n.to_string())).collect());
-        for (key, kind, value) in [("drag_land", OptKind::Switch, 0), ("zoom_to_pointer", OptKind::Switch, 0), ("hd_graphics", number(2), 2), ("sharpen", number(4), 4), ("music_volume", number(10), 7), ("fx_volume", number(10), 0), ("fullscreen", OptKind::Switch, 1)] {
+        let percent = || OptKind::Amount { from: 0, to: 100, step: 5, unit: "%".into() };
+        for (key, kind, value) in [("drag_land", OptKind::Switch, 0), ("zoom_to_pointer", OptKind::Switch, 0), ("hd_graphics", number(2), 2), ("sharpen", number(4), 4), ("music_volume", percent(), 70), ("fx_volume", percent(), 0), ("fullscreen", OptKind::Switch, 1)] {
             let o = plain_option(&w, key, kind, value);
             w.options.push(o);
         }
@@ -6091,16 +6092,19 @@ fn how_a_game_is_set_up() {
     assert!(d.menu.is_quiet());
     d.click("drag:with");
     assert_eq!(d.asked(set("drag_land", 1)), 1);
+    assert!(d.reads("70%") && !d.reads("700"), "{:?}", d.texts());
     d.click("quiet:music_volume");
     assert_eq!(d.asked(set("music_volume", 0)), 1);
     d.wait(0.3);
     assert!(d.reads("off"));
     d.click("quiet:music_volume");
-    assert_eq!(d.asked(set("music_volume", 7)), 1, "as loud as it was");
+    assert_eq!(d.asked(set("music_volume", 70)), 1, "as loud as it was");
     d.click("quiet:fx_volume");
-    assert_eq!(d.asked(set("fx_volume", 7)), 1, "and if it never was, as loud as usual");
-    d.say("loud:fx_volume", What::Slide(40.0));
-    assert_eq!(d.asked(set("fx_volume", 4)), 1);
+    assert_eq!(d.asked(set("fx_volume", 70)), 1, "and if it never was, as loud as usual");
+    d.say("loud:fx_volume", What::Slide(100.0));
+    assert_eq!(d.asked(set("fx_volume", 100)), 1);
+    d.wait(0.3);
+    assert!(d.reads("100%") && !d.reads("1000"), "{:?}", d.texts());
     // sharp, as their makers mean them, and as the original has them
     d.click("graphics:1");
     assert_eq!((d.asked(set("sharpen", 3)), d.asked(set("hd_graphics", 2))), (1, 0));

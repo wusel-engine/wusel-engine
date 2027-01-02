@@ -46,10 +46,10 @@ const SCREEN: &str = "fullscreen";
 const WHEEL: &str = "zoom_to_pointer";
 /// The finer pictures of Settlers IV.
 const FINE: &str = "hd_graphics";
-/// How loud it is, from 0 to 10; on the page it is ten times as much.
+/// How loud it is.
 const LOUD: [&str; 2] = ["music_volume", "fx_volume"];
 /// As loud as somebody hears it again who never had it louder.
-const USUAL: i32 = 7;
+const USUAL: i32 = 70;
 
 /// What somebody has chosen on the page and not said yet.
 #[derive(Default)]
@@ -270,7 +270,8 @@ impl Menu {
         };
         let loud = LOUD.iter().filter_map(|key| {
             let o = self.option(key)?;
-            let v = Value::Slider { v: (self.option_value(o) * 10) as f32, from: 0.0, to: 100.0, step: 10.0, unit: "%".into() };
+            let OptKind::Amount { from, to, step, unit } = &o.kind else { return None };
+            let v = Value::Slider { v: self.option_value(o) as f32, from: *from as f32, to: *to as f32, step: *step as f32, unit: unit.as_str().into() };
             let quiet = Item { note: self.t("settle-silent").into(), ..Item::new(self.id(&format!("quiet:{key}")), &self.t("settle-quiet")) };
             Some((Entry::new(self.id(&format!("loud:{key}")), &self.option_name(o), &self.option_help(o, self.option_value(o)), v), quiet))
         });
@@ -320,7 +321,7 @@ impl Menu {
             (What::Press, Some(("screen", which))) => self.set_option(ui, SCREEN, (which == "full").into()),
             (What::Press, Some(("drag", way))) => self.set_option(ui, DRAG, (way == "with").into()),
             (What::Press, Some(("quiet", key))) => self.silence(ui, key),
-            (What::Slide(v), Some(("loud", key))) if LOUD.contains(&key) => self.set_if_new(ui, key, (v / 10.0).round() as i32),
+            (What::Slide(v), Some(("loud", key))) if LOUD.contains(&key) => self.set_if_new(ui, key, v.round() as i32),
             _ => return,
         }
         self.refresh(ui);
