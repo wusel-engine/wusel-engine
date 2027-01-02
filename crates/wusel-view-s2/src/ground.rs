@@ -17,6 +17,7 @@ use crate::scene::{Edges, Land, RoadKind, neighbour};
 use crate::view::Window;
 use bytemuck::{Pod, Zeroable};
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use wusel_formats_s2::bob::Direction;
 use wusel_formats_s2::terrain::Kind;
 use wusel_gpu::parts::{self, Parts};
@@ -218,6 +219,13 @@ const LEVEL: usize = 64;
 /// The most that [`lit_pictures`] may take, in bytes.
 const MOST_LIT: usize = 64 << 20;
 
+static LITTLE_MEMORY: AtomicBool = AtomicBool::new(false);
+
+/// This machine has little memory: the next grounds take less of it, and the card longer for them.
+pub fn save_memory(yes: bool) {
+    LITTLE_MEMORY.store(yes, Ordering::Relaxed);
+}
+
 /// The whole picture in each brightness, and then in that of level land once for each palette, so
 /// that a pixel of the land needs one look instead of five. Returns the number of pictures, too;
 /// none if colours move in other brightnesses (they do not in the light tables of the game).
@@ -303,7 +311,8 @@ impl GroundRenderer {
                 anyhow::ensure!(shades.as_ref().is_none_or(|s| s.len() == 0x10000), "light table of wrong size");
                 let steps = palettes.len() as u32;
                 let most = device.limits().max_texture_array_layers;
-                let lit = shades.as_ref().and_then(|shades| lit_pictures(pixels, palettes, shades, most));
+                let room = !LITTLE_MEMORY.load(Ordering::Relaxed);
+                let lit = shades.as_ref().filter(|_| room).and_then(|shades| lit_pictures(pixels, palettes, shades, most));
                 if let Some((layers, all)) = lit {
                     (steps, 3, [
                         view(texture("ground", (1, 1, 1), numbers, &[0; 4]), false),
