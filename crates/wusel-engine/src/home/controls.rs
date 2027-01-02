@@ -351,18 +351,31 @@ pub(super) fn labels() -> Vec<(&'static str, String)> {
     all
 }
 
-/// The keys of Settlers I and II for the game's own help window, one to a line; nothing as long
-/// as they are those of the original, which has a text for them.
-pub fn help_of_s2() -> Option<Arc<str>> {
-    static KNOWN: Mutex<Option<(u32, Option<Arc<str>>)>> = Mutex::new(None);
-    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+/// With the version of the options that it was made for.
+type Help = Mutex<Option<(u32, Option<Arc<str>>)>>;
+
+fn help_of(known: &Help, set: impl FnOnce() -> Set) -> Option<Arc<str>> {
+    let mut known = known.lock().unwrap_or_else(|e| e.into_inner());
     let now = options::version();
     if let Some((_, text)) = known.as_ref().filter(|k| k.0 == now) {
         return text.clone();
     }
-    let text = Set::s2(&read(), options::keys(), options::wants_solid()).in_words().map(Arc::from);
+    let text = set().in_words().map(Arc::from);
     *known = Some((now, text.clone()));
     text
+}
+
+/// The keys of Settlers I and II for the game's own help window, one to a line; nothing as long
+/// as they are those of the original, which has a text for them.
+pub fn help_of_s2() -> Option<Arc<str>> {
+    static KNOWN: Help = Mutex::new(None);
+    help_of(&KNOWN, || Set::s2(&read(), options::keys(), options::wants_solid()))
+}
+
+/// The same for that window in a match of Widelands.
+pub fn help_in_second() -> Option<Arc<str>> {
+    static KNOWN: Help = Mutex::new(None);
+    help_of(&KNOWN, || Set::wl(&read(), options::keys()))
 }
 
 fn labels_of(games: &[Set]) -> Vec<(&'static str, String)> {

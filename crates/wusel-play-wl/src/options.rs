@@ -105,6 +105,9 @@ pub struct Options {
     pub tips_rest: bool,
     /// How large the pointer is, times the original's. 0: somebody else paints it.
     pub pointer_size: f32,
+    /// The windows of Settlers II, if the player has it. Only what they are like changes while a match
+    /// goes on, not whether they are there.
+    pub second_windows: Option<crate::second::Windows>,
 }
 
 impl Options {
@@ -145,6 +148,7 @@ impl Options {
             soft_fog: true,
             tips_rest: false,
             pointer_size: 1.0,
+            second_windows: None,
         }
     }
 

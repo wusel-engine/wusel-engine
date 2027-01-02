@@ -15,6 +15,8 @@ use crate::node::{Frame, Kind, Placed, holds, knob};
 use crate::options::{Drag, Options, PadStyle, Places};
 use crate::out::Out;
 use crate::pages;
+use crate::second::answers::Stand;
+use crate::second::seat::{Here, Panel};
 use crate::window::{Seen, Window};
 use std::collections::{HashMap, HashSet};
 use wusel_formats_wl::model::BuildingId;
@@ -133,7 +135,7 @@ const LINE: f64 = 7.0;
 const LINES: usize = 4;
 /// Pixels at the edge of a view that move it.
 const EDGE: f32 = 3.0;
-const CHAT_LENGTH: usize = 160;
+pub(crate) const CHAT_LENGTH: usize = 160;
 const NAME_LENGTH: usize = 40;
 /// Seconds until a held button does its work again, and between the next times.
 const REPEAT: (f64, f64) = (0.45, 0.07);
@@ -190,7 +192,7 @@ pub struct Place {
     pub typing: Option<Typing>,
     /// How often they have begun to write, and the line that was begun when the keyboard of the
     /// phone was put away.
-    turns: u32,
+    pub(crate) turns: u32,
     draft: String,
     pub guide: Guide,
     pub asking: Asking,
@@ -227,13 +229,15 @@ pub struct Place {
     /// A window was opened whose first button the pointer goes to.
     pub first: Option<u32>,
     /// The place whose window was open last, for new observation windows.
-    chosen: Option<Pt>,
+    pub(crate) chosen: Option<Pt>,
     /// The place somebody has shown last, until they went there.
     pub signal: Option<Pt>,
     /// They draw on the land for the others.
-    draws: bool,
+    pub(crate) draws: bool,
     /// The building that was placed last.
-    placed: Option<BuildingId>,
+    pub(crate) placed: Option<BuildingId>,
+    /// They have the windows of Settlers II. Those in `windows` are never there then.
+    pub second: Option<Box<Panel>>,
 }
 
 /// What a seat's functions need besides the seat.
@@ -249,6 +253,8 @@ pub struct Around<'a> {
     pub options: &'a Options,
     pub keys: &'a Keys,
     pub clock: f64,
+    /// The windows of Settlers II, if they are shown.
+    pub second: Option<Stand<'a>>,
 }
 
 /// An interface of the size `usual` drawn `times` as large, in quarters. It gets as large as the
@@ -264,6 +270,9 @@ fn sized(usual: f32, times: f32, (w, h): (u32, u32)) -> f32 {
 impl Place {
     /// How large the interface would be with this in place of what the player wants.
     pub fn size_at(&self, times: f32) -> f32 {
+        if let Some(panel) = &self.second {
+            return panel.sized_by(times, self.area) as f32;
+        }
         sized(self.usual, times, self.area.size())
     }
 
@@ -317,7 +326,22 @@ impl Place {
             signal: None,
             draws: false,
             placed: None,
+            second: a.second.map(|stand| Box::new(Panel::new(stand, a.options.second_windows.as_ref()))),
         }
+    }
+
+    /// Does something with the windows of Settlers II, if they have these. (They are not in `second`
+    /// meanwhile.)
+    pub(crate) fn with_second<'a, R>(&mut self, a: Around<'a>, does: impl FnOnce(&mut Panel, &mut Place, Here<'a>) -> R) -> Option<R> {
+        let mut panel = self.second.take()?;
+        let done = a.second.map(|stand| does(&mut panel, self, Here { a, stand }));
+        self.second = Some(panel);
+        done
+    }
+
+    /// Is a window at this point of the view?
+    pub fn covers(&self, at: [f32; 2]) -> bool {
+        self.second.as_ref().map_or_else(|| self.hit(at).is_some(), |panel| panel.covers(at))
     }
 
     pub fn place(&mut self, options: &Options, area: Area, views: usize) {
@@ -332,7 +356,11 @@ impl Place {
         // fingers need more room than a pointer; the land stays as large as it is
         let usual = if self.touch { fitting(FAR) } else { self.near };
         self.usual = usual;
-        self.k = sized(usual, options.panel_size, area.size());
+        let couch = views > 1 || self.touch || matches!(self.hints, Hints::Pad(_));
+        self.k = match &mut self.second {
+            Some(panel) => panel.place(options, area, couch),
+            None => sized(usual, options.panel_size, area.size()),
+        };
         if !area.contains(self.pointer.0, self.pointer.1) {
             self.pointer = (area.x as f32 + area.w as f32 / 2.0, area.y as f32 + area.h as f32 / 2.0);
         }
@@ -390,11 +418,11 @@ impl Place {
     }
 
     /// The player it gives orders for.
-    fn rules(&self, state: &State) -> Option<u8> {
+    pub(crate) fn rules(&self, state: &State) -> Option<u8> {
         self.seat.player.filter(|p| state.players.get(usize::from(*p)).is_some_and(|x| x.plays))
     }
 
-    fn order(&mut self, order: Order) {
+    pub(crate) fn order(&mut self, order: Order) {
         if let Some(player) = self.seat.player {
             self.out.push(Out::Order { player, order });
         }
@@ -404,6 +432,9 @@ impl Place {
 
     /// Opens a window, brings it to the front if there is one, or closes it.
     pub fn toggle(&mut self, a: Around, topic: Topic) {
+        if self.second.is_some() {
+            return self.open_second(a, &topic, true);
+        }
         if let Some(n) = self.windows.iter().position(|w| w.topic == topic) {
             // (another person's click on a button closes what it opened)
             if topic.is_menu() || n == self.windows.len() - 1 {
@@ -417,7 +448,15 @@ impl Place {
         self.open(a, topic);
     }
 
+    fn open_second(&mut self, a: Around, topic: &Topic, closes: bool) {
+        self.with_second(a, |panel, place, h| panel.open_topic(place, h, topic, closes));
+    }
+
     pub fn open(&mut self, a: Around, topic: Topic) -> u32 {
+        if self.second.is_some() {
+            self.open_second(a, &topic, false);
+            return 0;
+        }
         self.windows.retain(|w| !w.topic.is_menu() && !(topic.is_place() && w.topic.is_place()));
         let id = self.next_id;
         self.next_id += 1;
@@ -450,6 +489,11 @@ impl Place {
 
     /// Opens a message, see [`pages::key`].
     pub fn show_message(&mut self, a: Around, key: u32) {
+        if self.second.is_some() {
+            self.open_second(a, &Topic::Messages, false);
+            self.read.read.insert(key);
+            return;
+        }
         let id = match self.windows.iter().position(|w| w.topic == Topic::Messages) {
             Some(n) => {
                 let w = self.windows.remove(n);
@@ -733,9 +777,7 @@ impl Place {
 
     /// The road from a flag that was just put up, unless it has one.
     fn follow_up(&mut self, a: Around, flag: Pt) {
-        let there = a.state.ground.flag(flag).and_then(|f| a.state.as_flag(f));
-        let joined = there.is_some_and(|f| f.roads.iter().any(Option::is_some)) || matches!(a.state.thing_at(flag).and_then(|t| a.state.thing(t.0)).map(|t| &t.what), Some(What::Road(_)));
-        if a.options.road_follows && !self.ctrl && !joined {
+        if a.options.road_follows && !self.ctrl && !is_joined(a.state, flag) {
             self.begin_road(flag);
         }
     }
@@ -792,6 +834,10 @@ impl Place {
 
     /// Somebody presses a place of the land.
     pub fn press_place(&mut self, a: Around, p: Pt) {
+        if self.second.is_some() {
+            self.with_second(a, |panel, place, h| panel.press_point(place, h, p));
+            return;
+        }
         self.chosen = Some(p);
         let menus = self.windows.iter().any(|w| w.topic.is_menu());
         self.windows.retain(|w| !w.topic.is_menu());
@@ -832,6 +878,9 @@ impl Place {
 
     /// Opens a window beside the pointer, or brings it to the front.
     pub fn show(&mut self, a: Around, topic: Topic) {
+        if self.second.is_some() {
+            return self.open_second(a, &topic, false);
+        }
         self.windows.retain(|w| !w.topic.is_place());
         if let Some(n) = self.windows.iter().position(|w| w.topic == topic) {
             let mut w = self.windows.remove(n);
@@ -862,6 +911,9 @@ impl Place {
 
     /// What this seat's keys mean at the moment.
     pub fn contexts(&self, options: &Options) -> Vec<Context> {
+        if let Some(panel) = &self.second {
+            return panel.contexts(self, options);
+        }
         if self.typing.is_some() {
             return vec![Context::Text, Context::Pointing, Context::Global];
         }
@@ -915,6 +967,9 @@ impl Place {
 
     /// What a click does here, for pointers that show it.
     pub fn sign(&self) -> Sign {
+        if let Some(panel) = &self.second {
+            return panel.sign();
+        }
         match &self.held {
             Some(Held::Land { .. } | Held::Map { .. } | Held::World { .. }) => Sign::Scroll,
             Some(_) => Sign::Hand,
@@ -924,10 +979,11 @@ impl Place {
     }
 
     pub fn is_dragging(&self) -> bool {
-        self.held.is_some()
+        self.held.is_some() || self.second.as_ref().is_some_and(|p| p.is_dragging())
     }
 
-    /// All controls in pixels of the window, for a controller's pointer.
+    /// All controls in pixels of the window, for a controller's pointer. (In the windows of Settlers II it
+    /// walks by itself.)
     pub fn targets(&self) -> Vec<Rect> {
         let mut all = Vec::new();
         for (n, s) in self.seen.iter().enumerate().map(|(n, s)| (n, s)).chain(self.bar.iter().map(|b| (usize::MAX, b))) {
@@ -946,6 +1002,10 @@ impl Place {
     }
 
     pub fn pointer_moved(&mut self, a: Around, x: f32, y: f32) {
+        if self.second.is_some() {
+            self.with_second(a, |panel, place, h| panel.pointer_moved(place, h, x, y));
+            return;
+        }
         self.pointer = (x, y);
         let ui = self.local().map(|v| v / self.k);
         match &mut self.held {
@@ -1018,6 +1078,10 @@ impl Place {
     }
 
     pub fn input(&mut self, a: Around, input: Input) {
+        if self.second.is_some() {
+            self.with_second(a, |panel, place, h| panel.input(place, h, input));
+            return;
+        }
         // while a script shows something only the game itself can be left or stopped
         let own = |t: &Topic| matches!(t, Topic::MainMenu | Topic::Sure(_) | Topic::Story(_));
         let free = matches!(input.action, Do::Cancel | Do::GameMenu | Do::Pause) || input.context == Context::Global || input.phase == Phase::Up;
@@ -1038,7 +1102,7 @@ impl Place {
         }
     }
 
-    fn input_text(&mut self, input: Input) {
+    pub(crate) fn input_text(&mut self, input: Input) {
         if input.phase == Phase::Up {
             return;
         }
@@ -1058,15 +1122,21 @@ impl Place {
         }
     }
 
-    pub fn typed(&mut self, text: &str) {
+    pub fn typed(&mut self, a: Around, text: &str) {
         if let Some(typing) = &mut self.typing {
             let room = typing.most().saturating_sub(typing.text.chars().count());
             typing.text.extend(text.chars().take(room));
+        } else {
+            self.with_second(a, |panel, place, h| panel.typed(place, h, text));
         }
     }
 
     /// What the keyboard of the system says besides letters. (Everything is written at the end here.)
     pub fn entered(&mut self, a: Around, what: Entry) {
+        if self.second.is_some() {
+            self.with_second(a, |panel, place, h| panel.entered(place, h, what));
+            return;
+        }
         if let Some(act) = what.act() {
             return self.input(a, act);
         }
@@ -1094,6 +1164,9 @@ impl Place {
     /// The field that the keyboard of the system is for. It is shown at the top then, where nothing
     /// covers it ([`crate::overlay`]).
     pub fn entry(&self) -> Option<Field> {
+        if let Some(panel) = &self.second {
+            return panel.field();
+        }
         let t = self.typing.as_ref()?;
         let id = (self.number as u64) << 40 | u64::from(self.turns);
         Some(Field { id, text: t.text.clone(), most: t.most(), ..Field::default() })
@@ -1302,6 +1375,9 @@ impl Place {
 
     /// Where the hand began to drag the land, if it does.
     pub fn drags_map(&self) -> Option<(f32, f32)> {
+        if let Some(panel) = &self.second {
+            return panel.drags_map().filter(|_| !self.touch);
+        }
         match self.held {
             Some(Held::Land { origin, .. }) if !self.touch => Some(origin),
             _ => None,
@@ -1351,7 +1427,7 @@ impl Place {
 
     /// For every picture: what somebody draws goes on to where the pointer is.
     pub fn draw_on(&mut self, a: Around) {
-        if self.draws && self.hit(self.local()).is_none() {
+        if self.draws && !self.covers(self.local()) {
             let at = self.node(a.land);
             self.out.push(Out::Signal { seat: self.number, what: Do::Draw, at: (at.x, at.y) });
         }
@@ -1373,6 +1449,9 @@ impl Place {
 
     /// The kind of the building whose window is open, by its name in the data.
     pub fn open_kind(&self, state: &State) -> Option<String> {
+        if let Some(panel) = &self.second {
+            return panel.open_kind(state);
+        }
         let (id, _) = self.alike(state)?;
         Some(state.data.buildings[state.as_building(id)?.meant().index()].object.name.clone())
     }
@@ -1520,7 +1599,7 @@ impl Place {
         (wusel_gpu::farthest(low, self.near, self.area.size(), a.land.extent()), high)
     }
 
-    fn zoom(&mut self, a: Around, by: f32) {
+    pub(crate) fn zoom(&mut self, a: Around, by: f32) {
         let (low, high) = self.zooms(a);
         let zoom = (self.eye.zoom * by).clamp(low, high);
         // (as good as 1 is 1, where the pictures are sharp)
@@ -1539,7 +1618,7 @@ impl Place {
         let options = a.options;
         let (mut x, mut y) = scroll;
         let mouse = self.hints == Hints::None && !self.touch;
-        if options.edge_scroll && only && mouse && !self.outside && self.held.is_none() && !a.mode.paused {
+        if options.edge_scroll && only && mouse && !self.outside && !self.is_dragging() && !a.mode.paused {
             let [px, py] = self.local();
             let edge = |at: f32, size: u32| (at >= size as f32 - EDGE) as i8 - (at < EDGE) as i8;
             x += edge(px, self.area.w) as f32;
@@ -1584,6 +1663,13 @@ impl Place {
 
     /// At the end of a frame the mouse goes back to where it began to move the view.
     pub fn end_frame(&mut self, can_warp: bool) {
+        if let Some(panel) = &mut self.second
+            && can_warp
+            && !self.touch
+            && let Some(origin) = panel.back_to_origin()
+        {
+            (self.pointer, self.warp) = (origin, Some(origin));
+        }
         if let Some(Held::Land { last, origin, .. }) = &mut self.held
             && can_warp
             && !self.touch
@@ -1596,7 +1682,7 @@ impl Place {
     }
 }
 
-fn click(seat: usize) -> Out {
+pub(crate) fn click(seat: usize) -> Out {
     Out::Sound(crate::out::Heard::plain("sound/click", seat))
 }
 
@@ -1623,6 +1709,13 @@ pub(crate) fn home(state: &State, player: Option<u8>) -> Option<Pt> {
     }
 }
 
+/// Does a road lead to this flag or over this place?
+pub(crate) fn is_joined(state: &State, flag: Pt) -> bool {
+    let there = state.ground.flag(flag).and_then(|f| state.as_flag(f));
+    let on_road = matches!(state.thing_at(flag).and_then(|t| state.thing(t.0)).map(|t| &t.what), Some(What::Road(_)));
+    on_road || there.is_some_and(|f| f.roads.iter().any(Option::is_some))
+}
+
 /// Where somebody is, in pixels of the land.
 fn whereabouts(a: Around, id: Id) -> Option<[f32; 2]> {
     let at = match &a.state.thing(id)?.what {
@@ -1633,7 +1726,7 @@ fn whereabouts(a: Around, id: Id) -> Option<[f32; 2]> {
 }
 
 /// Who walks nearest to the middle of an observation window.
-fn nearest_person(a: Around, eye: &Eye) -> Option<Id> {
+pub(crate) fn nearest_person(a: Around, eye: &Eye) -> Option<Id> {
     let (x, y) = a.land.node_at(eye.center);
     let middle = a.land.size.wrap(x, y);
     let ground = &a.state.ground;

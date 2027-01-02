@@ -32,16 +32,17 @@ pub fn building_own(b: data::BuildingType) -> Option<wusel_view_s2::look::Own> {
     (b == data::BuildingType::Charburner).then_some(wusel_view_s2::look::Own::Charburner)
 }
 
-pub fn rules_building(b: content::Building) -> data::BuildingType {
-    data::BuildingType::ALL[b as usize]
+/// What only a match of other rules knows has no meaning here; it is never asked for.
+pub fn rules_building(b: impl Into<ui::Building>) -> data::BuildingType {
+    b.into().own().map_or(data::BuildingType::Woodcutter, |b| data::BuildingType::ALL[b as usize])
 }
 
 pub fn good(g: data::Good) -> content::Good {
     content::Good::every().nth(g as usize).unwrap_or(content::Good::Beer)
 }
 
-pub fn rules_good(g: content::Good) -> data::Good {
-    data::Good::ALL[g as usize]
+pub fn rules_good(g: impl Into<ui::Good>) -> data::Good {
+    g.into().own().map_or(data::Good::Beer, |g| data::Good::ALL[g as usize])
 }
 
 /// `None`: donkeys and boats.
@@ -53,8 +54,8 @@ pub fn job_shown(j: data::Job) -> content::Job {
     job(j).unwrap_or(content::Job::Helper)
 }
 
-pub fn rules_job(j: content::Job) -> data::Job {
-    data::Job::ALL[j as usize]
+pub fn rules_job(j: impl Into<ui::Job>) -> data::Job {
+    j.into().own().map_or(data::Job::Helper, |j| data::Job::ALL[j as usize])
 }
 
 /// Goods and people as the interface lists them. Shields and water are counted
@@ -63,7 +64,7 @@ pub fn kept_good(g: data::Good) -> Option<ui::Kept> {
     use data::Good as G;
     match g {
         G::ShieldVikings | G::ShieldAfricans | G::ShieldJapanese | G::WaterEmpty => None,
-        _ => Some(ui::Kept::Good(good(g))),
+        _ => Some(ui::Kept::Good(good(g).into())),
     }
 }
 
@@ -72,7 +73,7 @@ pub fn kept_job(j: data::Job) -> Option<ui::Kept> {
         data::Job::PackDonkey => Some(ui::Kept::Donkey),
         // Boatmen are helpers in a boat.
         data::Job::BoatCarrier => None,
-        _ => job(j).map(ui::Kept::Job),
+        _ => job(j).map(|j| ui::Kept::Job(j.into())),
     }
 }
 

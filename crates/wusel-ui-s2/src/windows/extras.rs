@@ -219,9 +219,9 @@ mod tests {
 
     #[test]
     fn hidden_buildings_keep_their_place() {
-        use Building::*;
-        let old = BuildOrder { custom: true, order: vec![Well, Temple, Mill, Farm], usual: Vec::new() };
-        assert_eq!(whole_order(&[Farm, Well, Mill], &old), [Farm, Temple, Well, Mill]);
-        assert_eq!(whole_order(&[Well, Temple, Mill, Farm], &old), old.order);
+        let [well, temple, mill, farm] = [Building::Well, Building::Temple, Building::Mill, Building::Farm];
+        let old = BuildOrder { custom: true, order: vec![well, temple, mill, farm], usual: Vec::new() };
+        assert_eq!(whole_order(&[farm, well, mill], &old), [farm, temple, well, mill]);
+        assert_eq!(whole_order(&[well, temple, mill, farm], &old), old.order);
     }
 }

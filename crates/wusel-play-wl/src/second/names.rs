@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What things are called in a match with the windows of Settlers II: what it has has its name, the rest the one in
+//! Widelands' data, which is in the player's language already.
+
+use wusel_formats_s2::content::{Building, Good, Job};
+
+/// One text in every language, in the order of [`LANGUAGES`].
+type Text = [&'static str; 7];
+
+const LANGUAGES: [&str; 7] = ["en", "de", "es", "fr", "ru", "zh-Hans", "pl"];
+
+/// The place of a language such as `de`, `de-AT` or `zh` in our lists; English for all others.
+fn place(language: &str) -> usize {
+    let short = |l: &str| l.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
+    LANGUAGES.iter().position(|l| l.eq_ignore_ascii_case(language)).or_else(|| LANGUAGES.iter().position(|l| short(l) == short(language))).unwrap_or(0)
+}
+
+pub fn good(good: Good, language: &str) -> Option<&'static str> {
+    use Good::*;
+    let text: Text = match good {
+        Wood => ["Wood", "Holz", "Madera", "Bois", "Древесина", "木材", "Drewno"],
+        Boards => ["Boards", "Bretter", "Tablas", "Planches", "Доски", "木板", "Deski"],
+        Stones => ["Stones", "Steine", "Piedras", "Pierres", "Камни", "石头", "Kamień"],
+        Coal => ["Coal", "Kohle", "Carbón", "Charbon", "Уголь", "煤", "Węgiel"],
+        IronOre => ["Iron ore", "Eisenerz", "Mineral de hierro", "Minerai de fer", "Железная руда", "铁矿石", "Ruda żelaza"],
+        Gold => ["Gold ore", "Golderz", "Mineral de oro", "Minerai d'or", "Золотая руда", "金矿石", "Ruda złota"],
+        Iron => ["Iron", "Eisen", "Hierro", "Fer", "Железо", "铁", "Żelazo"],
+        Water => ["Water", "Wasser", "Agua", "Eau", "Вода", "水", "Woda"],
+        Fish => ["Fish", "Fisch", "Pescado", "Poisson", "Рыба", "鱼", "Ryby"],
+        Meat => ["Meat", "Fleisch", "Carne", "Viande", "Мясо", "肉", "Mięso"],
+        Grain => ["Grain", "Getreide", "Cereales", "Céréales", "Зерно", "谷物", "Ziarno"],
+        Flour => ["Flour", "Mehl", "Harina", "Farine", "Мука", "面粉", "Mąka"],
+        Bread => ["Bread", "Brot", "Pan", "Pain", "Хлеб", "面包", "Chleb"],
+        Beer => ["Beer", "Bier", "Cerveza", "Bière", "Пиво", "啤酒", "Piwo"],
+        Wine => ["Wine", "Wein", "Vino", "Vin", "Вино", "葡萄酒", "Wino"],
+        Grapes => ["Grapes", "Trauben", "Uvas", "Raisins", "Виноград", "葡萄", "Winogrona"],
+        Axe => ["Axe", "Axt", "Hacha", "Hache", "Топор", "斧头", "Topór"],
+        Saw => ["Saw", "Säge", "Sierra", "Scie", "Пила", "锯子", "Piła"],
+        PickAxe => ["Pick-axe", "Spitzhacke", "Pico", "Pioche", "Кирка", "镐", "Kilof"],
+        Shovel => ["Shovel", "Schaufel", "Pala", "Pelle", "Лопата", "铲子", "Łopata"],
+        Hammer => ["Hammer", "Hammer", "Martillo", "Marteau", "Молот", "锤子", "Młotek"],
+        Tongs => ["Tongs", "Zange", "Tenazas", "Pinces", "Клещи", "火钳", "Szczypce"],
+        Scythe => ["Scythe", "Sense", "Guadaña", "Faux", "Коса", "镰刀", "Kosa"],
+        RodAndLine => ["Rod and line", "Angel", "Caña de pescar", "Canne à pêche", "Удочка", "钓竿", "Wędka"],
+        Bow => ["Bow", "Bogen", "Arco", "Arc", "Лук", "弓", "Łuk"],
+        Sword => ["Sword", "Schwert", "Espada", "Épée", "Меч", "剑", "Miecz"],
+        _ => return None,
+    };
+    Some(text[place(language)])
+}
+
+pub fn building(building: Building, language: &str) -> Option<&'static str> {
+    use Building::*;
+    let text: Text = match building {
+        Headquarters => ["Headquarters", "Hauptquartier", "Cuartel general", "Quartier général", "Штаб", "总部", "Kwatera główna"],
+        Storehouse => ["Storehouse", "Lagerhaus", "Almacén", "Entrepôt", "Склад", "仓库", "Magazyn"],
+        Harbor => ["Harbor", "Hafen", "Puerto", "Port", "Гавань", "港口", "Port"],
+        Shipyard => ["Shipyard", "Werft", "Astillero", "Chantier naval", "Верфь", "造船厂", "Stocznia"],
+        Charburner => ["Charburner", "Köhlerei", "Carbonero", "Charbonnier", "Углежог", "烧炭工", "Wypalarnia węgla"],
+        Barracks => ["Barracks", "Baracke", "Barraca", "Baraque", "Барак", "营房", "Barak"],
+        Guardhouse => ["Guardhouse", "Wachstube", "Cuerpo de guardia", "Corps de garde", "Караульня", "警卫室", "Wartownia"],
+        Watchtower => ["Watchtower", "Wachturm", "Torre de vigilancia", "Tour de garde", "Сторожевая башня", "望楼", "Wieża strażnicza"],
+        Fortress => ["Fortress", "Festung", "Fortaleza", "Forteresse", "Крепость", "要塞", "Forteca"],
+        Woodcutter => ["Woodcutter", "Holzfäller", "Leñador", "Bûcheron", "Лесоруб", "伐木工", "Drwal"],
+        Forester => ["Forester", "Förster", "Guardabosques", "Forestier", "Лесник", "护林员", "Leśnik"],
+        Quarry => ["Quarry", "Steinbruch", "Cantera", "Carrière", "Каменоломня", "采石场", "Kamieniołom"],
+        Sawmill => ["Sawmill", "Sägewerk", "Aserradero", "Scierie", "Лесопилка", "锯木厂", "Tartak"],
+        CoalMine => ["Coal mine", "Kohlebergwerk", "Mina de carbón", "Mine de charbon", "Угольная шахта", "煤矿", "Kopalnia węgla"],
+        IronMine => ["Iron mine", "Eisenbergwerk", "Mina de hierro", "Mine de fer", "Железный рудник", "铁矿", "Kopalnia żelaza"],
+        GoldMine => ["Gold mine", "Goldbergwerk", "Mina de oro", "Mine d'or", "Золотой рудник", "金矿", "Kopalnia złota"],
+        GraniteMine => ["Granite mine", "Granitbergwerk", "Mina de granito", "Mine de granit", "Гранитный рудник", "花岗岩矿", "Kopalnia granitu"],
+        Fishery => ["Fishery", "Fischerei", "Pesquería", "Pêcherie", "Рыбак", "渔场", "Rybak"],
+        Hunter => ["Hunter", "Jäger", "Cazador", "Chasseur", "Охотник", "猎人", "Myśliwy"],
+        Well => ["Well", "Brunnen", "Pozo", "Puits", "Колодец", "水井", "Studnia"],
+        Farm => ["Farm", "Bauernhof", "Granja", "Ferme", "Ферма", "农场", "Gospodarstwo"],
+        Mill => ["Mill", "Mühle", "Molino", "Moulin", "Мельница", "磨坊", "Młyn"],
+        Bakery => ["Bakery", "Bäckerei", "Panadería", "Boulangerie", "Пекарня", "面包房", "Piekarnia"],
+        PigFarm => ["Pig farm", "Schweinezucht", "Granja de cerdos", "Porcherie", "Свиноферма", "养猪场", "Hodowla świń"],
+        Brewery => ["Brewery", "Brauerei", "Cervecería", "Brasserie", "Пивоварня", "酿酒厂", "Browar"],
+        Winery => ["Winery", "Kelterei", "Bodega", "Cave à vin", "Винодельня", "酒庄", "Tłocznia wina"],
+        DonkeyBreeding => ["Donkey breeding", "Eselzucht", "Criadero de burros", "Élevage d'ânes", "Ослиная ферма", "驴场", "Hodowla osłów"],
+        IronSmelter => ["Iron smelter", "Eisenschmelze", "Fundición de hierro", "Fonderie de fer", "Плавильня железа", "炼铁厂", "Huta żelaza"],
+        Metalworks => ["Metalworks", "Schlosserei", "Herrería", "Serrurerie", "Слесарня", "金工坊", "Ślusarnia"],
+        Armory => ["Armory", "Schmiede", "Armería", "Armurerie", "Оружейная", "武器铺", "Zbrojownia"],
+        _ => return None,
+    };
+    Some(text[place(language)])
+}
+
+/// The same house as another one of its tribe, or as good as: it keeps its own name.
+pub fn keeps_name(building: &str) -> bool {
+    matches!(
+        building,
+        "marblemine" | "crystalmine" | "gold_digger_dwelling" | "micro_brewery" | "hunter_gatherers_hut" | "water_gatherers_hut" | "furnace" | "patrol_post" | "sentinel"
+    )
+}
+
+pub fn job(job: Job, language: &str) -> Option<&'static str> {
+    use Job::*;
+    let text: Text = match job {
+        Helper => ["Helper", "Träger", "Porteador", "Porteur", "Носильщик", "搬运工", "Tragarz"],
+        Builder => ["Builder", "Bauarbeiter", "Constructor", "Constructeur", "Строитель", "建筑工", "Budowniczy"],
+        Geologist => ["Geologist", "Geologe", "Geólogo", "Géologue", "Геолог", "地质学家", "Geolog"],
+        Scout => ["Scout", "Späher", "Explorador", "Éclaireur", "Разведчик", "侦察兵", "Zwiadowca"],
+        Shipwright => ["Shipwright", "Schiffsbauer", "Constructor naval", "Charpentier naval", "Корабел", "造船工", "Szkutnik"],
+        Woodcutter => ["Woodcutter", "Holzfäller", "Leñador", "Bûcheron", "Лесоруб", "伐木工", "Drwal"],
+        Forester => ["Forester", "Förster", "Guardabosques", "Forestier", "Лесник", "护林员", "Leśnik"],
+        Carpenter => ["Carpenter", "Schreiner", "Carpintero", "Menuisier", "Плотник", "木匠", "Cieśla"],
+        Stonemason => ["Stonemason", "Steinmetz", "Cantero", "Tailleur de pierre", "Каменотёс", "石匠", "Kamieniarz"],
+        Miner => ["Miner", "Bergmann", "Minero", "Mineur", "Шахтёр", "矿工", "Górnik"],
+        Fisher => ["Fisher", "Fischer", "Pescador", "Pêcheur", "Рыбак", "渔夫", "Rybak"],
+        Hunter => ["Hunter", "Jäger", "Cazador", "Chasseur", "Охотник", "猎人", "Myśliwy"],
+        Farmer => ["Farmer", "Bauer", "Granjero", "Fermier", "Фермер", "农夫", "Rolnik"],
+        Winegrower => ["Winegrower", "Winzer", "Viticultor", "Vigneron", "Виноградарь", "葡萄农", "Winiarz"],
+        Vintner => ["Vintner", "Kelterer", "Vinatero", "Caviste", "Винодел", "酿酒师", "Winiarz"],
+        Miller => ["Miller", "Müller", "Molinero", "Meunier", "Мельник", "磨坊主", "Młynarz"],
+        Baker => ["Baker", "Bäcker", "Panadero", "Boulanger", "Пекарь", "面包师", "Piekarz"],
+        Brewer => ["Brewer", "Brauer", "Cervecero", "Brasseur", "Пивовар", "酿酒师傅", "Piwowar"],
+        PigBreeder => ["Pig breeder", "Schweinezüchter", "Criador de cerdos", "Éleveur de porcs", "Свиновод", "养猪人", "Hodowca świń"],
+        DonkeyBreeder => ["Donkey breeder", "Eselzüchter", "Criador de burros", "Éleveur d'ânes", "Ословод", "养驴人", "Hodowca osłów"],
+        CharBurner => ["Charburner", "Köhler", "Carbonero", "Charbonnier", "Углежог", "烧炭工", "Węglarz"],
+        IronFounder => ["Iron founder", "Eisengießer", "Fundidor", "Fondeur", "Литейщик", "铸铁工", "Hutnik"],
+        Metalworker => ["Metalworker", "Schlosser", "Herrero", "Serrurier", "Слесарь", "金属工匠", "Ślusarz"],
+        Armorer => ["Armorer", "Schmied", "Armero", "Armurier", "Оружейник", "军械匠", "Płatnerz"],
+        _ => return None,
+    };
+    Some(text[place(language)])
+}
+
+/// Words that neither Settlers II nor Widelands' translations have.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Word {
+    /// How much of every good shall be there.
+    Stocks,
+    /// Nothing to see on this page.
+    Nothing,
+    Endless,
+    Soldiers,
+    SeaTravel,
+    Help,
+    /// A queue: more, less.
+    Wanted,
+    Priority,
+    Workers,
+    Missing,
+    Coming,
+    Stop,
+    Enhance,
+    TakeDown,
+    Burn,
+    /// Which soldiers a house likes best.
+    Strong,
+    Weak,
+    AnySoldier,
+    SendAway,
+    Attack,
+    Conquer,
+    Destroy,
+    All,
+    None,
+    Home,
+    Land,
+    AroundLeft,
+    AroundRight,
+    SendTo,
+    Ports,
+    Ships,
+    Cargo,
+    GiveUp,
+    Makes,
+    Needs,
+    BuiltOf,
+    Economy,
+}
+
+impl Word {
+    pub fn get(self, language: &str) -> &'static str {
+        use Word::*;
+        let text: Text = match self {
+            Stocks => ["Stocks to be kept", "Gewünschte Vorräte", "Existencias deseadas", "Réserves souhaitées", "Желаемые запасы", "目标库存", "Pożądane zapasy"],
+            Nothing => ["There is nothing here yet.", "Hier gibt es noch nichts.", "Aquí todavía no hay nada.", "Il n'y a encore rien ici.", "Здесь пока ничего нет.", "这里还什么都没有。", "Tu jeszcze nic nie ma."],
+            Endless => ["Work without end", "Ohne Ende arbeiten", "Trabajar sin fin", "Travailler sans fin", "Работать без конца", "不停工作", "Pracuj bez końca"],
+            Soldiers => ["Soldiers", "Soldaten", "Soldados", "Soldats", "Солдаты", "士兵", "Żołnierze"],
+            SeaTravel => ["Ships and harbors", "Schiffe und Häfen", "Barcos y puertos", "Navires et ports", "Корабли и гавани", "船只与港口", "Statki i porty"],
+            Help => ["Help", "Hilfe", "Ayuda", "Aide", "Справка", "帮助", "Pomoc"],
+            Wanted => ["Keep in store here", "Hier bereithalten", "Guardar aquí", "Garder ici", "Держать здесь", "在此存放", "Trzymaj tutaj"],
+            Priority => ["Who gets it first", "Wer es zuerst bekommt", "Quién lo recibe primero", "Qui est servi d'abord", "Кто получит первым", "优先供应", "Kto dostanie pierwszy"],
+            Workers => ["Workers", "Arbeiter", "Trabajadores", "Ouvriers", "Рабочие", "工人", "Robotnicy"],
+            Missing => ["missing", "fehlt", "falta", "manque", "нет", "缺少", "brak"],
+            Coming => ["on the way", "unterwegs", "en camino", "en route", "в пути", "在路上", "w drodze"],
+            Stop => ["Stop work", "Arbeit einstellen", "Detener el trabajo", "Arrêter le travail", "Остановить работу", "停止工作", "Wstrzymaj pracę"],
+            Enhance => ["Rebuild as: {}", "Ausbauen zu: {}", "Ampliar a: {}", "Agrandir en : {}", "Перестроить в: {}", "扩建为：{}", "Rozbuduj do: {}"],
+            TakeDown => ["Take down, some of the material comes back", "Abbauen, ein Teil des Materials kommt zurück", "Desmontar, parte del material vuelve", "Démonter, une partie des matériaux revient", "Разобрать, часть материалов вернётся", "拆除并收回部分材料", "Rozbierz, część materiału wróci"],
+            Burn => ["Burn down", "Abreißen", "Derribar", "Démolir", "Снести", "烧毁", "Zburz"],
+            Strong => ["Prefer strong soldiers", "Starke Soldaten bevorzugen", "Preferir soldados fuertes", "Préférer les soldats forts", "Предпочитать сильных", "优先强兵", "Wybieraj silnych"],
+            Weak => ["Prefer weak soldiers", "Schwache Soldaten bevorzugen", "Preferir soldados débiles", "Préférer les soldats faibles", "Предпочитать слабых", "优先弱兵", "Wybieraj słabych"],
+            AnySoldier => ["Any soldiers", "Beliebige Soldaten", "Cualquier soldado", "N'importe quels soldats", "Любые солдаты", "任何士兵", "Dowolni żołnierze"],
+            SendAway => ["Send away", "Fortschicken", "Despedir", "Renvoyer", "Отослать", "遣走", "Odeślij"],
+            Attack => ["Attack", "Angriff", "Atacar", "Attaque", "Атака", "进攻", "Atak"],
+            Conquer => ["Conquer", "Erobern", "Conquistar", "Conquérir", "Захватить", "占领", "Zdobądź"],
+            Destroy => ["Destroy", "Zerstören", "Destruir", "Détruire", "Разрушить", "摧毁", "Zniszcz"],
+            All => ["All", "Alle", "Todos", "Tous", "Все", "全部", "Wszyscy"],
+            None => ["None", "Keiner", "Ninguno", "Aucun", "Никто", "无", "Nikt"],
+            Home => ["Back home", "Zurück nach Hause", "Volver a casa", "Rentrer", "Домой", "返航", "Do domu"],
+            Land => ["Build a harbor here", "Hier einen Hafen bauen", "Construir un puerto aquí", "Construire un port ici", "Построить гавань здесь", "在此建港", "Zbuduj tu port"],
+            AroundLeft => ["Around the island, to the left", "Um die Insel, links herum", "Rodear la isla por la izquierda", "Autour de l'île, par la gauche", "Вокруг острова влево", "向左绕岛", "Wokół wyspy w lewo"],
+            AroundRight => ["Around the island, to the right", "Um die Insel, rechts herum", "Rodear la isla por la derecha", "Autour de l'île, par la droite", "Вокруг острова вправо", "向右绕岛", "Wokół wyspy w prawo"],
+            SendTo => ["Send to", "Schicken nach", "Enviar a", "Envoyer à", "Отправить в", "派往", "Wyślij do"],
+            Ports => ["Harbors", "Häfen", "Puertos", "Ports", "Гавани", "港口", "Porty"],
+            Ships => ["Ships", "Schiffe", "Barcos", "Navires", "Корабли", "船只", "Statki"],
+            Cargo => ["Cargo", "Ladung", "Carga", "Cargaison", "Груз", "货物", "Ładunek"],
+            GiveUp => ["Sink the ship", "Schiff versenken", "Hundir el barco", "Couler le navire", "Потопить корабль", "凿沉船只", "Zatop statek"],
+            Makes => ["Makes", "Stellt her", "Produce", "Produit", "Производит", "产出", "Wytwarza"],
+            Needs => ["Needs", "Braucht", "Necesita", "Utilise", "Нужно", "需要", "Potrzebuje"],
+            BuiltOf => ["Built of", "Baukosten", "Se construye con", "Construit avec", "Строится из", "建造材料", "Budowane z"],
+            Economy => ["Settlement", "Siedlung", "Asentamiento", "Colonie", "Поселение", "聚落", "Osada"],
+        };
+        text[place(language)]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn languages() {
+        assert_eq!(good(Good::Wood, "de"), Some("Holz"));
+        assert_eq!(good(Good::Wood, "zh"), Some("木材"));
+        assert_eq!(good(Good::Wood, "it"), Some("Wood"));
+        assert_eq!(building(Building::Harbor, "pl"), Some("Port"));
+        assert_eq!(job(Job::Helper, "de-AT"), Some("Träger"));
+        assert!(Word::Enhance.get("ru").contains("{}"));
+    }
+}

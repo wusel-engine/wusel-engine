@@ -5434,6 +5434,7 @@ dependencies = [
  "wusel-looks",
  "wusel-players",
  "wusel-s2",
+ "wusel-ui-s2",
  "wusel-view-s2",
  "wusel-view-wl",
  "wusel-wl",
