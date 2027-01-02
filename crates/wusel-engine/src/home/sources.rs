@@ -91,12 +91,8 @@ pub(super) fn original_progress() -> Option<PathBuf> {
     // the Gold Edition writes beside the game, the History Edition into the player's documents
     let games = files::folders(GameId::S4);
     // (or Windows keeps what it may not write there somewhere else)
-    #[cfg(windows)]
-    let games = {
-        let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
-        let aside: Vec<_> = local.iter().flat_map(|l| games.iter().map(|g| kept_aside(l, g))).collect();
-        games.into_iter().chain(aside)
-    };
+    let local = std::env::var_os("LOCALAPPDATA").filter(|_| cfg!(windows)).map(PathBuf::from);
+    let aside: Vec<_> = local.iter().flat_map(|l| games.iter().map(move |g| kept_aside(l, g))).collect();
     #[cfg(windows)]
     let documents = wusel_setup::documents();
     #[cfg(not(windows))]
@@ -104,11 +100,11 @@ pub(super) fn original_progress() -> Option<PathBuf> {
         let people = std::fs::read_dir(drive.join("users")).into_iter().flatten().flatten();
         people.flat_map(|p| ["Documents", "My Documents"].map(|d| p.path().join(d)))
     });
-    newest_original(games.into_iter().chain(documents.into_iter().map(|d| d.join("TheSettlers4"))))
+    newest_original(games.into_iter().chain(aside).chain(documents.into_iter().map(|d| d.join("TheSettlers4"))))
 }
 
 /// Where Windows puts what an old program writes into a folder in which it may not write, as in `Program Files`.
-#[cfg(any(windows, test))]
+#[cfg_attr(target_os = "android", allow(dead_code))]
 fn kept_aside(local: &Path, folder: &Path) -> PathBuf {
     let inside = folder.components().filter(|c| matches!(c, std::path::Component::Normal(_)));
     local.join("VirtualStore").join(inside.collect::<PathBuf>())
