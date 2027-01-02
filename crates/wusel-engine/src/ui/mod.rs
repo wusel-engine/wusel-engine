@@ -2083,7 +2083,7 @@ impl Ui {
                 let y = self.view_in_land().map_or(below, |view| below.min(view[1])) - h - EDGE;
                 self.draw_label((device, queue), cache, batch, [x, y, w, h]);
                 for (i, l) in lines.iter().enumerate() {
-                    self.say((device, queue), cache, batch, l, flat::TEXT, flat::INK, [x + flat::PAD[0], y + flat::PAD[1] + i as f32 * flat::LINE, flat::LINE]);
+                    self.say((device, queue), cache, batch, l, flat::TEXT, flat::coat().ink, [x + flat::PAD[0], y + flat::PAD[1] + i as f32 * flat::LINE, flat::LINE]);
                 }
             }
         }

@@ -196,7 +196,7 @@ impl Ui {
                 self.draw_members((device, queue), cache, sets, batch, [x + pad[0], at], &members);
                 at += rows * FIGURE[1];
             }
-            let colour = if *font == flat::TITLE { flat::NAME } else { flat::INK };
+            let colour = if *font == flat::TITLE { flat::coat().name } else { flat::coat().ink };
             self.say((device, queue), cache, batch, line, *font, colour, [x + pad[0], at, flat::LINE]);
             at += flat::LINE;
         }

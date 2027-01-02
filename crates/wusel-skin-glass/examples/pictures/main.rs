@@ -4,11 +4,13 @@
 //! [filter …]`. Only pictures whose name contains all filters are written (`a+b`: one of them).
 //! `s4-menu-…` are the pages with a made-up world, `s4-empty-…` with nearly nothing in it,
 //! `s4-guests-…` with the other games in it, `s4-room-…` a match with other people, `s4-first-…` the first day, `s4-sheet-…` what lies over a page.
+//! `s4-match-…` are the windows over a match of Settlers IV with our own interface, for 24 players: they need no files of it.
 //! `OWN=1` writes the pictures of the look itself, too. `OFF=<option>` switches an option off, such as `widelands`.
 
 #[allow(dead_code)]
 mod desk;
 mod studio;
+mod windows;
 
 use desk::{Desk, LANGUAGES, screens};
 use std::{error::Error, fs, path::{Path, PathBuf}};
@@ -43,6 +45,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     fs::create_dir_all(&out)?;
     let mut s = Studio::new()?;
     let wanted = |name: &str| filter.iter().all(|f| f.split('+').any(|f| name.contains(f)));
+    for (language, (size, screen), window) in LANGUAGES.iter().flat_map(|l| screens().into_iter().flat_map(move |s| windows::WINDOWS.map(|w| (*l, s, w)))) {
+        let name = format!("s4-match-{window}-{size}-{language}");
+        if wanted(&name) {
+            s.clear();
+            s.dress(GameId::S4, Path::new(""), language);
+            shoot(&mut s, &mut windows::open(window, language, screen), &out.join(format!("{name}.png")))?;
+        }
+    }
     for game in GAMES {
         let Some(folder) = desk::folder(game) else {
             println!("no files of {game:?}");

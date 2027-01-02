@@ -4,7 +4,7 @@
 //! briefing page (container 35). The scene feeds `ScriptOutput`s in;
 //! positions in the window follow the original's.
 
-use super::flat::{self, ALL, INK, NAME, NOTICE, OVER_LAND, OVER_LAND_LINE, QUIET, Sides};
+use super::flat::{self, ALL, OVER_LAND, OVER_LAND_LINE, Sides, coat};
 use super::news::Spot;
 use super::{Ui, UiEvent};
 use crate::objects::{Sets, SpriteCache};
@@ -589,7 +589,7 @@ impl Ui {
             let r = self.clock_rect();
             let (text, font) = clock_text(target, self.script.tick);
             // (13: the last minute)
-            let colour = if font == 13 { NOTICE } else { INK };
+            let colour = if font == 13 { coat().notice } else { coat().ink };
             self.draw_sign(gpu, cache, batch, r, Sides { right: false, ..ALL });
             self.say_amid(gpu, cache, batch, &text, (23.0, true), colour, r);
         }
@@ -601,13 +601,13 @@ impl Ui {
             let right = if clock.is_some() { x - 2.0 } else { x + w };
             let r = [right - wide, y, wide, h];
             self.draw_sign(gpu, cache, batch, r, Sides { right: clock.is_some(), ..ALL });
-            self.say_amid(gpu, cache, batch, &text, (23.0, true), INK, r);
+            self.say_amid(gpu, cache, batch, &text, (23.0, true), coat().ink, r);
         }
         // the goal of a match, in the same corner
         const HEAD: flat::Letters = (21.0, true);
         let room = (self.screen.0 as f32 - 260.0).max(100.0);
         let goal = self.script.goal.clone().into_iter().enumerate();
-        let goal: Vec<_> = goal.map(|(n, line)| (self.shortened(&line, 6, room * 0.7), if n == 0 { (HEAD, NAME) } else { (OVER_LAND, INK) })).collect();
+        let goal: Vec<_> = goal.map(|(n, line)| (self.shortened(&line, 6, room * 0.7), if n == 0 { (HEAD, coat().name) } else { (OVER_LAND, coat().ink) })).collect();
         if !goal.is_empty() {
             let wide = goal.iter().map(|(l, (font, _))| self.text.wide(l, font.0, font.1)).fold(0.0, f32::max);
             let [side, above] = flat::PAD;
@@ -624,7 +624,7 @@ impl Ui {
         if let Some(text) = self.script.banner.clone().filter(|_| !self.lesson_tells_the_end()) {
             let r = self.banner_rect();
             self.draw_sign(gpu, cache, batch, r, ALL);
-            self.say_amid(gpu, cache, batch, &text, (25.0, true), NAME, r);
+            self.say_amid(gpu, cache, batch, &text, (25.0, true), coat().name, r);
         }
         // (over the messages, or over what leads to them)
         let icon = || self.container(59).filter(|_| self.is_open(59)).map(|c| f32::from(c.y));
@@ -655,9 +655,9 @@ impl Ui {
                         break;
                     }
                     let colour = match font {
-                        13 => NAME,
-                        14 => QUIET,
-                        _ => INK,
+                        13 => coat().name,
+                        14 => coat().quiet,
+                        _ => coat().ink,
                     };
                     self.say(gpu, cache, batch, l, ((14.0 * k).round(), true), colour, [r[0] + flat::PAD[0], y + 3.0, lh]);
                 }

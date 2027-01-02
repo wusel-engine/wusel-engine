@@ -3,7 +3,7 @@
 //! A question of a script with its answers, in a window like the one of the tutorial: at the
 //! bottom, right of the panel. The answers are pressed like the lines of that one.
 
-use super::flat::{self, ALL, INK, LINE, NAME, NOTICE, TEXT, TITLE};
+use super::flat::{self, ALL, LINE, TEXT, TITLE, coat};
 use super::{Ui, UiEvent};
 use crate::objects::SpriteCache;
 use crate::sprite::Batch;
@@ -78,13 +78,13 @@ impl Ui {
         self.draw_sign(gpu, cache, batch, window, ALL);
         let mut y = window[1] + above;
         for (line, letters) in &lines {
-            self.say(gpu, cache, batch, line, *letters, if *letters == TITLE { NAME } else { INK }, [x + side, y, LINE]);
+            self.say(gpu, cache, batch, line, *letters, if *letters == TITLE { coat().name } else { coat().ink }, [x + side, y, LINE]);
             y += LINE;
         }
         if let Some(left) = a.left {
             let time = format!("{}:{:02}", left / 60, left % 60);
             let from = x + w - side - self.text.wide(&time, TITLE.0, TITLE.1);
-            self.say(gpu, cache, batch, &time, TITLE, if left <= 10 { NOTICE } else { INK }, [from, window[1] + above, LINE]);
+            self.say(gpu, cache, batch, &time, TITLE, if left <= 10 { coat().notice } else { coat().ink }, [from, window[1] + above, LINE]);
         }
         y += 6.0;
         let mut answers = Vec::new();
@@ -92,7 +92,7 @@ impl Ui {
             let r = [x + side, y, room, row];
             self.draw_flat(gpu, cache, batch, r, false, !self.touch && inside(r, self.pointer));
             let line = self.shortened(&format!("{n}. {answer}"), 6, (room - 24.0) * 0.8);
-            self.say(gpu, cache, batch, &line, TEXT, INK, [x + side + 12.0, y, row]);
+            self.say(gpu, cache, batch, &line, TEXT, coat().ink, [x + side + 12.0, y, row]);
             answers.push(r);
             y += row + 4.0;
         }
