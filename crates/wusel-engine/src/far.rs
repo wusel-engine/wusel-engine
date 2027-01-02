@@ -58,6 +58,8 @@ struct Seen {
     /// The picture of everybody's border stones.
     stones: Vec<usize>,
     stones_in_fog: bool,
+    /// The originals' foam is on the water.
+    foam: bool,
 }
 
 pub(crate) struct Far {
@@ -93,6 +95,7 @@ struct Land<'a> {
     stones: &'a [usize],
     /// See [`crate::scene::fog_over`].
     stones_in_fog: bool,
+    foam: bool,
     tint: fn(u8, bool) -> Option<[u8; 4]>,
 }
 
@@ -111,7 +114,7 @@ impl Far {
     }
 
     /// Brings the rows in view up to date. `tint`: of a cell's fog, for objects (or else for border
-    /// stones). Returns whether they can be drawn from here.
+    /// stones). `foam`: with that of the originals. Returns whether they can be drawn from here.
     #[allow(clippy::too_many_arguments)]
     pub fn follow(
         &mut self,
@@ -125,18 +128,22 @@ impl Far {
         rows: (i32, i32),
         zoom: f32,
         tint: fn(u8, bool) -> Option<[u8; 4]>,
+        foam: bool,
     ) -> bool {
         let Some(gfx) = sets.get(OBJECTS_SET).filter(|_| !self.full) else { return false };
         let w = &g.world;
         let row = |y: i32| y.clamp(0, w.h) as usize;
         self.rows = row(rows.0)..row(rows.1);
         self.slice = (AT_ONCE / (crate::landscape::TILE_H * zoom)).round().max(1.0) as usize;
+        if std::mem::replace(&mut self.seen.foam, foam) != foam {
+            self.stale.fill(true);
+        }
         self.look(g, fog, gfx, worn);
         falls.tidy(w, g.tick);
         let mut todo: Vec<usize> = self.rows.clone().filter(|&y| self.stale[y]).collect();
         // (a second time for rows with something that nobody has seen before)
         while !todo.is_empty() {
-            let land = Land { g, fog, spots, gfx, falls, stones: &self.seen.stones, stones_in_fog: self.seen.stones_in_fog, tint };
+            let land = Land { g, fog, spots, gfx, falls, stones: &self.seen.stones, stones_in_fog: self.seen.stones_in_fog, foam, tint };
             let jobs = &self.jobs;
             let made = pool::map(todo.len(), |n| land.row(todo[n] as i32, jobs));
             let mut again = Vec::new();
@@ -315,7 +322,7 @@ impl Land<'_> {
                 Some(Job::Nothing) | None => {}
             }
         };
-        for &x in self.spots.waves.row(y, 0, w.w) {
+        for &x in if self.foam { self.spots.waves.row(y, 0, w.w) } else { &[] } {
             let i = (y * w.w + x) as usize;
             if w.shade[i] & 0x20 != 0 {
                 continue;

@@ -511,11 +511,11 @@ pub fn render(
     primary.shares(rects.len());
     primary.render_in(gpu, target, rects[0], true);
     for (v, r) in views.iter_mut().zip(&rects[1..]) {
-        let hints = primary.hints;
+        let (hints, water) = (primary.hints, primary.water);
         v.scene.land_pipe.follow(&gpu.device, &primary.land_pipe);
         primary.lend_sprites(&mut v.scene);
         with_session(primary, &mut v.scene, |s| {
-            s.hints = hints;
+            (s.hints, s.water) = (hints, water);
             s.shares(rects.len());
             s.render_in(gpu, target, *r, false)
         });

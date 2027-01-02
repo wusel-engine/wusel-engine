@@ -983,6 +983,8 @@ pub struct Scene {
     stuck: stuck::Sites,
     /// Milliseconds that the wind has blown: what sways in it does not run with the speed of the match.
     wind: f64,
+    /// The same of the water, for all views of a split screen.
+    pub(crate) water: f64,
     /// Who stands in front of whom in the picture, and the vehicles in it.
     depth: depth::Depth,
     hulls: Vec<hulls::Hull>,
@@ -1114,7 +1116,7 @@ impl wusel_gpu::Other for World4<'_> {
         if s.ground_from_afar && !s.in_window {
             s.land_pipe.draw_painted(&self.gpu.queue, pass, &s.land, view, part);
         } else {
-            s.land_pipe.draw(&self.gpu.queue, pass, &s.land, view, part, camera.zoom);
+            s.land_pipe.draw(&self.gpu.queue, pass, &s.land, view, part, camera.zoom, Some(s.water));
         }
         if let Some(guests) = &s.guests {
             guests.flat(pass);
@@ -1344,6 +1346,7 @@ impl Scene {
             damage,
             stuck: Default::default(),
             wind: 0.0,
+            water: 0.0,
             depth: Default::default(),
             hulls: Vec::new(),
             site_dots: None,
@@ -1807,6 +1810,7 @@ impl Scene {
         let speed = if self.ahead.is_some() { 1.0 } else { self.game_speed() };
         if !self.hold && !paused {
             self.wind += f64::from(ms);
+            self.water += f64::from(ms);
         }
         let ms = if self.hold || paused { 0.0 } else { ms * speed };
         self.turned();
@@ -1897,6 +1901,7 @@ impl Scene {
     /// Such a match goes on, and nothing else happens: no recording, no
     /// savegame, no achievement, no end.
     pub fn go_on_alone(&mut self, ms: f32) {
+        self.water += f64::from(ms);
         let (mil, player) = (&mut self.mil, self.player);
         self.session.advance_with(ms, &mut self.acc_ms, |m, _| {
             if let Some(g) = m.s4() {
@@ -3520,6 +3525,8 @@ impl Scene {
     /// The same moment as in another game's picture, which this is a part of.
     pub(crate) fn part_of(&mut self, camera: Camera, acc_ms: f32) {
         (self.camera, self.acc_ms) = (camera, acc_ms);
+        // (nobody tells it how much time has gone by, only how far the match is)
+        self.water = f64::from(self.tick_f()) * f64::from(BEAT.length());
     }
 
     /// Everything of a picture that needs no render pass.
@@ -3613,7 +3620,7 @@ impl Scene {
         }
         let far = self.far.get_or_insert_with(|| Box::new(crate::far::Far::new(&gpu.device, self.land_pipe.format)));
         let g = self.session.game();
-        let there = far.follow(gpu, g, self.mil.fog.as_ref(), &self.spots, &self.sprites.worn, &mut self.sets, &mut self.tree_falls, rows, zoom, fog_tint_at);
+        let there = far.follow(gpu, g, self.mil.fog.as_ref(), &self.spots, &self.sprites.worn, &mut self.sets, &mut self.tree_falls, rows, zoom, fog_tint_at, !self.land_pipe.waves());
         if there {
             far.prepare(gpu, view, zoom, g.tick, gusts(self.wind));
         }
@@ -3628,7 +3635,7 @@ impl Scene {
         // water waves: per cell before the deco object
         let mut waves = Vec::new();
         let mil = &self.mil;
-        {
+        if !self.land_pipe.waves() {
             objects::wave_sprites(
                 &gpu.device,
                 &gpu.queue,

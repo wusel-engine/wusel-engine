@@ -9,7 +9,7 @@ use wusel_game::military::fight_part;
 use wusel_game::randmap::{Params, map_for_path, name_of};
 use wusel_game::rules::Rules;
 use wusel_game::script::{GameSetup, Slot};
-use wusel_game::world::{EARTH_STAYS, cost, ground};
+use wusel_game::world::{EARTH_BUILT, cost, ground};
 
 const ARCHERS: [u16; 3] = [32, 33, 34];
 
@@ -97,29 +97,25 @@ fn place_for(g: &Game, btype: u16) -> Pos {
 
 /// The rest of the rule is tested where the ground is (`world.rs`).
 #[test]
-fn earth_under_buildings_stays() {
-    for stays in [true, false] {
-        let Some(mut g) = match_of(&[0, 0], Tweaks { lasting_ground: stays, ..Tweaks::default() }) else { return };
-        g.step(&[]);
-        assert_eq!(g.world.kept.len(), if stays { g.world.cells() } else { 0 });
-        let at = place_for(&g, 1);
-        let hut = g.place_site(1, 1, at).expect("a site");
-        let earth: Vec<Pos> = g.ground_of(hut).into_iter().filter(|&c| g.world.ground[g.world.idx(c)] == ground::DUSTY_PATH).collect();
-        assert!(!earth.is_empty());
-        g.demolish(hut, true);
-        for _ in 0..4000 {
-            g.step(&[]);
-        }
-        for c in earth {
-            let i = g.world.idx(c);
-            if stays {
-                assert_eq!(g.world.kept[i], EARTH_STAYS, "{c:?}");
-                assert!(matches!(g.world.ground[i], ground::DUSTY_PATH | ground::PAVED_PATH), "{c:?}");
-                // (a tree or a pile may be there by now)
-                assert!(matches!(g.world.move_class(c), cost::DUSTY | cost::PAVED | cost::REPELLED), "{c:?}");
-            }
-        }
-    }
+fn earth_under_buildings_stays_as_long_as_they() {
+    let Some(mut g) = match_of(&[0, 0], Tweaks { lasting_ground: true, ..Tweaks::default() }) else { return };
+    g.step(&[]);
+    assert_eq!(g.world.kept.len(), g.world.cells());
+    let at = place_for(&g, 1);
+    let hut = g.place_site(1, 1, at).expect("a site");
+    let earth: Vec<usize> = g.ground_of(hut).into_iter().map(|c| g.world.idx(c)).filter(|&i| g.world.ground[i] == ground::DUSTY_PATH).collect();
+    assert!(!earth.is_empty() && earth.iter().all(|&i| g.world.kept[i] == EARTH_BUILT));
+    // (each cell has its turn once in 2000 ticks)
+    let wait = |g: &mut Game, turns: usize| (0..2000 * turns).for_each(|_| drop(g.step(&[])));
+    wait(&mut g, 2);
+    assert!(earth.iter().all(|&i| g.world.kept[i] == EARTH_BUILT && g.world.ground[i] != ground::GRASS));
+    g.demolish(hut, true);
+    wait(&mut g, 1);
+    assert!(earth.iter().all(|&i| g.world.kept[i] == 0));
+    wait(&mut g, 5);
+    // (somebody may walk there, and a pile may lie there by now)
+    let grass = earth.iter().filter(|&&i| g.world.ground[i] == ground::GRASS).count();
+    assert!(2 * grass > earth.len(), "{grass} of {}", earth.len());
 }
 
 /// Only the ground of a site is levelled: nothing is brought and nobody builds until its owner wants
