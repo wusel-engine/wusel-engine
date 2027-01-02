@@ -105,7 +105,7 @@ impl Menu {
     /// The first side of the page that has something to say.
     fn first_with_help(&self) -> usize {
         let (l, device) = (self.looked(), self.at.help.device);
-        let has = |at: &&str| match **at {
+        let has = |at: &&str| match *at {
             "how" => !self.rows_how(l).is_empty(),
             "keys" => device == 2 || !self.key_entries(l, device == 1).is_empty(),
             _ => !self.rows_here(l).is_empty(),
