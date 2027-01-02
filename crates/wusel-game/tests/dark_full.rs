@@ -414,7 +414,7 @@ fn kopter(g: &mut Game) -> Id {
     g.create_kopter(DARK, at, 0).unwrap()
 }
 
-fn until(g: &mut Game, ticks: u32, done: impl Fn(&Game) -> bool) -> bool {
+fn until(g: &mut Game, ticks: u32, mut done: impl FnMut(&Game) -> bool) -> bool {
     (0..ticks).any(|_| {
         g.step(&[]);
         done(g)
@@ -545,23 +545,11 @@ fn a_hall_has_one_manakopter() {
     assert!(g.players[0].mana < 200);
 }
 
-/// What a house stands on and what the gardeners of the Romans do about it, for whoever reads why a test failed.
+/// How far the gardeners around a house are.
 fn siege(g: &Game, house: Id) -> String {
-    use std::fmt::Write;
-    let mut s = String::new();
-    let sector = |c: Pos| g.tiling().sector(&g.world, c);
-    let around = g.ground_around(house);
-    let _ = writeln!(s, "tick {}: {} at {:?}, {} cells around", g.tick, house, pos(g, house), around.len());
-    for &c in around.iter().filter(|&&c| g.is_dark(c)) {
-        let i = g.world.idx(c);
-        let _ = writeln!(s, "  {c:?} flags {:#x} who {} owner {} plant {} sector {} ground {:#x}", g.world.flags[i], g.world.map_obj[i], g.world.owner[i], g.world.deco[i], sector(c), g.world.ground[i]);
-    }
-    for id in people(g, ROMANS, dark::GARDENER) {
-        let st = g.entities.settler(id).unwrap();
-        let w = &st.walker;
-        let _ = writeln!(s, "  gardener {id} at {:?} sector {} {:?} walks {:?} to {:?}, {:?}", pos(g, id), sector(pos(g, id)), st.activity, w.state, w.target, g.specialist(id).map(|s| (s.phase, s.cell, s.order, s.done, s.from, s.until)));
-    }
-    s
+    let dark = g.ground_around(house).into_iter().filter(|&c| g.is_dark(c)).count();
+    let who = people(g, ROMANS, dark::GARDENER).into_iter().map(|id| format!("{:?} {:?}", pos(g, id), g.specialist(id).map(|s| (s.phase, s.cell))));
+    format!("{dark} cells are dark, gardeners {:?}", who.collect::<Vec<_>>())
 }
 
 /// The whole way to beat it: gardeners bring its farm down, temple and fortress have no fire any more, and
@@ -603,13 +591,9 @@ fn the_others_win_with_gardeners() {
     let at = pos(&g, farm);
     let ids = gardeners(&mut g, at);
     g.step(&[(ROMANS, Command::MoveSpecialists { player: ROMANS, ids, to: at })]);
-    let look = |g: &Game| {
-        if farm_stands(g) && g.tick % (14 * 20) == 0 {
-            println!("{}", siege(g, farm));
-        }
-        !farm_stands(g)
-    };
-    assert!(until(&mut g, 14 * 240, look), "the farm stands, {:?} are dark", g.ground_around(farm).into_iter().filter(|&c| g.is_dark(c)).count());
+    assert!(until(&mut g, 14 * 240, |g| !farm_stands(g)), "the farm stands, {}", siege(&g, farm));
+    // (flames are for soldiers)
+    assert_eq!(people(&g, ROMANS, dark::GARDENER).len(), 6);
     assert!(g.servants_freed(ROMANS) > 0 && g.farms_destroyed(ROMANS) == 1);
     assert_eq!(g.dark_farms_near(DARK, pos(&g, seat)), 0);
     run(&mut g, 60);
@@ -620,7 +604,7 @@ fn the_others_win_with_gardeners() {
     let at = pos(&g, seat);
     let ids = gardeners(&mut g, at);
     g.step(&[(ROMANS, Command::MoveSpecialists { player: ROMANS, ids, to: at })]);
-    assert!(until(&mut g, 14 * 400, |g| !seat_stands(g)), "the temple stands, {:?} are dark", g.ground_around(seat).into_iter().filter(|&c| g.is_dark(c)).count());
+    assert!(until(&mut g, 14 * 400, |g| !seat_stands(g)), "the temple stands, {}", siege(&g, seat));
     run(&mut g, 60);
     assert!(g.defeated(DARK) && !g.defeated(ROMANS));
 }
@@ -649,6 +633,12 @@ fn a_computer_beats_it_with_gardeners() {
     let Some(rules) = rules() else { return };
     let Some(mut g) = free_game(rules, &[3, 0], 1, true) else { return };
     let home = g.free_cell_near(g.players[usize::from(ROMANS) - 1].start).unwrap();
+    // (one group always stays at home, and each has a tower of its own)
+    for _ in 0..2 {
+        let at = cells_around(&g, home, 8, 40).into_iter().find(|&c| g.check_build(ROMANS, 46, c).is_some()).expect("a place for a tower");
+        let tower = g.place_finished_building(ROMANS, 46, at).unwrap();
+        g.add_soldier_to_start_tower(tower, 29);
+    }
     let cells = cells_around(&g, home, 10, 24);
     for (k, &c) in cells.iter().step_by((cells.len() / 66).max(1)).take(66).enumerate() {
         let stype = if k < 6 { dark::GARDENER } else { [31, 31, 34][k % 3] };
@@ -662,23 +652,23 @@ fn a_computer_beats_it_with_gardeners() {
     g.ai_set_var(ROMANS, "AttackDelay", [1; 3]);
     g.ai_set_var(ROMANS, "AttackThresholdPartial", [50; 3]);
     g.ai_set_var(ROMANS, "AttackThresholdTotal", [50; 3]);
-    let how = |g: &Game| format!("{} gardeners, {} farms of the other", people(g, ROMANS, dark::GARDENER).len(), houses(g, DARK, bt::MUSHROOM_FARM).len());
     let farm = houses(&g, DARK, bt::MUSHROOM_FARM)[0];
-    let look = |g: &Game| {
-        let done = g.farms_destroyed(ROMANS) > 0;
-        if !done && g.tick % (14 * 120) == 0 {
-            let m = g.ai.players[1].mil.as_ref().unwrap();
-            let n = |p: u8| [29, 30, 31, 32, 33, 34, 62, 63].map(|t| people(g, p, t).len());
-            println!("{:?} fighters {} worth {} attacks {}, Romans {:?}, seat {:?}", m.attack, m.fighters, m.value, m.attacks, n(ROMANS), pos(g, temple(g)));
-            for s in &m.squads {
-                println!("  squad {} kind {} status {} dest {:?} target {} at {:?}", s.id, s.kind, s.status, s.dest, s.target, s.members.iter().filter_map(|m| g.entities.get(m.0)).map(|e| e.pos).collect::<Vec<_>>());
-            }
-            println!("{}", siege(g, farm));
+    let how = |g: &Game| {
+        let mil = g.ai.players[usize::from(ROMANS) - 1].mil.as_ref().unwrap();
+        let fighters = |p: u8| [29, 30, 31, 32, 33, 34].map(|t| people(g, p, t).len());
+        let squads: Vec<_> = mil.squads.iter().map(|s| (s.kind, s.status, s.members.len(), s.members.first().and_then(|m| g.entities.get(m.0)).map(|e| e.pos), s.dest)).collect();
+        format!("attacks {}, {:?}, fighters {:?} against {:?}, squads {squads:?}, {}", mil.attacks, mil.attack, fighters(ROMANS), fighters(DARK), siege(g, farm))
+    };
+    let mut story = Vec::new();
+    let mut look = |g: &Game, done: bool| {
+        if !done && g.tick % (14 * 60) == 0 {
+            story.push(how(g));
         }
         done
     };
-    assert!(until(&mut g, 14 * 60 * 30, look), "the farm stands: {}", how(&g));
-    assert!(until(&mut g, 14 * 60 * 30, |g| g.defeated(DARK)), "the temple stands: {}", how(&g));
+    let farm_falls = until(&mut g, 14 * 60 * 30, |g| look(g, g.farms_destroyed(ROMANS) > 0));
+    let temple_falls = farm_falls && until(&mut g, 14 * 60 * 30, |g| look(g, g.defeated(DARK)));
+    assert!(farm_falls && temple_falls, "the {} stands: {}", if farm_falls { "temple" } else { "farm" }, story.join("\n"));
 }
 
 /// An ally's gardeners leave its land as it is.
