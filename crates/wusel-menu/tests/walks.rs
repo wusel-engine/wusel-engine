@@ -888,7 +888,7 @@ fn the_rules_of_a_match_are_only_its_rules() {
     d.show("options");
     tab(&mut d, "Settlers IV");
     d.say("opt:hd", What::Switch(false));
-    tab(&mut d, "Picture and sound");
+    tab(&mut d, "Screen");
     d.say("opt:zoom", What::Slide(3.0));
     d.show("free");
     assert_eq!((rules_said(&d), of_settings(&d)), ("Rules: Wusel".into(), "changed-recommended".into()));
@@ -1447,7 +1447,7 @@ fn classic_modern_and_my_own() {
     d.show("numbers");
     d.say("preset", What::Press);
     d.click("all-presets");
-    for words in ["my own", "modern changed"] {
+    for words in ["my own", "wusel changed"] {
         d.say("search", What::Text(words.into()));
         assert_eq!(rows(&d), ["Wusel, changed"], "{words}");
     }
@@ -1520,7 +1520,7 @@ fn a_preset_of_thousands() {
     d.say("preset", What::Press);
     d.click("all-presets");
     assert_eq!(d.menu.page(), "preset");
-    assert_eq!(rows(&d).len(), 2005);
+    assert_eq!(rows(&d).len(), 2004);
     // by the letters of the name, of the author, and of what it changes
     d.say("search", What::Text("zebra 101".into()));
     assert_eq!(rows(&d), ["Zebra 101"]);
@@ -1545,8 +1545,8 @@ fn a_preset_of_thousands() {
     d.click("all-presets");
     d.say("which", What::Choose(1));
     assert_eq!(rows(&d)[..2], ["Classic", "Wusel"]);
-    // (and the balances of others)
-    assert_eq!(rows(&d).len(), 4);
+    // (and the balance of others)
+    assert_eq!(rows(&d).len(), 3);
     d.click("preset:recommended");
     assert_eq!((d.menu.page(), d.menu.world.preset), ("numbers", 2));
     // a group
@@ -1568,7 +1568,7 @@ fn a_preset_of_thousands() {
     assert!(l.items.len() > 600 && l.items.iter().all(|i| of(i).base == 0));
     assert!(l.items.windows(2).all(|i| of(&i[0]).mark.added >= of(&i[1]).mark.added), "the newest first");
     d.click("unfilter");
-    assert_eq!(rows(&d).len(), 2005);
+    assert_eq!(rows(&d).len(), 2004);
     // a group is found there as well, and what can be done with it
     over(&mut d, "filter:group", What::Press);
     d.click("choice:2");
@@ -1737,9 +1737,9 @@ fn a_few_options_and_all_of_them() {
     // what is about the player comes first, then each game, and it says so
     let page = d.menu.shown();
     let Some(Body::Pick(k)) = page.part("tabs") else { panic!("no places") };
-    assert_eq!(k.names.iter().map(|n| n.to_string()).collect::<Vec<_>>(), ["General", "Picture and sound", "Keys and mouse", "Settlers II", "Settlers IV"]);
+    assert_eq!(k.names.iter().map(|n| n.to_string()).collect::<Vec<_>>(), ["General", "Screen", "Keys and mouse", "Settlers II", "Settlers IV"]);
     assert_eq!(k.heads.iter().map(|(n, h)| (*n, h.to_string())).collect::<Vec<_>>(), [(0, "Me, in all games".to_string()), (3, "Interface".into())]);
-    tab(&mut d, "Picture and sound");
+    tab(&mut d, "Screen");
     assert_eq!(entries(&d), ["opt:zoom", "opt:music", "opt:effects"]);
     tab(&mut d, "Keys and mouse");
     assert_eq!(entries(&d), ["controls", "opt:repeat"]);
@@ -1755,7 +1755,7 @@ fn a_few_options_and_all_of_them() {
     assert_eq!((entries(&d), chosen_tab(&d)), (vec!["head:count".to_string(), "opt:shadows".into()], ("Found".into(), 6)));
     assert_eq!(place(&d, "opt:shadows"), "More", "no page has it");
     d.say("search", What::Text("music".into()));
-    assert_eq!(place(&d, "opt:music"), "Picture and sound");
+    assert_eq!(place(&d, "opt:music"), "Screen");
     d.say("opt:music", What::Slide(20.0));
     assert_eq!(d.asked(|o| matches!(o, Out::Set { key, value: 20 } if key == "music")), 1);
     // the numbers of a game, too
@@ -1812,7 +1812,7 @@ fn what_is_changed_and_the_way_back() {
     d.show("options");
     assert!(d.reads("Changed: 3"), "one option and two numbers");
     d.click("changes");
-    assert_eq!((entries(&d), chosen_tab(&d).0), (["reset", "head:Picture and sound", "opt:zoom", "undo:zoom", "head:numbers", "numbers:s4"].map(String::from).to_vec(), "Changed".into()));
+    assert_eq!((entries(&d), chosen_tab(&d).0), (["reset", "head:Screen", "opt:zoom", "undo:zoom", "head:numbers", "numbers:s4"].map(String::from).to_vec(), "Changed".into()));
     d.click("undo:zoom");
     assert_eq!(entries(&d), ["head:numbers", "numbers:s4"]);
     assert!(d.menu.world.presets[3].values.is_empty());
@@ -2181,7 +2181,7 @@ fn options_of_one_game() {
     let has = |d: &Desk, key: &str| entries(d).contains(&format!("opt:{key}"));
     let mut d = desk(world());
     d.show("options");
-    let mine = ["General", "Picture and sound", "Keys and mouse"];
+    let mine = ["General", "Screen", "Keys and mouse"];
     assert_eq!(tabs(&d), [&mine[..], &["Settlers II", "Settlers IV", "Settlers III"]].concat());
     // an option of two games is in the tabs of both
     for (name, there) in [("Settlers II", [true, true, false]), ("Settlers III", [false, true, false]), ("Settlers IV", [false, false, true])] {
@@ -2363,6 +2363,12 @@ fn which_games_somebody_has_bought() {
     d.menu.open(&mut d.ui, "bought");
     d.say("bought-later", What::Press);
     assert_eq!((d.menu.page(), confirmed(&d)), ("start", 0));
+    // the program remembers it, for after a match, or with another game, there is a new menu
+    assert_eq!(d.asked(|o| *o == Out::PutOff), 1);
+    for game in [GameId::S3, GameId::S4] {
+        let after = |put_off| desk(World { put_off, ..World { to_confirm: vec![GameId::S3, GameId::S4], getting: getting(), ..sample::original(game) } });
+        assert_eq!([false, true].map(|off| after(off).menu.opening()), ["bought", "start"], "{game:?}");
+    }
 }
 
 /// Nobody has to wait for the copies: the next page comes while they are made.
@@ -2549,7 +2555,7 @@ fn others_can_join_without_friends_and_ladder() {
 fn help_in_its_place() {
     let mut d = desk(sample::full());
     d.show("options");
-    tab(&mut d, "Picture and sound");
+    tab(&mut d, "Screen");
     // (the pointer has come from afar, and is at nothing)
     d.cursor(4.0, 300.0);
     d.cursor(4.0, 700.0);
@@ -4095,11 +4101,17 @@ fn the_first_question_does_not_come_back_for_a_moment() {
 fn the_menu_of_an_original_game() {
     let mut d = desk(sample::full());
     d.show("games");
-    // Settlers I is not installed
-    d.click("look:s1");
-    assert_eq!(d.menu.page(), "files");
-    assert!(d.menu.shown().part("act").is_some() && d.asked(|o| matches!(o, Out::Original(_))) == 0);
+    // Settlers I is not installed: its tile does nothing, the ways to it are buttons of their own
+    // (they stand in its middle, so it is pressed above them)
+    let tile = d.ui.rect("look:s1".into()).expect("its tile");
+    d.click_at((tile.center().0, tile.y + 12.0), 0.0);
+    d.wait(0.4);
+    assert_eq!((d.menu.page(), d.asked(|o| matches!(o, Out::Original(_) | Out::ChooseFolder(_)))), ("games", 0));
+    d.click("where:s1");
+    assert_eq!(d.asked(|o| *o == Out::ChooseFolder("s1".into())), 1);
     // that page looks the same whatever the menu looks like, and no other page does
+    d.menu.open(&mut d.ui, "files");
+    d.wait(0.3);
     assert_ne!(d.ui.theme().name, "choice");
     d.menu.open(&mut d.ui, "games");
     d.wait(0.3);
@@ -5083,7 +5095,8 @@ fn matches_with_friends() {
     d.say("people", What::Press);
     assert_eq!(d.menu.page(), "profile");
     d.say("profile-tab", What::Choose(1));
-    assert!(d.menu.page() == "profile" && d.menu.shown().part("friends").is_some());
+    let friend = format!("friend:{}", d.menu.world.online.friends[0].id);
+    assert!(d.menu.page() == "profile" && d.row(&friend).is_some() && d.menu.shown().part("code").is_some());
 }
 
 /// Settlers III has two settings of its own; seed and players are ours.
@@ -6070,7 +6083,8 @@ fn how_a_game_is_set_up() {
         w.getting = Getting { done: vec![t.into()], finer: Some(Fetch::Here), finer_bytes: 2_159_913_124, ..Getting::default() };
         w.options.retain(|o| !["drag_land", "zoom_to_pointer", "hd_graphics", "sharpen", "music_volume", "fx_volume", "fullscreen"].contains(&&*o.key));
         let number = |to: i32| OptKind::Choice((0..=to).map(|n| Named::is(&n.to_string(), &n.to_string())).collect());
-        for (key, kind, value) in [("drag_land", OptKind::Switch, 0), ("zoom_to_pointer", OptKind::Switch, 0), ("hd_graphics", number(2), 2), ("sharpen", number(4), 4), ("music_volume", number(10), 7), ("fx_volume", number(10), 0), ("fullscreen", OptKind::Switch, 1)] {
+        let percent = || OptKind::Amount { from: 0, to: 100, step: 5, unit: "%".into() };
+        for (key, kind, value) in [("drag_land", OptKind::Switch, 0), ("zoom_to_pointer", OptKind::Switch, 0), ("hd_graphics", number(2), 2), ("sharpen", number(4), 4), ("music_volume", percent(), 70), ("fx_volume", percent(), 0), ("fullscreen", OptKind::Switch, 1)] {
             let o = plain_option(&w, key, kind, value);
             w.options.push(o);
         }
@@ -6091,16 +6105,19 @@ fn how_a_game_is_set_up() {
     assert!(d.menu.is_quiet());
     d.click("drag:with");
     assert_eq!(d.asked(set("drag_land", 1)), 1);
+    assert!(d.reads("70%") && !d.reads("700"), "{:?}", d.texts());
     d.click("quiet:music_volume");
     assert_eq!(d.asked(set("music_volume", 0)), 1);
     d.wait(0.3);
     assert!(d.reads("off"));
     d.click("quiet:music_volume");
-    assert_eq!(d.asked(set("music_volume", 7)), 1, "as loud as it was");
+    assert_eq!(d.asked(set("music_volume", 70)), 1, "as loud as it was");
     d.click("quiet:fx_volume");
-    assert_eq!(d.asked(set("fx_volume", 7)), 1, "and if it never was, as loud as usual");
-    d.say("loud:fx_volume", What::Slide(40.0));
-    assert_eq!(d.asked(set("fx_volume", 4)), 1);
+    assert_eq!(d.asked(set("fx_volume", 70)), 1, "and if it never was, as loud as usual");
+    d.say("loud:fx_volume", What::Slide(100.0));
+    assert_eq!(d.asked(set("fx_volume", 100)), 1);
+    d.wait(0.3);
+    assert!(d.reads("100%") && !d.reads("1000"), "{:?}", d.texts());
     // sharp, as their makers mean them, and as the original has them
     d.click("graphics:1");
     assert_eq!((d.asked(set("sharpen", 3)), d.asked(set("hd_graphics", 2))), (1, 0));

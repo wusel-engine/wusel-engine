@@ -778,7 +778,7 @@ fn a_computer_player_to_watch() {
     let mut d = arranged();
     let before = setup(&d).map;
     let strength = kept(&d).computer;
-    // (the menu of Settlers IV has it on its first page, that of all games behind one more button)
+    // (the menu of Settlers IV has it behind "Single player", that of all games behind one more button)
     for (painted, only) in [(true, None), (false, None), (false, Some(GameId::S4))] {
         (d.menu.world.painted, d.menu.world.only) = (painted, only);
         d.menu.home(&mut d.ui);
@@ -786,6 +786,9 @@ fn a_computer_player_to_watch() {
         if only.is_none() {
             assert!(d.at("showcase").is_none(), "no room on a handheld");
             d.show("extras");
+        } else {
+            d.click("single");
+            d.wait(0.3);
         }
         assert!(d.row("showcase").is_some(), "painted: {painted}, menu of {only:?}");
     }
@@ -918,11 +921,6 @@ fn a_test_match() {
         (d.menu.world.painted, d.menu.world.only) = (painted, only);
         d.menu.home(&mut d.ui);
         d.wait(0.3);
-        if only.is_some() {
-            // (that of Settlers IV has only what one plays; the rest is behind the help)
-            d.click("extras");
-            d.wait(0.3);
-        }
         assert!(d.at("test-match").is_some() || d.row("test-match").is_some(), "painted: {painted}, menu of {only:?}");
     }
     // it is the way of a random map, with another end

@@ -104,7 +104,10 @@ fn the_pictures_of_settlers_iv_in_one_line() {
         assert_eq!((all(&d), at(&line(&d, "graphic-steps"))), (values, step));
     }
     // (an older version may have left the old pictures sharper: to choose the first step again ends that)
-    d.say("opt:sharpen", What::Choose(2));
+    let sharpen = d.menu.world.options.iter().find(|o| o.key == "sharpen").cloned().unwrap();
+    let w = &mut d.menu.world;
+    w.presets[w.preset].set(&sharpen, 2);
+    d.menu.refresh(&mut d.ui);
     assert_eq!((all(&d), at(&line(&d, "graphic-steps"))), ([0, 0, 2, 0], 0));
     d.say("graphic-steps", What::Choose(0));
     assert_eq!(all(&d), [0, 0, 0, 0]);
@@ -488,7 +491,10 @@ fn rules_of_a_match(game: GameId, guest: bool) -> Desk {
         Opt { rule: true, lobby: true, ..option("match_speed", &[], OptKind::Switch, Some([0, 0, 0]), 0) },
         Opt { rule: true, ..option("quiet_rule", &[], OptKind::Switch, Some([0, 0, 0]), 0) },
     ]);
-    let map = w.maps.iter().find(|m| m.game == game && m.needs.is_none()).expect("a map").clone();
+    // (the sample has no map of the first game: one of another is taken for it)
+    let of = |game: GameId| w.maps.iter().find(|m| m.game == game && m.needs.is_none()).cloned();
+    let mut map = of(game).or_else(|| of(GameId::S4)).expect("a map");
+    map.game = game;
     let mut s = sample::setup(&map);
     s.set_options(vec![("match_speed".into(), 1), ("quiet_rule".into(), 1)]);
     s.called = wusel_match::setup::RulesName { id: wusel_options::BUILTIN[wusel_options::RECOMMENDED].into(), name: String::new(), changed: true };
@@ -543,7 +549,8 @@ fn rules_that_others_have_too() {
 #[test]
 fn a_sound_is_turned_off_on_a_phone() {
     for screen in [Screen::new(1024.0, 768.0), Screen::new(1080.0, 2400.0).touched(15.7)] {
-        let mut d = Desk::new("paper", "en", screen, settings());
+        // (the paper of the other tests arranges this page itself; the looks of the program do not)
+        let mut d = Desk::new("night", "en", screen, settings());
         d.wait(0.5);
         d.show("options");
         d.say("category", What::Choose(1));
@@ -611,12 +618,23 @@ fn after_a_match_over_the_land() {
     let mut d = after(false, false, true);
     assert_eq!(buttons(&d), ["again", "watch", "away", "behind:after-rest"]);
     assert!(d.menu.statistics_window(&d.ui).is_some(), "it can be moved");
-    d.click("watch");
+    // (where there is room for one button only, the others are behind "…")
+    let press = |d: &mut Desk, name: &str| {
+        if d.at(name).is_none() {
+            d.click("behind:*");
+            assert!(d.ui.is_open("behind") && d.at(name).is_some(), "{name}: {:?}", d.texts());
+        }
+        d.click(name);
+        if d.ui.is_open("behind") {
+            d.say_on("behind", "", What::Back);
+        }
+    };
+    press(&mut d, "watch");
     assert_eq!(d.asked(|o| matches!(o, Out::Rewatch(0))), 1);
-    d.click("again");
+    press(&mut d, "again");
     assert_eq!(d.asked(|o| matches!(o, Out::Again)), 1);
     d.click("back");
-    d.click("away");
+    press(&mut d, "away");
     assert_eq!([false, true].map(|leave| d.asked(|o| *o == Out::Ended { leave })), [1, 1]);
     // nobody offers what cannot be: then the first is to stay
     assert_eq!(buttons(&after(false, true, false)), ["stay", "watch", "away", "behind:after-rest"]);

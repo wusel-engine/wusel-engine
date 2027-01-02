@@ -40,7 +40,11 @@ fn desk(w: World) -> Desk {
 
 /// A match alone on a map of Settlers IV for six or more.
 fn arranged(trials: i32) -> Desk {
-    let mut d = desk(fresh(trials));
+    arranged_in(fresh(trials))
+}
+
+fn arranged_in(w: World) -> Desk {
+    let mut d = desk(w);
     d.show("maps");
     let path = d.menu.world.maps.iter().find(|m| m.game == GameId::S4 && m.players >= 6 && m.needs.is_none() && !m.coop).and_then(|m| m.path()).unwrap().to_path_buf();
     d.say(&format!("map:{}", path.display()), What::Press);
@@ -216,7 +220,10 @@ fn hard_for_all() {
 /// nothing to choose. It is said below who plays there, where guests read it, too.
 #[test]
 fn the_soldiers_of_a_hard_one_in_the_peace() {
-    let mut d = arranged(0);
+    let mut w = fresh(0);
+    w.options.extend(sample::rules_of_matches());
+    let mut d = arranged_in(w);
+    assert!(d.menu.world.options.iter().any(|o| o.key == "peace_time"), "a peace can be chosen");
     tribe(&mut d, 2, Some(ROMANS));
     strength(&mut d, 2, 3);
     d.say("opt:peace_time", What::Choose(0));

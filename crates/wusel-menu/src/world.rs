@@ -176,6 +176,8 @@ pub struct World {
     pub unsettled: Vec<String>,
     /// Games that are here and that nobody has said they have bought: a copy of them is made only after that.
     pub to_confirm: Vec<GameId>,
+    /// Somebody was asked about these since they started the program ([`Out::PutOff`](crate::Out::PutOff)): not now.
+    pub put_off: bool,
     pub getting: Getting,
     /// What goes on by itself while a game is set up.
     pub settling: Option<Settles>,

@@ -197,8 +197,9 @@ fn new_game(w: &mut World, g: GameId, grounds: bool) {
     w.getting = Getting { done: vec![t.into()], finer: Some(Fetch::Here), finer_bytes: 2_159_913_124, ..Getting::default() };
     let all = |of: &[&str]| OptKind::Choice(of.iter().map(|n| Named::is(n, n)).collect());
     let numbers = || all(&["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
+    let percent = || OptKind::Amount { from: 0, to: 100, step: 5, unit: "%".into() };
     let mut new = vec![("drag_land", OptKind::Switch, 0), ("zoom_to_pointer", OptKind::Switch, 0), ("hd_graphics", numbers(), 2), ("sharpen", numbers(), 4)];
-    new.extend([("music_volume", numbers(), 7), ("fx_volume", numbers(), 0), ("fullscreen", OptKind::Switch, 1)]);
+    new.extend([("music_volume", percent(), 70), ("fx_volume", percent(), 0), ("fullscreen", OptKind::Switch, 1)]);
     (w.ground_is_open, w.grounds) = (grounds, if grounds { Grounds::There } else { Grounds::Never });
     if grounds {
         new.push(("ground_set", all(&["map", "first", "new-world", "snow"]), 0));
@@ -443,7 +444,7 @@ fn large_button(d: &Desk) -> Option<String> {
     let screen = d.ui.screen();
     let (name, id) = match (d.menu.page(), page.part("act")) {
         // (it arranges itself; the bar says how much is done)
-        ("landscape", _) if d.reads("%") => return None,
+        ("landscape", _) if d.reads(" %") => return None,
         ("landscape", _) => ("settle-ok".to_string(), Id::from("settle-ok")),
         (_, Some(Body::Items(l))) => {
             let main = l.items.iter().find(|i| i.rank == Rank::Main)?;

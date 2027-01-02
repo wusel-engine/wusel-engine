@@ -440,6 +440,7 @@ pub fn run_next() {
     let own = wusel_formats::home::program().map(|exe| {
         let mut c = wusel_formats::home::command(&exe);
         c.args(own_arguments(std::env::args_os().skip(1))).env(BACK, "1");
+        crate::home::own::goes_on(&mut c);
         match worked {
             true => c.env_remove(FAILED),
             false => c.env(FAILED, &next.version),
