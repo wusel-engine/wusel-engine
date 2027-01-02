@@ -381,7 +381,7 @@ impl Home {
     pub fn returned(&mut self) {
         // (they may have copied something elsewhere)
         self.clip.known = false;
-        let shown = ["files", "sources"].contains(&self.menu.page());
+        let shown = ["files", "sources", "bought", "games", "missing"].contains(&self.menu.page());
         // (a computer's disks are large, and people go to and fro all the time)
         if self.at_bench() || !(phone() || shown && files::installed().is_empty()) {
             return;
@@ -406,7 +406,7 @@ impl Home {
             return;
         }
         self.games_changed();
-        if self.menu.page() == "files" {
+        if ["files", "bought", "games", "missing"].contains(&self.menu.page()) {
             self.menu.games_found(&mut self.ui);
         }
     }

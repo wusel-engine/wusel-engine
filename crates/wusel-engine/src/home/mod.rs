@@ -350,6 +350,8 @@ pub struct Home {
     /// The game that is being set up, and why its finer pictures cannot be had.
     settling: Option<GameId>,
     finer_failed: Option<String>,
+    /// When the pages were told how far that is.
+    got: Option<std::time::Instant>,
     /// Pictures of menus that are being drawn.
     previews: Vec<(Pic, std::sync::mpsc::Receiver<Image>)>,
     /// Everything is being put into one folder or file, or back.
@@ -823,6 +825,7 @@ impl Home {
             owning: None,
             settling: None,
             finer_failed: None,
+            got: None,
             previews: Vec::new(),
             old_place: None,
             wrapping: None,
@@ -855,6 +858,7 @@ impl Home {
             home.fit();
         } else {
             home.menu.world.dresses = true;
+            home.menu.world.getting = home.getting();
             home.look_lands();
             match newest {
                 true => home.menu.open(&mut home.ui, "update"),
@@ -879,6 +883,7 @@ impl Home {
             _ if w.installing.is_some() => "setup",
             // nothing else makes sense without them, and whoever comes for the first
             // time hears why one of them cannot be played
+            _ if w.own_copies.is_some() && (w.have().is_empty() || w.first) => "bought",
             _ if w.have().is_empty() || w.first && w.games.iter().any(|g| g.problem.is_some()) => "files",
             _ if w.first => return self.menu.first_step(&mut self.ui),
             _ => self.menu.opening(),
@@ -949,7 +954,7 @@ impl Home {
         if self.awake && !self.noise.as_ref().is_some_and(|n| n.fits(self.look.which)) {
             // (the old one ends first: there is one device)
             self.noise = None;
-            self.noise = Noise::of(self.look.which);
+            self.noise = Noise::of(self.look.which, self.menu.is_quiet());
         }
     }
 
@@ -1198,6 +1203,9 @@ impl Home {
             *part -= dt.min(FRAME_AT_MOST) / GOES;
         }
         if let Some(n) = &mut self.noise {
+            if !self.menu.is_quiet() {
+                n.begin_music();
+            }
             n.keep_up();
         }
         self.hear_reader();

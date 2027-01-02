@@ -11,10 +11,11 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 use wusel_files::carry;
 use wusel_library::{Error, Result, download, http::Client, known};
 use wusel_match::{GameId, files};
-use wusel_menu::world::{Fetch, Settles, tag};
+use wusel_menu::world::{Fetch, Getting, Settles, tag};
 
 /// In what is remembered: games whose menu was opened once, and what is still to come.
 const SETTLED: &str = "settled";
@@ -26,6 +27,9 @@ const LATER: &str = "copies-later";
 const FILE: &str = "hd-patch.zip";
 /// So much of the bar is for loading them; the rest is for unpacking.
 const LOADED: f32 = 0.8;
+/// The pages that show how far it is, and how often that is looked up for them.
+const SHOWN: [&str; 6] = ["bought", "games", "files", "anew", "missing", "landscape"];
+const OFTEN: Duration = Duration::from_millis(150);
 
 /// The pictures are being loaded.
 #[derive(Default)]
@@ -261,16 +265,40 @@ impl Home {
             _ = std::fs::remove_file(file());
             _ = file().parent().map(std::fs::remove_dir);
         }
-        let now = self.settling.map(|game| Settles {
-            finer: (game == GameId::S4).then(|| self.finer()),
-            finer_bytes: known::find(HD).and_then(|k| k.browser.as_ref()).map_or(0, |b| b.bytes),
-            copy: self.copy_of(game),
-        });
-        let changed = self.menu.world.settling != now;
+        let now = self.settling.map(|game| Settles { copy: self.copy_of(game) });
+        let mut changed = self.menu.world.settling != now;
         if changed {
             self.menu.settling(&mut self.ui, now);
         }
+        // (the file system is asked for it)
+        let due = self.got.is_none_or(|t| t.elapsed() >= OFTEN);
+        if due && SHOWN.contains(&self.menu.page()) {
+            self.got = Some(Instant::now());
+            let now = self.getting();
+            if self.menu.world.getting != now {
+                self.menu.getting(&mut self.ui, now);
+                changed = true;
+            }
+        }
         changed
+    }
+
+    /// How far everything is that the program makes of the games.
+    pub(super) fn getting(&self) -> Getting {
+        let copies = self.menu.world.own_copies.as_ref();
+        // (the HD graphics come with their game)
+        let now = copies.and_then(|c| c.now.as_ref()).and_then(|n| if n.0 == HD { Some(GameId::S4) } else { gather::game_of(&n.0) });
+        let wanted = wanted(COPIES);
+        let waits = |g: &GameId| copies.is_some() && (now == Some(*g) || wanted.iter().any(|t| t == tag(*g)) && own::awaits_copy(*g));
+        let here = || GameId::ALL.into_iter().filter(|g| files::folder(*g).is_some());
+        let names = |all: Vec<GameId>| all.into_iter().map(|g| tag(g).to_owned()).collect();
+        Getting {
+            done: names(here().filter(|g| !waits(g) && (own::has_copy(*g) || own::stands_alone(*g))).collect()),
+            waits: names(here().filter(waits).collect()),
+            finer: files::folder(GameId::S4).map(|_| self.finer()),
+            finer_bytes: known::find(HD).and_then(|k| k.browser.as_ref()).map_or(0, |b| b.bytes),
+            tenth: files::tenth().is_some(),
+        }
     }
 
     /// They cannot be set up. Without room for them the file stays, for another try; a broken one goes.
