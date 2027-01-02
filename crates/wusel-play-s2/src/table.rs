@@ -1851,6 +1851,7 @@ impl Table {
         let drags = place.drags_map().is_some();
         place.ui.show_pointer = !place.touch && !place.waiting && !(drags && a.shared.options.hide_dragging);
         place.ui.scrolls = drags;
+        place.ui.corner = overlay::corner(place, a).map_or(0, |(at, _)| at.bottom());
         let place = &self.places[i];
         let mut below = Painter::new(&a.shared.look);
         let seen = Seen::new(place, a.shared);

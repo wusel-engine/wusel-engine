@@ -146,17 +146,44 @@ fn site(state: &wusel_s2::State, site: &wusel_s2::buildings::Site) -> String {
     format!("({} %)", site.progress as u32 * 100 / all.max(1))
 }
 
-/// Text on a dark strip in the middle.
-fn strip(p: &mut Painter, text: &str, y: i32, width: i32, font: Font, color: [u8; 3]) -> i32 {
+/// Text on a dark strip in the middle, below what is in the `corner` if there is no room beside it.
+fn strip(p: &mut Painter, text: &str, y: i32, width: i32, corner: Option<Rect>, font: Font, color: [u8; 3]) -> i32 {
     let (look, high) = (p.look, p.look.height(font));
-    let mut at = y;
-    for line in look.wrap(font, text, width * 9 / 10) {
+    let lines = look.wrap(font, text, width * 9 / 10);
+    let long = lines.iter().map(|l| look.width(font, l)).max().unwrap_or(0);
+    let mut at = clear_of(corner, y, width, long);
+    for line in lines {
         let w = look.width(font, &line);
         p.shade(rect((width - w) / 2 - 6, at - 2, w + 12, high + 4), 150);
         p.text(font, &line, width / 2, at, Align::Center, ink(color));
         at += high + 4;
     }
     at
+}
+
+/// Where a text in the middle begins that is so long and should stand at `y`: below the numbers in the
+/// corner if it would touch them.
+fn clear_of(corner: Option<Rect>, y: i32, width: i32, long: i32) -> i32 {
+    // (the strip is a little larger than its letters)
+    let touches = |c: &Rect| (width + long) / 2 + 12 > c.x && y - 2 < c.bottom();
+    corner.filter(touches).map_or(y, |c| c.bottom() + 3)
+}
+
+/// The time of the match and the other numbers in the upper right corner, and their place.
+pub fn corner(place: &Place, a: Around) -> Option<(Rect, String)> {
+    let numbers = if place.no_numbers { &a.shared.client.always } else { &a.shared.client.numbers };
+    if numbers.is_empty() {
+        return None;
+    }
+    let (look, text) = (&a.shared.look, numbers.join("  "));
+    let long = look.width(Font::Small, &text);
+    Some((rect(free_right(place) - 6 - long, 4, long, look.height(Font::Small)), text))
+}
+
+/// The button for fingers in the upper right corner stays free: things end here.
+fn free_right(place: &Place) -> i32 {
+    let chat = place.ui.fingers.iter().filter(|b| b.key == Key::Chat).map(|b| b.at[0]).min();
+    chat.unwrap_or(place.ui.size().0)
 }
 
 /// Where texts at the upper edge of a view may begin: below what reaches down to `below`, in pixels of
@@ -178,34 +205,36 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, sign: Option<&(Stri
     }
     let free = free_from(place, below);
     top = top.max(free);
+    let corner = corner(place, a);
+    let numbers = corner.as_ref().map(|c| c.0);
     let mut y = top;
     if let Some((text, warns)) = sign {
-        y = strip(p, text, free.max(6), width, Font::Medium, if *warns { YELLOW } else { WHITE }).max(top);
+        y = strip(p, text, free.max(6), width, numbers, Font::Medium, if *warns { YELLOW } else { WHITE }).max(top);
     }
     if let Some(text) = banner {
-        y = strip(p, text, y, width, Font::Medium, WHITE) + 2;
+        y = strip(p, text, y, width, numbers, Font::Medium, WHITE) + 2;
     }
     if a.shared.mode.paused && place.ui.options.busy_pause && banner.is_none() {
-        y = strip(p, Word::Paused.get(language), y, width, Font::Large, WHITE) + 2;
+        y = strip(p, Word::Paused.get(language), y, width, numbers, Font::Large, WHITE) + 2;
     }
-    // (the button for fingers in this corner stays free)
-    let right = place.ui.fingers.iter().filter(|b| b.key == Key::Chat).map(|b| b.at[0]).min().unwrap_or(width);
     if a.shared.cheats_of(place.seat.player).on {
         // the exclamation mark of the original
-        p.pic(Pic::io(75), right - 56, 32);
+        p.pic(Pic::io(75), free_right(place) - 56, 32);
     }
-    let numbers = if place.no_numbers { &a.shared.client.always } else { &a.shared.client.numbers };
-    if !numbers.is_empty() {
-        p.text(Font::Small, &numbers.join("  "), right - 6, 4, Align::Right, ink(WHITE));
+    if let Some((at, text)) = &corner {
+        p.text(Font::Small, text, at.x, at.y, Align::Left, ink(WHITE));
     }
     let high = p.look.height(Font::Medium) + 3;
     for line in &place.lines {
         if a.shared.options.explain_refusals {
             // (on sand nobody could read them)
-            y = strip(p, &line.text, y, width, Font::Medium, WHITE);
+            y = strip(p, &line.text, y, width, numbers, Font::Medium, WHITE);
             continue;
         }
-        for text in p.look.wrap(Font::Medium, &line.text, width - 40) {
+        let lines = p.look.wrap(Font::Medium, &line.text, width - 40);
+        let long = lines.iter().map(|l| p.look.width(Font::Medium, l)).max().unwrap_or(0);
+        y = clear_of(numbers, y, width, long);
+        for text in lines {
             p.text(Font::Medium, &text, width / 2, y, Align::Center, ink(WHITE));
             y += high;
         }
@@ -217,7 +246,7 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, sign: Option<&(Stri
     };
     if let Some(word) = state {
         let text = format!("{}: {}", place.seat.name, word.get(language));
-        strip(p, &text, height / 2 - high, width, Font::Large, WHITE);
+        strip(p, &text, height / 2 - high, width, None, Font::Large, WHITE);
     }
     if let Some(typing) = &place.typing {
         let to = if typing.team { Word::TeamChat } else { Word::Chat };
@@ -327,4 +356,19 @@ fn button(a: Around, chord: Chord, kind: Option<PadKind>, height: u32, labels: &
         Arc::new(Image { width: row.w, height: row.h, origin_x: 0, origin_y: 0, rgba: row.rgba })
     };
     known.entry((chord, kind, height)).or_insert_with(make).clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A short message stays where it is, a long one goes below the numbers, and the next one below that.
+    #[test]
+    fn no_message_over_the_clock() {
+        let corner = Some(rect(520, 4, 114, 9));
+        assert_eq!(clear_of(corner, 6, 640, 200), 6);
+        assert_eq!(clear_of(corner, 6, 640, 400), 16);
+        assert_eq!(clear_of(corner, 20, 640, 400), 20);
+        assert_eq!(clear_of(None, 6, 640, 600), 6);
+    }
 }
