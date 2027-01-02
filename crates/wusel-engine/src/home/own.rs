@@ -288,18 +288,34 @@ fn renew(game: GameId, copy: &Path, from: &[PathBuf], wrong: &[PathBuf], watch: 
     // (a copy that somebody has changed gives nothing to the new one)
     lent.retain(|l| wrong.is_empty() || !l.from.starts_with(copy));
     let plan = edition::game_plan(game, &from, &lent);
-    keep_lost(game, copy, &from)?;
+    keep_maps(game, copy, &from, wrong, watch)?;
     log::info!("{} is made anew from {}: {} files changed or gone", copy.display(), from.display(), wrong.len());
     anew(&plan, copy, copy, watch, tell)?;
     after_copy(game, copy, watch);
     Ok(true)
 }
 
-/// Maps of the player that came from the game once and are not in it any more: nothing but our copy has them. They are theirs
-/// there, so they come along when it is made anew.
-fn keep_lost(game: GameId, copy: &Path, from: &Path) -> Result<()> {
-    let lost = |p: &PathBuf| lends::is_own_map(game, p) && !from.join(copies::as_written(from, p)).is_file();
-    let all: Vec<PathBuf> = carry::sums(copy).into_keys().filter(lost).collect();
+/// Maps in our copy that the game has not, or not like this: nothing but the copy has them. They are the player's there, so they
+/// come along when it is made anew. `wrong`: files that are not as they came.
+fn keep_maps(game: GameId, copy: &Path, from: &Path, wrong: &[PathBuf], watch: &Watch) -> Result<()> {
+    let Some(came) = carry::origin(copy) else { return Ok(()) };
+    // (what earlier versions copied got its list later, with what players had changed and added until then)
+    let (early, same) = (came.form < carry::FORM, came.from == from);
+    let mut all = Vec::new();
+    for (path, sum) in carry::sums(copy).into_iter().filter(|(p, _)| lends::is_map(game, p) && !wrong.contains(p)) {
+        let (ours, theirs) = (copy.join(&path), from.join(copies::as_written(from, &path)));
+        let Ok(size) = std::fs::metadata(&ours).map(|m| m.len()) else { continue };
+        let keep = match std::fs::metadata(&theirs) {
+            Err(_) => true,
+            Ok(m) => {
+                let doubtful = if lends::is_own_map(game, &path) { early || !same } else { early && same };
+                doubtful && (m.len() != size || carry::sum_of(&theirs, watch)? != sum)
+            }
+        };
+        if keep {
+            all.push(path);
+        }
+    }
     if all.is_empty() {
         return Ok(());
     }
@@ -1171,10 +1187,42 @@ mod tests {
         assert!(copy.join("Worlds/a (2).swd").is_file() && !copy.join("Worlds/a (3).swd").exists() && !copy.join("Worlds/a (2) (2).swd").exists());
         // the game has lost one since: nothing but the copy has it
         std::fs::remove_file(from.join("Worlds/b.swd")).unwrap();
-        keep_lost(GameId::S2, &copy, &from).unwrap();
+        keep_maps(GameId::S2, &copy, &from, &[], &watch).unwrap();
         edition::game_plan(GameId::S2, &from, &[]).anew(&copies, "II", &copy, &watch).unwrap();
         assert_eq!(read(&copy, "Worlds/b.swd").unwrap(), "Worlds/b.swd");
         assert!(!carry::is_locked(&copy.join("Worlds/b.swd")) && carry::is_locked(&copy.join("Worlds/a.swd")));
+        carry::unlock_all(&top);
+        std::fs::remove_dir_all(&top).unwrap();
+    }
+
+    /// A copy of an earlier version got its list when the player had already worked on maps in it, and put some into it.
+    #[test]
+    fn maps_of_the_player_in_an_early_copy() {
+        let top = std::env::temp_dir().join(format!("wusel-early-maps-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&top);
+        let (from, copies, watch) = (top.join("game"), top.join("games"), Watch::default());
+        write(&from, &["DATA/MAP_0_Z.LST", "DATA/MAPS3/one.wld", "DATA/MAPS3/two.wld", "Worlds/a.swd", "Worlds/b.swd", "goggame-1.info"]);
+        let copy = copies.join(GameId::S2.title());
+        edition::game_plan(GameId::S2, &from, &[]).carry(&copies, "II", &copy, &watch).unwrap();
+        // (no list, nothing is locked, and the note has no word about the form)
+        carry::unlock_all(&copy);
+        std::fs::remove_file(copy.join("wusel-copy.list")).unwrap();
+        let note: String = read(&copy, "wusel-copy.txt").unwrap().lines().filter(|l| !l.starts_with("form")).map(|l| format!("{l}\r\n")).collect();
+        std::fs::write(copy.join("wusel-copy.txt"), note).unwrap();
+        for (file, text) in [("Worlds/a.swd", "better"), ("DATA/MAPS3/one.wld", "another one"), ("DATA/MAPS3/mine.wld", "mine")] {
+            std::fs::write(copy.join(file), text).unwrap();
+        }
+        let names = ["DATA/MAP_0_Z.LST", "DATA/MAPS3/mine.wld", "DATA/MAPS3/one.wld", "DATA/MAPS3/two.wld", "Worlds/a.swd", "Worlds/b.swd"];
+        carry::seal(&copy, &paths(&names), &watch).unwrap();
+        assert!(carry::origin(&copy).unwrap().form < carry::FORM && faults(GameId::S2, &copy, &watch).unwrap().is_empty());
+        keep_maps(GameId::S2, &copy, &from, &[], &watch).unwrap();
+        edition::game_plan(GameId::S2, &from, &[]).anew(&copies, "II", &copy, &watch).unwrap();
+        let has = |file: &str| read(&copy, file).unwrap_or_default();
+        assert_eq!([has("Worlds/a.swd"), has("Worlds/a (2).swd")], ["Worlds/a.swd", "better"]);
+        assert_eq!([has("DATA/MAPS3/one.wld"), has("DATA/MAPS3/one (2).wld"), has("DATA/MAPS3/mine.wld")], ["DATA/MAPS3/one.wld", "another one", "mine"]);
+        // what nobody has worked on is there once
+        assert!(!copy.join("Worlds/b (2).swd").exists() && !copy.join("DATA/MAPS3/two (2).wld").exists());
+        assert_eq!(carry::origin(&copy).unwrap().form, carry::FORM);
         carry::unlock_all(&top);
         std::fs::remove_dir_all(&top).unwrap();
     }
