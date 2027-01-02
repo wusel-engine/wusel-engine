@@ -560,7 +560,8 @@ pub(crate) fn act(r: &mut Running, el: &ActiveEventLoop, action: Action) {
             _ = outside::manual(wusel_match::GameId::S4);
         }
         _ if known.own(action) == Some(crate::keys::Own::Report) => {
-            crate::home::reporting::from_match(r, Some(sc.player), r.part);
+            let player = sc.player;
+            crate::home::reporting::from_match(r, Some(player), r.part);
         }
         _ if known.own(action) == Some(crate::keys::Own::DebugBuild) => {
             let next = r.building.map_or(0, |i| (i + 1) % DEBUG_BUILDINGS.len());
