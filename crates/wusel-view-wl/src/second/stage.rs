@@ -263,6 +263,11 @@ impl Stage {
         &self.scene.land
     }
 
+    /// What was told last.
+    pub fn told(&self) -> &Scene {
+        &self.scene
+    }
+
     /// The colour of each terrain of Widelands on the small map if the land has this ground.
     pub fn colors(&self, ground: &Ground) -> Vec<[u8; 3]> {
         let color = |t: &u8| ground.terrains.iter().find(|g| g.terrain == *t).map_or([128; 3], |g| g.minimap);

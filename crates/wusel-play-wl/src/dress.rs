@@ -91,6 +91,8 @@ pub(crate) struct Closet {
     format: wgpu::TextureFormat,
     /// `None`: Widelands as it is, in its own view.
     worn: Option<Looks>,
+    /// How often that has changed.
+    changes: u32,
     coming: Option<Receiver<Fetched>>,
     next: Next,
     /// Views of players who are no longer seen.
@@ -123,6 +125,7 @@ impl Closet {
             landscape,
             format,
             worn: None,
+            changes: 0,
             coming: None,
             next: Next::Same,
             spare: Vec::new(),
@@ -183,7 +186,7 @@ impl Closet {
 
     /// The other pictures for somebody's eyes.
     pub fn dress(&mut self, gpu: &Gpu, state: &State, eyes: &Eyes) -> anyhow::Result<Dressed> {
-        let looks = self.worn.clone().unwrap_or_else(|| self.wardrobe.looks(&Choice::default()));
+        let looks = self.now();
         let mut view = match self.spare.pop() {
             Some(mut view) => {
                 view.change_looks(gpu, looks)?;
@@ -204,8 +207,25 @@ impl Closet {
 
     /// A view for the marks that lie over that picture.
     pub fn marks_view(&self, gpu: &Gpu) -> anyhow::Result<View> {
-        let looks = self.worn.clone().unwrap_or_else(|| self.wardrobe.looks(&Choice::default()));
-        View::new(gpu, self.format, looks)
+        View::new(gpu, self.format, self.now())
+    }
+
+    /// They look like those of the flat picture again, see [`Self::worn_since`].
+    pub fn wear_marks(&self, gpu: &Gpu, view: &mut View) -> anyhow::Result<()> {
+        view.change_looks(gpu, self.now())
+    }
+
+    /// Another number whenever other pictures are shown.
+    pub fn worn_since(&self) -> u32 {
+        self.changes
+    }
+
+    pub fn format(&self) -> wgpu::TextureFormat {
+        self.format
+    }
+
+    fn now(&self) -> Looks {
+        self.worn.clone().unwrap_or_else(|| self.wardrobe.looks(&Choice::default()))
     }
 
     /// The same eyes in another state.
@@ -305,6 +325,7 @@ impl Closet {
 
     fn wear(&mut self, gpu: &Gpu, state: &State, options: &Options, all: &mut [&mut Dressed]) {
         self.next = Next::Same;
+        self.changes += 1;
         self.worn = self.wanted(&Self::choice(state, options));
         let Some(looks) = &self.worn else { return };
         for d in all {

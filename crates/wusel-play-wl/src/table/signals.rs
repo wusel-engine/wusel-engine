@@ -4,7 +4,8 @@
 //! small maps and the lines of text.
 
 use super::Table;
-use crate::seat::{Place, node_at};
+use crate::seat::Place;
+use crate::solid::Seen;
 use wusel_gpu::WorldView;
 use wusel_players::fingers::Button;
 use wusel_players::marks::Mark;
@@ -29,17 +30,24 @@ impl Table {
     }
 
     /// Where a node is for a seat, in pixels of the land: the map has no edges and shows it
-    /// several times, and the nearest one counts.
+    /// several times, and the nearest one counts. In 3D it is where a flat picture would have it that
+    /// showed it at the same point of the view; nothing if it is behind the camera.
     pub fn spot(&self, seat: usize, (x, y): (u16, u16)) -> Option<[f32; 2]> {
         let place = self.places.get(seat)?;
         let land = &self.viewers.get(place.viewer)?.eyes.land;
+        if let Some(solid) = self.shown(place.viewer) {
+            let at = Seen::new(place, land, &solid.played).spot(Pt::new(x, y))?;
+            let (camera, size) = (place.camera(), place.area.size());
+            let half = [size.0 as f32 / 2.0, size.1 as f32 / 2.0];
+            return Some([0, 1].map(|i| camera.center[i] + (at[i] - half[i]) / camera.zoom));
+        }
         let (at, [w, h]) = (land.place(x.into(), y.into()), land.extent());
         let all = (-1..=1).flat_map(|j| (-1..=1).map(move |i| [at[0] + i as f32 * w, at[1] + j as f32 * h]));
         let far = |p: &[f32; 2]| (p[0] - place.eye.center[0]).hypot(p[1] - place.eye.center[1]);
         all.min_by(|a, b| far(a).total_cmp(&far(b)))
     }
 
-    /// The node at a point of a seat's view (pixels of the window); none under a window.
+    /// The node at a point of a seat's view (pixels of the window); none under a window and in the sky.
     pub fn node_at(&self, seat: usize, x: f32, y: f32) -> Option<(u16, u16)> {
         let p = self.places.get(seat).filter(|p| p.area.contains(x, y))?;
         let land = &self.viewers.get(p.viewer)?.eyes.land;
@@ -47,9 +55,10 @@ impl Table {
         if p.covers(at) {
             return None;
         }
-        let node = node_at(land, &p.camera(), p.area.size(), at);
+        let node = p.node_of(land, self.shown(p.viewer).map(|s| &s.played), at)?;
         Some((node.x, node.y))
     }
+
     /// What every seat sees of the land.
     pub fn views(&self) -> Vec<WorldView> {
         let one = |p: &Place| {

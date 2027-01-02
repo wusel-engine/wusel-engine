@@ -34,6 +34,8 @@ use wusel_wl::{Order, State};
 enum Held {
     /// The land. `origin`: where the pointer goes back to.
     Map { last: (f32, f32), origin: (f32, f32), land: bool },
+    /// The view turns around the land: only in 3D. `moved`: it has done so.
+    Turn { last: (f32, f32), origin: (f32, f32), moved: bool },
     /// Something in a window, as if with this button.
     Window(Button),
     /// A list, by a finger.
@@ -173,21 +175,21 @@ impl Panel {
     /// Where the hand began to drag the land, if it does.
     pub fn drags_map(&self) -> Option<(f32, f32)> {
         match self.held {
-            Some(Held::Map { origin, .. }) => Some(origin),
+            Some(Held::Map { origin, .. } | Held::Turn { origin, .. }) => Some(origin),
             _ => None,
         }
     }
 
     /// The mouse goes back to where it began to move the land, if it has left that.
     pub fn back_to_origin(&mut self) -> Option<(f32, f32)> {
-        let Some(Held::Map { last, origin, .. }) = &mut self.held else { return None };
+        let Some(Held::Map { last, origin, .. } | Held::Turn { last, origin, .. }) = &mut self.held else { return None };
         (std::mem::replace(last, *origin) != *origin).then_some(*origin)
     }
 
     /// What a click does here, for pointers that show it.
     pub fn sign(&self) -> Sign {
         match (&self.held, self.ui.cursor()) {
-            (Some(Held::Map { .. }), _) | (_, Part::HandScroll) => Sign::Scroll,
+            (Some(Held::Map { .. } | Held::Turn { .. }), _) | (_, Part::HandScroll) => Sign::Scroll,
             (_, Part::HandDown) => Sign::Hand,
             (_, Part::HandRoad) => Sign::Road,
             _ => Sign::Arrow,
@@ -316,8 +318,12 @@ impl Panel {
             Some(Held::Map { last, land, .. }) => {
                 let from = std::mem::replace(last, (x, y));
                 // (the original moves the view twice as far as the mouse)
-                let times = if *land { -1.0 } else { 2.0 };
-                place.eye.scroll(h.a.land, place.near, [(x - from.0) * times, (y - from.1) * times]);
+                place.drag_land(h.a, from, *land, 2.0);
+            }
+            Some(Held::Turn { last, moved, .. }) => {
+                let from = std::mem::replace(last, (x, y));
+                *moved |= from != (x, y);
+                place.turn(h.a, [x - from.0, y - from.1]);
             }
             Some(Held::List { y: last }) => {
                 let row = (row_height(&self.ui.look) * self.ui.scale() as i32) as f32;
@@ -417,8 +423,10 @@ impl Panel {
                 // (a finger has not moved the pointer there before)
                 self.move_pointer(place, h);
                 let before = self.ui.windows().len();
-                if !self.feed(place, h, Event::Pressed(Button::Left)) && !self.is_stopped() {
-                    let at = place.node(a.land);
+                if !self.feed(place, h, Event::Pressed(Button::Left))
+                    && !self.is_stopped()
+                    && let Some(at) = place.node(a)
+                {
                     self.press_point(place, h, at);
                 }
                 self.focus |= self.ui.windows().len() != before;
@@ -441,6 +449,20 @@ impl Panel {
                     self.feed(place, h, Event::Released(button));
                 }
             }
+            Do::TurnMap if down => {
+                self.begin_drag(place, h);
+                if let Some(Held::Map { last, origin, .. }) = self.held {
+                    self.held = Some(Held::Turn { last, origin, moved: false });
+                }
+            }
+            Do::TurnMap if up => match self.held.take() {
+                Some(Held::Window(button)) => _ = self.feed(place, h, Event::Released(button)),
+                // (only pressed: back to how the flat picture shows it)
+                Some(Held::Turn { moved: false, .. }) => place.straighten(a),
+                _ => {}
+            },
+            Do::Walk if down => place.stand(a),
+            Do::TurnLeft | Do::TurnRight | Do::TiltUp | Do::TiltDown if input.phase == Phase::Step => place.turn_step(a, input),
             // (held buttons zoom in `Place::glide`)
             Do::ZoomIn | Do::ZoomOut | Do::ListUp | Do::ListDown => {
                 let way = if matches!(input.action, Do::ZoomIn | Do::ListUp) { 1.0 } else { -1.0 };
@@ -469,8 +491,7 @@ impl Panel {
 
     fn signal(&self, place: &mut Place, h: Here, what: Do) {
         if !self.is_over(place, h) {
-            let at = place.node(h.a.land);
-            place.out.push(Out::Signal { seat: place.number, what, at: (at.x, at.y) });
+            place.signal_here(h.a, what);
         }
     }
 
@@ -481,9 +502,9 @@ impl Panel {
             Do::NextOfKind | Do::PreviousOfKind => return self.next_house(place, h, action == Do::PreviousOfKind),
             Do::StopWork | Do::StopWorkOfKind => return self.stop_work(place, h, action == Do::StopWorkOfKind),
             Do::RepeatBuilding => {
-                if let Some(kind) = place.placed.filter(|_| !self.is_over(place, h)) {
-                    let at = super::point(place.node(a.land));
-                    self.todo.push(Action::Build(at, Building::Other(kind.0)));
+                let kind = place.placed.filter(|_| !self.is_over(place, h));
+                if let Some((kind, at)) = kind.zip(place.node(a)) {
+                    self.todo.push(Action::Build(super::point(at), Building::Other(kind.0)));
                 }
                 return;
             }
@@ -491,7 +512,7 @@ impl Panel {
                 place.no_numbers = !place.no_numbers;
                 return;
             }
-            Do::ZoomReset => return place.eye.zoom_to(a.land, place.near, 1.0, [0.0; 2]),
+            Do::ZoomReset => return place.zoom_usual(a),
             Do::NormalSpeed if !a.mode.network => return place.out.push(Out::Speed(1.0)),
             Do::Faster | Do::Slower if !a.mode.network => return place.out.push(Out::Speed(speed(a.mode.speed, action == Do::Faster))),
             Do::QuickSave => return place.out.push(Out::Save),
@@ -692,7 +713,7 @@ impl Panel {
             self.feed(place, h, Event::Key(Key::Back));
             return;
         }
-        let p = place.node(h.a.land);
+        let Some(p) = place.node(h.a) else { return };
         let at = super::point(p);
         let node = answers(h, place, &self.memo, &self.minis).node(at);
         if node.flag.is_some() {
@@ -758,7 +779,7 @@ impl Panel {
             Action::ToggleProductivity => place.shown.status = !place.shown.status,
             Action::ToggleZoom => {
                 let zoom = if place.eye.zoom > 1.5 { 1.0 } else { 2.0 };
-                place.eye.zoom_to(a.land, place.near, zoom, [0.0; 2]);
+                place.zoom_land(a, zoom, zoom / place.eye.zoom, [0.0; 2]);
             }
             Action::SwitchLook => place.out.push(Out::SwitchLook),
             Action::Standing => place.out.push(Out::Standing),
