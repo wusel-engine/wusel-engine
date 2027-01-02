@@ -90,7 +90,7 @@ pub struct Viewer {
     /// its pointer.
     pub shows: Option<usize>,
     /// What they see in 3D, if that is ready.
-    pub solid: Option<crate::solid::Scenery>,
+    pub(crate) solid: Option<crate::solid::Scenery>,
 }
 
 /// How everything looks.
