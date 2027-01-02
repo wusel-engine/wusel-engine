@@ -15,7 +15,7 @@
 //! | Module | What |
 //! |---|---|
 //! | [`art`] | cutting, joining and enlarging pictures |
-//! | [`coat`], [`stuff`] | our own menus for them, all alike but for what they are made of |
+//! | [`coat`], [`stuff`] | our own menus for them, all alike but for one colour |
 //! | [`calm`] | the ground of large pages, on which no pattern is seen |
 //! | [`board`] | what all games need: places on a page, the button of a page |
 //! | [`letters`] | a font made of the small pictures the older games have for letters |
@@ -231,7 +231,7 @@ impl Skin for Original {
     }
 
     fn dark(&self) -> [u8; 3] {
-        if self.drawn { coat::dark(self.game) } else { [25, 38, 48] }
+        if self.drawn { coat::dark() } else { [25, 38, 48] }
     }
 
     /// In Settlers IV the help stands on the board like every other page.

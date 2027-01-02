@@ -1,5 +1,5 @@
-# Our own menus for the games: this is the same for all of them. What each of them looks like is
-# in coat.rs, which also makes the pictures.
+# Our own menus for the games: this is the same for all of them. The colours are in coat.rs: everything
+# is dark and calm, and only what counts has the colour of its game.
 name = coat
 go = fade
 travel = 0.16
@@ -10,6 +10,7 @@ veil = 00000030
 backdrop =
 dim = 000000b0
 dark_hints = true
+drops = true
 good = 9de06a
 warn = ffb060
 ring = 3
@@ -17,16 +18,8 @@ ring_gap = 3
 ring_edge = 000000c0
 
 text.title.fonts = coat-names, bold, chinese!
-text.title.outline = 3
-text.title.outline_color = 2a1206ff
-text.title.drop = 3
-text.title.drop_color = 000000d0
 text.head.fonts = coat-names, bold, chinese!
-text.head.drop = 2
-text.head.drop_color = 000000c0
 text.label.fonts = coat-strong, bold, chinese!
-text.label.drop = 2
-text.label.drop_color = 000000b0
 text.body.fonts = coat-text, regular, chinese
 text.body.strong = coat-strong, bold, chinese!
 text.note.fonts = coat-text, regular, chinese
@@ -38,15 +31,17 @@ page.fill = 00000000
 quiet.fill = 00000000
 strip.fill = 00000000
 strip.line = 0
-bubble.line = 2
-bubble.radius = 6
-rail.fill = 00000070
+panel.radius = 17
+sheet.radius = 17
+bar.radius = 0
+bubble.line = 1.3
+bubble.radius = 10
 rail.radius = 7
 grip.radius = 7
-groove.radius = 9
-level.radius = 9
+groove.radius = 99
+level.radius = 99
 knob.radius = 99
-knob.line = 2
+knob.line = 0
 
 focus.fill = none
 focus.ink = none
@@ -55,15 +50,12 @@ down.fill = none
 down.ink = none
 down.note = none
 
-# (what is seldom needed: mere words on a dark ground)
 look.small = quiet
-look.small.fill = 000000a8
-look.small.fill2 = 000000a8
-look.small.radius = 3
+look.small.radius = 11
+look.small.line = 1.3
 look.small.pad_x = 14
 look.version = quiet
 look.version.pad_x = 2
-look.dark = button
 look.rule = quiet
 look.rule.pad_x = 0
 look.rule.pad_y = 0
@@ -71,9 +63,7 @@ look.name = quiet
 look.name.pad_x = 0
 look.name.pad_y = 0
 look.switch = quiet
-look.switch.fill = 000000b0
-look.switch.fill2 = 000000b0
-look.switch.line = 2
+look.switch.line = 1.3
 look.switch.radius = 20
 look.switch.pad_x = 14
 look.switch.pad_y = 2

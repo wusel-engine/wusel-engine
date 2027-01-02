@@ -472,6 +472,9 @@ pub struct Theme {
     pub bar_stays: bool,
     /// A choice with arrows has no sign for the list its name opens.
     pub quiet_lists: bool,
+    /// Such a choice has no arrows at all: it is a field with its name and a sign at its end, and a press anywhere on it
+    /// opens the list.
+    pub drops: bool,
     /// Over the page behind a dialog.
     pub dim: Color,
     /// Seconds a change of pages takes.
@@ -676,6 +679,7 @@ impl Default for Theme {
             bar: 12.0,
             bar_stays: false,
             quiet_lists: false,
+            drops: false,
             dim: [10, 14, 24, 150],
             travel: 0.35,
             quick: 0.12,
@@ -949,6 +953,7 @@ impl Theme {
         f("painted_name", F::Flag(&mut self.painted_name));
         f("bar_stays", F::Flag(&mut self.bar_stays));
         f("quiet_lists", F::Flag(&mut self.quiet_lists));
+        f("drops", F::Flag(&mut self.drops));
         f("page_width", F::Num(&mut self.page_width));
         f("dark_hints", F::Flag(&mut self.dark_hints));
         f("confirm_badge", F::Flag(&mut self.confirm_badge));

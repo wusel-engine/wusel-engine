@@ -741,7 +741,9 @@ impl Menu {
     /// opens something of its own already, or is not ours, stays as it is.)
     fn with_lists(&self, mut p: Page) -> Page {
         let known = |of: Id| !self.name_of(of).is_empty();
-        let long = |of: Id, n: usize| n > FEW && known(of);
+        // (our own menus for the games have such a field for every choice, and arrows nowhere)
+        let drawn = self.is_drawn();
+        let long = |of: Id, n: usize| n > if drawn { 1 } else { FEW } && known(of);
         let mut found = Vec::new();
         // (where there is little room the lines beside the players are buttons without arrows)
         let short = |e: &&Entry| matches!(&e.value, Value::Choice { names, .. } | Value::Few { names, .. } if names.len() <= FEW) && !e.off && known(e.id);
@@ -755,10 +757,15 @@ impl Menu {
                 }
             }
         }
+        let listed = |e: &&Entry| match &e.value {
+            Value::Choice { names, .. } => long(e.id, names.len()),
+            Value::Few { names, .. } => drawn && long(e.id, names.len()),
+            _ => false,
+        };
         for x in &p.parts {
             match &x.body {
                 Body::Pick(k) if !k.tabs && long(k.id, k.names.len()) => found.push(k.id),
-                Body::Options(all) => found.extend(all.iter().filter(|e| matches!(&e.value, Value::Choice { names, .. } if long(e.id, names.len()))).map(|e| e.id)),
+                Body::Options(all) => found.extend(all.iter().filter(listed).map(|e| e.id)),
                 _ => {}
             }
         }

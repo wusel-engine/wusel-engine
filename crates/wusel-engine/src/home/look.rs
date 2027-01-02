@@ -186,7 +186,7 @@ impl Which {
             Which::Drawn(g, language, fine) => {
                 let mut h = DefaultHasher::new();
                 files::folder(g).hash(&mut h);
-                format!("drawn-{}{language}{}{:x}", tag(g), if fine { "-fine-" } else { "" }, h.finish() as u32)
+                format!("glass-{}{language}{}{:x}", tag(g), if fine { "-fine-" } else { "" }, h.finish() as u32)
             }
         }
     }
