@@ -3905,6 +3905,8 @@ fn without_window(args: Args) -> Result<()> {
             if save_at.as_ref().is_some_and(|(t, _)| now >= *t) {
                 let (_, f) = save_at.take().unwrap();
                 let g = session.running();
+                // (it would be written down in the open)
+                anyhow::ensure!(!session.is_closed(), "a secret match is not saved this way");
                 savegame::save(&f, session.running(), &session.crew_memory(), texture_set)?;
                 println!("saved {} at tick {}", f.display(), g.tick());
             }
