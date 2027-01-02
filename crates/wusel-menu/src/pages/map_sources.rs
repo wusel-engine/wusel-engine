@@ -80,7 +80,7 @@ impl Menu {
 
     fn map_source_items(&self) -> Items {
         let at = &self.at.map_sources;
-        let mut items = self.kept(LIST, &at.list, || {
+        let items = self.kept(LIST, &at.list, || {
             let fits = |s: &&Source| {
                 let group = match at.what {
                     0 => matches!(s.group, Group::Maps | Group::Campaigns | Group::AddOns),
@@ -94,10 +94,12 @@ impl Menu {
             };
             self.world.sources.iter().filter(fits).map(|s| self.map_source_row(s)).collect()
         });
-        let names = [("map-sources-name", 0.0), ("map-source-by", 260.0), ("map-source-load", 190.0)];
-        let head = |(name, wide): (&str, f32)| Head { id: self.id(&format!("head:{name}")), name: self.t(name).into(), wide, sorts: false, falls: false };
-        items.titles = names.into_iter().map(head).collect();
-        items
+        items.titled(["map-sources-name", "map-source-by", "map-source-load"].map(|name| Head { short: name == "map-source-by", ..self.head(name) }))
+    }
+
+    /// The name over a column by which nothing is sorted.
+    pub(crate) fn head(&self, name: &str) -> Head {
+        Head { id: self.id(&format!("head:{name}")), name: self.t(name).into(), wide: 0.0, short: false, sorts: false, falls: false }
     }
 
     fn lists_source(&self, s: &Source) -> bool {
@@ -117,7 +119,8 @@ impl Menu {
             None => self.t("map-source-page"),
         };
         let sign = part.is_none() && self.is_all_here(s);
-        Item { cells: vec![self.source_people(s).into(), state.into()].into(), progress: part, sign: sign.then_some(Sign::Check), ..Item::new(self.id(&format!("source:{}", s.id)), &s.name) }
+        let state: std::rc::Rc<str> = state.into();
+        Item { note: state.clone(), cells: vec![self.source_people(s).into(), state].into(), progress: part, sign: sign.then_some(Sign::Check), ..Item::new(self.id(&format!("source:{}", s.id)), &s.name) }
     }
 
     /// Who made what is there; of many only that they are many.

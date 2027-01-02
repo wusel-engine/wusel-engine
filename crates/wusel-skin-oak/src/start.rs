@@ -324,7 +324,7 @@ impl<'a> Maker<'a> {
         let x0 = (w - wide_) / 2.0;
         // (the longest name has room on its sign)
         let longest = t.more.iter().map(|i| wide(&i.name, 28.0) * 1.06 + 130.0).fold(0.0, f32::max);
-        let post_w = longest.clamp(440.0, 490.0).min(wide_ * 0.27);
+        let post_w = longest.clamp(440.0, 560.0).min(wide_ * 0.29);
         let right = x0 + wide_ - post_w - 34.0;
         let (p, inner) = (84.0 * z, 20.0);
         let (pl, pr) = (x0 + 50.0 * z, right - 34.0 * z - p);

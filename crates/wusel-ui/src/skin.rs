@@ -579,7 +579,11 @@ const GAP: f32 = 16.0;
 
 /// What stands in the columns of a list, at the end of a row; `None`: there are none.
 pub fn cells(i: &Item, columns: &[Head]) -> Option<Node> {
-    let one = |(h, s): (&Head, &Rc<str>)| note(s).right().width(Len::Units(h.wide));
+    let one = |(h, s): (&Head, &Rc<str>)| {
+        let mut n = note(s).right().width(Len::Units(h.wide));
+        n.begun = h.short;
+        n
+    };
     let all: Vec<Node> = columns.iter().zip(i.cells.iter()).map(one).collect();
     let wide = columns.iter().map(|h| h.wide).sum::<f32>() + GAP * columns.len().saturating_sub(1) as f32;
     (!all.is_empty()).then(|| row(all).gap(GAP).width(Len::Units(wide)))
@@ -628,7 +632,7 @@ fn columned(i: &Item, chosen: bool, columns: &[Head]) -> Node {
 
 /// A list about so `wide`.
 pub fn item_lines(l: &Items, wide: f32) -> Node {
-    let (items, chosen, columns) = (l.items.clone(), l.chosen, l.columns(wide).to_vec());
+    let (items, chosen, columns) = (l.items.clone(), l.chosen, l.columns(wide));
     let mut n = rows(l.id, items.len(), 64.0, move |i| columned(&items[i], chosen == Some(i), &columns)).gap(6.0);
     if l.sorted
         && let Kind::Rows(r) = &mut n.kind

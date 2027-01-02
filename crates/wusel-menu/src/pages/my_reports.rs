@@ -20,21 +20,19 @@ const LIST: &str = "my-reports-list";
 
 impl Menu {
     fn my_report_items(&self) -> Items {
-        let mut items = self.kept(LIST, &self.at.my_reports, || {
+        let items = self.kept(LIST, &self.at.my_reports, || {
             let row = |r: &MyReport| {
                 let sign = match r.state {
                     ReportState::Waiting => Some(Sign::Wait),
                     ReportState::Released(_) => Some(Sign::Check),
                     _ => None,
                 };
-                Item { cells: vec![r.day.as_str().into(), self.t(state_key(r)).into()].into(), sign, ..Item::new(self.id(&format!("mine:{}", key(r))), &r.title) }
+                let state: std::rc::Rc<str> = self.t(state_key(r)).into();
+                Item { note: state.clone(), cells: vec![r.day.as_str().into(), state].into(), sign, ..Item::new(self.id(&format!("mine:{}", key(r))), &r.title) }
             };
             self.world.report.mine.iter().map(row).collect()
         });
-        let names = [("my-reports-name", 0.0), ("my-reports-day", 150.0), ("my-reports-state", 180.0)];
-        let head = |(name, wide): (&str, f32)| Head { id: self.id(&format!("head:{name}")), name: self.t(name).into(), wide, sorts: false, falls: false };
-        items.titles = names.into_iter().map(head).collect();
-        items
+        items.titled(["my-reports-name", "my-reports-day", "my-reports-state"].map(|name| self.head(name)))
     }
 
     fn my_report_named(&self, name: &str) -> Option<&MyReport> {

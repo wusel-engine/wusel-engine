@@ -295,7 +295,7 @@ pub(crate) fn held(i: &Item, mut n: Node) -> Node {
 
 /// A long list as lines, about so `wide`, made when they come into view.
 pub fn lines(l: &Items, wide: f32) -> Node {
-    let (items, chosen, columns) = (l.items.clone(), l.chosen, l.columns(wide).to_vec());
+    let (items, chosen, columns) = (l.items.clone(), l.chosen, l.columns(wide));
     let mut n = rows(l.id, items.len(), 64.0, move |i| turning_line(&items[i], chosen == Some(i), 1, &columns)).gap(6.0);
     if let Kind::Rows(r) = &mut n.kind {
         r.ids = l.items.iter().map(|i| i.id).collect();
@@ -716,7 +716,7 @@ fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
             Body::Items(l) if l.items.iter().any(|i| i.rank != Rank::Small) => {
                 kids.extend(l.items.iter().map(|i| button(i, low && i.note.is_empty())));
             }
-            Body::Items(l) => kids.push(grid(210.0, 3, l.items.iter().map(|i| button(i, true)).collect()).gap(10.0)),
+            Body::Items(l) => kids.push(grid(210.0, 3, l.items.iter().map(|i| with_room(button(i, true))).collect()).gap(10.0)),
             Body::Explain(n) => foot.push(explain(*n)),
             Body::Party(p) => kids.push(party::arrange(p, width - side, if low { 84.0 } else { 148.0 }, &Default::default())),
             b => kids.push(skin::part(b, room)),

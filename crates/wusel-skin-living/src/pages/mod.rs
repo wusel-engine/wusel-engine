@@ -97,20 +97,6 @@ fn back(page: &Page) -> Option<Node> {
     Some(press(BACK, arrow.least(64.0, 0.0)).plate(Plate::Quiet).key(Action::Back).help(word))
 }
 
-/// About how wide a text will be. Only the toolkit knows it exactly, but only
-/// while it lays things out: this is for choosing between arrangements.
-fn about(text: &str, size: f32) -> f32 {
-    let one = |c: char| match c {
-        'i' | 'j' | 'l' | 't' | 'f' | 'r' | 'I' | ' ' | '.' | ',' | ':' | '\'' => 0.32,
-        'm' | 'w' | 'M' | 'W' => 0.88,
-        '\u{2e80}'.. => 1.0,
-        '\u{400}'..='\u{4ff}' => 0.62,
-        c if c.is_uppercase() => 0.68,
-        _ => 0.56,
-    };
-    text.chars().map(one).sum::<f32>() * size
-}
-
 /// The way back, the name of the page, and what there is to say about it, in
 /// about so much room. `flat`: both together are no higher than the name alone.
 fn heading(page: &Page, wide: f32, flat: bool) -> Node {
@@ -317,7 +303,7 @@ fn lines(l: &Items, wide: f32, room: &Room) -> Node {
     if l.items.is_empty() {
         return asleep();
     }
-    let (items, chosen, look, columns) = (l.items.clone(), l.chosen, Look::of(l, wide, room), l.columns(wide).to_vec());
+    let (items, chosen, look, columns) = (l.items.clone(), l.chosen, Look::of(l, wide, room), l.columns(wide));
     let mut n = rows(l.id, items.len(), look.high, move |i| line(&items[i], chosen == Some(i), look, &columns)).gap(4.0);
     named(&mut n, l);
     if let Kind::Rows(r) = &mut n.kind
