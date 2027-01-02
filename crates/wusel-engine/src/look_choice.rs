@@ -285,6 +285,8 @@ pub(crate) fn event(r: &mut Running, event: &WindowEvent) -> bool {
     }
     // (what began on it ends there, also when the cross has closed it meanwhile)
     match event {
+        // (the end of the last press may have gone to pages that opened over the match)
+        WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => r.choice.pressed = false,
         WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => return std::mem::take(&mut r.choice.pressed),
         WindowEvent::Touch(t) if r.choice.finger == Some(t.id) => {
             if matches!(t.phase, TouchPhase::Ended | TouchPhase::Cancelled) {
