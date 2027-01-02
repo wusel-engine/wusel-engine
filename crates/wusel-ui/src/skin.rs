@@ -680,6 +680,14 @@ pub fn control_of(e: &Entry) -> Node {
     Node { fine: e.fine, shut: e.shut, ..control(&e.value) }.id(e.id)
 }
 
+/// The button that turns off what a slider is about, and on again: for looks that have room for it beside the slider.
+pub fn mute_of(e: &Entry) -> Option<Node> {
+    let ((id, help), Value::Slider { v, from, .. }) = (e.mute.as_ref()?, &e.value) else { return None };
+    let says = if v <= from { Sign::Mute } else { Sign::Loud };
+    let inside = row(vec![sign(says, 26.0)]).align(Align::Center, Align::Center);
+    Some(press(*id, inside).plate(Plate::Quiet).width(Len::Units(52.0)).thumb().off(e.off).help(help))
+}
+
 /// The button that takes the change of an entry back, or the room for it.
 pub fn undo_of(e: &Entry) -> Option<Node> {
     const ROOM: Len = Len::Units(56.0);

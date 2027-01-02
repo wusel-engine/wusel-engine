@@ -48,8 +48,8 @@ fn settings() -> World {
     w.options.extend([
         option("hd_graphics", &[], words(&["off", "small", "full"]), None, 0),
         option("hd_ground", &s4, OptKind::Switch, None, 0),
-        option("sharpen", &s4, words(&["off", "light", "strong", "hd", "hd-strong"]), Some([0, 3, 4]), 0),
-        option("soft_pictures", &s4, OptKind::Switch, Some([0, 0, 1]), 0),
+        option("sharpen", &s4, words(&["off", "light", "strong", "hd", "hd-strong"]), Some([0, 4, 4]), 0),
+        option("soft_pictures", &s4, OptKind::Switch, Some([0, 1, 1]), 0),
         option("overview", &s4, words(&["classic", "modern", "folded"]), Some([0, 1, 1]), 0),
         option("zoom_to_pointer", &[], OptKind::Switch, Some([0, 0, 0]), 0),
         option("fx_volume", &[], OptKind::Amount { from: 0, to: 100, step: 5, unit: "%".into() }, None, 65),
@@ -432,4 +432,194 @@ fn loading_in_our_menus() {
         assert_eq!(d.menu.page(), "replays");
         assert!(d.menu.shown().part("tabs").is_none(), "{game:?}");
     }
+}
+
+/// The list of maps shows those with a sea, those without, or those with a star, and only what lies in our own folder (or was
+/// loaded and came alone) can be deleted, after a question.
+#[test]
+fn maps_with_a_sea_a_star_or_no_future() {
+    let mut w = sample::drawn(sample::original(GameId::S4), true);
+    w.maps_folder = Some("/maps/mine".into());
+    let here = w.maps.iter().position(|m| m.game == GameId::S4 && m.path().is_some() && !m.single_player && m.needs.is_none()).expect("a map");
+    let mine = std::path::PathBuf::from("/maps/mine/valley.wuselmap");
+    (w.maps[here].what, w.maps[here].own, w.maps[here].name) = (wusel_catalog::What::File(mine.clone()), true, wusel_catalog::Text::Game("Mine".into()));
+    let theirs = w.maps.iter().find(|m| m.game == GameId::S4 && !m.own && !m.single_player && m.needs.is_none() && !w.origins.contains_key(m.path().unwrap_or(&mine))).cloned().expect("one of the game");
+    let mut d = desk(w);
+    d.show("maps");
+    d.say("folders", What::Choose(tabs(&d).iter().position(|t| t == "Multiplayer").unwrap_or(0)));
+    let all = rows(&d).len();
+    let mut count = |n: usize| {
+        d.say("map-sea", What::Choose(n));
+        rows(&d).len()
+    };
+    let (with, without, any) = (count(1), count(2), count(0));
+    assert!(with > 0 && without > 0 && with + without <= all && any == all, "{with} + {without} of {all}");
+
+    // the row is chosen, then "More …"
+    let behind = |d: &mut Desk, path: &std::path::Path, what: &str| {
+        let row = format!("map:{}", path.display());
+        if d.menu.shown().part("list").is_some_and(|b| matches!(b, Body::Items(l) if l.chosen.is_none_or(|n| l.items[n].id != wusel_ui::node::id(&row)))) {
+            d.say(&row, What::Press);
+        }
+        assert_eq!(d.menu.page(), "maps");
+        d.say("behind:map-rest", What::Press);
+        d.wait(0.3);
+        let there = d.at(what).is_some();
+        if there { d.click(what) } else { d.say_on("behind", "", What::Back) }
+        there
+    };
+    assert!(behind(&mut d, &mine, "star"));
+    d.say("map-from", What::Choose(5));
+    assert_eq!(rows(&d), ["Mine"]);
+    assert!(d.menu.world.memory.stars.contains("/maps/mine/valley.wuselmap"));
+    d.say("map-from", What::Choose(0));
+    assert!(!behind(&mut d, theirs.path().unwrap(), "delete"), "a map of the game can be deleted");
+    assert!(behind(&mut d, &mine, "delete"));
+    let asked = |d: &Desk| d.asked(|o| matches!(o, Out::DeleteMap(p) if *p == mine));
+    assert_eq!(asked(&d), 0, "without a question");
+    d.click("answer:1");
+    assert_eq!(asked(&d), 1);
+}
+
+/// The page of all rules of a match on the first map of a game, in our menus.
+fn rules_of_a_match(game: GameId, guest: bool) -> Desk {
+    let mut w = sample::drawn(sample::original(game), true);
+    w.options.extend([
+        Opt { rule: true, lobby: true, ..option("match_speed", &[], OptKind::Switch, Some([0, 0, 0]), 0) },
+        Opt { rule: true, ..option("quiet_rule", &[], OptKind::Switch, Some([0, 0, 0]), 0) },
+    ]);
+    let map = w.maps.iter().find(|m| m.game == game && m.needs.is_none()).expect("a map").clone();
+    let mut s = sample::setup(&map);
+    s.set_options(vec![("match_speed".into(), 1), ("quiet_rule".into(), 1)]);
+    s.called = wusel_match::setup::RulesName { id: wusel_options::BUILTIN[wusel_options::RECOMMENDED].into(), name: String::new(), changed: true };
+    (w.setup, w.machine) = (Some(s), guest.into());
+    let mut d = desk(w);
+    d.show("match-rules");
+    d.wait(0.5);
+    d
+}
+
+/// Whoever joins reads what the match is like, with what has no line on the host's page, and can change nothing of it.
+#[test]
+fn guests_read_the_rules() {
+    for game in [GameId::S1, GameId::S2, GameId::S3, GameId::S4] {
+        let mut d = rules_of_a_match(game, true);
+        let all = entries(&d);
+        for name in ["opt:match_speed", "opt:quiet_rule"] {
+            let e = line(&d, name);
+            assert!(e.off && e.changed, "{game:?}: {name}");
+        }
+        assert!(d.menu.shown().part("act").is_none(), "{game:?}: there is nothing to take over");
+        let open = ["starts", "repeat", "modes", "people", "online", "duel"];
+        let wrong: Vec<_> = all.iter().filter(|e| !e.off && !matches!(e.value, Value::Head) && !open.contains(&&*d.menu.name_of(e.id))).map(|e| e.name.to_string()).collect();
+        assert!(wrong.is_empty(), "{game:?}: {wrong:?}");
+        let before = d.menu.world.setup.clone();
+        d.say("opt:quiet_rule", What::Press);
+        d.say("opt:match_speed", What::Switch(false));
+        assert!(d.menu.world.setup == before, "{game:?}");
+    }
+    // the host's page stays as short as it is
+    let d = rules_of_a_match(GameId::S4, false);
+    assert!(!names(&d).contains(&"opt:quiet_rule".to_owned()), "{:?}", names(&d));
+}
+
+/// In our menus nothing says that what is being tried out is hidden: the economy of Widelands stands among the rules of a match
+/// of Settlers II, and that several people lead one side is there for each of the older games as soon as somebody joins.
+#[test]
+fn rules_that_others_have_too() {
+    for game in [GameId::S1, GameId::S2, GameId::S3] {
+        let mut d = rules_of_a_match(game, false);
+        d.menu.world.options.push(option("experimental", &[], OptKind::Switch, None, 0));
+        d.menu.world.people.extend(sample::room_world().people.into_iter().take(2));
+        d.menu.refresh(&mut d.ui);
+        d.wait(0.3);
+        let all = names(&d);
+        assert!(all.contains(&"shared".to_owned()), "{game:?}: {all:?}");
+        assert_eq!(all.contains(&"economy".to_owned()), game == GameId::S2, "{game:?}: {all:?}");
+    }
+}
+
+/// Where a screen is held upright or small, the button that turns a sound off stands beside its control, too.
+#[test]
+fn a_sound_is_turned_off_on_a_phone() {
+    for screen in [Screen::new(1024.0, 768.0), Screen::new(1080.0, 2400.0).touched(15.7)] {
+        let mut d = Desk::new("paper", "en", screen, settings());
+        d.wait(0.5);
+        d.show("options");
+        d.say("category", What::Choose(1));
+        d.wait(0.5);
+        let now = |d: &Desk| d.menu.world.options.iter().find(|o| o.key == "fx_volume").unwrap().value;
+        let (off, set) = (d.ui.rect("mute:fx_volume".into()).expect("the button"), d.ui.rect("opt:fx_volume".into()).expect("its control"));
+        assert!(off.x + off.w <= set.x + 1.0 && set.w > off.w, "{off:?} {set:?}");
+        d.click("mute:fx_volume");
+        assert_eq!(now(&d), 0, "{screen:?}");
+        d.click("mute:fx_volume");
+        assert_eq!(now(&d), 65, "{screen:?}");
+    }
+}
+
+/// After a match our menus tell on one short page how everybody did and what comes next; all numbers are behind "More …", and the
+/// way back from them leads to that page.
+#[test]
+fn after_a_match_in_our_menus() {
+    for game in [GameId::S1, GameId::S2, GameId::S3, GameId::S4] {
+        let mut d = ours(game);
+        d.show("result");
+        d.wait(0.5);
+        let r = d.menu.world.result.clone().unwrap();
+        let groups: Vec<String> = r.groups.iter().map(|g| g.name.clone()).collect();
+        assert_eq!((tabs(&d), buttons(&d)), (groups.clone(), ["next", "watch", "behind:after-rest"].map(String::from).to_vec()), "{game:?}");
+        assert!(r.players.iter().all(|p| d.reads(&p.name)) && d.reads("Victory"), "{game:?}: {:?}", d.texts());
+        // another tab has other numbers
+        let of = |g: usize| r.groups[g].all.iter().find(|f| !f.part).unwrap().name.clone();
+        assert!(d.reads(&of(0)) && groups.len() > 1, "{game:?}");
+        d.say("group", What::Choose(1));
+        assert!(d.reads(&of(1)), "{game:?}: {:?}", d.texts());
+        // all numbers, and back
+        d.say("behind:after-rest", What::Press);
+        d.wait(0.3);
+        assert!(d.ui.is_open("behind") && d.at("again").is_some() && d.at("start").is_some());
+        d.click("after-all");
+        d.wait(0.5);
+        assert!(!d.ui.is_open("behind") && tabs(&d) != groups, "{game:?}");
+        assert!(!buttons(&d).contains(&"behind:after-rest".to_string()), "{game:?}: {:?}", buttons(&d));
+        d.say("", What::Back);
+        assert_eq!((d.menu.page(), tabs(&d)), ("result", groups), "{game:?}");
+        d.click("next");
+        assert_eq!(d.asked(|o| matches!(o, Out::Next)), 1, "{game:?}");
+    }
+    // in the menu for all games it is as it was
+    let mut d = desk(sample::full());
+    d.show("result");
+    assert!(!buttons(&d).contains(&"behind:after-rest".to_string()));
+}
+
+/// The same lies over the match as a window: play once more, look at it again, leave. To close it is to stay.
+#[test]
+fn after_a_match_over_the_land() {
+    let after = |mission: bool, won: bool, again: bool| {
+        let mut d = ours(GameId::S4);
+        d.menu.world.over = Some(GameId::S4);
+        d.menu.world.ended = Some(Ended { mission });
+        if let Some(r) = &mut d.menu.world.result {
+            (r.won, r.again, r.rewatch) = (Some(won), again, true);
+        }
+        d.show("result");
+        d.wait(0.5);
+        d
+    };
+    let mut d = after(false, false, true);
+    assert_eq!(buttons(&d), ["again", "watch", "away", "behind:after-rest"]);
+    assert!(d.menu.statistics_window(&d.ui).is_some(), "it can be moved");
+    d.click("watch");
+    assert_eq!(d.asked(|o| matches!(o, Out::Rewatch(0))), 1);
+    d.click("again");
+    assert_eq!(d.asked(|o| matches!(o, Out::Again)), 1);
+    d.click("back");
+    d.click("away");
+    assert_eq!([false, true].map(|leave| d.asked(|o| *o == Out::Ended { leave })), [1, 1]);
+    // nobody offers what cannot be: then the first is to stay
+    assert_eq!(buttons(&after(false, true, false)), ["stay", "watch", "away", "behind:after-rest"]);
+    // a mission that is won: on to the next one
+    assert_eq!(buttons(&after(true, true, true)), ["away", "watch", "behind:after-rest"]);
 }

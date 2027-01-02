@@ -139,6 +139,8 @@ pub enum Out {
     /// call `Menu::refresh`.
     Economy(Tribe),
     ShowFolder(PathBuf),
+    /// Away with this map, which lies in `World::maps_folder`.
+    DeleteMap(PathBuf),
     /// Look for newer lists of maps by players; at most once a day unless `true`.
     Offers(bool),
     Download(String),

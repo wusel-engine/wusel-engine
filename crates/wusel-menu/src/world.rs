@@ -58,6 +58,8 @@ pub struct World {
     pub maps_done: bool,
     /// Every map is in the list; what land some of them have may still be missing.
     pub maps_listed: bool,
+    /// The folder of ours where the maps of the player lie: these they can delete.
+    pub maps_folder: Option<PathBuf>,
     /// The map a new match begins with.
     pub last_map: Option<PathBuf>,
     /// The tribe somebody played last, `s4-1` ([`tribe_tag`]); empty: none yet.
@@ -926,6 +928,8 @@ pub struct Origin {
     pub source: String,
     pub people: Vec<String>,
     pub licence: Option<String>,
+    /// It is a copy of ours, and the map came alone: its id for [`Out::Forget`](crate::Out::Forget).
+    pub alone: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1008,6 +1012,8 @@ pub struct Save {
     /// The match itself with all that was played of it, and not what somebody has saved of it once. What can be
     /// watched of it is the [`Replay`] with the same id.
     pub whole: bool,
+    /// So many files has it besides, with how it went before somebody went back. They go with it.
+    pub courses: usize,
     /// Seconds since 1970, to compare them.
     pub written: u64,
     /// What the rules of the match are called. (Older ones do not say it.)
@@ -1878,6 +1884,8 @@ pub struct Outcome {
     pub again: bool,
     /// Id of its replay.
     pub replay: Option<String>,
+    /// Its map, where anybody knows it.
+    pub picture: Option<Picture>,
     /// Somebody cheated: it counts for nothing.
     pub cheated: bool,
 }

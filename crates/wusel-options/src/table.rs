@@ -295,7 +295,7 @@ pub const OPTIONS: &[Opt] = &[
         [0, 2, 2],
     ),
     // (it had kinds of its own once: they are those of the next one, see `text::one_ground`)
-    personal("hd_ground", C::Display, &[S4], Kind::Switch, [0, 0, 1]),
+    personal("hd_ground", C::Display, &[S4], Kind::Switch, [0, 1, 1]),
     // only seen: the installation's own two sets, and both together. Asked once, see the page `landscape`
     personal(
         "ground_set",
@@ -362,7 +362,7 @@ pub const OPTIONS: &[Opt] = &[
     local("view_3d_days", C::Display, &[S1, S2, S3, S4], Kind::Switch, [0, 0, 1]),
     local("national_catapults", C::Display, &[S2], Kind::Switch, [0, 1, 1]),
     local("smooth_pixels", C::Display, &[S1, S2, S3, Widelands], Kind::Switch, [0, 0, 0]),
-    local("soft_pictures", C::Display, &[S4], Kind::Switch, [0, 0, 1]),
+    local("soft_pictures", C::Display, &[S4], Kind::Switch, [0, 1, 1]),
     // (those of Romans and Vikings show five pictures in a second in the original)
     local("even_sails", C::Display, &[S4], Kind::Switch, [0, 0, 1]),
     local(
@@ -378,7 +378,7 @@ pub const OPTIONS: &[Opt] = &[
             ("hd", "opt-sharpen-hd"),
             ("hd-strong", "opt-sharpen-hd-strong"),
         ]),
-        [0, 3, 4],
+        [0, 4, 4],
     ),
     local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 1, 1]),
     local("stones_in_fog", C::Display, &[S4], Kind::Switch, [0, 0, 0]),

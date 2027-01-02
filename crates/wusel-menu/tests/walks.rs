@@ -5292,6 +5292,13 @@ fn saves() {
     assert_eq!(d.asked(|o| *o == Out::Load("save-0".into())), 1, "the newest one with one press");
     d.click("delete");
     assert_eq!(d.asked(|o| matches!(o, Out::DeleteSave(_))), 0, "it asks first");
+    assert!(!d.reads("earlier courses"), "there are none");
+    d.click("answer:0");
+    // (more goes than the one line says)
+    d.menu.world.saves[0].courses = 2;
+    d.show("saves");
+    d.click("delete");
+    assert!(d.reads("earlier courses"));
     d.click("answer:1");
     assert_eq!(d.asked(|o| *o == Out::DeleteSave("save-0".into())), 1);
     d.click("rename");

@@ -206,4 +206,10 @@ impl Ground {
         let other = kinds[1..].iter().max_by_key(|k| k.1).copied().unwrap_or(kinds[0]);
         if other.1 * 4 > all { other.0 } else { Land::Green }
     }
+
+    /// There is a sea: a tenth of the map is open water. Ponds, and the water that only lies around a land, are less.
+    pub fn sea(&self) -> bool {
+        let water = self.cells.iter().filter(|c| c.surface == Surface::Water).count();
+        water * 10 >= self.cells.len().max(1)
+    }
 }
