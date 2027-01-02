@@ -23,7 +23,7 @@ use wusel_match::setup::{Setup, Wish};
 use wusel_match::starts::No;
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 30;
+pub const PROTOCOL: u32 = 31;
 /// The oldest protocol whose messages can still be understood, and that understands ours.
 pub const OLDEST: u32 = 19;
 
@@ -196,7 +196,7 @@ pub enum Msg {
         computers: Vec<(u32, String)>,
         lines: Vec<(u32, String)>,
     },
-    /// Both ways, in a secret match and where its savegame is opened: a [`crate::secret::Word`]. (Since 30; an older
+    /// Both ways, in a secret match and where its savegame is opened: a [`crate::secret::Word`]. (Since 31; an older
     /// release does not read it.)
     Secret(Vec<u8>),
     // New kinds go here, and nowhere else: see above.

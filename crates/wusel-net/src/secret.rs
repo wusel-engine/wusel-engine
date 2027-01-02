@@ -29,7 +29,7 @@ use std::sync::Arc;
 use wusel_match::{GameId, Match};
 
 /// The oldest protocol that can take part: an older release would write everything down in the open.
-pub const PROTOCOL: u32 = 30;
+pub const PROTOCOL: u32 = 31;
 /// Why somebody without a seat is turned away.
 pub const NO_SEAT: &str = "nobody can join a secret match";
 /// For so many matches somebody can ask for the key at once, …
