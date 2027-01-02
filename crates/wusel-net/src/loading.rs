@@ -181,6 +181,9 @@ impl Transport for Away {
     fn rtt_ms(&self, peer: PeerId) -> Option<u32> {
         self.with(None, |l| l.rtt_ms(peer))
     }
+    fn rtt_spread_ms(&self, peer: PeerId) -> Option<u32> {
+        self.with(None, |l| l.rtt_spread_ms(peer))
+    }
     fn peer_identity(&self, peer: PeerId) -> Option<String> {
         self.with(None, |l| l.peer_identity(peer))
     }

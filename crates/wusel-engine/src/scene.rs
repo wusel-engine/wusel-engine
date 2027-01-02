@@ -1691,6 +1691,9 @@ impl Scene {
             if let Command::SitePriority { id } = c {
                 self.hand.first.note(self.session.game(), id);
             }
+            if let (Command::MoveUnits { ids, to, flags, .. }, Some(ticks)) = (&c, self.session.ticks_to_wait()) {
+                self.stops.note(self.session.game(), ids, (*to, *flags), ticks);
+            }
             self.session.command(self.player, c);
         }
     }
