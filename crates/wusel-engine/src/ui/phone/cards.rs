@@ -91,6 +91,9 @@ impl Make<'_> {
             let more = leads(Screen::Units, tr!("phone-more"), Icon::More);
             return card(kind, vec![more, self.done()]);
         }
+        if self.about.watches {
+            return card(kind, vec![self.done()]);
+        }
         let works = page == SPECIALISTS;
         let hint = match (self.state.adding, self.state.mode, works, self.state.append) {
             (true, ..) => tr!("phone-hint-add"),

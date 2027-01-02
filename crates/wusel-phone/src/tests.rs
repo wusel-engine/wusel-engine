@@ -166,6 +166,17 @@ fn held_it_goes_on_and_gets_faster() {
     assert!(phone.up(0, x, y, 4.0).is_empty(), "it has done it already");
 }
 
+/// The other thumb closes the window: nothing goes on behind it.
+#[test]
+fn held_it_ends_with_its_button() {
+    let (mut phone, mut f) = shown(&Page { window: Some(goods()), ..frame() });
+    let (x, y) = middle(&phone, 201);
+    phone.down(0, x, y, 0.0);
+    assert_eq!(phone.pass(0.5), [Out::Do(201)]);
+    phone.show(&frame(), Glass::new(2400.0, 1080.0, 15.5), &mut f);
+    assert!(phone.pass(5.0).is_empty());
+}
+
 #[test]
 fn a_window_scrolls_and_stops_at_its_end() {
     let page = Page { window: Some(goods()), ..frame() };

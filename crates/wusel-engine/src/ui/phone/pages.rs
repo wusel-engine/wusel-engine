@@ -157,8 +157,8 @@ impl Make<'_> {
                     let value = self.ui.value(page, k.id);
                     let mut row = Row::new(called);
                     row.wanted = format!("{value} %").into();
-                    row.less = (!off).then_some(Deed::Slide(page, k.id, value - STEP));
-                    row.more = (!off).then_some(Deed::Slide(page, k.id, value + STEP));
+                    row.less = (!off).then_some(Deed::Slide(page, k.id, -STEP));
+                    row.more = (!off).then_some(Deed::Slide(page, k.id, STEP));
                     items.push((at.0, at.1, Item::Line(row)));
                 }
                 10 if !called.is_empty() => {

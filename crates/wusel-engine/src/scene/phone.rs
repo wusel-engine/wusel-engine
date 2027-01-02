@@ -323,7 +323,8 @@ impl Scene {
             return;
         }
         let selected = self.selected_sort();
-        if selected.is_none() {
+        // (whoever watches sends nobody anywhere)
+        if selected.is_none() || self.session.is_replay() {
             return self.click(x, y, size, Mods::default(), None);
         }
         let g = self.session.game();

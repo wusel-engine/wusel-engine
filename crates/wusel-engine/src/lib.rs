@@ -2025,6 +2025,11 @@ fn settle_phone(r: &mut Running) {
     let size = (r.config.width, r.config.height);
     let alone = !r.is_split() && r.table.is_none();
     scene::phone::settle(r.scene.as_mut(), size, alone);
+    // (where something lies over the match nobody hears any more that a finger lifts)
+    let covered = r.notice.is_some() || platform::get().hidden(r);
+    if let Some(sc) = r.scene.as_mut().filter(|sc| covered || sc.frozen || sc.overlay.is_some()) {
+        sc.fingers_gone();
+    }
 }
 
 /// What a finger, or a mouse, does on a phone.

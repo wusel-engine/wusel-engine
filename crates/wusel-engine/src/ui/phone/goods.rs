@@ -85,8 +85,8 @@ impl Make<'_> {
             row.picture = self.house(btype);
             row.wanted = format!("{part} %").into();
             if !self.about.watches {
-                row.less = Some(Deed::Slide(SHARES, track, i32::from(part) - STEP));
-                row.more = Some(Deed::Slide(SHARES, track, i32::from(part) + STEP));
+                row.less = Some(Deed::Slide(SHARES, track, -STEP));
+                row.more = Some(Deed::Slide(SHARES, track, STEP));
             }
             rows.push(row);
         }

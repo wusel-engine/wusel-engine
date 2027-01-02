@@ -110,7 +110,7 @@ pub(super) enum Deed {
     Order(Order),
     /// A button on a page of the panel.
     Press(usize, u16),
-    /// A slider there gets this value.
+    /// A slider there goes by so much. (Not to what: whoever holds the button goes on.)
     Slide(usize, u16, i32),
     Local(Local),
     Send(Vec<Command>),
@@ -291,6 +291,10 @@ impl Phone {
         if ui.asks() {
             _ = ui.asks_no_more();
         }
+        // (whoever goes on without an answer wants nothing demolished)
+        if ui.question.is_some() {
+            _ = ui.answer_crush(false);
+        }
         ui.ahead_again(&mut self.state);
     }
 
@@ -334,8 +338,8 @@ impl Phone {
                     event = ui.action(page, &k);
                 }
             }
-            Deed::Slide(page, id, to) => {
-                let to = to.clamp(0, 100);
+            Deed::Slide(page, id, by) => {
+                let to = (ui.value(page, id) + by).clamp(0, 100);
                 if let Some(k) = ui.ctl(page, id) {
                     k.value = Some(to);
                 }
@@ -385,6 +389,8 @@ impl Phone {
                 self.close(ui);
                 self.state.signal = Some(signal);
             }
+            // (only the signal is taken back, whoever is selected)
+            Deed::Unselect if self.state.signal.take().is_some() => {}
             Deed::Unselect => {
                 self.state.adding = false;
                 ui.leave_modes();
@@ -393,7 +399,10 @@ impl Phone {
             Deed::Crush => event = Some(ui.crush()),
             Deed::Crushed(yes) => {
                 event = ui.answer_crush(yes);
-                self.close(ui);
+                // (the last tower is asked about twice)
+                if ui.question.is_none() {
+                    self.close(ui);
+                }
             }
             Deed::Sure(question, commands) => {
                 self.state.sure = Some((question, commands));

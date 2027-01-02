@@ -178,10 +178,11 @@ impl<D: Clone + PartialEq> Phone<D> {
             s.pass(dt, false, i.at, (0.0, i.high));
         }
         let mut out = Vec::new();
-        for f in &mut self.fingers {
+        let (spots, fingers) = (&self.laid.spots, &mut self.fingers);
+        for f in fingers {
             let On::Button { deed, repeats: true, next, times, .. } = &mut f.on else { continue };
-            // (a picture that took long does not make up for it)
-            if now >= *next {
+            // (a picture that took long does not make up for it, and the button may be gone by now)
+            if now >= *next && spots.iter().any(|s| s.repeats && s.deed == *deed) {
                 out.push(Out::Do(deed.clone()));
                 *times += 1;
                 *next = now + (EVERY[0] * 0.85f64.powi(*times as i32)).max(EVERY[1]);

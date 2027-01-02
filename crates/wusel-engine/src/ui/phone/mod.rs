@@ -271,9 +271,6 @@ impl Phone {
     pub fn step_back(&mut self, ui: &mut Ui) -> bool {
         self.made = None;
         if self.has_window(ui) {
-            if ui.question.is_some() {
-                _ = ui.answer_crush(false);
-            }
             self.close(ui);
             return true;
         }
