@@ -316,7 +316,7 @@ pub fn search(query: &str, games: &[Game], text: impl Fn(&str) -> String) -> Vec
     list(games, None).filter(hit).collect()
 }
 
-/// The built-in preset that these rules of a match are most like, Modern before the others, and how many
+/// The built-in preset that these rules of a match are most like, Wusel before the others, and how many
 /// of them are different. What is only [`BESIDE`] them says nothing about it.
 pub fn most_like(rules: &[(String, i32)], game: Game) -> (usize, usize) {
     let differs = |(key, v): &(String, i32), base: usize| {

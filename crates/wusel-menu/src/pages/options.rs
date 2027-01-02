@@ -736,7 +736,7 @@ impl Menu {
         self.use_preset(to);
     }
 
-    /// Of Classic and Modern the one that the player has for everything else.
+    /// Of Classic and Wusel the one that the player has for everything else.
     fn usual_for_campaigns(&self) -> usize {
         let base = self.world.presets.get(self.world.preset).map_or(0, |p| p.base);
         if base == wusel_options::VANILLA_PLUS { base } else { wusel_options::RECOMMENDED }
@@ -808,7 +808,7 @@ impl Menu {
                 None => press("at-match", self.t("options-at-match")),
             }];
         }
-        // (what no page shows is simply on in Modern)
+        // (what no page shows is simply on in Wusel)
         let always = o.kind == OptKind::Switch && self.home_of(o).is_none() && o.presets.is_some_and(|p| p[0] == 0 && p[2] != 0);
         let says = if always { self.t("options-always") } else { String::new() };
         self.lines_of(o).into_iter().map(|e| Entry { place: place.clone(), note: if e.note.is_empty() { says.as_str().into() } else { e.note.clone() }, ..e }).collect()

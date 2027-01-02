@@ -5,7 +5,7 @@ changes with every update until July 2019. This page says, in our words, what in
 engine does. The rest of their list is about Windows, screens, their online service, the editor and texts.
 
 **The rule: what they repaired was a mistake of the original, and we do not build it again**, neither in Original nor in
-Modern. "Original" means the original without its old mistakes. Whoever has the Gold Edition plays by the same numbers as whoever has
+Wusel. "Original" means the original without its old mistakes. Whoever has the Gold Edition plays by the same numbers as whoever has
 the History Edition, or they could not play together.
 
 ## The numbers
@@ -17,7 +17,7 @@ Compared value by value on 30 December 2026: all rule files in `GameData` (`buil
 |---|---|---|---|
 | Area of a fisher, all peoples | 8 | 20 (May 2019) | 20 with both editions |
 | How far the Trojan healer sees (`explorerRadius`) | 15 | 5 (July 2019) | 5 with both editions; no rule uses it so far, only scripts can read it |
-| Trojan bowmen in network matches: health of level 1, 2, 3 | 60, 105, 135 | 75, 120, 160 (February 2019, a table of its own, `SettlerValuesMp`) | as in the History Edition; with Modern in missions, too |
+| Trojan bowmen in network matches: health of level 1, 2, 3 | 60, 105, 135 | 75, 120, 160 (February 2019, a table of its own, `SettlerValuesMp`) | as in the History Edition; with Wusel in missions, too |
 | The same, damage of level 3 | 7 | 8 | the same |
 
 `GameData::as_in_the_history_edition` in `crates/wusel-formats/src/gamedata.rs` does this. The waterworks is **not** one of

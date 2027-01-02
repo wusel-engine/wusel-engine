@@ -37,7 +37,7 @@ impl From<GameId> for Game {
 
 /// Settlers IV has two tables of soldiers: one for matches with others, by which every free match goes, alone or not, and
 /// an older one for its missions. Whether a match with these options goes by the older one: only missions do, and only
-/// those that are played like Classic or as the original. With Modern (and UBO, which is Modern) there is one table for all.
+/// those that are played like Classic or as the original. With Wusel (and UBO, which is Wusel) there is one table for all.
 pub fn values_alone(values: &[(String, i32)], mission: bool) -> bool {
     mission && wusel_options::most_like(values, Game::S4).0 != wusel_options::RECOMMENDED
 }

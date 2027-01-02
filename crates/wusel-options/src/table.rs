@@ -4,7 +4,7 @@
 //!
 //! Every option is made with [`local`], [`personal`] or [`rule`]: a new one has to be put in
 //! one of them. When in doubt, `rule`. The three numbers at the end are its
-//! values in Vanilla (always 0, the original), Classic and Modern; what
+//! values in Vanilla (always 0, the original), Classic and Wusel; what
 //! these presets stand for is in `AGENTS.md`.
 //!
 //! An option names the games in which it does something; what belongs to the
@@ -51,7 +51,7 @@ pub const EXPERIMENTAL: [&str; 4] = ["dark_tribe", "more_tribes", "view_3d", "te
 /// to be changed.
 pub const WAITING: [&str; 1] = ["map_drawing"];
 
-/// What simply belongs to a match, on in Modern and off in Original: nobody is asked for it, and among the settings it is only
+/// What simply belongs to a match, on in Wusel and off in Original: nobody is asked for it, and among the settings it is only
 /// found by whoever searches for it.
 pub const QUIET: [&str; 9] = [
     // the "?" at the panel, the chains of goods, the page with the savegames, the players and how strong they are
@@ -511,7 +511,7 @@ pub const OPTIONS: &[Opt] = &[
     local("attack_marks", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("signals", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("map_drawing", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
-    // (Modern: our own everywhere, the same in every game and in the menus, whether the HD graphics are there or not. Without
+    // (Wusel: our own everywhere, the same in every game and in the menus, whether the HD graphics are there or not. Without
     // those `best` is as `ours` and `hd` as `original`)
     local(
         "pointer",
@@ -570,7 +570,7 @@ pub const OPTIONS: &[Opt] = &[
     local("live_map", C::Interface, &[S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("menu_names", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("fifty_at_once", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
-    // the original asks about every building, Modern only about the last tower
+    // the original asks about every building, Wusel only about the last tower
     local("ask_crush", C::Interface, &[S4], ASK_CRUSH, [0, 0, 2]),
     local("more_keys", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
     local("order_ring", C::Interface, &[S3, S4], Kind::Switch, [0, 1, 1]),
