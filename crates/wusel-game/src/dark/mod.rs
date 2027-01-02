@@ -22,6 +22,7 @@ mod ai;
 mod buildings;
 pub mod full;
 mod kopter;
+mod lift;
 pub(crate) mod land;
 pub mod play;
 pub(crate) mod script;
@@ -157,6 +158,9 @@ pub enum Task {
     Polish,
     /// Dark gardener: on his way to the place he was sent to.
     GoPlace,
+    /// Gardener and slave of `full.rs`: on the way to `goal`, where the manakopter `building2` docks for
+    /// him, or there already.
+    Boards,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -277,6 +281,8 @@ pub struct Kopter {
     pub boarding: Vec<(Id, u32)>,
     pub dest: Option<Pos>,
     pub landed: bool,
+    /// It lets everybody out where it is flying to (`lift.rs`).
+    pub unload: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -479,9 +485,20 @@ impl Game {
                 kopter,
                 ids,
             } => {
-                self.kopter_board(*player, *kopter, ids);
+                if self.dark_full(*player) {
+                    self.kopter_fetches(*player, *kopter, ids);
+                } else {
+                    self.kopter_board(*player, *kopter, ids);
+                }
             }
-            &Command::DarkFly { kopter, to } => self.kopter_fly(kopter, to),
+            &Command::DarkFly { kopter, to } => {
+                if self.entities.get(kopter).is_some_and(|e| self.dark_full(e.owner)) {
+                    self.kopter_goes(kopter, to);
+                } else {
+                    self.kopter_fly(kopter, to);
+                }
+            }
+            &Command::DarkLeave { kopter, id } => self.kopter_lets_out(kopter, id),
             &Command::DarkUnload { kopter } => self.kopter_unload(kopter),
             &Command::DarkShamanCast { shaman, spell, at } => {
                 self.shaman_order(shaman, ShamanSpell::of(spell), at);

@@ -355,3 +355,131 @@ fn another_dark_tribe_falls_to_gardeners_who_are_sent_there() {
     let won = (0..g.world.cells()).filter(|&i| g.world.owner[i] == DARK && g.world.pos(i).dist(at) < 30).count();
     assert!(won > 10, "only {won} cells");
 }
+
+/// Free cells around a place, so many cells away from it, the nearest first.
+fn cells_around(g: &Game, at: Pos, from: i32, to: usize) -> Vec<Pos> {
+    let around = Spiral::get().up_to(to).iter().map(|e| at.offset(e.dx.into(), e.dy.into()));
+    around.filter(|&c| g.world.free(c) && c.dist(at) >= from && g.tiling().sector(&g.world, c) == g.tiling().sector(&g.world, at)).collect()
+}
+
+/// New ones of a kind, somewhere on the map.
+fn put(g: &mut Game, stype: u16, cells: &[Pos]) -> Vec<Id> {
+    let one = |&c: &Pos| {
+        let id = g.spawn_settler(DARK, stype, c).unwrap();
+        if stype == dark::SWORDSMAN {
+            g.make_unit(id);
+        }
+        id
+    };
+    cells.iter().map(one).collect()
+}
+
+/// A manakopter of the tribe near its temple.
+fn kopter(g: &mut Game) -> Id {
+    let at = g.free_cell_near(pos(g, temple(g)).offset(0, 10)).unwrap();
+    g.create_kopter(DARK, at, 0).unwrap()
+}
+
+fn until(g: &mut Game, ticks: u32, done: impl Fn(&Game) -> bool) -> bool {
+    (0..ticks).any(|_| {
+        g.step(&[]);
+        done(g)
+    })
+}
+
+#[test]
+fn the_manakopter_comes_to_those_who_get_in() {
+    let Some(rules) = rules() else { return };
+    let Some(mut g) = free_game(rules, &[3, 0], 1, true) else { return };
+    let k = kopter(&mut g);
+    let home = pos(&g, k);
+    let there = cells_around(&g, home, 30, 34)[0];
+    let cells: Vec<Pos> = cells_around(&g, there, 0, 7).into_iter().take(25).collect();
+    assert_eq!(cells.len(), 25);
+    let crew = put(&mut g, dark::SWORDSMAN, &cells);
+    let ride = g.ride(DARK, k, &crew).expect("his own one");
+    assert_eq!((ride.seats, ride.free, ride.who.len()), (20, 20, 20));
+    let board = Command::DarkBoard { player: DARK, kopter: k, ids: crew.clone() };
+    g.step(&[(DARK, board.clone())]);
+    assert!(!g.dark.kopters[&k].landed || g.dark.kopters[&k].dest.is_some_and(|d| d.dist(there) < 10));
+    // ordered once more nobody else comes along
+    run(&mut g, 20);
+    g.step(&[(DARK, board)]);
+    assert_eq!(g.ride(DARK, k, &[]).unwrap().free, 0);
+    let full = until(&mut g, 14 * 90, |g| g.kopter_passengers(k).len() == 20);
+    assert!(full, "{} are in", g.kopter_passengers(k).len());
+    assert!(pos(&g, k).dist(there) < 10, "they have gone to it");
+    assert_eq!(crew.iter().filter(|&&id| g.on_map(id)).count(), 5);
+    assert!(g.dark.kopters[&k].boarding.is_empty() || until(&mut g, 60, |g| g.dark.kopters[&k].boarding.is_empty()));
+}
+
+/// It is sent onto a lake, docks at the shore and lets them out there. Whoever gives it another order on
+/// the way keeps them aboard.
+#[test]
+fn the_manakopter_docks_on_land_and_lets_them_out_there() {
+    let Some(rules) = rules() else { return };
+    let Some(mut g) = free_game(rules, &[3, 0], 1, true) else { return };
+    let k = kopter(&mut g);
+    let home = pos(&g, k);
+    let crew = put(&mut g, dark::SWORDSMAN, &cells_around(&g, home, 1, 2)[..3]);
+    let all = [people(&g, DARK, dark::DARK_GARDENER)[0], people(&g, DARK, dark::SLAVE)[0]];
+    let ids: Vec<Id> = crew.iter().copied().chain(all).collect();
+    g.step(&[(DARK, Command::DarkBoard { player: DARK, kopter: k, ids: ids.clone() })]);
+    assert!(until(&mut g, 14 * 60, |g| g.kopter_passengers(k).len() == 5), "{} are in", g.kopter_passengers(k).len());
+    let lake = cells_around(&g, pos(&g, k), 32, 36)[0];
+    for e in Spiral::get().up_to(8) {
+        let c = lake.offset(e.dx.into(), e.dy.into());
+        if g.world.inside(c) {
+            let i = g.world.idx(c);
+            g.world.ground[i] = 5;
+            g.world.flags[i] |= flag::BLOCKED;
+        }
+    }
+    let unload = Command::UnloadAt { player: DARK, ids: vec![k, k], to: lake };
+    // somebody else has nothing to say here
+    g.step(&[(ROMANS, Command::UnloadAt { player: ROMANS, ids: vec![k], to: lake })]);
+    assert_eq!(g.dark.kopters[&k].dest, None);
+    g.step(&[(DARK, unload.clone())]);
+    run(&mut g, 20);
+    g.step(&[(DARK, Command::DarkFly { kopter: k, to: lake })]);
+    let docked = |g: &Game| g.dark.kopters[&k].landed && g.dark.kopters[&k].dest.is_none();
+    assert!(until(&mut g, 14 * 60, docked));
+    let shore = pos(&g, k);
+    let dry = |g: &Game, c: Pos| !g.is_water(c);
+    assert!(dry(&g, shore) && (9..18).contains(&shore.dist(lake)), "{shore:?} at {lake:?}");
+    assert_eq!(g.kopter_passengers(k).len(), 5, "only flown there");
+    // one of them gets out, and nobody who is not aboard
+    g.step(&[(DARK, Command::DarkLeave { kopter: k, id: crew[0] }), (DARK, Command::DarkLeave { kopter: k, id: temple(&g) })]);
+    assert!(g.on_map(crew[0]) && g.kopter_passengers(k).len() == 4);
+    g.step(&[(DARK, unload)]);
+    assert!(until(&mut g, 14 * 60, |g| g.kopter_passengers(k).is_empty()));
+    let at = pos(&g, k);
+    assert!(ids.iter().all(|&id| g.on_map(id) && dry(&g, pos(&g, id)) && pos(&g, id).dist(at) <= 8));
+    // the gardener begins his work here
+    assert!(g.dark_circle(all[0]).is_some_and(|(c, _)| c.dist(at) <= 6));
+    assert!(!g.dark.kopters[&k].unload);
+}
+
+#[test]
+fn a_hall_has_one_manakopter() {
+    let Some(rules) = rules() else { return };
+    let Some(mut g) = free_game(rules, &[3, 0], 1, true) else { return };
+    let at = place(&g, bt::KOPTER_HALL);
+    g.players[0].mana = 100;
+    g.step(&[(DARK, Command::Build { player: DARK, btype: bt::KOPTER_HALL, at })]);
+    let hall = houses(&g, DARK, bt::KOPTER_HALL)[0];
+    assert!(until(&mut g, 14 * 180, |g| g.entities.building(hall).is_some_and(|b| b.site.is_none())));
+    g.players[0].mana = 200;
+    run(&mut g, 14 * 10);
+    assert!(g.kopters_of(DARK).is_empty());
+    g.players[0].mana = 600;
+    assert!(until(&mut g, 14 * 30, |g| !g.kopters_of(DARK).is_empty()));
+    assert!((350..390).contains(&g.players[0].mana), "{}", g.players[0].mana);
+    run(&mut g, 14 * 30);
+    let k = g.kopters_of(DARK);
+    assert_eq!(k.len(), 1);
+    // it is shot down: a new one, for the same price
+    g.kopter_destroyed(k[0], ROMANS);
+    assert!(until(&mut g, 14 * 30, |g| !g.kopters_of(DARK).is_empty()));
+    assert!(g.players[0].mana < 200);
+}

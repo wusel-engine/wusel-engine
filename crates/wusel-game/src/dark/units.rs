@@ -135,6 +135,7 @@ impl Game {
             return;
         }
         match stype {
+            DARK_GARDENER | SLAVE if self.dark.workers[&id].task == Task::Boards => self.update_boarder(id, if stype == SLAVE { "SS_WALK" } else { "DG_WALK" }),
             DARK_GARDENER => self.update_gardener(id),
             MUSHROOM_FARMER => self.update_farmer(id),
             SLAVE => self.update_slave(id),
@@ -171,7 +172,7 @@ impl Game {
 
     /// One walk step for a Dark worker; Some(true) arrived, Some(false)
     /// walking (rescheduled), None failed.
-    fn dark_walk(&mut self, id: Id, to: Pos, flags: u32, anim: &str) -> Option<bool> {
+    pub(super) fn dark_walk(&mut self, id: Id, to: Pos, flags: u32, anim: &str) -> Option<bool> {
         self.set_anim(id, anim);
         match self.go(id, to, flags) {
             Ok(Some(t)) => {

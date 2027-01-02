@@ -177,13 +177,15 @@ pub enum Command {
     /// brought and nobody builds there until the player turns it off again.
     LevelOnly { id: Id, on: bool },
     /// Ferries with somebody aboard sail to the shore nearest to a place and let them out there, on
-    /// the land it is on (`Tweaks::unload_there`).
+    /// the land it is on (`Tweaks::unload_there`). Manakopters of `Tweaks::dark_full` fly there.
     UnloadAt { player: u8, ids: Vec<Id>, to: Pos },
     /// Dark gardeners look for work wherever there is some (`Command::DarkWork`: in a circle).
     DarkRoam { player: u8, ids: Vec<Id> },
     /// All swordsmen (slot 0) or bowmen (slot 1) of a Dark Tribe get to the next level, also those who
     /// come later.
     DarkUpgrade { player: u8, slot: u8 },
+    /// One of those aboard gets out of a docked manakopter.
+    DarkLeave { kopter: Id, id: Id },
 }
 
 /// What a player wants of the free people in one part of their land ([`Command::WantHere`]).
@@ -292,6 +294,7 @@ impl Command {
             | Command::SendOff { id } => g.entities.get(id).map(|e| e.owner),
             Command::DarkFly { kopter: id, .. }
             | Command::DarkUnload { kopter: id }
+            | Command::DarkLeave { kopter: id, .. }
             | Command::DarkShamanCast { shaman: id, .. } => g.entities.get(id).map(|e| e.owner),
             Command::SetAlliance { .. }
             | Command::SetFightingStrength { .. }
@@ -1396,6 +1399,7 @@ impl Game {
             | Command::DarkWork { .. }
             | Command::DarkRoam { .. }
             | Command::DarkUpgrade { .. }
+            | Command::DarkLeave { .. }
             | Command::DarkBoard { .. }
             | Command::DarkFly { .. }
             | Command::DarkUnload { .. }

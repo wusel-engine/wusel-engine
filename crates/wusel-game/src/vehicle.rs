@@ -1824,7 +1824,14 @@ impl Game {
                 // (each of them once, however often an order names it)
                 let mut seen = BTreeSet::new();
                 for &id in ids {
-                    if !self.tweaks.unload_there || !seen.insert(id) || !self.own_ready_vehicle(*player, id) || self.ferry_load(id) == 0 {
+                    if !seen.insert(id) {
+                        continue;
+                    }
+                    if self.dark.kopters.contains_key(&id) {
+                        self.kopter_unloads_at(*player, id, *to);
+                        continue;
+                    }
+                    if !self.tweaks.unload_there || !self.own_ready_vehicle(*player, id) || self.ferry_load(id) == 0 {
                         continue;
                     }
                     let Some(at) = self.landing_for(id, *to, &taken) else { continue };
