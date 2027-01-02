@@ -403,13 +403,27 @@ impl Menu {
 /// How much wider than high a picture of the land is where there is no frame.
 const SHAPE: f32 = 16.0 / 9.0;
 
+/// The letters below a picture, as a part of their usual size.
+const NAMED: f32 = 0.8;
+
+/// How high a line of them is, in units.
+fn line_high(size: &Size) -> f32 {
+    size.px(24.0).max(if size.framed { 0.0 } else { 33.0 })
+}
+
+/// How many lines the longest name of these cards needs, each `w` wide.
+fn lines_of(all: &[Choice], size: &Size, w: f32) -> f32 {
+    all.iter().filter(|c| c.pic.is_some()).map(|c| f32::from(size.fits(&c.name, NAMED, w - 4.0 * size.px(5.0)).1)).fold(1.0, f32::max)
+}
+
 /// How something to choose looks: a card of this size, with its picture if it has one.
-fn card(c: &Choice, size: &Size, (w, h): (f32, f32)) -> Node {
+/// `lines`: so many the longest name beside it needs, for all pictures are equally high.
+fn card(c: &Choice, size: &Size, (w, h): (f32, f32), lines: f32) -> Node {
     let pad = size.px(5.0);
-    let name = size.fitting(&c.name, if c.pic.is_some() { 0.8 } else { 0.9 }, w - 4.0 * pad).wide();
+    let name = size.fitting(&c.name, if c.pic.is_some() { NAMED } else { 0.9 }, w - 4.0 * pad).wide();
     let n = match c.pic {
         Some(p) => {
-            let words = size.px(24.0).max(if size.framed { 0.0 } else { 30.0 });
+            let words = lines * line_high(size);
             let pic = picture(p, w - 2.0 * pad, (h - words - 2.5 * pad).max(10.0)).fitted(Fit::Cover);
             press(c.id, column(vec![pic, column(vec![name]).align(Align::Stretch, Align::Center).fill()]).gap(0.0))
         }
@@ -453,8 +467,9 @@ fn arrange(v: &View, room: &Room) -> Node {
             return;
         }
         put(name(says, &size), x, y, 560.0, 24.0);
+        let lines = lines_of(all, &size, size.px(w));
         for (n, c) in all.iter().enumerate() {
-            put(card(c, &size, (size.px(w), size.px(h))), x + n as f32 * step, y + 28.0, w, h);
+            put(card(c, &size, (size.px(w), size.px(h)), lines), x + n as f32 * step, y + 28.0, w, h);
         }
     };
     let four = !v.graphics.1.is_empty() || !v.grounds.1.is_empty() || !v.wheel.1.is_empty();
@@ -477,10 +492,10 @@ fn arrange(v: &View, room: &Room) -> Node {
         put(n, x, y, w, h);
     }
     if let Some((says, bad)) = &v.below {
-        let n = size.times(note(says), 0.85).lines(2).right().wide();
+        let n = size.times(note(says), 0.85).lines(3).right().wide();
         let n = column(vec![if *bad { n.tone(Tone::Warn) } else { n }]).align(Align::Stretch, Align::Center);
         // (beside the button; where the picture is, above it)
-        if four { put(n, 496.0, 640.0, 355.0, 48.0) } else { put(n, 861.0, 582.0, 378.0, 48.0) }
+        if four { put(n, 496.0, 612.0, 355.0, 84.0) } else { put(n, 861.0, 546.0, 378.0, 84.0) }
     }
     put(act(v, &size, size.px(378.0)), 861.0, 640.0, 378.0, 48.0);
     stage.done()
@@ -494,8 +509,9 @@ fn in_columns(v: &View, room: &Room, size: &Size) -> Node {
         // (two beside each other where there is no room for all)
         let n = if (w + 10.0) / n.max(1.0) - 10.0 < 150.0 { 2.0 } else { n };
         let each = ((w + 10.0) / n - 10.0).min(most).floor();
-        let h = if all.iter().any(|c| c.pic.is_some()) { (each / SHAPE).round() + 44.0 } else { high };
-        let cards = turning(all.iter().map(|c| card(c, size, (each, h))).collect()).gap(10.0).align(Align::Start, Align::Start).wide();
+        let h = if all.iter().any(|c| c.pic.is_some()) { (each / SHAPE).round() + 14.0 + lines_of(all, size, each) * line_high(size) } else { high };
+        let lines = lines_of(all, size, each);
+        let cards = turning(all.iter().map(|c| card(c, size, (each, h), lines)).collect()).gap(10.0).align(Align::Start, Align::Start).wide();
         (!all.is_empty()).then(|| column(vec![name(says, size), cards]).gap(4.0).wide())
     };
     let mut kids = vec![note(&v.note).lines(3).wide()];

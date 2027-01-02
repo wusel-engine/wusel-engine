@@ -88,16 +88,20 @@ pub(crate) struct Size {
     /// There is room for the frame.
     pub framed: bool,
     finger: f32,
+    /// No letters are smaller than this, in units: on a screen in the hands about two and a half millimetres.
+    small: f32,
 }
 
 impl Size {
     /// `least`: how high the lowest thing is that a finger has to hit, in pixels of the frame.
     pub fn of(room: &Room, least: f32) -> Size {
         let k = (room.w / FRAME.0).min(room.h / FRAME.1).min(SCALE.1);
+        // (a finger needs nine millimetres)
+        let small = room.least.max(room.finger * 0.28);
         if k < SCALE.0 || room.finger > (least + 2.0) * k {
-            return Size { k: LETTERS, t: 1.0, x: 0.0, y: 0.0, framed: false, finger: room.finger };
+            return Size { k: LETTERS, t: 1.0, x: 0.0, y: 0.0, framed: false, finger: room.finger, small };
         }
-        Size { k, t: k / LETTERS, x: ((room.w - FRAME.0 * k) / 2.0).floor(), y: ((room.h - FRAME.1 * k) * 0.6).floor(), framed: true, finger: room.finger }
+        Size { k, t: k / LETTERS, x: ((room.w - FRAME.0 * k) / 2.0).floor(), y: ((room.h - FRAME.1 * k) * 0.6).floor(), framed: true, finger: room.finger, small }
     }
 
     pub fn px(&self, n: f32) -> f32 {
@@ -118,11 +122,18 @@ impl Size {
         if self.framed { n.times(much * self.t) } else { n }
     }
 
-    /// The words on a button that is so wide inside: a little smaller where they are long.
-    pub fn fitting(&self, s: &str, much: f32, inside: f32) -> Node {
+    /// How large the words on something so wide inside are, and in how many lines they stand: a little smaller where they
+    /// are long, and then in two.
+    pub fn fits(&self, s: &str, much: f32, inside: f32) -> (f32, u16) {
         let usual = if self.framed { much * self.t } else { 1.0 };
+        let least = (usual * 0.74).max(self.small / theme().texts[Role::Label as usize].size).min(usual);
         let fits = inside / wide(s, Role::Label, theme()).max(1.0);
-        label(s).times(usual.min(fits.max(usual * 0.74))).lines(1).centered()
+        (usual.min(fits.max(least)), if fits < least { 2 } else { 1 })
+    }
+
+    pub fn fitting(&self, s: &str, much: f32, inside: f32) -> Node {
+        let (times, lines) = self.fits(s, much, inside);
+        label(s).times(times).lines(lines).centered()
     }
 
     /// A button, `w` units wide.
@@ -212,7 +223,8 @@ impl Lines<'_> {
                 kids.push(self.state(said));
                 all += wide(said, Role::Note, theme()) * 0.95 * t + 10.0;
             }
-            let w = (wide(&i.name, Role::Label, theme()) * 0.86 * t + 28.0).max(self.size.px(70.0));
+            let much = if self.size.framed { 0.86 * t } else { 1.0 };
+            let w = (wide(&i.name, Role::Label, theme()) * much + 28.0).max(self.size.px(70.0));
             let n = press(i.id, row(vec![self.size.fitting(&i.name, 0.86, w - 20.0)]).align(Align::Center, Align::Center)).plate(Plate::Button);
             let help = if i.help.is_empty() { &i.note } else { &i.help };
             kids.push(held(i, n).help(help).rim(Sides::of(8.0, 0.0)).width(Len::Units(w)).height(Len::Units(self.h)));
@@ -252,7 +264,7 @@ impl Lines<'_> {
             first.push(sign(Sign::Check, self.size.px(24.0)).tone(Tone::Good));
         }
         let right = if ways.is_empty() || below.is_some() { self.size.px(if ticked { 16.0 } else { 18.0 }) } else { 0.0 };
-        let line = row(first).gap(10.0).align(Align::Start, Align::Center).wide().height(Len::Units(self.h));
+        let line = row(first).gap(10.0).align(Align::Center, Align::Start).wide().height(Len::Units(self.h));
         let n = match below {
             Some(b) => column(vec![line, b]).gap(4.0).rim(Sides { left: self.size.px(18.0), top: 0.0, right, bottom: 10.0 }),
             None => line.rim(Sides { left: self.size.px(18.0), top: 0.0, right, bottom: 0.0 }),
@@ -286,10 +298,10 @@ impl Lines<'_> {
                 let words = self.size.fitting(says, 0.92, set - 28.0);
                 press(e.id, row(vec![words]).align(Align::Center, Align::Center)).plate(Plate::Button).rim(Sides::of(14.0, 0.0)).off(e.off).help(&e.help).width(wide_set).height(high)
             }
-            Value::Switch(_) => row(vec![space().height(Len::Fit).wide(), skin::control_of(e)]).align(Align::Start, Align::Center).plate(Plate::Field).rim(Sides::of(14.0, 0.0)).width(wide_set).height(high),
+            Value::Switch(_) => row(vec![space().height(Len::Fit).wide(), skin::control_of(e)]).align(Align::Center, Align::Start).plate(Plate::Field).rim(Sides::of(14.0, 0.0)).width(wide_set).height(high),
             _ => skin::control_of(e).width(wide_set).height(high),
         });
-        let n = row(kids).gap(10.0).align(Align::Start, Align::Center).look("line");
+        let n = row(kids).gap(10.0).align(Align::Center, Align::Start).look("line");
         let n = n.rim(Sides { left: self.size.px(18.0), top: 0.0, right: 0.0, bottom: 0.0 }).height(high).wide().off(e.off);
         if holds { Node { holds: true, ..n }.help(&e.help) } else { n }
     }
@@ -326,7 +338,7 @@ fn beside(page: &Page, size: &Size, w: f32, says: bool) -> Node {
         for e in all.iter() {
             let high = size.high();
             let name = label(&e.name).times((((w - 130.0) / wide(&e.name, Role::Label, theme()).max(1.0)).max(0.62)).min(if size.framed { 0.92 * size.t } else { 1.0 }));
-            let n = row(vec![name.lines(1).wide(), skin::control_of(e)]).gap(8.0).align(Align::Start, Align::Center).plate(Plate::Field);
+            let n = row(vec![name.lines(1).wide(), skin::control_of(e)]).gap(8.0).align(Align::Center, Align::Start).plate(Plate::Field);
             kids.push(Node { holds: true, ..n }.rim(Sides::of(14.0, 0.0)).height(Len::Units(high)).wide().off(e.off).help(&e.help));
         }
     }
@@ -334,6 +346,19 @@ fn beside(page: &Page, size: &Size, w: f32, says: bool) -> Node {
     // (two beside each other where their names have room there)
     let half = (w - 10.0) / 2.0;
     let pairs = small.len() > 1 && small.iter().all(|i| wide(&i.name, Role::Label, theme()) * if size.framed { 0.72 * size.t } else { 0.8 } <= half - 28.0);
+    // (where something has to be confirmed there is little room for what there is to say: both buttons in one line)
+    let (first, last) = match (&small[..], &main[..]) {
+        ([a], [b]) if page.part("sure").is_some() && b.progress.is_none() => {
+            let w_of = |i: &Item| wide(&i.name, Role::Label, theme()) * if size.framed { 0.95 * size.t } else { 1.0 } + 32.0;
+            let (x, y) = (w_of(a).max(size.px(100.0)), w_of(b));
+            if x + y + 10.0 <= w { (Some((*a, x)), Some((*b, w - x - 10.0))) } else { (None, None) }
+        }
+        _ => (None, None),
+    };
+    if let (Some((a, x)), Some((b, y))) = (first, last) {
+        kids.push(row(vec![size.button(a, x), size.button(b, y)]).gap(10.0));
+        return column(kids).gap(if size.framed { size.px(10.0) } else { 10.0 }).width(Len::Units(w));
+    }
     match pairs {
         true => small.chunks(2).for_each(|two| {
             let each = if two.len() == 2 { half } else { w };
@@ -357,8 +382,9 @@ fn story(page: &Page, size: &Size) -> Option<Node> {
     if !title.is_empty() && *title != page.title {
         kids.push(size.times(head(title), 0.74).lines(2));
     }
-    kids.push(size.times(rich(text), 0.8));
-    Some(scroll(page.id.at(5), column(kids).gap(6.0).wide()))
+    // (a whole empty line between two paragraphs is more than there is room for)
+    kids.extend(text.split("\n\n").map(|s| size.times(rich(s), 0.8)));
+    Some(scroll(page.id.at(5), column(kids).gap(size.px(8.0)).wide()).least(0.0, 60.0))
 }
 
 /// The heading: the way back if there is one, the name of the page, and how far this is.
@@ -368,7 +394,7 @@ fn heading(page: &Page, size: &Size) -> Node {
     if !page.note.is_empty() {
         kids.push(size.times(note(&page.note), 0.95).lines(1));
     }
-    row(kids).gap(14.0).align(Align::Start, Align::Center).wide()
+    row(kids).gap(14.0).align(Align::Center, Align::Start).wide()
 }
 
 /// A page of the kind [`KIND`].
@@ -412,7 +438,7 @@ fn in_columns(page: &Page, room: &Room, size: &Size, all: &[Line]) -> Node {
         let says = match page.part("story") {
             Some(Body::Story { title, text, .. }) => {
                 let name = (!title.is_empty() && *title != page.title).then(|| head(title).lines(2));
-                name.into_iter().chain([rich(text)]).collect()
+                name.into_iter().chain(text.split("\n\n").map(rich)).collect()
             }
             _ => Vec::new(),
         };
@@ -451,21 +477,28 @@ pub(crate) fn settling(page: &Page, room: &Room) -> Option<Node> {
 pub(crate) fn ask(page: &Page, room: &Room) -> Node {
     let size = Size::of(room, ROWS.0);
     let w = if size.framed { size.px(if page.is_long() { 760.0 } else { 620.0 }) } else { (room.w - 90.0).min(820.0) };
+    // (the sheet has an edge, and the buttons stand inside it)
+    let sheet = theme().look(Plate::Sheet);
+    let inside = w - 2.0 * sheet.pad_x;
+    let all = items(page, "act");
+    let each = (inside - 10.0 * (all.len().max(1) - 1) as f32) / all.len().max(1) as f32;
+    let beside = all.iter().all(|i| wide(&i.name, Role::Label, theme()) * 0.74 * if size.framed { 0.95 * size.t } else { 1.0 } <= each - 28.0);
+    let buttons = if beside { size.high() } else { all.len() as f32 * (size.high() + 8.0) };
+    let field_h = if page.part("text").is_some() { size.high() + 16.0 } else { 0.0 };
     let mut kids = Vec::new();
     if let Some(Body::Story { title, text, .. }) = page.part("story") {
         kids.push(size.times(head(title), 0.86).lines(3).wide());
-        kids.push(scroll(page.id.at(5), size.times(rich(text), 0.84)).height(Len::Fit).most(0.0, room.h * if room.h < 700.0 { 0.5 } else { 0.62 }));
+        let heads = (wide(title, Role::Head, theme()) * if size.framed { 0.86 * size.t } else { 1.0 } / inside).ceil().clamp(1.0, 3.0) * 42.0 * size.t;
+        let left = room.h - 2.0 * sheet.pad_y - 60.0 - buttons - field_h - heads;
+        kids.push(scroll(page.id.at(5), size.times(rich(text), 0.84)).height(Len::Fit).most(0.0, left.clamp(70.0, room.h * 0.62)));
     }
     if let Some(Body::Search { id, text, hint }) = page.part("text") {
         kids.push(field(text, hint, 300).id(*id).height(Len::Units(size.high())).wide());
     }
-    let all = items(page, "act");
-    let each = (w - 10.0 * (all.len().max(1) - 1) as f32) / all.len().max(1) as f32;
-    let beside = all.iter().all(|i| wide(&i.name, Role::Label, theme()) * 0.74 <= each - 28.0);
     let small = |i: &Item| if i.rank == Rank::Main { Item { sign: i.sign.filter(|s| *s == Sign::Cross), ..i.clone() } } else { i.clone() };
     kids.push(match beside {
         true => row(all.iter().map(|i| size.button(&small(i), each)).collect()).gap(10.0),
-        false => column(all.iter().rev().map(|i| size.button(&small(i), w)).collect()).gap(8.0),
+        false => column(all.iter().rev().map(|i| size.button(&small(i), inside)).collect()).gap(8.0),
     });
     column(kids).gap(16.0).width(Len::Units(w))
 }
@@ -534,9 +567,10 @@ pub(crate) fn games(page: &Page, room: &Room) -> Node {
         let of: Vec<&Item> = ways.iter().filter(|x| x.badge == i.badge).collect();
         if lacks(i) { missing(i, &of, &size, (w, h)) } else { here(i, chosen == Some(at), &size, (w, h)) }
     };
+    let said = |i: &Item| wide(&i.name, Role::Note, theme()) * if size.framed { 0.82 * size.t } else { 1.0 } + 30.0;
     let quiet = |i: &Item| {
         // (which version this is can be read, and leads to what is new in it)
-        let n = press(i.id, row(vec![size.times(note(&i.name), 0.82).lines(1)]).align(Align::End, Align::Center));
+        let n = press(i.id, row(vec![size.times(note(&i.name), 0.82).lines(1)]).align(Align::Center, Align::End));
         acts(i, n).look(if i.rank == Rank::Main { "small" } else { "version" })
     };
     let has_town = choice::has_town(page);
@@ -555,32 +589,50 @@ pub(crate) fn games(page: &Page, room: &Room) -> Node {
         for (at, i) in all.iter().enumerate() {
             size.put(&mut stage, tile((at, i), size.px(w), size.px(h)), from + at as f32 * step, y, w, h);
         }
-        for (at, i) in more.iter().enumerate() {
-            size.put(&mut stage, size.button(i, size.px(225.0)), 41.0 + at as f32 * 235.0, 640.0, 225.0, 48.0);
+        // (a long name gets more room if the others leave it)
+        let needs = |i: &Item| ((wide(&i.name, Role::Label, theme()) * 0.95 * size.t + 32.0) / size.k).clamp(225.0, 340.0);
+        let beside = news.iter().map(|i| (said(i) + 14.0) / size.k).sum::<f32>();
+        let roomy = more.iter().map(|i| needs(i) + 10.0).sum::<f32>() + beside <= 1198.0;
+        let mut taken = 41.0;
+        for i in more {
+            let w = if roomy { needs(i) } else { 225.0 };
+            size.put(&mut stage, size.button(i, size.px(w)), taken, 640.0, w, 48.0);
+            taken += w + 10.0;
         }
-        let taken = 41.0 + more.len() as f32 * 235.0;
-        let right = row([space().height(Len::Fit).wide()].into_iter().chain(news.iter().map(quiet)).collect()).gap(14.0).align(Align::End, Align::Center);
+        let right = row([space().height(Len::Fit).wide()].into_iter().chain(news.iter().map(quiet)).collect()).gap(14.0).align(Align::Center, Align::End);
         size.put(&mut stage, right, taken, 640.0, 1239.0 - taken, 48.0);
         let town = has_town.then(|| town(room, size.y + size.px(458.0)));
         return stack(town.into_iter().chain([stage.done()]).collect()).fill();
     }
     let edge = if room.w < 1000.0 || room.h < 780.0 { 16.0 } else { 30.0 };
     let (w, gap) = (room.w - 2.0 * edge, 14.0);
-    let columns = match ((w + gap) / (300.0 + gap)).floor() as usize {
+    let columns = match ((w + gap) / (280.0 + gap)).floor() as usize {
         c if c >= n => n,
         c => c.clamp(1, 2),
     };
     let each = (w + gap) / columns as f32 - gap;
     let lowest = if all.iter().any(lacks) { needs(&size) } else { 150.0 };
-    let bar = column(vec![
-        turning(more.iter().map(|i| size.button(i, ((w - 2.0 * gap) / more.len().clamp(1, 3) as f32).min(330.0))).chain(news.iter().map(quiet)).collect()).gap(gap).align(Align::Start, Align::Center),
-    ])
-    .wide();
+    // the buttons beside each other, and the news behind them if there is room, else below: each line is counted, for the tiles
+    // have what is left
+    let per = (((w + gap) / (210.0 + gap)).floor() as usize).clamp(1, more.len().max(1));
+    let wide_button = ((w + gap) / per as f32 - gap).min(330.0);
+    let mut bar: Vec<Vec<Node>> = more.chunks(per).map(|l| l.iter().map(|i| size.button(i, wide_button)).collect()).collect();
+    let mut free = w - bar.last().map_or(w, |l| l.len() as f32 * (wide_button + gap));
+    for i in news {
+        if said(i) > free {
+            bar.push(Vec::new());
+            free = w;
+        }
+        free -= said(i) + gap;
+        bar.last_mut().expect("a line").push(quiet(i));
+    }
+    let bar_h = bar.len() as f32 * (size.high() + gap);
+    let bar: Vec<Node> = bar.into_iter().map(|l| row(l).gap(gap).align(Align::Center, Align::Start).height(Len::Units(size.high())).wide()).collect();
     let lines = n.div_ceil(columns) as f32;
     let tiles_h = lines * (lowest + gap) - gap;
     // (the town has what is left, but never less than the name needs)
     let name = room.screen.w * SHAPE * (NAME.1 - NAME.0);
-    let left = room.h - tiles_h - size.high() * if room.w < 1000.0 { 2.2 } else { 1.0 } - 3.0 * gap - edge;
+    let left = room.h - tiles_h - bar_h - gap - 1.4 * edge - 4.0;
     let shown = if has_town && left > name { left.min(room.screen.w * SHAPE * 0.8) } else { 0.0 };
     let mut layers: Vec<Node> = (shown > 0.0).then(|| town(room, shown * 1.25)).into_iter().collect();
     let mut kids = Vec::new();
@@ -597,7 +649,7 @@ pub(crate) fn games(page: &Page, room: &Room) -> Node {
         true => column(vec![tiles(lowest.max(((left - shown) / lines + lowest).min(each * 0.8)))]).align(Align::Stretch, Align::Center).fill(),
         false => scroll(page.id.at(1), tiles(lowest)),
     });
-    kids.push(bar);
+    kids.extend(bar);
     layers.push(column(kids).gap(gap).pad(edge, edge * 0.7).fill());
     stack(layers).fill()
 }
@@ -609,10 +661,12 @@ pub(crate) fn volume(e: &Entry, quiet: &Item, size: &Size, w: f32) -> Node {
     let mute = press(quiet.id, row(vec![sign(if off { Sign::Cross } else { Sign::Play }, 20.0 * size.t)]).align(Align::Center, Align::Center)).plate(Plate::Quiet);
     let high = size.high();
     let says: Rc<str> = if off { quiet.note.clone() } else { format!("{:.0}", v).into() };
+    // (the longest of what can stand there has room)
+    let words = (wide(&quiet.note, Role::Label, theme()) * if size.framed { 0.9 * size.t } else { 1.0 }).max(size.px(62.0)).min(w * 0.34);
     let kids = vec![
         mute.rim(Sides::default()).help(&quiet.name).width(Len::Units(high)).height(Len::Units(high)),
         slider(*v, *from, *to, *step).id(e.id).help(&e.help).wide(),
-        size.times(label(&says), 0.9).lines(1).right().width(Len::Units(size.px(62.0).max(if size.framed { 0.0 } else { 100.0 }))),
+        size.times(label(&says), 0.9).lines(1).right().width(Len::Units(words)),
     ];
-    row(kids).gap(8.0).align(Align::Start, Align::Center).plate(Plate::Field).rim(Sides { left: 2.0, top: 0.0, right: 14.0, bottom: 0.0 }).width(Len::Units(w)).height(Len::Units(high))
+    row(kids).gap(8.0).align(Align::Center, Align::Start).plate(Plate::Field).rim(Sides { left: 2.0, top: 0.0, right: 14.0, bottom: 0.0 }).width(Len::Units(w)).height(Len::Units(high))
 }
