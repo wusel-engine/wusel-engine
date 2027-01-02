@@ -2094,6 +2094,7 @@ screenshot-saved = Imagen guardada: { $file }
 screenshot-failed = No se pudo guardar la imagen: { $error }
 text-saved = Guardado como archivo: { $file }
 progress-taken = Progreso cargado. Misiones ganadas que aquí faltaban: { $n }
+progress-original = Progreso del original cargado. Misiones ganadas que aquí faltaban: { $n }. No se pueden leer sus campañas del juego base (romanos, vikingos, mayas, Pueblo Oscuro) ni las de El Nuevo Mundo.
 
 # Random maps
 gen-group-map = Mapa
@@ -2226,6 +2227,7 @@ hand-game = { $game } está aquí y se puede jugar.
 hand-closed = Archivos comprimidos que siguen cerrados dentro: { $n }. Añádelos uno a uno o haz una copia de la carpeta.
 hand-more = … y { $n } más
 hand-files-title = Elige mapas o archivos comprimidos
+hand-progress-title = Elige el progreso: de Wusel o { $file } de The Settlers IV original
 hand-folder-title = Elige una carpeta con mapas, gráficos, música o un juego
 hand-no-window = Este sistema no tiene ventana para elegir archivos. Suéltalos en la ventana del juego o añade su carpeta.
 lib-program = Es un programa. El juego nunca lo inicia. Si solo se descomprime a sí mismo, descomprímelo en tu ordenador y añade la carpeta.

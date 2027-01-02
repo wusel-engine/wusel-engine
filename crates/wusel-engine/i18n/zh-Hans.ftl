@@ -2082,6 +2082,7 @@ screenshot-saved = 图片已保存：{ $file }
 screenshot-failed = 无法保存图片：{ $error }
 text-saved = 已保存为文件：{ $file }
 progress-taken = 进度已载入。此处新增的已赢任务：{ $n }
+progress-original = 原版进度已载入。此处新增的已赢任务：{ $n }。原版本体的战役（罗马、维京、玛雅、黑暗部族）和“新世界”的战役无法读取。
 
 # Random maps
 gen-group-map = 地图
@@ -2211,6 +2212,7 @@ hand-game = { $game } 已就绪，可以开始游戏。
 hand-closed = 其中未打开的压缩包：{ $n } 个。请逐个添加，或复制一份该文件夹。
 hand-more = ……还有 { $n } 个
 hand-files-title = 选择地图或压缩包
+hand-progress-title = 选择进度：Wusel 的文件，或原版《The Settlers IV》的 { $file }
 hand-folder-title = 选择包含地图、图像、音乐或游戏的文件夹
 hand-no-window = 此系统没有选择文件的窗口。请把文件拖到游戏窗口上，或添加它们所在的文件夹。
 lib-program = 这是一个程序，游戏绝不会运行它。如果它只是自解压文件，请在电脑上解压后添加文件夹。

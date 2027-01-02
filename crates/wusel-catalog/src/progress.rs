@@ -34,6 +34,9 @@ const VERSION: u64 = 1;
 /// Where this engine kept the won missions of Settlers IV before.
 const OLD_FILE: &str = "progress.cfg";
 
+/// The file in which the original Settlers IV keeps the missions won there, in a folder `Config`.
+pub const ORIGINAL_FILE: &str = "MiscData2.cfg";
+
 /// A won mission.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Win {
@@ -258,6 +261,16 @@ impl Progress {
             }
         }
         new
+    }
+
+    /// What has been won in the original Settlers IV by the text of its file ([`ORIGINAL_FILE`]), which is
+    /// only read. `None` if that is another file. Not everything in it can be read.
+    pub fn of_original(text: &str) -> Option<Self> {
+        let mut p = Self::default();
+        for (campaign, mission) in s4::won_in_original(text)? {
+            p.won(&campaign, &mission, Win::default());
+        }
+        Some(p)
     }
 
     /// Adds another device's progress; every won mission of either stays won.

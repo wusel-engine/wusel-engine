@@ -2100,6 +2100,7 @@ screenshot-saved = Obraz zapisany: { $file }
 screenshot-failed = Nie udało się zapisać obrazu: { $error }
 text-saved = Zapisano jako plik: { $file }
 progress-taken = Postępy wczytane. Wygrane misje, które nie były wygrane tutaj: { $n }
+progress-original = Postępy z oryginału wczytane. Wygrane misje, które nie były wygrane tutaj: { $n }. Nie da się odczytać kampanii z podstawowej gry (Rzymianie, Wikingowie, Majowie, Mroczne Plemię) ani z Nowego Świata.
 
 # Random maps
 gen-group-map = Mapa
@@ -2234,6 +2235,7 @@ hand-game = { $game } jest tutaj i można w to grać.
 hand-closed = Archiwa w środku, których nie udało się otworzyć: { $n }. Dodaj je po kolei albo zrób kopię folderu.
 hand-more = … i jeszcze { $n }
 hand-files-title = Wybierz mapy lub archiwa
+hand-progress-title = Wybierz postępy: z Wusel lub { $file } z oryginalnych The Settlers IV
 hand-folder-title = Wybierz folder z mapami, grafiką, muzyką lub grą
 hand-no-window = Ten system nie ma okna do wyboru plików. Upuść je na okno gry albo dodaj ich folder.
 lib-program = To jest program. Gra nigdy go nie uruchamia. Jeśli tylko sam się rozpakowuje, rozpakuj go na komputerze i dodaj folder.
