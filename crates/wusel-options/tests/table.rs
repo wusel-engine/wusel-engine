@@ -385,6 +385,13 @@ fn nothing_released_changes() {
     }
 }
 
+/// The wheel of the mouse zooms from the middle of the picture in every game, until somebody chooses the pointer.
+#[test]
+fn the_wheel_zooms_from_the_middle() {
+    let o = find("zoom_to_pointer").unwrap();
+    assert_eq!((o.presets, o.games), ([0, 0, 0], find("free_zoom").unwrap().games));
+}
+
 #[test]
 fn built_in_presets() {
     let [vanilla, plus, recommended] = [0, 1, 2].map(Preset::builtin);
