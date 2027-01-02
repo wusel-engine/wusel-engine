@@ -100,7 +100,11 @@ impl Setup {
 
     fn gets_another(&mut self, player: u8, seed: u64) -> bool {
         let mut others = self.tribes(player);
-        others.retain(|t| t.game == DARK_TRIBE.game && *t != DARK_TRIBE);
+        others.retain(|t| t.game == DARK_TRIBE.game && *t != DARK_TRIBE && (!t.is_adopted() || self.everybody_has(*t)));
+        // (chance gives one of those of Settlers III only where the host has excluded all others)
+        if others.iter().any(|t| self.by_chance(*t)) {
+            others.retain(|t| self.by_chance(*t));
+        }
         let at = seed.wrapping_add(player.into()) % others.len().max(1) as u64;
         let other = others.get(at as usize).copied();
         let Some(p) = self.place_mut(player).filter(|p| !p.fixed && other.is_some()) else { return false };
@@ -217,12 +221,14 @@ mod tests {
     fn without_a_place_it_is_another_tribe() {
         for seed in 0..20 {
             let mut s = setup(4, 0);
+            // (those of Settlers III are allowed, and still nobody gets one by chance)
+            s.set_options(vec![("tribes".into(), wusel_options::tribes::ALL)]);
             assert!(takes(&mut s, 0, DARK_TRIBE) && s.give_tribe(4, Some(DARK_TRIBE)));
             let mut there = s.clone();
             for n in [1, 4] {
                 assert!(s.gets_another(n, seed) && there.gets_another(n, seed));
                 let tribe = s.place(n).unwrap().tribe.unwrap();
-                assert!(tribe.game == GameId::S4 && tribe != DARK_TRIBE && there.place(n).unwrap().tribe == Some(tribe));
+                assert!(s.by_chance(tribe) && there.place(n).unwrap().tribe == Some(tribe));
             }
         }
     }

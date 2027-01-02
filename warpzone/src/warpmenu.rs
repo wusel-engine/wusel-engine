@@ -248,8 +248,10 @@ impl ModePage {
                 _ => Slot { team: 0, kind: 0 },
             })
             .collect();
+        // (chance gives nobody a tribe of another game)
+        let own = wusel_match::GameId::S4.tribes();
         let tribes = (0..m.players)
-            .map(|i| self.tribes[if i == 0 { self.tribe } else { (seed / 7 + i * 3) % self.tribes.len() }])
+            .map(|i| if i == 0 { self.tribes[self.tribe] } else { own[(seed / 7 + i * 3) % own.len()] })
             .collect();
         Some(Launch {
             map: m.path.clone(),

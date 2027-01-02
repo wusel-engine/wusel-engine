@@ -224,12 +224,17 @@ pub(super) fn seat(lua: &Lua, v: &Value) -> Result<(String, Option<Value>)> {
 
 /// Options of the match by name, with a number, a word or yes and no.
 pub(super) fn options(lua: &Lua, v: &Value) -> Result<Vec<(String, i32)>> {
-    use wusel_options::{Kind, OPTIONS, Scope, find};
+    use wusel_options::{Kind, OPTIONS, Scope, find, tribes};
     let Value::Table(t) = v else { return Err(Error::new("options are written like this: { cheats = false, goal = \"usual\" }")) };
     let one = |(key, v): (Value, &Value)| {
         let key = api::a_text(&key)?;
         if let (true, Value::Bool(on)) = (wusel_options::BECAME.iter().any(|b| b.0 == key), v) {
             return Ok((key, i32::from(*on)));
+        }
+        match v {
+            Value::Bool(on) if tribes::was_option(&key) => return Ok((key, i32::from(*on))),
+            Value::Int(n) if tribes::was_option(&key) => return Ok((key, i32::from(*n != 0))),
+            _ => {}
         }
         let there = OPTIONS.iter().filter(|o| o.scope == Scope::Rule);
         let o = find(&key).filter(|o| o.scope == Scope::Rule).ok_or_else(|| Error::new(format!("there is no option \"{key}\"{}", words::did_you_mean(&key, there.map(|o| o.key)))))?;
@@ -247,6 +252,10 @@ pub(super) fn options(lua: &Lua, v: &Value) -> Result<Vec<(String, i32)>> {
     };
     let mut all = lua.table(*t).iter().map(one).collect::<Result<Vec<_>>>()?;
     wusel_options::renew_rules(&mut all);
+    // (until 0.5 this was the option for the tribes of Settlers III in Settlers IV as well)
+    if all.iter().any(|o| o.0 == "more_tribes" && o.1 != 0) && !all.iter().any(|o| o.0 == tribes::KEY) {
+        all.push((tribes::KEY.into(), tribes::OWN | tribes::OF_THREE));
+    }
     Ok(all)
 }
 
@@ -302,6 +311,26 @@ mod tests {
         assert_eq!(guards.usual, Setting::Switch(true));
         assert_eq!(size.fit(&Setting::Text("many".into())), Setting::Text("many".into()));
         assert_eq!(size.fit(&Setting::Text("lots".into())), Setting::Text("few".into()));
+    }
+
+    /// Scripts of earlier releases allow the tribes with the options there were then.
+    #[test]
+    fn tribes_as_older_scripts_say_it() {
+        use wusel_options::tribes::{DARK, OF_THREE, OWN, allowed};
+        let head = |options: &str| read(Kind::Mode, &format!("mode{{ name = \"Old\", options = {{ {options} }} }}")).unwrap().unwrap().options;
+        for (options, tribes) in [
+            ("dark_tribe = true", OWN | DARK),
+            ("dark_tribe = 1", OWN | DARK),
+            ("dark_tribe = false", OWN),
+            ("more_tribes = true", OWN | OF_THREE),
+            ("more_tribes = false", OWN),
+            ("dark_tribe = true, more_tribes = true", OWN | DARK | OF_THREE),
+            ("more_tribes = true, tribes = 2", 2),
+        ] {
+            let all = head(options);
+            assert!(all.iter().all(|o| o.0 != "dark_tribe"), "{options}: {all:?}");
+            assert_eq!(allowed(&all), tribes, "{options}");
+        }
     }
 
     #[test]

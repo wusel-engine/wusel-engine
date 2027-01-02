@@ -88,7 +88,9 @@ impl Setup {
         let own = all.iter().filter(|t| t.game == GameId::S4 && !t.is_adopted()).count();
         all.insert(own, DARK_TRIBE);
         let allowed = wusel_options::tribes::allowed(&self.options);
-        all.retain(|t| t.game != GameId::S4 || allowed & 1 << t.number != 0);
+        // (those of Settlers IV by the rules of Settlers III come with the tribes of that game)
+        let three = allowed & wusel_options::tribes::OF_THREE != 0;
+        all.retain(|t| if t.game == GameId::S4 { allowed & 1 << t.number != 0 } else { three || !t.is_adopted() });
         all
     }
 
@@ -335,6 +337,7 @@ mod tests {
         let mut s = setup(GameId::S4, false);
         s.set_options(Vec::new());
         assert_eq!(own(&s), [0, 1, 2, 4], "every match begins with these");
+        assert!(!s.offered().iter().any(|t| t.is_adopted()), "nor those of Settlers IV by the rules of Settlers III");
         only(&mut s, 1 << 1 | 1 << 3 | 1 << 6);
         assert_eq!(own(&s), [1, 3, 6]);
         assert!(!takes(&mut s, Some(S4(0))) && !takes(&mut s, Some(S4(5))) && takes(&mut s, Some(S4(6))));
