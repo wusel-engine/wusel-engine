@@ -1427,6 +1427,7 @@ fn pioneers_go_out_in_groups() {
     for _ in 0..50 * 6 {
         (0..10 * 14).for_each(|_| g.step(&[]));
         let at: Vec<Pos> = g.entities.iter().filter(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Settler(s) if s.stype == PIONEER)).map(|e| e.pos).collect();
+        assert!(g.leads_pioneers(1) && !g.leads_pioneers(0), "only a computer player's are led");
         assert!(at.len() <= 21, "{} pioneers", at.len());
         together = together.max(at.iter().map(|a| at.iter().filter(|b| a.dist(**b) < 24).count()).max().unwrap_or(0));
         after += i32::from(together >= 4);

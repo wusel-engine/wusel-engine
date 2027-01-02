@@ -1756,6 +1756,7 @@ impl Scene {
         // (whoever looks at another player plays for nobody)
         if self.looked.is_none() {
             self.end_filling(&c);
+            self.note_pioneers(&c);
             if crate::game_flow::sent_off(&c).is_some_and(|ids| ids.iter().any(|id| self.called.contains(id))) {
                 self.called.clear();
             }
@@ -3246,7 +3247,7 @@ impl Scene {
             }
         };
         let mut found: Vec<Id> = Vec::new();
-        let limit = g.max_group();
+        let (limit, led) = (g.max_group(), self.led_pioneers());
         let mut centre = false;
         match (t, mode) {
             (0, _) => {}
@@ -3288,7 +3289,7 @@ impl Scene {
                         Kind::Settler(s) => s.visible && matches_class(s.stype),
                         _ => finder::is(e, t),
                     };
-                    if !e.alive || e.owner != player || !meant {
+                    if !e.alive || e.owner != player || !meant || led.contains(&e.id) {
                         continue;
                     }
                     if let Some((sp, _)) = self.unit_screen(&eye, e.id) {
@@ -3320,7 +3321,7 @@ impl Scene {
                                 break 'outer;
                             }
                             let e = g.entities.get(id).unwrap();
-                            if tiling.map_or(0, |ti| ti.sector(&g.world, e.pos)) == sector {
+                            if tiling.map_or(0, |ti| ti.sector(&g.world, e.pos)) == sector && !led.contains(&id) {
                                 found.push(id);
                             }
                         }

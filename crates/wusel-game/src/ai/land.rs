@@ -54,6 +54,12 @@ impl Game {
         ai.is_some_and(|a| a.level > 0 && a.sturdy(self))
     }
 
+    /// A computer player of the rules sends this player's pioneers where it likes, as soon as they have nothing to do.
+    pub fn leads_pioneers(&self, player: u8) -> bool {
+        let ai = self.ai.players.get(usize::from(player).wrapping_sub(1));
+        ai.is_some_and(|a| a.level > 0 && a.flags & 1 == 0 && !a.only_fights() && a.sturdy(self) && a.skill().pioneers > 0)
+    }
+
     /// A field that lies along the player's land, not only at a corner of it.
     pub(crate) fn joins_land(&self, player: u8, c: Pos) -> bool {
         DIRS.iter().filter(|d| self.world.owner_at(c.offset(d.0, d.1)) == player).count() >= 2

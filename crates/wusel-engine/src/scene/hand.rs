@@ -1,13 +1,14 @@
 //! Mouse and keyboard on the map: who is selected by a click, a box or a number, and
 //! what the right button orders. All as in the original, whose manual has the table.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use wusel_game::entity::{Id, Kind};
-use wusel_game::game::Command;
+use wusel_game::entity::{Entity, Id, Kind};
+use wusel_game::game::{BEAT, Command};
 use wusel_game::grid::Pos;
 use wusel_game::orders::mv;
+use wusel_game::specialists::PIONEER;
 use wusel_input::action::Action;
 
 use super::Scene;
@@ -23,6 +24,25 @@ const ALIKE: [i32; 2] = [31, 80];
 const HOUSE_REACH: i32 = 5;
 /// The second press of a number is quicker than this.
 const TWICE: Duration = Duration::from_millis(430);
+
+/// After that time at the latest an order has reached whom it was for.
+const ARRIVES: u32 = 4 * BEAT.per_second();
+
+/// Pioneers the player has sent out himself while a computer player looks after the land: until they are done they are
+/// his, by their unique number, and when that was.
+#[derive(Default)]
+pub(super) struct Sent(HashMap<Id, (u32, u32)>);
+
+impl Sent {
+    fn note(&mut self, all: impl Iterator<Item = (Id, u32)>, tick: u32) {
+        self.0.extend(all.map(|(id, uid)| (id, (uid, tick))));
+    }
+
+    /// Whoever has nothing more to do is the computer's again, but the order may be under way.
+    fn has(&self, id: Id, uid: u32, idle: bool, tick: u32) -> bool {
+        self.0.get(&id).is_some_and(|s| s.0 == uid && (!idle || tick < s.1 + ARRIVES))
+    }
+}
 
 /// The keys held down with a mouse button or another key.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -104,6 +124,8 @@ pub struct Hand {
     pub(super) many: super::many::Many,
     /// Orders for sites that come first, which may not have arrived yet.
     pub(super) first: super::first::Sent,
+    /// Pioneers that do what the player wants, not what a computer player does.
+    pub(super) pioneers: Sent,
     /// What a soldier had to do, for others.
     pub(super) way: Option<super::ways::Way>,
     /// How to take back what was ordered.
@@ -169,6 +191,27 @@ impl Scene {
         ids.into_iter().filter_map(|id| Some((id, sort_of(g, p, id)?))).collect()
     }
 
+    /// The pioneers a computer player leads that plays in this place. Whoever wants one of them clicks on him; a box, or
+    /// all of a kind at once, leaves them to it.
+    pub(crate) fn led_pioneers(&self) -> HashSet<Id> {
+        let (g, player) = (self.session.game(), self.player);
+        if self.session.running().guest_computer(player).is_none() && !g.leads_pioneers(player) {
+            return HashSet::new();
+        }
+        let led = |e: &&Entity| matches!(&e.kind, Kind::Settler(s) if s.stype == PIONEER && !self.hand.pioneers.has(e.id, e.uid, s.is_idle(), g.tick));
+        g.entities.of(player).filter(led).map(|e| e.id).collect()
+    }
+
+    /// Pioneers among these do what the player wants from now on.
+    pub(super) fn note_pioneers(&mut self, c: &Command) {
+        if let Command::MoveSpecialists { ids, .. } | Command::PioneerWay { ids, .. } = c {
+            let g = self.session.game();
+            let pioneer = |id: &Id| g.entities.settler(*id).is_some_and(|s| s.stype == PIONEER);
+            let sent = ids.iter().filter(|id| pioneer(id)).filter_map(|id| Some((*id, g.entities.get(*id)?.uid)));
+            self.hand.pioneers.note(sent, g.tick);
+        }
+    }
+
     /// What the first of the selected is.
     fn selected_sort(&self) -> Option<Sort> {
         let g = self.session.game();
@@ -221,10 +264,11 @@ impl Scene {
             (at, g.tiling.as_ref().map_or(0, |t| t.sector(&g.world, at)))
         };
         let (middle, land) = place(id);
+        let led = self.led_pioneers();
         let mut all: Vec<(i32, Id)> = self
             .own_units()
             .into_iter()
-            .filter(|&(_, s)| s == sort)
+            .filter(|&(x, s)| s == sort && (x == id || !led.contains(&x)))
             .map(|(x, _)| (x, place(x)))
             .filter(|(_, (_, l))| *l == land)
             .map(|(x, (at, _))| (middle.dist(at), x))
@@ -242,9 +286,9 @@ impl Scene {
         let (x0, x1) = (r[0].min(r[2]), r[0].max(r[2]));
         let (y0, y1) = (r[1].min(r[3]), r[1].max(r[3]));
         let inside = |p: [f32; 2], dx: f32, dy: f32| p[0] >= x0 - dx && p[0] <= x1 + dx && p[1] >= y0 - dy && p[1] <= y1 + dy;
-        let mut found = self.own_units();
+        let (mut found, led) = (self.own_units(), self.led_pioneers());
         let eye = self.eye(w, h);
-        found.retain(|&(id, _)| self.unit_screen(&eye, id).is_some_and(|(p, _)| inside(p, 6.0, 15.0)));
+        found.retain(|&(id, _)| !led.contains(&id) && self.unit_screen(&eye, id).is_some_and(|(p, _)| inside(p, 6.0, 15.0)));
         if !more && crate::options::on("priests_apart") {
             without_priests(&mut found);
         }
@@ -316,6 +360,8 @@ impl Scene {
         }
         if let Some(mut all) = crate::ui::Ui::of_kind(self.session.game(), self.player, n) {
             // (a number of the overview: as with a group the second click goes there)
+            let led = self.led_pioneers();
+            all.retain(|id| !led.contains(id));
             all.truncate(self.session.game().max_group());
             if same_members(&self.mil.selected, &all) {
                 self.look_at_all(&all);
@@ -880,6 +926,17 @@ mod tests {
         assert!(same_members(&[3, 1, 2], &[1, 2, 3]));
         assert!(!same_members(&[1, 2], &[1, 2, 3]) && !same_members(&[1, 2, 3], &[1, 2]));
         assert!(!same_members(&[1, 2, 4], &[1, 2, 3]) && !same_members(&[], &[]));
+    }
+
+    /// A pioneer the player has sent is his until he is done, somebody else with his number never was.
+    #[test]
+    fn sent_pioneers_are_the_players() {
+        let mut sent = Sent::default();
+        sent.note([(7, 70), (8, 80)].into_iter(), 1000);
+        assert!(sent.has(7, 70, true, 1001), "the order is under way");
+        assert!(sent.has(7, 70, false, 90_000), "he still works");
+        assert!(!sent.has(7, 70, true, 1000 + ARRIVES), "he is done");
+        assert!(!sent.has(7, 71, false, 1001) && !sent.has(9, 90, false, 1001));
     }
 
     /// A ship is clicked wherever it is seen, and somebody at the shore before it all the same.

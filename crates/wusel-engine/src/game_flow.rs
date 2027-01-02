@@ -251,7 +251,11 @@ impl Scene {
             .filter(|e| e.owner == player && e.alive && matches!(&e.kind, Kind::Settler(s) if becomes_specialist(s)))
             .map(|e| e.id)
             .collect();
-        let done: Vec<Id> = self.converting.difference(&now).copied().filter(|&id| wusel_game::specialists::is_specialist(trade(id))).collect();
+        let mut done: Vec<Id> = self.converting.difference(&now).copied().filter(|&id| wusel_game::specialists::is_specialist(trade(id))).collect();
+        if !done.is_empty() {
+            let led = self.led_pioneers();
+            done.retain(|id| !led.contains(id));
+        }
         self.converting = now;
         if done.is_empty() || self.ui.selected_building.is_some() || matches!(self.ui.context, Context::Building { .. }) {
             return;
