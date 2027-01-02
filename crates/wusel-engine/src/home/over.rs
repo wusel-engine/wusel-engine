@@ -38,6 +38,8 @@ pub enum Goal {
     Commands(Vec<wusel_menu::world::Command>),
     /// Somebody else wants cheats: do they, too?
     Vote(wusel_menu::world::Vote),
+    /// Somebody else in a secret match wants something of them.
+    Secret(wusel_menu::world::SecretAsk),
     /// Do they really want to give up for good, or (`all`) have nothing left?
     Falls { all: bool },
     /// They look at a moment that is over and have given an order: does the match go on from there?
@@ -57,7 +59,7 @@ impl Goal {
     /// `game`: that of the match.
     pub(super) fn under(&self, game: Option<GameId>) -> Under {
         match self {
-            Goal::Settings | Goal::Cheats | Goal::PlayOn | Goal::Falls { .. } | Goal::Solid(_) | Goal::Report { .. } => Under { game, ..Under::default() },
+            Goal::Settings | Goal::Cheats | Goal::Secret(_) | Goal::PlayOn | Goal::Falls { .. } | Goal::Solid(_) | Goal::Report { .. } => Under { game, ..Under::default() },
             // (how it went belongs to the match, not to the menu)
             Goal::Statistics | Goal::Commands(_) | Goal::Vote(_) => Under { game, part: true, ..Under::default() },
             // (IV has them like its statistics, beside its panel)
@@ -295,7 +297,7 @@ pub(crate) fn ask(r: &mut Running, mut goal: Goal) -> bool {
     signals::set_people(r.table.as_ref().map(|t| t.mates()).or(r.scene.as_ref().map(|s| s.mates())).unwrap_or_default());
     let (to, from) = channel();
     let part = match &goal {
-        Goal::Settings | Goal::Statistics | Goal::Cheats | Goal::Commands(_) | Goal::Vote(_) | Goal::PlayOn | Goal::Falls { .. } | Goal::Solid(_) | Goal::Leave { .. } => WHOLE,
+        Goal::Settings | Goal::Statistics | Goal::Cheats | Goal::Commands(_) | Goal::Vote(_) | Goal::Secret(_) | Goal::PlayOn | Goal::Falls { .. } | Goal::Solid(_) | Goal::Leave { .. } => WHOLE,
         Goal::Saves { .. } => window_of(r),
         Goal::Chains { part, .. } | Goal::Report { part, .. } => *part,
         // (whoever has the whole window sees the panel beside it)
@@ -380,6 +382,7 @@ pub(crate) fn look(r: &mut Running) {
         saving::look(r);
         cheating::look(r);
         crate::voting::look(r);
+        crate::hosting::look(r);
         crate::typing::look(r);
         reporting::tell_match(r);
     }
@@ -418,6 +421,7 @@ pub(crate) fn look(r: &mut Running) {
             home.menu.world.no_debug = no_debug;
             let session = r.table.as_ref().map(|t| &t.session).or(r.scene.as_ref().map(|s| &s.session));
             home.menu.world.start_now = session.and_then(crate::my_start::of_match);
+            home.menu.world.hosting = session.and_then(crate::hosting::now);
             home.menu.world.to_replay = session.is_some_and(|s| crate::again::can_go_back(s, r.behind.as_deref()));
             home.over_match(goal, game_of(r));
             if let Some(o) = r.over.as_mut() {
@@ -625,9 +629,20 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
         // (it is decided)
         return close(r);
     }
+    let hosting = if page == "hosting" { session(r).map(|s| crate::hosting::now(s)) } else { None };
+    if let Some(None) = hosting {
+        return close(r);
+    }
+    if pages(r).is_some_and(|h| h.menu.world.bare) && crate::hosting::is_moot(r) {
+        return close(r);
+    }
     let Some(mut home) = r.over.as_mut().and_then(|o| o.home.take()) else { return Vec::new() };
     if let Some(vote) = vote.filter(|v| *v != home.menu.world.vote) {
         home.menu.world.vote = vote;
+        home.menu.refresh(&mut home.ui);
+    }
+    if let Some(hosting) = hosting.filter(|h| *h != home.menu.world.hosting) {
+        home.menu.world.hosting = hosting;
         home.menu.refresh(&mut home.ui);
     }
     let acts = home.frame(dt.min(1.0), (w, h));
@@ -647,7 +662,9 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
     let voted = acts.iter().find_map(|a| if let Act::Vote(yes) = a { Some(*yes) } else { None });
     let typed = acts.iter().find_map(|a| if let Act::Type(line) = a { Some(line.clone()) } else { None });
     let solid = acts.iter().find_map(|a| if let Act::Solid(yes) = a { Some(*yes) } else { None });
-    let done = home.is_done() || answered || cheats.is_some() || solid.is_some() || typed.is_some() || voted.is_some() || kept.is_some() || acts.iter().any(|a| matches!(a, Act::GiveUp(_)));
+    // (on the page about a secret match they may do more than one thing)
+    let decided = home.menu.world.bare && acts.iter().any(|a| matches!(a, Act::Secret(_)));
+    let done = home.is_done() || answered || decided || cheats.is_some() || solid.is_some() || typed.is_some() || voted.is_some() || kept.is_some() || acts.iter().any(|a| matches!(a, Act::GiveUp(_)));
     // the client does what they ask for in the place where it knows them
     let menu = r.home.replace(*home);
     for a in acts {
@@ -659,6 +676,7 @@ pub(crate) fn step(r: &mut Running, args: &Args, el: &ActiveEventLoop) -> Vec<Wi
             }
             Act::Display | Act::Fullscreen | Act::Choose(_) | Act::Screenshot | Act::Pointer(..) | Act::Quit => window::act(r, args, el, a),
             Act::GiveUp(player) => give_up(r, player),
+            Act::Secret(what) => crate::hosting::answered(r, what),
             Act::Help => reporting::help(r, true),
             Act::Report { before } => reporting::from_pages(r, true, before),
             // (into another match only from the menu)

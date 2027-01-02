@@ -1016,8 +1016,13 @@ impl Found {
 
 /// To be watched.
 pub(super) fn open(path: &Path) -> Result<Recording> {
+    open_with(path, None)
+}
+
+/// The same with the key of a secret match.
+pub(crate) fn open_with(path: &Path, key: Option<&Key>) -> Result<Recording> {
     settled(path);
-    let Found { chapter, mut states, first, orders, checksums, end, damaged, .. } = Found::read(path, true, None)?;
+    let Found { chapter, mut states, first, orders, checksums, end, damaged, .. } = Found::read(path, true, key)?;
     let to = damaged.unwrap_or(states.all.len());
     ensure!(first < to, "the beginning of the match is damaged");
     let start = states.all[first].tick;
@@ -1205,7 +1210,7 @@ impl Listed {
 
     /// As recordings are listed.
     pub(super) fn entry(&self) -> Entry {
-        let Glance { chapter: Chapter { header, .. }, note } = &self.about;
+        let Glance { chapter: Chapter { header, .. }, note, closed, .. } = &self.about;
         let seconds = self.seconds();
         Entry {
             path: self.path.clone(),
@@ -1220,6 +1225,7 @@ impl Listed {
             parent: header.came_from(),
             cheated: note.head.cheated,
             kept: self.kept,
+            secret: *closed,
         }
     }
 }
@@ -1399,23 +1405,23 @@ pub(crate) mod tests {
     }
 
     /// Ann against Cora.
-    fn secret() -> Secret {
+    pub(crate) fn secret() -> Secret {
         Secret::new(vec![(1, vec![(1, "Ann".into())]), (2, vec![(2, "Cora".into())])]).unwrap()
     }
 
     /// As [`whole`], with these keys.
-    fn secretly(game: &Match, secret: &Secret) -> Whole {
+    pub(crate) fn secretly(game: &Match, secret: &Secret) -> Whole {
         let mut whole = Whole { roster: Some(Roster { token: 77 << 32 | 1, ..Roster::default() }), ..whole(game) };
         whole.kept.secret = Some(secret.clone());
         whole
     }
 
-    fn start_secretly(folder: &Path, from: Option<PathBuf>, game: &Match, secret: &Secret) -> Recorder {
+    pub(crate) fn start_secretly(folder: &Path, from: Option<PathBuf>, game: &Match, secret: &Secret) -> Recorder {
         let seats: [SeatInfo; 2] = [(1, Some("Ann".to_owned()), false), (2, Some("Cora".to_owned()), false)];
         Recorder::in_folder(folder, from, Header::of(game, true, 0, "Meadow", &seats), secretly(game, secret)).unwrap()
     }
 
-    fn play_secretly(rec: &mut Recorder, game: &mut Match, ticks: u64, secret: &Secret) {
+    pub(crate) fn play_secretly(rec: &mut Recorder, game: &mut Match, ticks: u64, secret: &Secret) {
         for _ in 0..ticks {
             game.step(&[]);
             rec.tick(&[], game);
@@ -1486,6 +1492,8 @@ pub(crate) mod tests {
         let mut game = meadow();
         let mut rec = start_secretly(&folder.0, None, &game, &s);
         play_secretly(&mut rec, &mut game, KEYFRAME_TICKS + 40, &s);
+        // spectators are far behind until then, whatever the room says, and have all of it at once afterwards
+        assert_eq!((rec.delay_s(0), rec.delay_s(3600), rec.is_opened()), (crate::replay::LATER, 3600, Some(false)));
         let path = rec.path.clone();
         let save = folder.0.join(format!("autosave.{}", savegame::EXT));
         savegame::save_whole(&save, &secretly(&game, &s)).unwrap();
@@ -1505,6 +1513,7 @@ pub(crate) mod tests {
         // the match is decided, and goes on for whoever wants
         s.open = true;
         rec.keys(&s);
+        assert_eq!((rec.delay_s(30), rec.is_opened()), (0, Some(true)));
         play_secretly(&mut rec, &mut game, KEYFRAME_TICKS + 30, &s);
         rec.whole(secretly(&game, &s));
         drop(rec);

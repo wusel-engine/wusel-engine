@@ -78,11 +78,11 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 67] = [
+pub const KINDS: [&str; 69] = [
     "start", "extras", "games", "campaigns", "campaign", "briefing", "free", "match-rules", "starts", "repeat", "modes", "maps", "map-sources", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "saving", "replays",
     "options", "topic", "first-day", "places", "cleanup", "preset", "presets", "numbers", "compare", "balance", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
     "news", "welcome", "loading", "result", "minds", "mind", "duel", "help", "plans", "my-starts", "sources", "own-copies", "edition", "setup", "players", "report", "my-reports", "book", "update",
-    "landscape", "account", "profile", "bought", "commands", "vote", "anew", "missing",
+    "landscape", "account", "profile", "bought", "commands", "vote", "anew", "missing", "locked", "hosting",
 ];
 
 /// The pages before the main menu, which look the same whatever the menus look like ([`before`](crate::before)); `games` and
@@ -255,6 +255,9 @@ pub(crate) enum Then {
     Update,
     /// The last answer: they do want to cheat in the match below.
     Cheats,
+    /// They want to be the host of the secret match below, or to end it without a winner: "no" is an answer, too.
+    Host,
+    End,
     Account,
     /// What is typed is the code of an account that another machine shows.
     Link,
@@ -613,6 +616,13 @@ impl Menu {
             "bought" => return self.put_off(ui),
             _ => {}
         }
+        if self.page() == "locked" && !self.at.leaving && self.world.opening.is_some() {
+            let q = match self.world.host() {
+                true => self.question("ask-close", "ask-close-text", &["no", "ask-close-yes"]),
+                false => self.question("ask-leave", "ask-leave-text", &["no", "ask-leave-yes"]),
+            };
+            return self.over(ui, None, Place::Center, Over::Ask(q, Then::Leave));
+        }
         if self.page() == "free" && !self.at.leaving && self.world.together() && self.others() {
             if !self.world.host() {
                 let q = self.question("ask-leave", "ask-leave-text", &["no", "ask-leave-keep", "ask-leave-yes"]);
@@ -752,6 +762,8 @@ impl Menu {
             "players" => self.players(),
             "commands" => self.commands(),
             "vote" => self.vote(),
+            "locked" => self.locked(),
+            "hosting" => self.hosting(),
             "report" => self.report(),
             "my-reports" => self.my_reports(),
             "profile" => self.profile(),
@@ -780,6 +792,8 @@ impl Menu {
             "result" if self.is_window() => crate::usual::STANDING,
             "commands" => crate::usual::TYPING,
             "vote" => crate::usual::VOTING,
+            // (one row for each team or person, as for everybody at a screen)
+            "locked" | "hosting" => "people",
             _ => kind,
         };
         let p = self.with_lists(p);
@@ -1327,6 +1341,8 @@ impl Menu {
             "players" => self.on_players(ui, e, name),
             "commands" => self.on_commands(e, name),
             "vote" => self.on_vote(e, name),
+            "locked" => self.on_locked(ui, e, name),
+            "hosting" => self.on_hosting(ui, e, name),
             "report" => self.on_report(ui, e, name),
             "my-reports" => self.on_my_reports(ui, e, name),
             "editor" | "new-map" => self.on_editor(ui, e, name),

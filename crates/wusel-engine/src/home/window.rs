@@ -7,7 +7,7 @@ use super::{Act, Begin, Home, Mission, after, forget_last, last_ground, won};
 use crate::menu::MenuAction;
 use crate::session::Session;
 use crate::ui::lesson_window::Way;
-use crate::{Args, Running, computers, goal, launch, map_words, online, options, platform, replay, savegame, settings, split, table, upscale};
+use crate::{Args, Running, computers, goal, later, launch, map_words, online, options, platform, replay, savegame, settings, split, table, upscale};
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -211,7 +211,7 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             Ok(())
         }
         // (asked only on the pages over a running match, which see to it: `over`)
-        Act::GiveUp(_) | Act::ToReplay | Act::Rewatch(_) | Act::Ended { .. } | Act::Again | Act::Cheats(_) | Act::Type(_) | Act::Vote(_) | Act::Solid(_) | Act::WindowSmall(_) | Act::WindowBack | Act::WindowAlways(_) | Act::Trick { .. } | Act::SaveMatch(_) | Act::Away(_) => Ok(()),
+        Act::GiveUp(_) | Act::ToReplay | Act::Rewatch(_) | Act::Ended { .. } | Act::Again | Act::Cheats(_) | Act::Type(_) | Act::Vote(_) | Act::Secret(_) | Act::Solid(_) | Act::WindowSmall(_) | Act::WindowBack | Act::WindowAlways(_) | Act::Trick { .. } | Act::SaveMatch(_) | Act::Away(_) => Ok(()),
     };
     if opens {
         log::info!("the match is open after {:?}", since.elapsed());
@@ -343,6 +343,9 @@ pub(super) fn rewatch(r: &mut Running, args: &Args, second: u32) -> Result<()> {
         v.show_second(second);
         return Ok(());
     }
+    if super::over::session(r).is_some_and(|s| s.is_closed()) {
+        return look_on(r, args);
+    }
     super::saving::write_down(r);
     let recorder = r.table.as_mut().and_then(table::Play::take_recorder).or_else(|| r.scene.as_mut().and_then(|s| s.replay_rec.take()));
     let mut recorder = recorder.context("this match has not been recorded")?;
@@ -356,6 +359,43 @@ pub(super) fn rewatch(r: &mut Running, args: &Args, second: u32) -> Result<()> {
         v.show_second(second);
     }
     Ok(())
+}
+
+/// The team of the people here is beaten, and the others play on in secret: they see everything as it was 15 minutes
+/// ago. The match itself goes on behind that ([`later`]).
+fn look_on(r: &mut Running, args: &Args) -> Result<()> {
+    super::saving::write_down(r);
+    super::saving::settle(r);
+    let (file, texture_set, desk, title) = match (&mut r.table, &mut r.scene) {
+        (Some(t), _) => {
+            let (_, texture_set, desk) = t.kept();
+            (t.recording(), texture_set, desk, t.title().to_string())
+        }
+        (None, Some(sc)) => {
+            let desk = split::desk(sc, &r.views, r.beside.as_mut());
+            (sc.replay_rec.as_ref().map(|r| r.path.clone()), sc.texture_set, desk, sc.flow.info.title.clone())
+        }
+        _ => return Ok(()),
+    };
+    let file = file.context("this match has not been recorded")?;
+    let Some(s) = super::over::session(r) else { return Ok(()) };
+    // (reading it may take a while, and the others are to know that)
+    let loading = s.load();
+    let begun = match later::begin(s, &file) {
+        Ok(begun) => begun,
+        Err(e) => {
+            s.has_loaded(loading);
+            return Err(e);
+        }
+    };
+    // (until the new picture is there nothing stands in the old one's place that is newer than they may see)
+    let session = std::mem::replace(s, Session::local(begun.first.clone(), 1));
+    let recorder = r.table.as_mut().and_then(table::Play::take_recorder).or_else(|| r.scene.as_mut()?.replay_rec.take());
+    let header = begun.header.clone();
+    let beaten = later::Beaten::new(session, loading, recorder, begun, texture_set, desk);
+    let v = replay::Viewer::live(Box::new(beaten), &header)?;
+    let seats = r.people.iter().map(|s| table::Seat { player: None, ..s.clone() }).collect();
+    begin(r, args.zoom, Begin { session: Session::Replay(Box::new(v)), texture_set, title, map: None, seats, mission: None, trial: false })
 }
 
 /// A replay that nobody else watches yet.

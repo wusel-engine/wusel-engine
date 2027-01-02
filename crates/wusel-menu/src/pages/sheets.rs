@@ -6,7 +6,7 @@ use super::computers::{as_allowed, builds, is_a_plan, is_hard, is_usual, only_tr
 use super::named;
 use crate::{
     menu::{COLORS_MORE, EXPERIMENTS, FOREIGN, Menu, PICTURES, Question, Then},
-    out::{Out, SetupStep},
+    out::{Out, SecretAct, SetupStep},
     words::plain,
     world::*,
 };
@@ -796,6 +796,7 @@ impl Menu {
     fn leave_room(&mut self) {
         self.out(Out::Door(Door::Here));
         (self.world.lobby, self.world.machine, self.world.setup) = (Lobby::default(), 0, None);
+        self.world.opening = None;
         self.forget_map();
     }
 
@@ -820,6 +821,12 @@ impl Menu {
         }
         if then == Then::Cheats {
             return self.out(Out::Cheats(answer > 0));
+        }
+        if then == Then::Host {
+            return self.out(Out::Secret(SecretAct::Host(answer > 0)));
+        }
+        if then == Then::End {
+            return self.out(Out::Secret(SecretAct::End(answer > 0)));
         }
         if then == Then::Solid {
             return self.out(Out::Solid(answer > 0));
@@ -865,7 +872,7 @@ impl Menu {
         }
         let typed = text.trim().to_string();
         match then {
-            Then::Client | Then::Nothing | Then::Away | Then::Cheats | Then::Solid | Then::Buy(..) | Then::Finer(_) | Then::FinerAgain | Then::Read | Then::StartOver | Then::Desktop | Then::Odd | Then::Shorter(_) => {}
+            Then::Client | Then::Nothing | Then::Away | Then::Cheats | Then::Host | Then::End | Then::Solid | Then::Buy(..) | Then::Finer(_) | Then::FinerAgain | Then::Read | Then::StartOver | Then::Desktop | Then::Odd | Then::Shorter(_) => {}
             Then::Do(all) => all.into_iter().for_each(|o| self.out(o)),
             Then::OddMaps => self.out(Out::AskReport),
             Then::Wrong(text) => self.report_wrong(ui, &text),
@@ -876,7 +883,8 @@ impl Menu {
             Then::OpenAnyway(campaign, mission) => self.open_anyway(ui, &campaign, &mission, answer == 1),
             Then::Leave => {
                 self.at.leaving = true;
-                if answer > 1 {
+                // (that page is nothing but the room)
+                if answer > 1 || self.page() == "locked" {
                     self.leave_room();
                 }
                 self.back(ui);

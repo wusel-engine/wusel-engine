@@ -170,7 +170,7 @@ pub(crate) const ALL_RULES: &str = "match-rules";
 const FREE_REST: &str = "behind:free-rest";
 
 /// The only other rules in our menu for Settlers IV.
-const FEW_RULES: [&str; 2] = ["match_speed", "cheats"];
+const FEW_RULES: [&str; 3] = ["match_speed", "cheats", "secret_match"];
 
 /// From so many rules on there is a search.
 const MANY_RULES: usize = 20;
@@ -1641,6 +1641,10 @@ impl Menu {
             if let Some(why) = self.fixed_by(s, &o.key) {
                 (e.off, e.help) = (true, format!("{} {why}", e.help).into());
             }
+            // (one that is on can always be turned off)
+            if o.key == "secret_match" && value == 0 && s.no_secret().contains(&NoSecret::OneTeam) {
+                (e.off, e.help) = (true, format!("{} {}", e.help, self.t("problem-secret-team")).into());
+            }
             e
         };
         all.map(one).collect()
@@ -2028,6 +2032,9 @@ impl Menu {
         if w.together() {
             let copy = |name: &str, text: &str| Item { note: self.t("press-to-copy").into(), rank: Rank::Small, ..Item::new(self.id(name), text) };
             let mut door = Vec::new();
+            if w.setup.as_ref().is_some_and(Setup::wants_secret) {
+                door.push(self.small("secret", "room-secret", Some(Sign::Lock)));
+            }
             if let Some(c) = &w.lobby.code {
                 door.push(copy("code", &self.tw("room-code", &[("code", c)])));
             }
@@ -2104,6 +2111,7 @@ impl Menu {
                     self.wish(Wish::Ready { local, on });
                 }
             }
+            (What::Press, "secret") => self.explain_option(ui, "secret_match"),
             (What::Press, "clean") if host => self.recall(None, false),
             (What::Press, "plans") if host => self.show_plans(ui, false),
             (What::Press, "maps") if host => {

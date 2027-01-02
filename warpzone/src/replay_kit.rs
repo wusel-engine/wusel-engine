@@ -15,14 +15,14 @@ use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use warpzone_kit::replay::{
     ReplayGame, ReplayHeader, ReplayOptions, ReplayParent, ReplayParticipant, ReplayPlayer, ReplayReader, ReplaySeat,
     ReplayWriter, SeatInput, StreamChunk,
 };
-use warpzone_kit::spectate::{SPECTATOR_CHANNEL, SpectatorFeed, SpectatorReceiver};
+use warpzone_kit::spectate::{DEFAULT_BYTES_PER_SECOND, SPECTATOR_CHANNEL, SpectatorFeed, SpectatorReceiver};
 use wusel_engine::replay::behind::{Behind, Pack, Tick};
-use wusel_engine::replay::{EXTENSION, Entry, FileStore, Header, KEYFRAME_TICKS, Parent, Recording, SHELF, Sim, Source, Store, TICK_RATE, Viewer, Writer, tick_bytes};
+use wusel_engine::replay::{EXTENSION, Entry, FileStore, Header, KEYFRAME_TICKS, LATER, Parent, Recording, SHELF, Sim, Source, Store, TICK_RATE, Viewer, Writer, tick_bytes};
 use wusel_engine::session::Session;
 use wusel_match::{Match, Order, Rulebook};
 use wusel_net::msg;
@@ -112,6 +112,9 @@ fn kind(multiplayer: bool, network_values: bool) -> &'static str {
 /// In the header's `seed` beside the texture set: played without the values of network games.
 const OWN_VALUES: u64 = 1 << 32;
 
+/// There, too, and only for spectators: the match is a secret one, and they see it [`LATER`].
+const SECRET: u64 = 1 << 33;
+
 fn files() -> Vec<PathBuf> {
     files_in(&dir())
 }
@@ -177,6 +180,8 @@ pub struct KitWriter {
     /// With spectators.
     stream: Option<Arc<Mutex<Stream>>>,
     delay_s: u32,
+    /// A secret match is over, and since then the feed may send as much again.
+    filled: Option<Instant>,
 }
 
 /// What is written and not yet with the spectators' feed.
@@ -190,7 +195,7 @@ struct Stream {
 
 /// Writes the kit's file, on the recording's thread.
 struct KitPack {
-    writer: Option<ReplayWriter<std::fs::File>>,
+    writer: Option<ReplayWriter<Box<dyn std::io::Write + Send>>>,
     stream: Option<Arc<Mutex<Stream>>>,
 }
 
@@ -259,13 +264,20 @@ impl Store for KitStore {
             n += 1;
         }
         let options = ReplayOptions { keyframe_ticks: KEYFRAME_TICKS, stream, ..Default::default() };
-        // (the name is taken from now on, and a folder nobody may write to is noticed here)
-        std::fs::create_dir_all(&dir).and_then(|()| std::fs::File::create(&path)).with_context(|| format!("recording {}", path.display()))?;
+        let file: Box<dyn std::io::Write + Send> = match stream {
+            // (the match has its own file)
+            true => Box::new(std::io::sink()),
+            // (the name is taken from now on, and a folder nobody may write to is noticed here)
+            false => {
+                let file = std::fs::create_dir_all(&dir).and_then(|()| std::fs::File::create(&path));
+                Box::new(file.with_context(|| format!("recording {}", path.display()))?)
+            }
+        };
         let stream = stream.then(Arc::<Mutex<Stream>>::default);
-        let (file, to) = (path.clone(), stream.clone());
+        let to = stream.clone();
         let behind = Behind::new(game, move |game| {
             let first = Recorded { state: Some(game), checksum: Some(game.quick_hash()) };
-            let writer = ReplayWriter::create(&file, header, options, &first, None)?;
+            let writer = ReplayWriter::start(file, header, options, &first, None)?;
             if let Some(s) = &to {
                 s.lock().unwrap().header = Some(writer.header().clone());
             }
@@ -273,7 +285,7 @@ impl Store for KitStore {
             pack.hand_over();
             Ok(pack)
         })?;
-        Ok(Box::new(KitWriter { behind, path, feed: None, stream, delay_s: 0 }))
+        Ok(Box::new(KitWriter { behind, path, feed: None, stream, delay_s: 0, filled: None }))
     }
 
     fn list(&self) -> Vec<Entry> {
@@ -433,15 +445,18 @@ impl Writer for KitWriter {
 
 impl KitWriter {
     /// Host: serve the room's spectators (every frame). `events`: their
-    /// comings and goings since the last call; `delay_s`: the room's delay.
+    /// comings and goings since the last call; `delay_s`: how far behind they are;
+    /// `opened`: whether a secret match is over ([`Recorder::is_opened`](wusel_engine::replay::Recorder::is_opened)),
+    /// and they get what they have not seen at once.
     /// `false`: nothing of it was taken yet, the recording has not begun.
-    pub fn serve(&mut self, link: &mut dyn warpzone_kit::spectate::SpectatorLink, events: &[warpzone_core::client::Event], delay_s: u32) -> bool {
+    pub fn serve(&mut self, link: &mut dyn warpzone_kit::spectate::SpectatorLink, events: &[warpzone_core::client::Event], delay_s: u32, opened: Option<bool>) -> bool {
         let Some(stream) = &self.stream else { return true };
         let (header, chunks, tick) = {
             let mut s = stream.lock().unwrap();
             (s.header.take(), std::mem::take(&mut s.chunks), s.tick)
         };
-        if let Some(h) = header {
+        if let Some(mut h) = header {
+            h.seed |= if opened == Some(false) { SECRET } else { 0 };
             self.feed = Some(SpectatorFeed::new(&h, delay_s));
         }
         let Some(feed) = &mut self.feed else { return false };
@@ -453,6 +468,11 @@ impl KitWriter {
             feed.set_delay_s(delay_s);
         }
         feed.push(chunks);
+        if opened == Some(true) && self.filled.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
+            // (the feed counts in ticks what it may send, and the match may stand still now)
+            self.filled = Some(Instant::now());
+            feed.set_bytes_per_second(DEFAULT_BYTES_PER_SECOND);
+        }
         feed.pump(tick, link);
         true
     }
@@ -461,9 +481,10 @@ impl KitWriter {
 /// Host: give the room's spectators the game, as `rec` records it.
 pub fn serve(link: &mut wusel_net::transport::DynLink, rec: &mut wusel_engine::replay::Recorder) {
     let Some(t) = link.as_any_mut().downcast_mut::<crate::wz::WzTransport>() else { return };
+    let (delay_s, opened) = (rec.delay_s(t.spectator_delay_s), rec.is_opened());
     let Some(w) = rec.writer_mut().and_then(|w| w.downcast_mut::<KitWriter>()) else { return };
     let events = std::mem::take(&mut t.spectator_events);
-    if !w.serve(&mut t.client, &events, t.spectator_delay_s) {
+    if !w.serve(&mut t.client, &events, delay_s, opened) {
         t.spectator_events = events;
     }
 }
@@ -476,7 +497,14 @@ pub struct Live {
     pub gone: Option<String>,
     rules: Option<Rulebook>,
     timeout: Duration,
+    /// It is a secret match, and its beginning may not be there before [`LATER`].
+    secret: bool,
+    /// When something of the stream arrived last.
+    heard: Instant,
 }
+
+/// So long a stream with something in it is never silent.
+const SILENT: Duration = Duration::from_secs(10);
 
 impl Live {
     fn pump_events(&mut self) {
@@ -486,6 +514,7 @@ impl Live {
         while let Some(e) = c.next_event() {
             match e {
                 Event::PeerData { channel: SPECTATOR_CHANNEL, data, .. } => {
+                    self.heard = Instant::now();
                     if let Err(e) = self.rx.receive(&data) {
                         self.gone = Some(e.to_string());
                     }
@@ -537,6 +566,7 @@ impl Source for Live {
             if let Some(g) = &self.gone {
                 anyhow::bail!("the stream ended: {g}");
             }
+            anyhow::ensure!(!self.secret || self.heard.elapsed() < SILENT, "{}", tr!("watch-secret-later", minutes = LATER / 60));
             self.rx
                 .advance(&mut Loader { rules: rules.clone(), sim: &mut sim }, 1)
                 .map_err(|e| anyhow::anyhow!("stream: {e}"))?;
@@ -571,7 +601,7 @@ impl Source for Live {
 /// Watch the room `transport` joined as a spectator: wait for the stream's
 /// header, then (up to `timeout`) its first keyframe. `map`: the room's map.
 pub fn live_viewer(transport: crate::wz::WzTransport, map: String, timeout: Duration) -> Result<(Session, u32)> {
-    let mut live = Live { transport, rx: SpectatorReceiver::new(), gone: None, rules: None, timeout };
+    let mut live = Live { transport, rx: SpectatorReceiver::new(), gone: None, rules: None, timeout, secret: false, heard: Instant::now() };
     let deadline = std::time::Instant::now() + timeout;
     let seed = loop {
         anyhow::ensure!(std::time::Instant::now() < deadline, "the game's stream did not arrive");
@@ -586,6 +616,7 @@ pub fn live_viewer(transport: crate::wz::WzTransport, map: String, timeout: Dura
         }
         std::thread::sleep(Duration::from_millis(10));
     };
+    live.secret = seed & SECRET != 0;
     let header = Header {
         version: env!("CARGO_PKG_VERSION").into(),
         started: 0,
@@ -608,6 +639,7 @@ pub fn live_viewer(transport: crate::wz::WzTransport, map: String, timeout: Dura
 #[cfg(test)]
 mod tests {
     use super::*;
+    use warpzone_kit::replay::ChunkKind;
 
     #[test]
     fn older_recordings_get_our_ending() {
@@ -632,6 +664,48 @@ mod tests {
         assert!(f.join("500-sp0-Notes.wzreplay").exists() && !f.join("100-sp0-Tal.wzreplay").exists());
         assert_eq!(names().len(), 4);
         std::fs::remove_dir_all(&f).unwrap();
+    }
+
+    /// Whoever watches: how many bytes they got.
+    struct Crowd(usize);
+
+    impl warpzone_kit::spectate::SpectatorLink for Crowd {
+        fn backlog(&self, _: u32) -> Option<usize> {
+            Some(0)
+        }
+        fn send(&mut self, _: u32, data: &[u8]) -> bool {
+            self.0 += data.len();
+            true
+        }
+    }
+
+    /// A player's friend who watches could tell them what the others do. And when the match is over it may stand still:
+    /// the rest would never come if only its ticks counted.
+    #[test]
+    fn a_secret_match_is_seen_later_and_its_end_at_once() {
+        let second = u64::from(TICK_RATE);
+        let chunk = |kind, tick, bytes: usize| StreamChunk { kind, tick, span: 0, bytes: Arc::new(vec![1; bytes]) };
+        let chunks = vec![chunk(ChunkKind::Keyframe, 0, 1000), chunk(ChunkKind::Inputs, 60 * second, 3 * DEFAULT_BYTES_PER_SECOND as usize)];
+        let stream = Arc::new(Mutex::new(Stream { header: Some(ReplayHeader { tick_rate: TICK_RATE, ..Default::default() }), chunks, tick: 60 * second }));
+        let behind = Behind::by_hand(|| Ok(KitPack { writer: None, stream: None })).unwrap();
+        let mut w = KitWriter { behind, path: PathBuf::new(), feed: None, stream: Some(stream.clone()), delay_s: 0, filled: None };
+        let mut crowd = Crowd(0);
+        let came = [warpzone_core::client::Event::SpectatorJoined { peer: 7, account: 7, username: "Vera".into() }];
+        assert!(w.serve(&mut crowd, &came, LATER, Some(false)));
+        let begun = crowd.0;
+        assert!(begun > 0, "they hear that it is a secret match");
+        stream.lock().unwrap().tick = u64::from(LATER) * second - 1;
+        w.serve(&mut crowd, &[], LATER, Some(false));
+        assert_eq!(crowd.0, begun);
+        stream.lock().unwrap().tick += 1;
+        w.serve(&mut crowd, &[], LATER, Some(false));
+        assert_eq!(crowd.0, begun + 1000, "the beginning, and no more");
+        // it is over and stands still
+        for _ in 0..8 {
+            w.filled = None;
+            w.serve(&mut crowd, &[], 0, Some(true));
+        }
+        assert_eq!(crowd.0, begun + 1000 + 3 * DEFAULT_BYTES_PER_SECOND as usize);
     }
 
     /// The launcher lists what the descriptor names.

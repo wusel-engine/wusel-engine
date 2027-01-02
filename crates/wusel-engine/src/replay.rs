@@ -19,6 +19,7 @@
 use wusel_game::beat::Beat;
 use crate::rooms::Room;
 use crate::secret::{self, Still};
+use crate::session::Session;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -316,6 +317,8 @@ pub struct Entry {
     pub cheated: bool,
     /// A favourite. (Of those of a platform [`is_kept`] says so.)
     pub kept: bool,
+    /// Of a secret match, and nobody here can open it.
+    pub secret: bool,
 }
 
 /// Writes a recording.
@@ -431,12 +434,20 @@ pub trait Source: Send {
     fn pump(&mut self) -> Option<String>;
     /// Ticks the stream is ahead of what is shown.
     fn behind(&self) -> u64;
+    /// Times normal.
+    fn speed(&self) -> f32 {
+        1.0
+    }
+    /// The people here still belong to that match, and it goes on in the network behind what they see ([`crate::later`]).
+    fn taking_part(&self) -> Option<&Session> {
+        None
+    }
 }
 
 /// Where replays are kept and how they are written and read.
 pub trait Store: Send + Sync {
-    /// Start a recording of `game` (at its current state). `stream`: the
-    /// platform may also serve it to spectators.
+    /// Start a recording of `game` (at its current state). `stream`: it is for the
+    /// platform's spectators alone, and nothing of it is to lie on the disk.
     fn create(&self, header: Header, game: &Match, stream: bool) -> Result<Box<dyn Writer>>;
     /// All replays, newest first; those of other rules, too (`Entry::needs`).
     fn list(&self) -> Vec<Entry>;
@@ -495,6 +506,9 @@ pub struct Recorder {
     /// Whoever falls over from now on is not asked about this match.
     well: bool,
 }
+
+/// How long after everybody else spectators see a secret match that is not over, in seconds of the match.
+pub const LATER: u32 = 15 * 60;
 
 /// What the file of a match needs besides.
 struct Own {
@@ -588,6 +602,20 @@ impl Recorder {
         own.told = Some(known_of(secret));
         if let Some(Err(e)) = self.writer.as_mut().map(|w| w.keys(secret)) {
             self.stops(e);
+        }
+    }
+
+    /// Whether a secret match is over, and everybody may see all of it. `None`: it is an ordinary one.
+    pub fn is_opened(&self) -> Option<bool> {
+        self.own.as_ref().and_then(|o| o.told).map(|(open, _)| open)
+    }
+
+    /// How many seconds spectators are behind: `usual` ones, but [`LATER`] in a secret match, and none once that is over.
+    pub fn delay_s(&self, usual: u32) -> u32 {
+        match self.is_opened() {
+            None => usual,
+            Some(false) => usual.max(LATER),
+            Some(true) => 0,
         }
     }
 
@@ -864,7 +892,7 @@ impl Store for FileStore {
                 let seconds = seconds(u64::from(r.end.saturating_sub(r.start)), &r.header.rules);
                 let games = r.header.map_of.into_iter().chain(r.header.games).collect();
                 let kept = is_kept(&path);
-                (seconds > 0).then_some(Entry { path, name: String::new(), map, multiplayer, started, players, seconds, games, needs, parent, cheated: r.cheated, kept })
+                (seconds > 0).then_some(Entry { path, name: String::new(), map, multiplayer, started, players, seconds, games, needs, parent, cheated: r.cheated, kept, secret: false })
             })
             .collect()
     }
@@ -1409,6 +1437,11 @@ impl Viewer {
         matches!(self.way, Way::Live { .. })
     }
 
+    /// See [`Source::taking_part`].
+    pub(crate) fn taking_part(&self) -> Option<&Session> {
+        if let Way::Live { src, .. } = &self.way { src.taking_part() } else { None }
+    }
+
     /// The people at this screen; each has a view.
     pub fn sit(&mut self, names: Vec<String>) {
         self.views.resize(names.len().max(1), 0);
@@ -1511,7 +1544,7 @@ impl Viewer {
                     *ended = true;
                 }
                 // one tick per tick; catch up when far behind (after joining)
-                *acc += ms;
+                *acc += ms * src.speed();
                 let mut n = (*acc / tick_ms) as u64;
                 let behind = src.behind();
                 if behind > 2 * TICK_RATE as u64 {
@@ -1520,8 +1553,13 @@ impl Viewer {
                 let budget = std::time::Instant::now();
                 let mut ran = 0;
                 while ran < n {
+                    let before = sim.game.tick();
                     match src.step(sim) {
-                        Ok(true) => on_tick(&sim.game, &[]),
+                        Ok(true) => {
+                            // (the match may have been sent anew)
+                            self.jumped |= sim.game.tick() != before + 1;
+                            on_tick(&sim.game, &[]);
+                        }
                         Ok(false) => break,
                         Err(e) => {
                             log::warn!("spectating: {e:#}");
@@ -1588,7 +1626,10 @@ impl Viewer {
         if let Some((why, _)) = &self.left {
             return Some(why.clone());
         }
-        let Way::Film { screen, clock } = &self.way else { return None };
+        let (screen, clock) = match &self.way {
+            Way::Film { screen, clock } => (screen, clock),
+            Way::Live { src, .. } => return src.taking_part().and_then(Session::banner),
+        };
         if matches!(&self.room, Some(Room::Guest(g)) if g.host_lost) {
             return Some(tr!("net-host-lost"));
         }

@@ -142,7 +142,7 @@ fn of_match(session: &Session, replay: Option<PathBuf>, texture_set: u32, title:
     };
     let names = header.names();
     let player = by.or_else(|| session.local_players().first().copied()).filter(|_| !session.is_replay());
-    Playing { now, header, replay, film, player, names }
+    Playing { now, header, replay, film, player, names, secret: session.is_closed() }
 }
 
 /// What becomes of a report, in one line.

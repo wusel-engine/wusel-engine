@@ -849,6 +849,7 @@ pub(crate) fn serve(r: &mut Running, args: &crate::Args, el: &winit::event_loop:
             Act::Rewatch(second) => {
                 if let Err(e) = super::window::rewatch(r, args, second) {
                     log::warn!("{e:#}");
+                    say(r, &format!("{e:#}"));
                 }
             }
             _ => continue,
@@ -857,6 +858,15 @@ pub(crate) fn serve(r: &mut Running, args: &crate::Args, el: &winit::event_loop:
         return r.table.is_some() || r.scene.is_some();
     }
     true
+}
+
+/// A line for the people over the match.
+fn say(r: &mut Running, text: &str) {
+    match (&mut r.table, &mut r.scene) {
+        (Some(t), _) => t.message(text),
+        (None, Some(sc)) => sc.ui.push_message(text.into(), None, true),
+        _ => {}
+    }
 }
 
 /// The first person at this screen.

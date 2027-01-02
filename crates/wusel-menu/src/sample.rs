@@ -777,6 +777,7 @@ pub fn full() -> World {
         rules: (n % 5 > 0).then(|| RulesName { id: ["recommended", "vanilla"][n % 2].into(), name: String::new(), changed: n % 5 == 3 }),
         players: (n % 5) as u8,
         unsaved: n == 6,
+        secret: n == 10,
         whole: false,
         courses: 0,
         written: 1_760_000_000 - 7200 * n as u64,
@@ -796,6 +797,7 @@ pub fn full() -> World {
         parent: (n % 5 == 2).then(|| (when(n + 1), 754)),
         still: match n % 12 {
             4 => Still::Here,
+            6 => Still::Secret,
             8 => Still::Left,
             _ => Still::Over,
         },
@@ -912,6 +914,8 @@ pub fn full() -> World {
         originals: GameId::ALL.to_vec(),
         commands: commands(),
         vote: Some(vote()),
+        opening: Some(opening()),
+        hosting: Some(hosting()),
         campaigns,
         progress,
         campaign_preset: 2,
@@ -1633,6 +1637,28 @@ pub fn vote() -> Vote {
     let of = |player: u8, name: &str, color, yes| Voter { player, color, name: name.into(), yes };
     let people = vec![of(1, "Ben", [47, 158, 91, 255], true), of(2, "Anna", [229, 72, 77, 255], false), of(4, "Somebody with a long name", [79, 143, 247, 255], true)];
     Vote { by: "Ben".into(), seconds: 27, people }
+}
+
+/// A closed savegame: the key of one team is there, and the other one is missing.
+pub fn opening() -> Opening {
+    let of = |name: &str, there, host| KeyHolder { name: name.into(), there, host };
+    let teams = vec![
+        KeyTeam { number: 1, here: true, people: vec![of("Ann", true, true), of("Ben", false, false)] },
+        KeyTeam { number: 2, here: false, people: vec![of("Cora", false, false), of("Somebody with a long name", false, false)] },
+    ];
+    Opening { map: "Delta".into(), seconds: 4320, host: true, teams, others: Vec::new() }
+}
+
+/// A secret match whose host is here: somebody of the other team was asked to be it, and wants to end the match.
+pub fn hosting() -> Hosting {
+    let of = |player: u8, name: &str, color, team| Companion { player, color, name: name.into(), team, there: true, ..Companion::default() };
+    let people = vec![
+        Companion { host: true, ..of(1, "Ann", [229, 72, 77, 255], 1) },
+        Companion { there: false, ..of(2, "Ben", [47, 158, 91, 255], 1) },
+        of(3, "Cora", [79, 143, 247, 255], 2),
+        Companion { asked: true, ..of(4, "Somebody with a long name", [230, 180, 60, 255], 2) },
+    ];
+    Hosting { own: true, people, end: Some((1, 2, false)) }
 }
 
 /// What can be typed into the chat of a match that somebody plays alone.

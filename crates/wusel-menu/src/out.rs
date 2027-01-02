@@ -26,6 +26,17 @@ pub enum Errand {
     Replay(String),
 }
 
+/// What somebody in a secret match decides with the others.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SecretAct {
+    /// Whoever is its host asks this player to be it; `None`: no longer.
+    HandOver(Option<u8>),
+    /// Whether they want to be the host, as they were asked.
+    Host(bool),
+    /// Whether their team wants to end it without a winner.
+    End(bool),
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Out {
     // ---- matches ----
@@ -123,7 +134,8 @@ pub enum Out {
     WatchFrom(String, u32),
     /// The same, standing still shortly before its end: they play on from an earlier point.
     StartEarlier(String),
-    /// The match behind the pages as a replay, from this second on (`Outcome::rewatch`).
+    /// The match behind the pages as a replay, from this second on (`Outcome::rewatch`). With `Outcome::later` it is
+    /// the match as it goes on, seen later, whatever the second.
     Rewatch(u32),
     /// Open a room in which everybody watches it together: show the page `loading` until it begins.
     ShowReplay { id: String, door: Door },
@@ -336,6 +348,8 @@ pub enum Out {
     Cheats(bool),
     /// What they say to cheats in a match with others.
     Vote(bool),
+    /// About the secret match under the pages.
+    Secret(SecretAct),
     /// This word is to stand in the line of the chat, for them to send.
     Type(String),
     /// Whether the land of the match is to be seen in 3D.

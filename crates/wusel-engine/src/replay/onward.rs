@@ -57,7 +57,7 @@ pub(crate) fn notice(version: Option<&String>, lost: u64) -> Option<String> {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use super::super::{FileStore, KEYFRAME_TICKS, MAGIC, Recorder};
     use super::*;
     use wusel_s2::{

@@ -588,6 +588,7 @@ impl Menu {
         if r.rewatch {
             act.push(self.from_there(r));
         }
+        act.extend(r.later.map(|may| self.later(may)));
         if self.world.ended.is_some() {
             if self.world.to_replay {
                 act.push(self.small("to-replay", "to-replay", None));
@@ -635,6 +636,12 @@ impl Menu {
     fn from_there(&self, r: &Outcome) -> Item {
         let from = self.tw("replay-from", &[("time", &clock(self.moment(r).into()))]);
         Item { name: from.into(), ..self.small("rewatch", "watch-replay", Some(Sign::Play)) }
+    }
+
+    /// What the beaten of a secret match can see ([`Outcome::later`]), and whether there is anything yet.
+    fn later(&self, may: bool) -> Item {
+        let watch = self.small("watch", "after-later", Some(Sign::Play));
+        if may { watch } else { Item { locked: true, help: self.t("after-later-soon").into(), ..watch } }
     }
 
     /// Our own menus for a game tell of a match that is over on a page of their own: [`Self::after`].
@@ -711,6 +718,7 @@ impl Menu {
                 if r.rewatch {
                     act.push(watch);
                 }
+                act.extend(r.later.map(|may| self.later(may)));
                 if !goes_on {
                     act.push(self.small("away", away, None));
                 }
@@ -1072,7 +1080,7 @@ impl Menu {
             (What::Press, "away") if self.world.ended.is_some() => self.out(Out::Ended { leave: true }),
             (What::Press, "to-replay") => self.out(Out::ToReplay),
             (What::Press, "after-all") => self.at.statistics.all = true,
-            // (over the match there is its own recording: all of it)
+            // (over the match there is its own recording: all of it, or what the beaten may see)
             (What::Press, "watch") if self.world.ended.is_some() => self.out(Out::Rewatch(0)),
             (What::Press, "stay") => self.out(Out::Ended { leave: false }),
             (What::Press, n) => {

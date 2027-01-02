@@ -88,10 +88,10 @@ use wusel_input::devices::Devices;
 use wusel_input::draw::Image;
 use wusel_input::input::Input;
 use wusel_match::GameId;
-use wusel_match::setup::{Device, Setup};
-use wusel_menu::world::{Away, Door, Grounds, Land, Local, Memory, Net, Outcome, Picture, World};
+use wusel_match::setup::{Device, Machine, Setup};
+use wusel_menu::world::{Away, Door, Grounds, KeyHolder, KeyTeam, Land, Local, Memory, Net, Opening, Outcome, Picture, World};
 use wusel_menu::{BESIDE, Menu, words::Say};
-use wusel_net::msg::Stand;
+use wusel_net::{msg::Stand, secret::Waiting};
 use wusel_ui::draw::{List, Pic};
 use wusel_ui::geom::Rect;
 use wusel_ui::node::{Id, LIVE, id};
@@ -126,7 +126,8 @@ pub enum Act {
     Report { before: bool },
     /// Out of the match, back to the replay from which it goes on.
     ToReplay,
-    /// The match below, which has ended, as a replay from this second on.
+    /// The match below, which has ended, as a replay from this second on. A secret one that goes on without the people
+    /// here: as it was 15 minutes ago ([`crate::later`]).
     Rewatch(u32),
     /// Show the system's window for folders or files.
     Choose(folders::Wanted),
@@ -151,6 +152,8 @@ pub enum Act {
     Solid(bool),
     /// What they say to cheats in the match below.
     Vote(bool),
+    /// And about a secret one ([`crate::hosting`]).
+    Secret(wusel_menu::SecretAct),
     /// This stands in the line of its chat then.
     Type(String),
     /// Save the match below under this name.
@@ -974,6 +977,11 @@ impl Home {
                 self.menu.refresh(&mut self.ui);
                 self.open("vote");
             }
+            over::Goal::Secret(ask) => {
+                self.menu.world.bare = true;
+                self.menu.refresh(&mut self.ui);
+                self.menu.ask_secret(&mut self.ui, &ask);
+            }
             over::Goal::Falls { all } => {
                 self.menu.world.bare = true;
                 self.menu.refresh(&mut self.ui);
@@ -1584,6 +1592,21 @@ impl Home {
         let Some(room) = &self.rooms.room else { return false };
         let Some(setup) = room.setup() else { return false };
         let code = room.code().map(str::to_owned);
+        let w = &mut self.menu.world;
+        if let Some(closed) = room.closed() {
+            // (nothing is arranged there: who plays where stands in the savegame)
+            let opening = Some(opening(closed, setup, room.machine() == 0));
+            let address = code.as_deref().is_some_and(crate::lan::is_address);
+            let door = if address { (code, None) } else { (None, code) };
+            let known = w.opening == opening && (&w.lobby.address, &w.lobby.code) == (&door.0, &door.1);
+            w.machine = room.machine();
+            (w.opening, (w.lobby.address, w.lobby.code)) = (opening, door);
+            return !known;
+        }
+        if w.opening.is_some() && setup.places.is_empty() {
+            // (it is open, and the match comes)
+            return false;
+        }
         let known = self.shown.as_ref().is_some_and(|(s, n)| s == setup && *n == room.chat().len());
         let w = &mut self.menu.world;
         let (stands, chooses) = room.stands();
@@ -1637,6 +1660,9 @@ impl Home {
         if !std::mem::take(&mut self.arriving) {
             return;
         }
+        if self.menu.world.opening.is_some() {
+            return self.open("locked");
+        }
         let show = self.rooms.room.as_ref().and_then(Room::setup).filter(|s| s.show.is_some()).map(|s| s.map.name.clone());
         match show {
             // (nothing is to be arranged there: the replay comes, and everybody watches)
@@ -1678,8 +1704,9 @@ impl Home {
             return false;
         }
         if !self.begun || self.menu.page() != "loading" {
-            let setup = self.menu.world.setup.as_ref();
-            let title = setup.map_or_else(String::new, |s| s.title());
+            let opening = self.menu.world.opening.as_ref().map(|o| o.map.clone());
+            let setup = self.menu.world.setup.as_ref().filter(|_| opening.is_none());
+            let title = opening.or(setup.map(|s| s.title())).unwrap_or_default();
             // (the one the card of the match had)
             let picture = setup.and_then(|s| self.menu.match_picture(s)).map(|p| if let Picture::Map(path) = p { Picture::MapLarge(path) } else { p });
             self.loading(title, picture, true);
@@ -1727,6 +1754,11 @@ impl Home {
                 self.arriving = false;
                 (lobby.state, lobby.door) = (Net::Failed(why.clone()), Door::Here);
                 self.menu.world.online.seeking = None;
+                if self.menu.world.opening.take().is_some() {
+                    // (its page is nothing without the room)
+                    self.close_room();
+                    self.menu.home(&mut self.ui);
+                }
                 if !self.asks_name_again() {
                     self.error(&why);
                 }
@@ -1735,6 +1767,7 @@ impl Home {
                 self.arriving = false;
                 *lobby = Default::default();
                 (self.menu.world.setup, self.menu.world.machine) = (None, 0);
+                self.menu.world.opening = None;
                 self.shown = None;
                 self.menu.home(&mut self.ui);
                 self.error(&if why.contains("is full") { tr!("mp-full") } else { tr!("mp-kicked", reason = why.as_str()) });
@@ -1747,6 +1780,7 @@ impl Home {
                     self.menu.home(&mut self.ui);
                 }
                 self.menu.world.lobby = Default::default();
+                self.menu.world.opening = None;
                 self.shown = None;
                 self.loaded();
                 self.other_release(&other);
@@ -1768,7 +1802,9 @@ impl Home {
         }
         let testing = std::mem::take(&mut self.testing);
         let machine = self.menu.world.machine;
-        let setup = self.menu.world.setup.clone();
+        let opening = self.menu.world.opening.take();
+        // (what has been arranged here is another match)
+        let setup = self.menu.world.setup.clone().filter(|_| opening.is_none());
         if testing {
             session.see_all();
             crate::debug_view::begin_folded();
@@ -1777,6 +1813,7 @@ impl Home {
         // should the match not begin)
         let own = self.map.clone().filter(|_| machine == 0);
         let (title, map) = match (own, &setup) {
+            _ if opening.is_some() => (opening.map(|o| o.map).unwrap_or_default(), None),
             // (what the map says of itself is about the one map)
             (Some(_), Some(s)) if !s.repeat.is_once() => (s.title(), None),
             (Some(m), _) => (m.title, Some(m.path)),
@@ -1964,6 +2001,23 @@ fn shown_as(s: Stand) -> wusel_menu::world::Stand {
         Stand::Away => To::Away,
         Stand::Lost => To::Lost,
     }
+}
+
+/// The closed savegame of this room, for its page: whose key is there, and who is.
+fn opening(closed: &Waiting, setup: &Setup, host: bool) -> Opening {
+    let names = |m: &Machine| -> Vec<String> {
+        let all: Vec<String> = setup.people.iter().filter(|p| p.machine == m.number).map(|p| p.name.clone()).collect();
+        if all.is_empty() { vec![m.name.clone()] } else { all }
+    };
+    let there: Vec<(String, bool)> = setup.machines.iter().flat_map(|m| names(m).into_iter().map(|n| (n, m.number == 0))).collect();
+    let holder = |name: &String| {
+        let found = there.iter().find(|t| t.0 == *name);
+        KeyHolder { name: name.clone(), there: found.is_some(), host: found.is_some_and(|t| t.1) }
+    };
+    let teams = closed.lock.teams.iter().enumerate();
+    let teams: Vec<KeyTeam> = teams.map(|(n, t)| KeyTeam { number: t.number, here: closed.has.contains(&n), people: t.people.iter().map(|p| holder(&p.1)).collect() }).collect();
+    let others = there.iter().filter(|t| !teams.iter().any(|k| k.people.iter().any(|p| p.name == t.0))).map(|t| t.0.clone()).collect();
+    Opening { map: closed.map.clone(), seconds: closed.seconds, host, teams, others }
 }
 
 /// What is behind the pages until the match is there.

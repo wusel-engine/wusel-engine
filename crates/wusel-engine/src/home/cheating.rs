@@ -64,6 +64,7 @@ pub(crate) fn forget(debug: &mut DebugView) {
     debug.forget();
     crate::typing::forget();
     crate::voting::forget();
+    crate::hosting::forget();
 }
 
 /// Nobody has cheated in this match, and here they are asked before.

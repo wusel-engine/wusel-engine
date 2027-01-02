@@ -8,7 +8,7 @@
 use super::{aside, window};
 use crate::scene::Scene;
 use crate::ui::{goods, lesson_window::Way};
-use crate::{Running, options, savegame, session::Session, table};
+use crate::{Running, later, options, savegame, session::Session, table};
 use std::{
     collections::{BTreeMap, BTreeSet},
     time::{Duration, Instant},
@@ -149,6 +149,10 @@ fn may_open(r: &Running, won: bool) -> bool {
         (None, Some(sc)) => (&sc.session, true),
         _ => return false,
     };
+    // (the beaten of a secret match see the others 15 minutes later: [`later`])
+    if session.is_closed() {
+        return false;
+    }
     let m = session.running();
     // (a scenario of Widelands goes on after it is won)
     if m.wl().and_then(|g| g.script.as_ref()).is_some_and(|s| s.campaign) {
@@ -245,7 +249,8 @@ fn told(r: &Running) -> Option<(Ended, Outcome)> {
         (None, Some(sc)) => window::outcome_s4_for(r, &sc.result(), known),
         _ => return None,
     };
-    Some((Ended { mission: is_mission(r) }, Outcome { won: Some(won), rewatch: can_rewatch(r), ..outcome }))
+    let later = recorded(r).and_then(|(session, recorded)| later::offer(session, &here, recorded));
+    Some((Ended { mission: is_mission(r) }, Outcome { won: Some(won), rewatch: can_rewatch(r), later, ..outcome }))
 }
 
 /// How it stands while the match goes on, or at this moment of a replay.
@@ -267,21 +272,27 @@ fn standing(r: &Running) -> Option<Outcome> {
     // (where it has ended for all of a team it is no secret any more)
     let ours = |p: &u8| here.iter().any(|own| own == p || m.are_allies(*own, *p));
     let over = || (1..=m.players()).filter(|p| m.plays(*p) && ours(p)).all(|p| window::ended(m, p).is_some());
-    let (over, alone) = (over(), !session.is_multiplayer());
+    // (but of a secret match nobody hears more until it is over for all)
+    let (over, alone) = (!session.is_closed() && over(), !session.is_multiplayer());
     let known = |p: u8| over || here.iter().any(|own| m.may_compare(*own, p, alone));
     Some(if r.scene.is_some() { known_of_s4(all, known) } else { known_of(all, known) })
 }
 
+/// The match of the people here, and whether it is recorded.
+fn recorded(r: &Running) -> Option<(&Session, bool)> {
+    match (&r.table, &r.scene) {
+        (Some(t), _) => Some((&t.session, t.recording().is_some())),
+        (None, Some(sc)) => Some((&sc.session, sc.replay_rec.is_some())),
+        _ => None,
+    }
+}
+
 /// The match is recorded, and nobody who still plays in it could be told what the recording shows.
 fn can_rewatch(r: &Running) -> bool {
-    let (session, recorded) = match (&r.table, &r.scene) {
-        (Some(t), _) => (&t.session, t.recording().is_some()),
-        (None, Some(sc)) => (&sc.session, sc.replay_rec.is_some()),
-        _ => return false,
-    };
+    let Some((session, recorded)) = recorded(r) else { return false };
     let m = session.running();
     let is_over = |p: u8| !m.plays(p) || m.computer(p).is_some() || window::ended(m, p).is_some();
-    recorded && (!session.is_multiplayer() || (1..=m.players()).all(is_over))
+    recorded && !session.is_closed() && (!session.is_multiplayer() || (1..=m.players()).all(is_over))
 }
 
 /// Its recording, for the page in the menu.

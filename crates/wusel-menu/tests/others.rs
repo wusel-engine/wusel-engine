@@ -573,6 +573,36 @@ fn guests_read_the_rules() {
     assert!(!names(&d).contains(&"opt:quiet_rule".to_owned()), "{:?}", names(&d));
 }
 
+/// A secret match needs the keys of two teams at least. On the short page of Settlers IV, where its option has to stand, too, it
+/// is grey as long as everybody is in one team, and says why; one that is on can always be turned off again. A lock in the
+/// room tells everybody of it.
+#[test]
+fn a_secret_match_needs_two_teams() {
+    let room = |value: i32, one_team: bool, page: &str| {
+        let mut w = World { only: Some(GameId::S4), ..sample::room_world() };
+        w.options.push(Opt { rule: true, lobby: true, ..option("secret_match", &[], OptKind::Switch, Some([0, 0, 0]), 0) });
+        let s = w.setup.as_mut().unwrap();
+        s.options.push(("secret_match".into(), value));
+        if one_team {
+            s.places.iter_mut().for_each(|p| p.team = 1);
+        }
+        let mut d = desk(w);
+        d.show(page);
+        d.wait(0.5);
+        d
+    };
+    for (value, one_team, off) in [(0, false, false), (0, true, true), (1, true, false)] {
+        let e = line(&room(value, one_team, "match-rules"), "opt:secret_match");
+        assert_eq!((e.off, e.help.contains("needs people in at least two teams")), (off, off), "{value} {one_team}: {}", e.help);
+    }
+    assert!(room(0, false, "free").at("secret").is_none());
+    let mut d = room(1, false, "free");
+    assert!(d.reads("Secret match"), "{:?}", d.texts());
+    d.say("secret", What::Press);
+    d.wait(0.3);
+    assert!(d.at("answer:0").is_some(), "nothing says what the lock means");
+}
+
 /// In our menus nothing says that what is being tried out is hidden: the economy of Widelands stands among the rules of a match
 /// of Settlers II, and that several people lead one side is there for each of the older games as soon as somebody joins.
 #[test]
@@ -704,4 +734,26 @@ fn after_a_match_over_the_land() {
     assert_eq!(buttons(&after(false, true, false)), ["stay", "watch", "away", "behind:after-rest"]);
     // a mission that is won: on to the next one
     assert_eq!(buttons(&after(true, true, true)), ["away", "watch", "behind:after-rest"]);
+}
+
+/// The beaten of a secret match can look at it, but not before it has gone on for 15 minutes.
+#[test]
+fn the_beaten_look_on_later() {
+    let beaten = |may: bool, own: bool| {
+        let mut d = if own { ours(GameId::S4) } else { desk(sample::full()) };
+        d.menu.world.ended = Some(Ended { mission: false });
+        if let Some(r) = &mut d.menu.world.result {
+            (r.won, r.again, r.rewatch, r.later) = (Some(false), false, false, Some(may));
+        }
+        d.show("result");
+        d.wait(0.5);
+        if d.at("watch").is_none() {
+            d.click("behind:*");
+        }
+        d.click("watch");
+        d.asked(|o| matches!(o, Out::Rewatch(0)))
+    };
+    for own in [true, false] {
+        assert_eq!([true, false].map(|may| beaten(may, own)), [1, 0], "its own menu: {own}");
+    }
 }

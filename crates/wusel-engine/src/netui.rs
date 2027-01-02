@@ -183,7 +183,7 @@ impl NetUi {
 
     /// Whether a single player game is paused (the scene skips advancing).
     pub fn paused(&self, session: &Session) -> bool {
-        self.local_paused && !session.is_multiplayer()
+        self.local_paused && !session.is_multiplayer() && session.taking_part().is_none()
     }
 
     /// The numbers of the chat lines that are to be seen: the last ones, for a while.

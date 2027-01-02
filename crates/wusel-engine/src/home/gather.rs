@@ -593,7 +593,8 @@ fn saves_in(folder: &Path) -> Vec<Save> {
             let at = when(&path);
             // (only The Settlers IV had those that say nothing about themselves)
             let head = savegame::head_at(&path).unwrap_or(Head { game: Some(GameId::S4), ..Head::default() });
-            all.push(Save { network: true, ..one(&path, savegame::display_name(&path), dates::moment(seconds(at) as i64), at, head) });
+            let secret = matches::glance(&path).is_some_and(|g| g.closed);
+            all.push(Save { network: true, secret, ..one(&path, savegame::display_name(&path), dates::moment(seconds(at) as i64), at, head) });
         }
     }
     let (before, matches): (Vec<Listed>, Vec<Listed>) = matches::list_in(&folder.join("matches")).into_iter().partition(|l| l.older);
@@ -602,7 +603,7 @@ fn saves_in(folder: &Path) -> Vec<Save> {
         let courses = before.iter().filter(|b| b.of() == l.of()).count();
         let (at, network) = (l.played().1, l.about.chapter.header.multiplayer);
         let at_that = std::time::UNIX_EPOCH + std::time::Duration::from_secs(at.max(0) as u64);
-        all.push(Save { network, whole: true, courses, auto: false, ..one(&l.path, l.name, dates::moment(at), at_that, l.about.note.head) });
+        all.push(Save { network, whole: true, secret: l.about.closed, courses, auto: false, ..one(&l.path, l.name, dates::moment(at), at_that, l.about.note.head) });
     }
     all
 }
@@ -645,8 +646,9 @@ pub fn replays() -> Vec<Replay> {
         needs: e.needs.map(|v| releases::needs(&v, true)),
         parent: e.parent.map(|(began, at)| (if began > 0 { dates::moment(began) } else { String::new() }, at)),
         still: match crate::secret::own().still(&e.path) {
-            crate::secret::Still::Over => Still::Over,
             crate::secret::Still::Here => Still::Here,
+            _ if e.secret => Still::Secret,
+            crate::secret::Still::Over => Still::Over,
             crate::secret::Still::Left(_) => Still::Left,
         },
         cheated: e.cheated,

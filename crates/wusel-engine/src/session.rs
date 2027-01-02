@@ -635,6 +635,8 @@ impl Session {
     /// machine has the player's own.
     fn share_options(&mut self) {
         match self {
+            // (they are those of the match that goes on behind it)
+            Session::Replay(v) if v.taking_part().is_some() => {}
             Session::Local { .. } | Session::Replay(_) => crate::options::set_session_rules(None),
             Session::Host(h) => {
                 if h.options.is_none() {
@@ -795,7 +797,7 @@ impl Session {
 
     /// Others are there, and it goes on while this machine does something else.
     pub fn is_shared(&self) -> bool {
-        self.is_multiplayer() || matches!(self, Session::Replay(v) if v.room.is_some())
+        self.is_multiplayer() || matches!(self, Session::Replay(v) if v.room.is_some() || v.taking_part().is_some())
     }
 
     pub fn is_replay(&self) -> bool {

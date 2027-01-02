@@ -57,6 +57,7 @@ pub mod menu;
 pub mod mil_view;
 pub mod minimap;
 pub mod lan;
+mod later;
 mod lesson;
 mod map_words;
 pub mod memory;
@@ -67,6 +68,7 @@ mod fingers;
 mod flat;
 mod hands;
 mod hold;
+mod hosting;
 mod hurry;
 mod kept;
 mod secrecy;
@@ -3822,11 +3824,17 @@ fn without_window(args: Args) -> Result<()> {
                 std::path::PathBuf::from(f),
             ))
         });
+        let whole = |session: &session::Session| {
+            let mut whole = replay::matches::Whole::bare(session.shared(), texture_set, "headless");
+            whole.kept.secret = session.secret().cloned();
+            whole
+        };
+        let mut keys = None;
         // WUSEL_RECORD=1: record (and, hosting, serve spectators) like the window does
         let mut rec = (replay::recording() && !session.is_replay())
             .then(|| {
                 let header = replay::Header::of(session.running(), session.is_multiplayer(), texture_set, "headless", &[]);
-                replay::Recorder::of_match(header, replay::matches::Whole::bare(session.shared(), texture_set, "headless"), session.is_host())
+                replay::Recorder::of_match(header, whole(&session), session.is_host())
             })
             .and_then(|r| r.map_err(|e| log::warn!("no replay: {e:#}")).ok())
             .map(|r| r.of(session.token()));
@@ -3872,18 +3880,20 @@ fn without_window(args: Args) -> Result<()> {
                     println!("at tick {} hash {:016x}", g.tick(), g.state_hash());
                 }
             });
+            session.keep_keys(&mut keys, rec.as_mut());
             if let Some(r) = rec.as_mut() {
                 session.serve_spectators(r);
                 if r.wants(session.running().tick()) {
-                    r.whole(replay::matches::Whole::bare(session.shared(), texture_set, "headless"));
+                    r.whole(whole(&session));
                 }
             }
             last = now;
             if net_save.as_ref().is_some_and(|(t, _)| now >= *t) {
                 let (_, f) = net_save.take().unwrap();
                 if let Some(roster) = session.roster() {
+                    let kept = session.kept();
+                    savegame::save_whole(&f, &replay::matches::Whole { kept, texture_set: 2, roster: Some(roster), ..whole(&session) })?;
                     let g = session.running();
-                    savegame::save_network(&f, session.running(), &session.crew_memory(), 2, &roster)?;
                     println!(
                         "saved {} at tick {} hash {:016x}",
                         f.display(),

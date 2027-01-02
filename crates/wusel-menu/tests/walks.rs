@@ -13,7 +13,7 @@ use wusel_match::{
     script::state::Setting as OfMode,
     setup::{GOODS, Tribe, Wish},
 };
-use wusel_menu::{Errand, KINDS, Menu, Out, OwnStep, Question, SetupStep, Solid, sample, words, world::*};
+use wusel_menu::{Errand, KINDS, Menu, Out, OwnStep, Question, SecretAct, SetupStep, Solid, sample, words, world::*};
 use wusel_ui::{
     node::{Sign, id},
     page::{Body, Cell, Rank, Value},
@@ -9078,4 +9078,100 @@ fn a_code_at_the_first_question() {
     d.menu.event(&mut d.ui, &wusel_ui::ui::Event { seat: 0, page: "message".into(), id: "text".into(), index: 0, what: What::Text("K7MWP2XQ".into()) });
     d.click("answer:1");
     assert!(d.client.done.contains(&Out::LinkAccount("K7MWP2XQ".into())) && !d.client.done.iter().any(|o| matches!(o, Out::GoOnline(_))));
+}
+
+/// A closed savegame says whose key is missing and whom it waits for, and the host gets the code for them. That
+/// page is nothing without its room: whoever goes back closes it, but not by accident.
+#[test]
+fn a_closed_savegame_waits_for_the_other_team() {
+    let mut world = sample::full();
+    (world.lobby.code, world.setup) = (Some("KLMN".into()), None);
+    let mut d = desk(world);
+    d.show("locked");
+    d.wait(0.5);
+    for text in ["Delta · saved after 1:12 hours · 1 of 2 keys", "Key is here", "Key is missing", "Waits for Cora or "] {
+        assert!(d.reads(text), "{text:?} is not among {:?}", d.texts());
+    }
+    d.click("locked-invite");
+    assert_eq!(d.asked(|o| *o == Out::Copy("KLMN".into())), 1, "{:?}", d.client.done);
+    d.key(Key::Escape);
+    d.wait(0.3);
+    d.click("answer:0");
+    assert!(d.menu.page() == "locked" && d.asked(|o| *o == Out::Door(Door::Here)) == 0, "{:?}", d.client.done);
+    d.click("locked-leave");
+    d.wait(0.3);
+    d.click("answer:1");
+    d.wait(0.3);
+    assert!(d.menu.page() != "locked" && d.asked(|o| *o == Out::Door(Door::Here)) == 1, "{:?}", d.client.done);
+    assert!(d.menu.world.opening.is_none());
+}
+
+/// Over a secret match its host hands that over to whoever they choose, whatever team, and takes it back until somebody has
+/// answered. To end it without a winner is asked first. Nobody else has these buttons, and no other match has the page.
+#[test]
+fn any_team_can_have_the_host() {
+    let act = |d: &Desk, what: SecretAct| d.asked(|o| *o == Out::Secret(what));
+    let mut d = desk(sample::full());
+    d.show("options");
+    assert_eq!(d.at("hosting"), None, "there is no match");
+    let mut world = sample::full();
+    world.over = Some(GameId::S4);
+    let mut d = desk(world);
+    d.show("options");
+    d.say("hosting", What::Press);
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "hosting");
+    for text in ["Team 2", "not here", "1 of 2 teams"] {
+        assert!(d.reads(text), "{text:?} is not among {:?}", d.texts());
+    }
+    assert!(d.at("hand-over:1").is_none() && d.at("hand-over:2").is_none(), "the host and somebody who is away");
+    d.click("hand-over:3");
+    assert_eq!(act(&d, SecretAct::HandOver(Some(3))), 1, "{:?}", d.client.done);
+    d.click("hand-over:0");
+    assert_eq!(act(&d, SecretAct::HandOver(None)), 1, "{:?}", d.client.done);
+    d.click("end-together");
+    assert_eq!(act(&d, SecretAct::End(true)), 0, "nobody was asked");
+    d.click("answer:0");
+    assert_eq!(act(&d, SecretAct::End(true)), 0);
+    d.click("end-together");
+    d.click("answer:1");
+    assert_eq!(act(&d, SecretAct::End(true)), 1, "{:?}", d.client.done);
+    // (their team wants it: the same button takes that back at once; and somebody else is the host now)
+    let h = d.menu.world.hosting.as_mut().unwrap();
+    (h.own, h.end) = (false, Some((1, 2, true)));
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(d.at("hand-over:3").is_none() && d.at("hand-over:0").is_none());
+    d.click("end-together");
+    assert_eq!(act(&d, SecretAct::End(false)), 1, "{:?}", d.client.done);
+    // whoever is beaten has no say in it
+    d.menu.world.hosting.as_mut().unwrap().end = None;
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert_eq!(d.at("end-together"), None);
+}
+
+/// Somebody offers to be the host, or wants to end the match: that is asked over the land, and "no" is an answer, too. One
+/// that is only closed is a no: otherwise whoever asked would wait for ever.
+#[test]
+fn what_a_secret_match_asks_for() {
+    let mut d = desk(sample::full());
+    d.menu.world.bare = true;
+    d.menu.refresh(&mut d.ui);
+    let act = |d: &Desk, what: SecretAct| d.asked(|o| *o == Out::Secret(what));
+    d.menu.ask_secret(&mut d.ui, &SecretAsk::Host("Cora".into()));
+    d.wait(0.5);
+    assert!(d.reads("Cora wants to make you the host") && !d.reads("Campaigns"), "{:?}", d.texts());
+    d.key(Key::Escape);
+    d.wait(0.5);
+    assert_eq!([false, true].map(|yes| act(&d, SecretAct::Host(yes))), [1, 0]);
+    d.menu.ask_secret(&mut d.ui, &SecretAsk::Host("Cora".into()));
+    d.wait(0.5);
+    d.click("answer:1");
+    assert_eq!([false, true].map(|yes| act(&d, SecretAct::Host(yes))), [1, 1]);
+    d.menu.ask_secret(&mut d.ui, &SecretAsk::End("Ben, Cora".into()));
+    d.wait(0.5);
+    assert!(d.reads("End without a winner?") && d.reads("Ben, Cora"), "{:?}", d.texts());
+    d.click("answer:1");
+    assert_eq!([false, true].map(|yes| act(&d, SecretAct::End(yes))), [0, 1]);
 }

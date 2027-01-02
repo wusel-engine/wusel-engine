@@ -18,6 +18,11 @@ impl Session {
         }
     }
 
+    /// The match in the network that goes on behind what the people here watch ([`crate::later`]).
+    pub(crate) fn taking_part(&self) -> Option<&Session> {
+        if let Session::Replay(v) = self { v.taking_part() } else { None }
+    }
+
     /// The keys, if the match is a secret one.
     pub fn secret(&self) -> Option<&Secret> {
         self.secrecy()?.secret.as_ref()
@@ -77,6 +82,12 @@ impl Session {
             Session::Host(h) => h.answer_offer(by, yes),
             Session::Guest(g) => g.answer_offer(by, yes),
         }
+    }
+
+    /// The people of the team at this place in the lock, by name.
+    pub(crate) fn people_of_team(&self, at: usize) -> String {
+        let team = self.secret().and_then(|s| s.lock.teams.get(at));
+        team.iter().flat_map(|t| &t.people).map(|p| self.person(p.0)).collect::<Vec<_>>().join(", ")
     }
 
     /// How many teams want to end the secret match without a winner, of how many, and whether that of `player` is one of
@@ -146,18 +157,15 @@ enum News {
 impl Told {
     /// What there is to say since the last time.
     pub fn news(&mut self, session: &Session) -> Vec<String> {
+        // (whoever watches later hears it, too, and that it is over)
+        let session = session.taking_part().unwrap_or(session);
         let Some(secrecy) = session.secrecy().filter(|s| s.secret.is_some()) else { return Vec::new() };
-        let team = |at: usize| {
-            let teams = secrecy.secret.iter().flat_map(|s| &s.lock.teams);
-            let people = teams.skip(at).take(1).flat_map(|t| &t.people).map(|p| session.person(p.0));
-            people.collect::<Vec<_>>().join(", ")
-        };
         let said = self.look(&secrecy.common, session.host_player(), secrecy.is_closed()).into_iter().map(|n| match n {
             News::Host(p) => tr!("secret-host-now", name = session.person(p).as_str()),
             News::Asked(p) => tr!("secret-host-asked", name = session.person(p).as_str()),
             News::Refused(p) => tr!("secret-host-refused", name = session.person(p).as_str()),
-            News::End(t) => tr!("secret-end-wanted", names = team(t).as_str()),
-            News::NoEnd(t) => tr!("secret-end-not-wanted", names = team(t).as_str()),
+            News::End(t) => tr!("secret-end-wanted", names = session.people_of_team(t).as_str()),
+            News::NoEnd(t) => tr!("secret-end-not-wanted", names = session.people_of_team(t).as_str()),
             News::Ended => tr!("secret-ended"),
             News::Open => tr!("secret-open-now"),
         });

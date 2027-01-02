@@ -930,7 +930,7 @@ impl Menu {
     }
 
     /// Over a running match, before all options: the ways out of it, back to the replay from which it
-    /// goes on, and giving up for each player at this screen, and the page of cheats. And what is set
+    /// goes on, and giving up for each player at this screen, the host of a secret one, and the page of cheats. And what is set
     /// in the match can be kept for the next ones.
     /// (On small screens the buttons beside the list lie behind one with another name.)
     fn ways_out(&self) -> Vec<Entry> {
@@ -944,7 +944,7 @@ impl Menu {
             .then(|| Entry::new(self.id("players"), &self.t("players"), &self.t("players-help"), Value::Press(self.t("players-open").into())));
         let starts = self.starts_entry().filter(|_| self.world.over.is_some() && self.world.start_now.is_some());
         let report = self.world.over.map(|_| Entry::new(self.id("report"), &self.t("report"), &self.t("report-help"), Value::Press(self.t("report-open").into())));
-        self.world.to_replay.then(|| to("to-replay")).into_iter().chain(all.iter().map(row)).chain(cheats).chain(starts).chain(report).collect()
+        self.world.to_replay.then(|| to("to-replay")).into_iter().chain(all.iter().map(row)).chain(self.hosting_entry()).chain(cheats).chain(starts).chain(report).collect()
     }
 
     /// Help has a strip of its own at the lower edge: what stands there at first, and what has more to tell.
@@ -1063,6 +1063,7 @@ impl Menu {
             (What::Text(t), "search") => self.at.options.text = t.clone(),
             (What::Press, "install") => self.out(Out::Install),
             (What::Press, "places") => self.open(ui, "places"),
+            (What::Press, "hosting") => self.open(ui, "hosting"),
             (What::Press, "report") => self.out(Out::AskReport),
             (What::Press, "my-reports") => self.open(ui, "my-reports"),
             (What::Press, "to-replay") => {
@@ -1110,7 +1111,7 @@ impl Menu {
     }
 
     /// All about one option, and a way back to the usual value.
-    fn explain_option(&mut self, ui: &mut Ui, key: &str) {
+    pub(crate) fn explain_option(&mut self, ui: &mut Ui, key: &str) {
         let Some(o) = self.world.options.iter().find(|o| o.key == key) else { return };
         let preset = self.world.presets.get(self.world.preset);
         let resets = preset.is_some_and(|p| !p.built_in && o.presets.is_some_and(|all| all[p.base.min(2)] != p.value(o)));

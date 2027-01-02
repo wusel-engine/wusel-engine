@@ -112,7 +112,7 @@ impl Menu {
             let make = |s: &Save| {
                 // (a card has no room for words: whose it is has to be seen there, too)
                 let kept = self.film_of(s).is_some_and(|r| r.kept);
-                let signs = [(s.elsewhere, Sign::Globe), (s.build.is_some(), Sign::Swap), (kept, Sign::Star), (s.network, Sign::Person)];
+                let signs = [(s.secret, Sign::Lock), (s.elsewhere, Sign::Globe), (s.build.is_some(), Sign::Swap), (kept, Sign::Star), (s.network, Sign::Person)];
                 let sign = signs.into_iter().find(|s| s.0).map(|s| s.1);
                 let map = if s.map == s.name || folder.is_some() { "" } else { s.map.as_str() };
                 let cheated = if s.cheated { self.t("cheated") } else { String::new() };
@@ -183,7 +183,7 @@ impl Menu {
                     badge: self.badges_of(&r.games).into(),
                     note: Menu::line(&[&self.needs_note(r.needs.as_ref()), map, &r.when, &cheated]).into(),
                     pic: r.picture.clone().and_then(|p| self.pic(p)),
-                    sign: r.kept.then_some(Sign::Star),
+                    sign: if r.still == Still::Secret { Some(Sign::Lock) } else { r.kept.then_some(Sign::Star) },
                     ..Item::new(self.id(&format!("replay:{}", r.id)), &r.name)
                 };
                 self.needy(item, r.needs.as_ref(), true)
@@ -250,7 +250,7 @@ impl Menu {
             let film = self.film_of(s);
             lines.extend(film.into_iter().flat_map(|r| self.who_and_where_from(r)));
             let (kept, left) = (film.is_some_and(|r| r.kept), film.is_some_and(|r| r.still == Still::Left));
-            for (on, key) in [(s.auto, "save-auto"), (s.network, "save-network"), (s.elsewhere, "save-elsewhere"), (kept, "match-kept"), (left, "replay-left"), (s.cheated, "cheated")] {
+            for (on, key) in [(s.auto, "save-auto"), (s.network, "save-network"), (s.secret, "save-secret"), (s.elsewhere, "save-elsewhere"), (kept, "match-kept"), (left, "replay-left"), (s.cheated, "cheated")] {
                 if on {
                     lines.push(self.t(key));
                 }
@@ -339,7 +339,7 @@ impl Menu {
             Some(n) => Item { locked: !ways || matches!(n.way, Way::Instead(_)), help: self.needs_words(n, true).into(), ..item },
             None => item,
         };
-        let (goes_on, over) = (film.is_some_and(Replay::goes_on), film.is_some_and(|r| r.still != Still::Here));
+        let (goes_on, over) = (film.is_some_and(Replay::goes_on), film.is_some_and(|r| r.still.opens()));
         let earlier = self.small_if(goes_on, "earlier", "start-earlier", Some(Sign::Left));
         let mut all = vec![
             if goes_on { why(false, earlier) } else { earlier },
@@ -373,7 +373,7 @@ impl Menu {
             let map = if r.map == r.name { String::new() } else { r.map.clone() };
             let mut lines = vec![map, self.games_line(&r.games), r.when.clone(), self.tw("played", &[("time", &clock(r.seconds))])];
             lines.extend(self.who_and_where_from(r));
-            for (on, key) in [(r.network, "replay-network"), (r.kept, "replay-kept"), (r.still == Still::Left, "replay-left"), (r.cheated, "cheated")] {
+            for (on, key) in [(r.network, "replay-network"), (r.still == Still::Secret, "replay-secret"), (r.kept, "replay-kept"), (r.still == Still::Left, "replay-left"), (r.cheated, "cheated")] {
                 if on {
                     lines.push(self.t(key));
                 }
@@ -401,15 +401,19 @@ impl Menu {
             }
             None => {
                 let watch = self.main("watch", "watch-replay", Some(Sign::Right));
-                let help = if r.still == Still::Here { self.t("replay-here") } else { r.name.clone() };
-                Item { locked: r.still == Still::Here, help: help.into(), ..watch }
+                let help = match r.still {
+                    Still::Here => self.t("replay-here"),
+                    Still::Secret => self.t("replay-secret"),
+                    _ => r.name.clone(),
+                };
+                Item { locked: !r.still.opens(), help: help.into(), ..watch }
             }
         }];
         if self.films().iter().any(|r| r.goes_on()) {
             act.push(self.small_if(r.goes_on(), "go-on", "replay-go-on", Some(Sign::Flag)));
         }
         if self.door_names().len() > 1 {
-            act.push(self.small_if(r.needs.is_none() && r.still != Still::Here, "together", "watch-together", Some(Sign::Person)));
+            act.push(self.small_if(r.needs.is_none() && r.still.opens(), "together", "watch-together", Some(Sign::Person)));
         }
         act.extend([
             self.small("keep", if r.kept { "replay-let-go" } else { "replay-keep" }, Some(Sign::Star)),

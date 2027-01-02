@@ -33,6 +33,8 @@ pub struct Playing {
     pub player: Option<u8>,
     /// Everybody's name, for taking them out.
     pub names: Vec<String>,
+    /// It is a secret match that is not over ([`crate::session::Session::is_closed`]).
+    pub secret: bool,
 }
 
 /// Everything as it was when somebody pressed.
@@ -149,6 +151,10 @@ fn without(text: String, names: &[String]) -> String {
 impl Playing {
     fn part(self) -> Result<Part> {
         let facts = facts(&self.header, &self.now, self.player);
+        if self.secret {
+            // (whoever reads the report may be one of the others in it)
+            return Ok(Part::text("match", facts));
+        }
         // (what was ordered last is only just being written down)
         if self.replay.is_some() {
             std::thread::sleep(Duration::from_millis(300));
@@ -157,7 +163,6 @@ impl Playing {
         if let Some(Err(e)) = &recorded
             && e.is::<Closed>()
         {
-            // (whoever reads the report may be one of the others in it)
             return Ok(Part::text("match", facts));
         }
         let recording = match (recorded, self.film) {

@@ -382,6 +382,7 @@ impl Home {
             Out::WindowAlways(on) => self.acts.push(Act::WindowAlways(on)),
             Out::Cheats(yes) => self.acts.push(Act::Cheats(yes)),
             Out::Vote(yes) => self.acts.push(Act::Vote(yes)),
+            Out::Secret(what) => self.acts.push(Act::Secret(what)),
             Out::Type(line) => self.acts.push(Act::Type(line)),
             Out::Solid(yes) => self.acts.push(Act::Solid(yes)),
             Out::SaveMatch(name) => self.acts.push(Act::SaveMatch(name)),
@@ -746,7 +747,7 @@ impl Home {
         (self.choosing, self.preparing, self.settled) = (None, None, false);
         (self.shown, self.door_for) = (None, None);
         let w = &mut self.menu.world;
-        w.lobby = Lobby::default();
+        (w.lobby, w.opening) = (Lobby::default(), None);
         if std::mem::take(&mut w.machine) != 0 {
             w.setup = None;
         }

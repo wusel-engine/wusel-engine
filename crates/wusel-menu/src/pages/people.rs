@@ -109,7 +109,7 @@ impl Menu {
 
     /// The people here look for something else to play, which others in the room may know.
     pub fn is_choosing(&self) -> bool {
-        !["free", "starts", "people", "loading"].contains(&self.page())
+        !["free", "starts", "people", "loading", "locked"].contains(&self.page())
     }
 
     /// Another machine and its people. One alone is a single row.

@@ -221,6 +221,10 @@ pub struct World {
     pub players: Vec<Somebody>,
     /// Somebody in it wants cheats, and everybody is asked.
     pub vote: Option<Vote>,
+    /// A savegame that needs the keys of all teams, in the room that is open for it.
+    pub opening: Option<Opening>,
+    /// The match below is a secret one: who its host is, and what its teams agree on.
+    pub hosting: Option<Hosting>,
     /// What can be typed into the chat there, only what goes now.
     pub commands: Vec<Command>,
     /// They cannot have the debug view in that match.
@@ -319,6 +323,69 @@ pub struct Voter {
     pub color: [u8; 4],
     pub name: String,
     pub yes: bool,
+}
+
+/// See [`World::opening`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Opening {
+    pub map: String,
+    /// So long it was played.
+    pub seconds: u32,
+    /// This machine has opened the room.
+    pub host: bool,
+    pub teams: Vec<KeyTeam>,
+    /// Those in the room who are in none of the teams, by name.
+    pub others: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KeyTeam {
+    /// 0: somebody who plays for themselves.
+    pub number: u8,
+    /// Its key is there.
+    pub here: bool,
+    pub people: Vec<KeyHolder>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KeyHolder {
+    pub name: String,
+    pub there: bool,
+    pub host: bool,
+}
+
+/// See [`World::hosting`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Hosting {
+    /// Somebody at this screen is the host.
+    pub own: bool,
+    /// Everybody in it, team by team.
+    pub people: Vec<Companion>,
+    /// How many teams want to end it without a winner, of how many, and whether that of the people here is one of them.
+    /// `None`: they have no say in it, or it is decided.
+    pub end: Option<(usize, usize, bool)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Companion {
+    pub player: u8,
+    pub color: [u8; 4],
+    pub name: String,
+    /// 0: they play for themselves.
+    pub team: u8,
+    pub host: bool,
+    /// Whether they want to be it, they have not said yet.
+    pub asked: bool,
+    pub there: bool,
+}
+
+/// What somebody else in a secret match wants of the people here, with the names of who asks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SecretAsk {
+    /// That they are the host from now on.
+    Host(String),
+    /// That it ends without a winner.
+    End(String),
 }
 
 /// See [`World::commands`].
@@ -1025,6 +1092,8 @@ pub struct Save {
     pub written: u64,
     /// What the rules of the match are called. (Older ones do not say it.)
     pub rules: Option<RulesName>,
+    /// Of a secret match: only somebody of every team together can open it.
+    pub secret: bool,
 }
 
 /// What somebody says who was about to leave the match below the pages.
@@ -1099,6 +1168,15 @@ pub enum Still {
     Here,
     /// It was left before its end. Whoever watches it cannot go back into the match.
     Left,
+    /// It is a secret match that is not decided as far as this machine knows: nobody can watch it.
+    Secret,
+}
+
+impl Still {
+    /// It can be watched.
+    pub fn opens(self) -> bool {
+        !matches!(self, Still::Here | Still::Secret)
+    }
 }
 
 /// A match or a replay is of a release whose rules or messages are not ours.
@@ -1886,6 +1964,9 @@ pub struct Outcome {
     pub secret: bool,
     /// The people here can go to any moment of it.
     pub rewatch: bool,
+    /// The others play on in secret, and the people here, whose team is beaten, can see all of it 15 minutes later.
+    /// `Some(false)`: not yet.
+    pub later: Option<bool>,
     /// The campaign goes on.
     pub next: bool,
     pub again: bool,

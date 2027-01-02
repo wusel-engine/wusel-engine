@@ -1914,7 +1914,7 @@ impl Scene {
 
     /// A single-player game stands still under the platform's menu.
     fn stands_below(&self) -> bool {
-        self.overlay.as_ref().is_some_and(|o| o.pauses()) && self.session.roster().is_none()
+        self.overlay.as_ref().is_some_and(|o| o.pauses()) && self.session.roster().is_none() && self.session.taking_part().is_none()
     }
 
     /// The time of a frame of the window: what a fast match cannot do in time is left out.
