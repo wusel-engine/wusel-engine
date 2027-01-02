@@ -748,7 +748,7 @@ pub fn update() -> Update {
 pub fn news(update: &Update) -> Vec<News> {
     let next = update.version();
     let tell = settings::changelog_on();
-    let news = |r: whatsnew::Release| News { lines: whatsnew::plain(&r.text), new: r.new && tell, version: r.version, date: dates::day_of(&r.date) };
+    let news = |r: whatsnew::Release| News { lines: whatsnew::plain(&r.text), changes: r.lines.iter().map(whatsnew::Line::change).collect(), new: r.new && tell, version: r.version, date: dates::day_of(&r.date) };
     whatsnew::all(settings::last_seen_version().as_deref(), next).into_iter().map(news).collect()
 }
 
