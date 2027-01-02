@@ -15,6 +15,29 @@ use wusel_match::Match;
 use wusel_net::lockstep::{GuestSession, Host, Line, is_same_match};
 use wusel_net::transport::loopback::{Endpoint, Hub};
 
+/// The guests are behind by as long as the line takes, less what orders wait at the host. What is still on its way comes now,
+/// while the host stands still, and then the host runs what it has sent already: all are on the same tick.
+fn come_together(hub: &std::cell::RefCell<Hub>, host: &mut Host<Endpoint>, guests: &mut [GuestSession<Endpoint>], mut on_tick: impl FnMut(Option<usize>, &Match)) {
+    for _ in 0..50 {
+        hub.borrow_mut().advance(10);
+        host.poll();
+        for (i, g) in guests.iter_mut().enumerate() {
+            g.poll();
+            while g.try_tick() {
+                on_tick(Some(i), g.game.as_ref().unwrap());
+            }
+        }
+    }
+    let most = guests.iter().map(|g| g.game.as_ref().unwrap().tick()).max().unwrap();
+    while host.game.tick() < most {
+        host.tick();
+        on_tick(None, &host.game);
+    }
+    for g in guests {
+        assert_eq!(g.game.as_ref().unwrap().tick(), host.game.tick(), "player {}", g.player);
+    }
+}
+
 #[test]
 fn three_players_stay_in_sync_and_recover_from_desync() {
     let Some(d) = install::find() else { return };
@@ -223,19 +246,12 @@ fn lobby_then_synchronized_start() {
             while g.try_tick() {}
         }
     }
-    let gmax = guests
-        .iter()
-        .map(|g| g.game.as_ref().unwrap().tick())
-        .max()
-        .unwrap();
-    while host.game.tick() < gmax {
-        host.tick();
-    }
+    assert!(host.game.tick() > 300);
+    come_together(&hub, &mut host, &mut guests, |_, _| {});
     for g in &guests {
-        let gg = g.game.as_ref().unwrap();
-        assert_eq!(gg.tick(), host.game.tick());
-        assert_eq!(gg.state_hash(), host.game.state_hash());
+        assert_eq!(g.game.as_ref().unwrap().state_hash(), host.game.state_hash());
     }
+    assert_eq!(host.desyncs, 0);
     if !st.place(viking).unwrap().fixed {
         assert_eq!(host.game.s4().unwrap().tribe_of(viking), 1);
     }
@@ -882,28 +898,36 @@ fn coop_campaign_lobby() {
     assert!(gs.iter().all(|g| g.player == 1));
     let game = lobby.setup.begin(&MapData::S4(Box::new(map)), Some(&path), &sp.clone().into(), 0).unwrap();
     let mut host = lobby.start(game, 2);
+    // the state after every tenth tick, at the host and at the guests (after each one takes a minute)
+    fn state(m: &Match) -> Option<(u32, u64)> {
+        (m.tick() % 10 == 0).then(|| (m.tick(), m.state_hash()))
+    }
+    let (mut own, mut theirs) = (std::collections::BTreeMap::new(), Vec::new());
     for _ in 0..600 {
         hub.borrow_mut().advance(10);
         host.poll();
         if host.can_tick() {
             host.tick();
+            own.extend(state(&host.game));
         }
-        for g in gs.iter_mut() {
+        for (i, g) in gs.iter_mut().enumerate() {
             g.poll();
-            while g.try_tick() {}
+            while g.try_tick() {
+                theirs.extend(state(g.game.as_ref().unwrap()).map(|s| (i, s)));
+            }
         }
     }
-    let gmax = gs
-        .iter()
-        .map(|g| g.game.as_ref().unwrap().tick())
-        .max()
-        .unwrap();
-    while host.game.tick() < gmax {
-        host.tick();
-    }
+    come_together(&hub, &mut host, &mut gs, |who, m| match who {
+        Some(i) => theirs.extend(state(m).map(|s| (i, s))),
+        None => own.extend(state(m)),
+    });
     assert!(host.game.tick() > 100);
-    for g in &gs {
+    for (i, (tick, hash)) in &theirs {
+        assert_eq!(hash, &own[tick], "guest {i} differs after tick {tick}");
+    }
+    for (i, g) in gs.iter().enumerate() {
         assert_eq!(g.player, 1);
+        assert!(theirs.iter().filter(|t| t.0 == i).count() > 10);
         assert_eq!(g.game.as_ref().unwrap().state_hash(), host.game.state_hash());
     }
     assert_eq!(host.desyncs, 0);
