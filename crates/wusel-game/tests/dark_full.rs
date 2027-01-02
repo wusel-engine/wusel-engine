@@ -455,7 +455,8 @@ fn the_manakopter_docks_on_land_and_lets_them_out_there() {
     let Some(mut g) = free_game(rules, &[3, 0], 1, true) else { return };
     let k = kopter(&mut g);
     let home = pos(&g, k);
-    let crew = put(&mut g, dark::SWORDSMAN, &cells_around(&g, home, 1, 2)[..3]);
+    let cells = cells_around(&g, home, 1, 2);
+    let crew = put(&mut g, dark::SWORDSMAN, &cells[..3]);
     let all = [people(&g, DARK, dark::DARK_GARDENER)[0], people(&g, DARK, dark::SLAVE)[0]];
     let ids: Vec<Id> = crew.iter().copied().chain(all).collect();
     g.step(&[(DARK, Command::DarkBoard { player: DARK, kopter: k, ids: ids.clone() })]);
