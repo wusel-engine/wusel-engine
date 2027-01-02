@@ -275,6 +275,7 @@ impl Demo {
                     (format!("{n}/{}", n + 40), less, order(u32::from(n), 1))
                 }),
                 presses: (0..n % 4).map(|i| press(196 + i, i == 1, if i == 2 { Act::Nothing } else { order(u32::from(i), 0) })).collect(),
+                write: None,
             });
         }
         Page { title: "More".into(), lines }
@@ -411,12 +412,26 @@ impl Game for Demo {
 
     fn extra(&self, page: Extra) -> Option<Page> {
         self.kinds.as_ref()?;
+        if page.kind == Extra::QUESTION + 1 {
+            let line = Line { name: "Rename".into(), words: "Livia".into(), write: Some(Order { kind: 3, at: page.at, ..Order::default() }), ..Line::default() };
+            return Some(Page { title: "A ship".into(), lines: vec![line] });
+        }
         // (there is nothing to ask about beside the map)
         if page.is_question() { (page.at.x < 1000).then(|| Self::question(page.at)) } else { Some(Self::page(page.at)) }
     }
 
     fn more(&self, at: Point) -> Vec<Page> {
         if self.kinds.is_some() { vec![Self::page(at), Page::default()] } else { Vec::new() }
+    }
+
+    fn besides(&self, at: Point) -> Vec<Press> {
+        let act = Act::All(vec![Act::Close, Act::Game(Action::Other(Order { kind: 4, at, ..Order::default() }))]);
+        self.kinds.iter().map(|_| Press { pic: Pic::io(io::DEMOLISH), name: "With its dead ends".into(), on: false, act: act.clone() }).collect()
+    }
+
+    fn gives_up(&self) -> Option<Entry> {
+        let page = Extra { kind: Extra::QUESTION, ..Extra::default() };
+        self.kinds.as_ref().map(|_| Entry { pic: io::DEMOLISH, name: "Give up this match".into(), page })
     }
 
     fn attackers(&self, at: Point) -> Option<Entry> {

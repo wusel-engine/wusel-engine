@@ -208,8 +208,17 @@ pub struct Memo {
     pub target: Option<wusel_s2::geometry::Pt>,
     /// Rather burn the house than take it.
     pub destroy: bool,
+    /// The house whose wares shall not be saved when it is taken down or rebuilt.
+    pub lose: Option<wusel_s2::geometry::Pt>,
     /// Whether to load the match saved last: the question, what it is about, and the keys.
     pub load: Option<[String; 3]>,
+}
+
+impl Memo {
+    /// Whether the wares in a house are saved.
+    pub fn keeps(&self, at: wusel_s2::geometry::Pt) -> bool {
+        self.lose != Some(at)
+    }
 }
 
 /// Where Settlers II is, if the windows of a match can come from it.

@@ -2,8 +2,9 @@
 
 //! What the windows of Settlers II get to know of a match of Widelands.
 
+use super::names::Word;
 use super::orders::{self, item_of};
-use super::{Book, Memo, kept, pages, point, pt};
+use super::{Book, Memo, kept, pages, point, pt, questions};
 use crate::art::Rgb;
 use crate::ask::{Ask, Shown};
 use crate::client::Flow;
@@ -13,11 +14,13 @@ use crate::{act::Topic, window::Window};
 use std::cell::RefCell;
 use std::sync::Arc;
 use wusel_formats_s2::Image;
-use wusel_formats_s2::content::{self, Nation, Size};
+use wusel_formats_s2::content::{self, Nation, Size, io};
 use wusel_formats_wl::model::{BuildingId, BuildingKind, Item, Wares};
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_players::marks::Mark;
 use wusel_ui_s2::game::{self as ui, Building, Good, Inside, Job, Kept, Layers, Merchandise, Period, Point, STEPS, Statistic};
+use wusel_ui_s2::item::Act;
+use wusel_ui_s2::look::Pic;
 use wusel_view_wl::pictures::Index;
 use wusel_view_wl::{Eyes, minimap};
 use wusel_wl::building::{self, Former, Use};
@@ -262,6 +265,12 @@ impl<'a> Answers<'a> {
         all
     }
 
+    /// A building that cannot be burnt down.
+    fn stays(&self, id: Id) -> bool {
+        let state = self.a.state;
+        state.as_building(id).is_some_and(|b| b.blocked || (b.site().is_none() && !state.data.buildings[b.kind.index()].destructible))
+    }
+
     /// An enemy's building that soldiers could go to.
     fn can_be_attacked(&self, at: Pt) -> Option<Id> {
         let (state, me) = (self.a.state, self.player?);
@@ -389,6 +398,21 @@ impl ui::Game for Answers<'_> {
         self.house_pages(at)
     }
 
+    fn besides(&self, at: Point) -> Vec<ui::Press> {
+        let state = self.a.state;
+        let there = state.thing_at(pt(at)).map(|t| t.0).filter(|id| self.rules && state.owner(*id) == self.me);
+        let fits = |id: &Id| state.as_road(*id).is_some() || state.as_flag(*id).is_some_and(|f| f.building.is_none_or(|b| !self.stays(b)));
+        let act = ui::Action::Other(ui::Order { kind: orders::CLEAR, at, ..ui::Order::default() });
+        let clear = |_| ui::Press { pic: Pic::io(io::REMOVE_ROAD), name: self.word(Word::DeadEnds), on: false, act: Act::All(vec![Act::Close, Act::Game(act.clone())]) };
+        there.filter(fits).map(clear).into_iter().collect()
+    }
+
+    fn gives_up(&self) -> Option<ui::Entry> {
+        let page = ui::Extra { kind: questions::RESIGN, ..ui::Extra::default() };
+        // (the picture for taking down a flag)
+        self.rules.then(|| ui::Entry { pic: 118, name: self.word(Word::Resign), page })
+    }
+
     fn attackers(&self, at: Point) -> Option<ui::Entry> {
         self.can_be_attacked(pt(at)).and_then(|_| self.choose(at))
     }
@@ -422,11 +446,10 @@ impl ui::Game for Answers<'_> {
         let site = site.or_else(|| above().then_some(Size::Hut));
         let there = state.thing_at(p).map(|t| t.0).filter(|id| state.owner(*id) == me);
         let flag = there.and_then(|id| state.as_flag(id));
-        let fixed = |id: Id| state.as_building(id).is_some_and(|b| b.blocked || (b.site().is_none() && !state.data.buildings[b.kind.index()].destructible));
         ui::Node {
             site: site.filter(|_| flag.is_none()),
             free_for_flag: caps & caps::FLAG != 0 && flag.is_none(),
-            flag: flag.map(|f| ui::Flag { headquarters: f.building.is_some_and(fixed), roads: Dir::ALL.map(|d| f.roads[d as usize].is_some()) }),
+            flag: flag.map(|f| ui::Flag { headquarters: f.building.is_some_and(|b| self.stays(b)), roads: Dir::ALL.map(|d| f.roads[d as usize].is_some()) }),
             road: there.is_some_and(|id| state.as_road(id).is_some()),
             water: state.longest_waterway >= 2 && state.ground.reach_by_ferry(p),
             attack: self.can_be_attacked(p).map(|id| ui::Attack { soldiers: orders::attackers(state, me, id).len() as u16, ..ui::Attack::default() }),

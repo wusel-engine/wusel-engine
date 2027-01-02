@@ -232,7 +232,11 @@ impl Panel {
         let pad = matches!(place.hints, Hints::Pad(_));
         // (fingers and a controller have letters on the screen, or the keyboard of the system)
         let keys = !pad && !place.touch || self.ui.is_writing();
-        let naming = matches!(self.ui.windows().last(), Some(Window::Save | Window::Letters)) && keys;
+        let naming = match self.ui.windows().last() {
+            Some(Window::Save | Window::Letters) => keys,
+            Some(Window::Extra(e)) => questions::is_written(e.kind) && keys,
+            _ => false,
+        };
         if place.typing.is_some() || naming {
             return vec![Context::Text, Context::Pointing, Context::Global];
         }

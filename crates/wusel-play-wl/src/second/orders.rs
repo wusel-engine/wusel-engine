@@ -48,6 +48,22 @@ pub const CHOOSE_ALL: u16 = 22;
 pub const DESTROY: u16 = 23;
 /// Yes, load the match saved last.
 pub const LOAD: u16 = 24;
+/// `value`: whether the wares in the house at `at` are saved before it is taken down or rebuilt.
+pub const KEEP: u16 = 25;
+// Orders again.
+pub const RESIGN: u16 = 26;
+/// A flag or a road with its dead ends.
+pub const CLEAR: u16 = 27;
+/// `what`, `value`: which, `at.x`: how many.
+pub const FLEET: u16 = 28;
+pub const FERRIES: u16 = 29;
+/// A ship to another one: `at.x` is its place in [`ships`].
+pub const FOLLOW: u16 = 30;
+/// Or nowhere.
+pub const NOT_THERE: u16 = 31;
+/// With a name: a ship, see [`who`], or the building at `at`.
+pub const NAME_SHIP: u16 = 32;
+pub const NAME_HOUSE: u16 = 33;
 
 /// A button that gives such an order.
 pub fn act(kind: u16, at: Point, what: u32, value: i32) -> Act {
@@ -214,6 +230,10 @@ pub fn order(state: &State, player: u8, memo: &Memo, action: &Action) -> Option<
             Order::Peace { player: with, on: !state.players[usize::from(player)].peace.contains(&with) }
         }
         Action::Other(o) => return own(state, player, memo, o),
+        Action::Named(o, name) => {
+            let id = if o.kind == NAME_HOUSE { house(o.at)? } else { id(o.what, o.value) };
+            Order::Rename { id, name: name.clone() }
+        }
         _ => return None,
     })
 }
@@ -229,8 +249,8 @@ fn own(state: &State, player: u8, memo: &Memo, o: &game::Order) -> Option<Order>
         QUEUE => Order::Queue { building: building()?, item: item(o.what), wanted: amount },
         PRIORITY => Order::Priority { building: building()?, ware: WareId(o.what as u16), priority: *PRIORITIES.get(amount as usize)? },
         ENDLESS => Order::Endless { building: building()?, on: o.value != 0 },
-        ENHANCE => Order::Enhance { building: building()?, into: BuildingId(o.what as u16), keep: true },
-        DISMANTLE => Order::Dismantle { building: building()?, keep: true },
+        ENHANCE => Order::Enhance { building: building()?, into: BuildingId(o.what as u16), keep: memo.keeps(pt(o.at)) },
+        DISMANTLE => Order::Dismantle { building: building()?, keep: memo.keeps(pt(o.at)) },
         SOLDIERS => Order::Soldiers { building: building()?, wanted: amount },
         PREFER => Order::Prefer { building: building()?, preference: *PREFERENCES.get(amount as usize)? },
         DROP_SOLDIER => Order::DropSoldier { building: building()?, soldier: this },
@@ -244,6 +264,19 @@ fn own(state: &State, player: u8, memo: &Memo, o: &game::Order) -> Option<Order>
             let port = building().and_then(|port| state.dock_of(port));
             Order::Sail { ship: this, goal: Some(port.map_or(Goal::Space(pt(o.at)), Goal::Dock)) }
         }
+        FOLLOW => {
+            let other = *ships(state, player).get(usize::from(o.at.x))?;
+            Order::Sail { ship: this, goal: Some(Goal::Ship(other)) }
+        }
+        NOT_THERE => Order::Sail { ship: this, goal: None },
+        RESIGN => Order::GiveUp,
+        CLEAR => {
+            let id = state.thing_at(pt(o.at))?.0;
+            (state.as_road(id).is_some() || state.as_flag(id).is_some()).then_some(())?;
+            Order::Remove { id, all: true }
+        }
+        FLEET => Order::Fleet { fleet: this, ships: o.at.x.into() },
+        FERRIES => Order::Ferries { boats: this, ferries: o.at.x.into() },
         EXPEDITION => Order::Expedition(building()?),
         LUGGAGE => Order::Luggage { port: building()?, item: item(o.what), add: o.value != 0 },
         ATTACK => {
@@ -275,6 +308,7 @@ pub fn remember(state: &State, player: u8, memo: &mut Memo, o: &game::Order) {
             memo.chosen = all.iter().map(|id| id.number).collect();
         }
         DESTROY => memo.destroy = o.value != 0,
+        KEEP => memo.lose = (o.value == 0).then_some(at),
         _ => {}
     }
 }
@@ -297,6 +331,10 @@ mod tests {
             let (number, at) = about(Id::unpacked(n));
             assert_eq!(meant(number, at), Id::unpacked(n));
         }
+        let mut memo = Memo::default();
+        assert!(memo.keeps(Pt::new(3, 4)));
+        memo.lose = Some(Pt::new(3, 4));
+        assert!(!memo.keeps(Pt::new(3, 4)) && memo.keeps(Pt::new(4, 4)));
         for d in Dir::ALL {
             assert_eq!(dir(direction(d)), d);
             assert!(WAYS.contains(&d));

@@ -62,6 +62,14 @@ pub trait Game {
     fn more(&self, _at: Point) -> Vec<Page> {
         Vec::new()
     }
+    /// More that can be done with a flag or a road, beside the original's buttons for it.
+    fn besides(&self, _at: Point) -> Vec<Press> {
+        Vec::new()
+    }
+    /// Where the player can give up, a line of the game's menu. (Only with other [`Self::kinds`].)
+    fn gives_up(&self) -> Option<Entry> {
+        None
+    }
     /// Where the soldiers for an attack are chosen one by one.
     fn attackers(&self, _at: Point) -> Option<Entry> {
         None
@@ -242,6 +250,9 @@ pub struct Line {
     /// A number with buttons for less and more: [`Act::Nothing`] where there is no less or no more.
     pub count: Option<(String, Act, Act)>,
     pub presses: Vec<Press>,
+    /// A field for a text, of which a window has no more than one: [`Self::words`] is what stands there first, what
+    /// somebody writes comes back with this order as [`Action::Named`]. `name` is that of its button.
+    pub write: Option<Order>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -1079,6 +1090,8 @@ pub enum Action {
     RelieveKnights,
     /// What only the match knows.
     Other(Order),
+    /// The same with what somebody has written in [`Line::write`].
+    Named(Order, String),
     /// The same, but it only changes what its windows show.
     Note(Order),
 
@@ -1202,7 +1215,8 @@ impl Action {
             | Garrison { .. }
             | KeepKnights { .. }
             | RelieveKnights
-            | Other(_) => true,
+            | Other(_)
+            | Named(..) => true,
             _ => false,
         }
     }

@@ -5,7 +5,7 @@
 use crate::{
     game::{Action, Extra, House, Line, Page, Tone},
     geom::rect,
-    item::{Act, Item, Show, State, button, icon, pic, text},
+    item::{Act, Item, Kind, Show, State, button, icon, pic, text},
     layout::{LEFT, Layout, RIGHT, SMALL_BUTTON, WINDOW},
     look::{Font, Pic},
     paint::{GREEN, ORANGE, RED, YELLOW, ink},
@@ -40,7 +40,7 @@ pub fn house(cx: &Ctx, h: &House, page: Page, next: usize, state: &State) -> Lay
 
 /// A line that is nothing but words.
 fn is_text(line: &Line) -> bool {
-    line.name.is_empty() && line.pic.is_none() && line.count.is_none() && line.presses.is_empty()
+    line.name.is_empty() && line.pic.is_none() && line.count.is_none() && line.presses.is_empty() && line.write.is_none()
 }
 
 fn page_of(cx: &Ctx, mut page: Page, state: &State) -> Layout {
@@ -60,7 +60,7 @@ fn page_of(cx: &Ctx, mut page: Page, state: &State) -> Layout {
     let mut l = Layout::new(page.title, (w + 26, 24 + rows * step + 52), WINDOW);
     let now = state.page.min(pages - 1);
     for (i, one) in page.lines.iter().skip(now.saturating_mul(each)).take(each).enumerate() {
-        line(&mut l, cx, one, 24 + i as i32 * step, w);
+        line(&mut l, cx, one, 24 + i as i32 * step, w, &state.text);
     }
     if pages > 1 {
         let y = l.size.1 - 46;
@@ -72,7 +72,8 @@ fn page_of(cx: &Ctx, mut page: Page, state: &State) -> Layout {
     l
 }
 
-fn line(l: &mut Layout, cx: &Ctx, line: &Line, y: i32, w: i32) {
+/// `written`: in the field, if the line has one.
+fn line(l: &mut Layout, cx: &Ctx, line: &Line, y: i32, w: i32, written: &str) {
     let b = if cx.is_small() { SMALL_BUTTON } else { 28 };
     let color = match line.tone {
         Tone::Usual => YELLOW,
@@ -81,6 +82,14 @@ fn line(l: &mut Layout, cx: &Ctx, line: &Line, y: i32, w: i32) {
         Tone::Bad => RED,
     };
     let g = l.group(13, y, w, b);
+    if let Some(order) = line.write {
+        let name = written.trim().to_string();
+        g.add(Item::new(rect(0, (b - 24) / 2, w - b - 6, 24), Kind::Edit { text: written.to_string() }));
+        let nothing = name.is_empty();
+        let act = Act::All(vec![Act::Close, game(Action::Named(order, name))]);
+        g.add(icon(rect(w - b, 0, b, b), LightGreen, io::YES, &line.name, act).off_if(nothing));
+        return;
+    }
     if line.pic.is_none() && line.count.is_none() && line.presses.is_empty() && line.words.is_empty() {
         let name = cx.look.shorten(Font::Medium, &line.name, w);
         let cut = name != line.name;
