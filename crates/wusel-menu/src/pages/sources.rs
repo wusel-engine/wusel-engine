@@ -420,7 +420,7 @@ impl Menu {
     }
 
     /// The size of a large download, in the thousands that browsers count in.
-    fn gigabytes(&self, bytes: u64) -> String {
+    pub(super) fn gigabytes(&self, bytes: u64) -> String {
         self.decimal(&format!("{:.1}", bytes as f64 / 1e9))
     }
 

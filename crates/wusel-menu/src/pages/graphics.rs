@@ -64,11 +64,6 @@ impl Menu {
         Entry { changed, off: hd.off.is_some(), note: note.into(), ..Entry::new(self.id(LINE), &self.t("graphics"), &self.t("graphics-help"), value) }
     }
 
-    /// As downloads are told: a billion bytes each.
-    fn gigabytes(&self, bytes: u64) -> String {
-        self.decimal(&format!("{:.1}", bytes as f64 / 1e9))
-    }
-
     pub(super) fn choose_graphics(&mut self, ui: &mut Ui, step: usize) {
         let Some(hd) = self.named_option(HD) else { return };
         if hd.off.is_some() || step == self.graphics_step(hd) {

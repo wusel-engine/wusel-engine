@@ -17,7 +17,7 @@ const NEWEST: usize = 3;
 
 impl Menu {
     /// In our own menus the friends and the account are tabs of this page: which there are.
-    fn faces(&self) -> Vec<usize> {
+    fn profile_tabs(&self) -> Vec<usize> {
         if !self.is_ours() || !self.has_profile() {
             return Vec::new();
         }
@@ -26,7 +26,7 @@ impl Menu {
     }
 
     pub(crate) fn profile(&self) -> Page {
-        let faces = self.faces();
+        let faces = self.profile_tabs();
         if faces.is_empty() {
             return self.profile_alone();
         }
@@ -136,7 +136,7 @@ impl Menu {
     }
 
     pub(crate) fn on_profile(&mut self, ui: &mut Ui, e: &Event, name: &str) {
-        let faces = self.faces();
+        let faces = self.profile_tabs();
         match (&e.what, name) {
             (What::Choose(n), "profile-tab") => {
                 self.at.online.face = faces.get(*n).copied().unwrap_or(0);

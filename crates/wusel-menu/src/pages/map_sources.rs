@@ -67,7 +67,7 @@ impl Menu {
     }
 
     /// Everything of it is here.
-    fn is_loaded(&self, s: &Source) -> bool {
+    fn is_all_here(&self, s: &Source) -> bool {
         let k = self.stock(s);
         if k.all > 0 { k.here == k.all } else { !s.here.is_empty() }
     }
@@ -103,14 +103,14 @@ impl Menu {
         let part = s.busy.or((k.loading > 0).then(|| k.here as f32 / k.all as f32));
         let state = match part {
             Some(part) => self.tw("loading-part", &[("part", &format!("{:.0}", part * 100.0))]),
-            None if self.is_loaded(s) => self.t("map-source-there"),
+            None if self.is_all_here(s) => self.t("map-source-there"),
             None if k.here > 0 => self.tw("map-source-some", &[("n", &k.here.to_string()), ("all", &k.all.to_string())]),
             None if s.press && k.bytes > 0 => self.tw("map-source-here-size", &[("size", &self.megabytes(k.bytes))]),
             None if s.press => self.t("map-source-here"),
             None if s.waits.is_some() => self.t("waits-short"),
             None => self.t("map-source-page"),
         };
-        let sign = part.is_none() && self.is_loaded(s);
+        let sign = part.is_none() && self.is_all_here(s);
         Item { cells: vec![self.source_people(s).into(), state.into()].into(), progress: part, sign: sign.then_some(Sign::Check), ..Item::new(self.id(&format!("source:{}", s.id)), &s.name) }
     }
 
@@ -167,7 +167,7 @@ impl Menu {
         match s.waits.filter(|_| s.busy.is_none()) {
             Some(Waits::ForFile) => parts.push(self.t("waits")),
             Some(Waits::ForRoom { needs, free }) => parts.push(self.no_room_text(needs, free)),
-            None if !s.press && !self.is_loaded(s) => parts.push(self.t(if self.can_look() { "map-source-not-by-us" } else { "map-source-by-hand" })),
+            None if !s.press && !self.is_all_here(s) => parts.push(self.t(if self.can_look() { "map-source-not-by-us" } else { "map-source-by-hand" })),
             None => {}
         }
         if s.newer > 0 {
