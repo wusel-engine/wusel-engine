@@ -607,7 +607,7 @@ impl Home {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wusel_map::check::{self, Severity};
+    use wusel_map::check::{self, Fault, Severity};
 
     #[test]
     fn soldiers_have_their_level_in_the_name() {
@@ -623,9 +623,10 @@ mod tests {
             for ground in ["green", "desert", "winter", "swamp", "wasteland", "dark", "water"] {
                 let doc = new_doc(game, (128, 192), 3, ground).unwrap();
                 assert_eq!((doc.size(), doc.info().players.len()), ((128, 192), 3), "{game:?} {ground}");
-                // (nobody has a start yet)
-                let bad: Vec<_> = check::check(&doc).into_iter().filter(|p| p.severity == Severity::Error).collect();
-                assert!(bad.len() <= 3, "{game:?} {ground}: {bad:?}");
+                let bad: Vec<_> = check::check(&doc).into_iter().filter(|p| p.severity == Severity::Error).map(|p| p.fault).collect();
+                // (nobody has a start yet, and there is no land only where nothing but water was asked for)
+                assert_eq!(bad.contains(&Fault::NoLand), ground == "water", "{game:?} {ground}: {bad:?}");
+                assert!(bad.iter().all(|f| matches!(f, Fault::NoLand | Fault::NoStart(_))), "{game:?} {ground}: {bad:?}");
             }
         }
         let doc = titled(new_doc(Game::S4, (128, 128), 2, "green").unwrap(), "One");

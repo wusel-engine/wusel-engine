@@ -1261,23 +1261,33 @@ mod tests {
             ("3d smoke", "Frame", size_of::<Frame>()),
             ("3d paint", "Laid", size_of::<Laid>()),
         ];
+        // Nothing that not every card has, but numbers of half the bits that lie in others: wgpu has them everywhere
+        let able = Capabilities::SHADER_FLOAT16_IN_FLOAT32;
+        let mut wrong = Vec::new();
         for (level, care) in Care::LEVELS.iter().enumerate() {
             for (label, text) in SHADERS {
                 let text = care.shader(text);
-                let module = wgpu::naga::front::wgsl::parse_str(&text)
-                    .unwrap_or_else(|error| panic!("{label}, level {level}: {}", error.emit_to_string(&text)));
-                // (nothing that not every card has)
-                if let Err(error) = Validator::new(ValidationFlags::all(), Capabilities::empty()).validate(&module) {
-                    panic!("{label}, level {level}: {}", error.emit_to_string(&text));
+                let module = match wgpu::naga::front::wgsl::parse_str(&text) {
+                    Ok(module) => module,
+                    Err(error) => {
+                        wrong.push(format!("{label}, level {level}: {}", error.emit_to_string(&text)));
+                        continue;
+                    }
+                };
+                if let Err(error) = Validator::new(ValidationFlags::all(), able).validate(&module) {
+                    wrong.push(format!("{label}, level {level}: {}", error.emit_to_string(&text)));
                 }
                 for (_, name, size) in sizes.iter().filter(|(of, ..)| *of == label) {
                     let found = module.types.iter().find_map(|(_, t)| match t.inner {
                         wgpu::naga::TypeInner::Struct { span, .. } if t.name.as_deref() == Some(*name) => Some(span),
                         _ => None,
                     });
-                    assert_eq!(found, Some(*size as u32), "{label}: {name}");
+                    if found != Some(*size as u32) {
+                        wrong.push(format!("{label}, level {level}: {name} has {found:?} bytes, here {size}"));
+                    }
                 }
             }
         }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 }

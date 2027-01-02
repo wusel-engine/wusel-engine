@@ -1,26 +1,18 @@
 # The most important lines of the next notes, one below the other (release-notes.sh --first looks at it)
-With this version everybody begins with new settings once
-Crash reports and online play through Warpzone are on again
-Main menu: the same few entries for all four games
-The page where you choose the game looks like our website
-The first time you open a game, one page sets it up
-Settlers IV: the HD graphics of its community load by themselves
-Wusel makes a copy of each game for itself
-The settings are clearer
-The search in the settings finds everything
-The Settlers IV: everybody in a match needs this version
-Settlers IV: there are three computer players now
-Settlers IV: the easy and the normal computer player play and begin
-Settlers IV: everything over a match has one look now
-Settlers IV: every workshop shows its productivity
-Settlers IV: the window with the statistics shows each of your goods
-Settlers IV: signals for allies in every match
-Settlers IV: on maps with the Dark Tribe the match no longer stands still
-Commands in the chat
-Cheats in matches with others
-F9 goes round and round through the graphics
-A new bar for the time in replays and matches
-3D: the light is softer
-3D, The Settlers IV: the ground is that of the flat picture
-3D on Windows: trees close to the camera
-The setup only installs
+Setting up the program, finding the games
+The menus made for each game have a new, calm look
+Every match is saved by itself from beginning to end
+What you order happens much sooner
+"My reports" lists what you have told the makers
+The rules and the interface "Modern" are now called "Wusel"
+Settlers IV: "Original" and "Wusel" now have the same conveniences
+Settlers IV: "Original" now has the transports of the original
+Settlers IV: easy and normal computer players use pioneers
+Settlers IV: with the interface "Wusel" all windows
+Settlers IV: The button that lets people out of a ferry
+Settlers IV: HD graphics are loaded before they are seen
+Settlers III: matches can be shown in 3D
+Settlers II: eight short lessons
+Widelands: matches have the windows of The Settlers II
+3D: Calm waves roll over the sea
+3D: Day and night can follow
