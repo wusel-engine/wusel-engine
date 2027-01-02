@@ -459,6 +459,24 @@ fn several_people_look_in_their_own_way() {
     assert!(differs(&flat, &there) > 0.5, "{}", differs(&flat, &there));
 }
 
+/// Whoever sees the whole map by a cheat goes on with the same land in 3D, and nobody waits for it once more.
+#[test]
+fn the_whole_map_is_seen_in_3d_at_once() {
+    let Some(mut desk) = solid(wild(3), &[Some(0)], WINDOW) else { return };
+    desk.frame();
+    let black = |pixels: &[[u8; 3]]| pixels.iter().filter(|p| p.iter().all(|c| *c < 8)).count() as f32 / pixels.len() as f32;
+    let middle = |desk: &mut Desk| cut(&desk.draw("solid-whole-map"), WINDOW.0, [100, 100, 800, 400]);
+    let before = black(&middle(&mut desk));
+    for sight in [true, false, true] {
+        let cheats = wusel_play_s2::Cheats { allowed: true, on: true, sight, headquarters: false };
+        desk.table.set_cheats(&desk.gpu, &desk.state, vec![cheats]).unwrap();
+        desk.frame();
+        assert_eq!(desk.table.solid(), Solid::On);
+        let now = black(&middle(&mut desk));
+        assert!(if sight { now <= before + 0.001 } else { (now - before).abs() < 0.05 }, "{now}, {before} before");
+    }
+}
+
 /// A window of the land stays the flat picture it is, wherever its owner looks.
 #[test]
 fn the_window_of_the_land_is_the_same() {
