@@ -240,8 +240,8 @@ pub struct Report {
     /// Width by height of the picture among them.
     pub ratio: f32,
     pub state: Reporting,
-    /// Reports that wait to be sent.
-    pub waiting: Vec<WaitingReport>,
+    /// What they have reported from here: first what waits to be sent, then the newest.
+    pub mine: Vec<MyReport>,
 }
 
 /// `picture`, `match`, `log`, `system`, `setup` or `measured`.
@@ -269,11 +269,32 @@ pub enum Reporting {
     Written(String),
 }
 
+/// One of their own reports, as this machine knows it.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct WaitingReport {
-    pub id: String,
+pub struct MyReport {
+    /// What the server calls it. Empty: it has not arrived.
+    pub number: String,
     pub title: String,
-    pub bytes: u64,
+    /// A wish, not a problem.
+    pub idea: bool,
+    /// The day it was written, in the reader's language.
+    pub day: String,
+    /// The version it was written in.
+    pub version: String,
+    pub state: ReportState,
+    /// It waits to be sent under this name, whole or with what is large of it, and so many bytes of it.
+    pub waits: Option<(String, u64)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum ReportState {
+    /// It is not sent yet.
+    #[default]
+    Waiting,
+    Arrived,
+    InWork,
+    /// This version has it.
+    Released(String),
 }
 
 /// See [`World::vote`].

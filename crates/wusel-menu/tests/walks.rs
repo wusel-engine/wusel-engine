@@ -1699,7 +1699,7 @@ fn a_few_options_and_all_of_them() {
     d.show("options");
     let slots = |d: &Desk| d.menu.shown().parts.iter().map(|p| p.slot).collect::<Vec<_>>();
     assert_eq!(slots(&d), ["main", "search", "tabs", "more"]);
-    let few = ["opt:hints", "opt:updates", "opt:widelands", "news", "report-waiting", "changes"];
+    let few = ["opt:hints", "opt:updates", "opt:widelands", "news", "my-reports", "changes"];
     assert_eq!(entries(&d), few);
     assert_eq!(chosen_tab(&d), ("General".into(), 5));
     // what is about the player comes first, then each game, and it says so
@@ -1982,7 +1982,7 @@ fn every_option_can_be_reached() {
     for (n, g) in GROUPS.iter().enumerate().take(GROUPS.len() - 1) {
         d.say("category", What::Choose(n));
         let lines = entries(&d).iter().filter(|n| !n.starts_with("head:")).count();
-        assert!((1..=9).contains(&lines), "{lines} lines in {}: {:?}", g.name, entries(&d));
+        assert!((1..=10).contains(&lines), "{lines} lines in {}: {:?}", g.name, entries(&d));
         let here = keys(&d);
         assert!(here.iter().enumerate().all(|(n, k)| !here[..n].contains(k)), "{}: something stands there twice: {here:?}", g.name);
         assert!(!here.iter().any(|k| wusel_options::QUIET.contains(&k.as_str())), "{}: {here:?}", g.name);
@@ -2006,8 +2006,7 @@ fn every_option_can_be_reached() {
     }
 }
 
-/// Whose pictures one sees is chosen on the page of each game, for that game: in no other place, and no
-/// other game changes with it. Where no game stands above it, its sign says which one is meant.
+/// Whose pictures one sees is chosen for each game by itself: only the search finds it, and its sign says which game is meant.
 #[test]
 fn pictures_of_one_game() {
     let mut w = with_the_table();
@@ -2015,31 +2014,20 @@ fn pictures_of_one_game() {
     w.options.iter_mut().filter(|o| wusel_options::APART.iter().any(|a| a.0 == wusel_options::shared(&o.key))).for_each(|o| o.kind = whose.clone());
     let mut d = desk(w);
     d.show("options");
-    let line = |d: &Desk| {
-        let page = d.menu.shown();
-        let Some(Body::Options(all)) = page.part("main") else { panic!("no options") };
-        let of = |e: &wusel_ui::page::Entry| match &e.value {
-            Value::Choice { names, at } => names[*at].to_string(),
-            _ => panic!("no choice"),
-        };
-        all.iter().filter(|e| d.menu.name_of(e.id).starts_with("all:look")).map(|e| (d.menu.name_of(e.id).to_string(), of(e))).collect::<Vec<_>>()
-    };
-    let at = |d: &mut Desk, group: &str| {
-        let n = wusel_options::GROUPS.iter().position(|g| g.name == group).unwrap();
+    // no page has them
+    for n in 0..wusel_options::GROUPS.len() - 1 {
         d.say("category", What::Choose(n));
-        line(d)
-    };
-    let one = |name: &str, value: &str| vec![(format!("all:{name}"), value.to_string())];
-    assert_eq!(at(&mut d, "s2"), one("look", "Original"));
-    d.say("all:look", What::Choose(2));
-    assert_eq!(at(&mut d, "s2"), one("look", "III"));
-    for (group, name) in [("s1", "look_s1"), ("s3", "look_s3"), ("widelands", "look_widelands")] {
-        assert_eq!(at(&mut d, group), one(name, "Original"), "{group}");
+        assert!(!entries(&d).iter().any(|e| e.contains("look_")), "{:?}", entries(&d));
     }
-    assert!(["general", "s4"].iter().all(|g| at(&mut d, g).is_empty()));
-    at(&mut d, "s1");
-    d.say("all:look_s1", What::Choose(1));
-    assert_eq!((at(&mut d, "s1"), at(&mut d, "s2")), (one("look_s1", "IV"), one("look", "III")));
+    for o in wusel_options::OPTIONS.iter().filter(|o| o.key.starts_with("look_buildings")) {
+        d.say("search", What::Text(o.name_key()));
+        assert!(entries(&d).contains(&format!("opt:{}", o.key)), "{}: {:?}", o.key, entries(&d));
+    }
+    d.say("opt:look_buildings", What::Choose(2));
+    d.say("opt:look_buildings_s1", What::Choose(1));
+    let now = |d: &Desk, key: &str| d.menu.world.presets[d.menu.world.preset].values.get(key).copied();
+    assert_eq!(["look_buildings", "look_buildings_s1", "look_buildings_s3"].map(|k| now(&d, k)), [Some(2), Some(1), None]);
+    d.say("search", What::Text(String::new()));
     // what was changed, in words
     let own = format!("preset:{}", d.menu.world.presets[d.menu.world.preset].id);
     d.show("presets");
@@ -6183,7 +6171,7 @@ fn how_a_game_is_set_up() {
         w.getting = Getting { done: vec![t.into()], finer: Some(Fetch::Here), finer_bytes: 2_159_913_124, ..Getting::default() };
         w.options.retain(|o| !["drag_land", "zoom_to_pointer", "hd_graphics", "sharpen", "music_volume", "fx_volume", "fullscreen"].contains(&&*o.key));
         let number = |to: i32| OptKind::Choice((0..=to).map(|n| Named::is(&n.to_string(), &n.to_string())).collect());
-        for (key, kind, value) in [("drag_land", OptKind::Switch, 0), ("zoom_to_pointer", OptKind::Switch, 0), ("hd_graphics", number(2), 2), ("sharpen", number(4), 3), ("music_volume", number(10), 7), ("fx_volume", number(10), 0), ("fullscreen", OptKind::Switch, 1)] {
+        for (key, kind, value) in [("drag_land", OptKind::Switch, 0), ("zoom_to_pointer", OptKind::Switch, 0), ("hd_graphics", number(2), 2), ("sharpen", number(4), 4), ("music_volume", number(10), 7), ("fx_volume", number(10), 0), ("fullscreen", OptKind::Switch, 1)] {
             let o = plain_option(&w, key, kind, value);
             w.options.push(o);
         }
@@ -6214,13 +6202,13 @@ fn how_a_game_is_set_up() {
     assert_eq!(d.asked(set("fx_volume", 7)), 1, "and if it never was, as loud as usual");
     d.say("loud:fx_volume", What::Slide(40.0));
     assert_eq!(d.asked(set("fx_volume", 4)), 1);
-    // sharp, without the sharpening, and as the original has them
+    // sharp, as their makers mean them, and as the original has them
     d.click("graphics:1");
-    assert_eq!((d.asked(set("sharpen", 0)), d.asked(set("hd_graphics", 2))), (1, 0));
+    assert_eq!((d.asked(set("sharpen", 3)), d.asked(set("hd_graphics", 2))), (1, 0));
     d.click("graphics:0");
     assert_eq!(d.asked(set("hd_graphics", 0)), 1);
     d.click("graphics:2");
-    assert_eq!((d.asked(set("hd_graphics", 2)), d.asked(set("sharpen", 3))), (1, 1));
+    assert_eq!((d.asked(set("hd_graphics", 2)), d.asked(set("sharpen", 4))), (1, 1));
     // the pointer is chosen for whoever comes the first time, and it counts when they go on
     assert_eq!(d.asked(set("zoom_to_pointer", 1)), 0);
     d.click("settle-ok");
@@ -8879,12 +8867,13 @@ fn a_report_says_what_became_of_it() {
     // what waits can be thrown away
     let mut d = desk(sample::full());
     d.show("options");
-    d.say("report-waiting", What::Press);
+    d.say("my-reports", What::Press);
     d.wait(0.3);
-    let id = d.menu.world.report.waiting[0].id.clone();
-    d.click(&format!("drop:{id}"));
+    let id = d.menu.world.report.mine[0].waits.clone().unwrap().0;
+    d.click("report-drop");
+    d.wait(0.3);
+    d.click("answer:1");
     assert_eq!(d.asked(|o| *o == Out::DropReport(id.clone())), 1);
-    assert!(d.menu.world.report.waiting.is_empty());
 }
 
 /// Whoever has the file gets to it, and to the place where it is wanted.

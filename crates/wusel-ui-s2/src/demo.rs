@@ -1,7 +1,7 @@
 //! A made-up game, so that every window can be shown and tested without a
 //! simulation.
 
-use crate::game::*;
+use crate::{game::*, item::Act, look::Pic};
 use std::sync::Arc;
 use wusel_formats_s2::{Image, map::Resource};
 
@@ -62,6 +62,8 @@ pub struct Demo {
     pub build_order: BuildOrder,
     pub goal: Vec<String>,
     pub asked: Option<Asked>,
+    /// What a match has that is not The Settlers II's.
+    pub kinds: Option<Arc<Kinds>>,
     outline: Arc<Image>,
 }
 
@@ -188,6 +190,7 @@ impl Demo {
             build_order: BuildOrder::default(),
             goal: Vec::new(),
             asked: None,
+            kinds: None,
             outline: Arc::new(outline()),
         }
     }
@@ -236,6 +239,47 @@ impl Demo {
         demo
     }
 
+    /// With none of the buildings, goods and professions of The Settlers II, and more of them.
+    pub fn foreign() -> Self {
+        let houses = |all: std::ops::Range<u16>| all.map(Building::Other).collect::<Vec<_>>();
+        let entry = |n: u16| Entry { pic: 173, name: format!("Adjust {n}"), page: Extra { kind: n, ..Extra::default() } };
+        let kinds = Kinds {
+            huts: houses(0..21),
+            houses: houses(21..44),
+            castles: houses(44..52),
+            harbors: houses(52..53),
+            mines: houses(53..62),
+            buildings: houses(0..64),
+            producers: houses(0..43),
+            goods: (0..61).map(Good::Other).collect(),
+            people: (0..47).map(|n| Kept::Job(Job::Other(n))).collect(),
+            adjust: [entry(0), entry(1), entry(2), entry(3)],
+        };
+        Self { kinds: Some(Arc::new(kinds)), ..Self::new() }
+    }
+
+    /// A page with every sort of line, longer than any window.
+    fn page(at: Point) -> Page {
+        let order = |what, value| Act::Game(Action::Other(Order { kind: 1, at, what, value }));
+        let press = |pic, on, act| Press { pic: Pic::Io(pic), name: "Do this".into(), on, act };
+        let mut lines = vec![Line { name: "A headline that is far too long for a line of this window".into(), ..Line::default() }];
+        for n in 0..27 {
+            let good = Good::Other(n);
+            lines.push(Line {
+                pic: Some(Pic::good(good)),
+                name: format!("Good number {n} with a long name"),
+                words: if n % 2 == 0 { "3 of 8, wanted".into() } else { String::new() },
+                tone: [Tone::Usual, Tone::Good, Tone::Middle, Tone::Bad][usize::from(n % 4)],
+                count: (n % 3 != 0).then(|| {
+                    let less = if n == 1 { Act::Nothing } else { order(u32::from(n), -1) };
+                    (format!("{n}/{}", n + 40), less, order(u32::from(n), 1))
+                }),
+                presses: (0..n % 4).map(|i| press(196 + i, i == 1, if i == 2 { Act::Nothing } else { order(u32::from(i), 0) })).collect(),
+            });
+        }
+        Page { title: "More".into(), lines }
+    }
+
     /// The match asks something.
     pub fn ask(&mut self, id: u64) {
         self.asked = Some(Asked {
@@ -276,8 +320,8 @@ impl Demo {
 
     fn count(kept: Kept) -> u32 {
         let n = match kept {
-            Kept::Good(g) => g as u32,
-            Kept::Job(j) => 40 + j as u32,
+            Kept::Good(g) => g.number(),
+            Kept::Job(j) => 40 + j.number(),
             Kept::Donkey => 80,
         };
         match mix(n, 7) % 9 {
@@ -349,8 +393,25 @@ impl Game for Demo {
         self.rules
     }
 
+    fn kinds(&self) -> Option<&Kinds> {
+        self.kinds.as_deref()
+    }
+
+    fn extra(&self, page: Extra) -> Option<Page> {
+        self.kinds.as_ref().map(|_| Self::page(page.at))
+    }
+
+    fn more(&self, at: Point) -> Vec<Page> {
+        if self.kinds.is_some() { vec![Self::page(at), Page::default()] } else { Vec::new() }
+    }
+
+    fn attackers(&self, at: Point) -> Option<Entry> {
+        let page = Extra { kind: 9, number: 0, at };
+        self.kinds.as_ref().map(|_| Entry { pic: 77, name: "Choose the soldiers".into(), page })
+    }
+
     fn range(&self, of: Building) -> u16 {
-        [0, 0, 6, 8, 11][mix(of as u32, 6) as usize % 5]
+        [0, 0, 6, 8, 11][mix(of.number(), 6) as usize % 5]
     }
 
     fn build_order(&self) -> BuildOrder {
@@ -401,16 +462,17 @@ impl Game for Demo {
     fn stock(&self) -> Stock {
         let goods = Good::every().map(Kept::Good);
         let jobs = Job::every().map(Kept::Job);
-        let items = goods.chain(jobs).chain([Kept::Donkey]).map(|k| (k, Self::count(k))).collect();
+        let more = self.kinds.iter().flat_map(|k| k.goods.iter().map(|g| Kept::Good(*g)).chain(k.people.iter().copied()));
+        let items = goods.chain(jobs).chain([Kept::Donkey]).chain(more).map(|k| (k, Self::count(k))).collect();
         Stock { items }
     }
 
     fn buildings(&self, kind: Building) -> (u32, u32) {
-        (mix(kind as u32, 1) % 14, mix(kind as u32, 2) % 3)
+        (mix(kind.number(), 1) % 14, mix(kind.number(), 2) % 3)
     }
 
     fn productivity(&self, kind: Building) -> Option<u8> {
-        (mix(kind as u32, 4) % 6 > 0).then(|| (mix(kind as u32, 5) % 101) as u8)
+        (mix(kind.number(), 4) % 6 > 0).then(|| (mix(kind.number(), 5) % 101) as u8)
     }
 
     fn settings(&self) -> Settings {
@@ -460,7 +522,19 @@ impl Game for Demo {
             ..Work::default()
         };
         let store = || Store { stock: self.stock(), ..Store::default() };
+        let foreign = self.kinds.is_some();
         let (kind, inside) = match at {
+            place::BAKERY if foreign => {
+                let needs: Vec<_> = (0..7).map(|n| (Good::Other(n), 3, 4 + 2 * n as u8)).collect();
+                let w = Work { worker: Some(Job::Other(3)), makes: Some(Good::Other(9)), ..work(Some(77), &needs) };
+                (Building::Other(5), Inside::Work(w))
+            }
+            place::SITE if foreign => {
+                let goods = (0..6).map(|n| (Good::Other(n), Material { needed: 1 + 2 * n as u8, stored: 1, used: n as u8 }));
+                (Building::Other(45), Inside::Materials(goods.collect()))
+            }
+            place::FORTRESS if foreign => (Building::Other(46), self.garrison(12, &[0, 4, 1, 0, 2, 2, 3, 1, 1, 2, 4], 0, 0)),
+            place::STOREHOUSE if foreign => (Building::Other(30), Inside::Store(store())),
             place::HEADQUARTERS => {
                 let reserve = Some([(4, 30), (0, 12), (1, 9), (0, 4), (0, 2)]);
                 (Building::Headquarters, Inside::Store(Store { reserve, ..store() }))

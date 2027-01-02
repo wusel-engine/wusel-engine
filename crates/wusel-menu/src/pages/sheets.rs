@@ -364,7 +364,7 @@ impl Menu {
         if cell == "seen-as" {
             return Some((self.t("seen-as"), self.seen_items()?));
         }
-        let own = cell.starts_with("balance:") || ["filter:group", "filter:show", "map-from", "library-group", "category", "group", "tribe", "compare:peoples"].contains(&cell);
+        let own = cell.starts_with("balance:") || ["filter:group", "filter:show", "map-from", "library-group", "library-players", "source-what", "category", "group", "tribe", "compare:peoples"].contains(&cell);
         let page = match self.list_on(cell) {
             Some(p) => p,
             None if !own => return None,
@@ -851,15 +851,11 @@ impl Menu {
         let typed = text.trim().to_string();
         match then {
             Then::Client | Then::Nothing | Then::Away | Then::Cheats | Then::Solid | Then::Buy(..) | Then::Finer | Then::FinerAgain | Then::Read | Then::StartOver | Then::Desktop | Then::Odd | Then::Shorter(_) => {}
-            Then::Shop(pages) => {
-                if let Some(page) = answer.checked_sub(1).and_then(|n| pages.get(n)) {
-                    self.out(Out::Web(page.to_string()));
-                }
-            }
             Then::Do(all) => all.into_iter().for_each(|o| self.out(o)),
             Then::OddMaps => self.out(Out::AskReport),
             Then::Wrong(text) => self.report_wrong(ui, &text),
             Then::Source(id) => self.show_source(ui, &id),
+            Then::Graphics(source, step) => self.load_graphics(ui, source, step),
             Then::Update => self.take_update(ui),
             Then::Offer => self.offer_answered(ui, answer),
             Then::Experiments(wanted) => self.show_experiments(ui, wanted),

@@ -2,6 +2,7 @@
 
 use crate::{
     gpu::Pictures,
+    kinds,
     look::{Look, Part, Pic, PicSize, Shade, Sign, Texts},
     spare,
     words::Language,
@@ -71,10 +72,13 @@ impl Art {
     /// The sizes of everything, and the texts in `language`.
     pub fn look(&self, root: &Path, language: Language) -> Look {
         let mut sizes = HashMap::new();
-        let extras = [Pic::NoArmor].into_iter().chain(Good::EXTRA.map(Pic::Good)).chain(Job::EXTRA.map(Pic::Job));
+        let extras = [Pic::NoArmor]
+            .into_iter()
+            .chain(Good::EXTRA.map(|g| Pic::Good(g.into())))
+            .chain(Job::EXTRA.map(|j| Pic::Job(j.into())));
         let houses = self.nations.iter().flat_map(|n| {
-            let of = |b| [Pic::Icon(n.0, b), Pic::House(n.0, b), Pic::HouseShadow(n.0, b)];
-            Building::EXTRA.into_iter().flat_map(of)
+            let of = |b: kinds::Building| [Pic::Icon(n.0, b), Pic::House(n.0, b), Pic::HouseShadow(n.0, b)];
+            kinds::Building::EXTRA.into_iter().flat_map(of)
         });
         for pic in extras.chain(houses) {
             if let Some(i) = self.addon(pic) {
@@ -95,20 +99,21 @@ impl Art {
         for (n, icons, houses) in &self.nations {
             for job in Job::ALL {
                 if let Some(p) = self.person(*n, job) {
+                    let job = job.into();
                     add(Pic::Person { nation: *n, job, colored: false }, &p);
                     add(Pic::Person { nation: *n, job, colored: true }, &p);
                 }
             }
             for b in Building::ALL {
                 if let Some(p) = icons.picture(b as usize) {
-                    add(Pic::Icon(*n, b), p);
+                    add(Pic::Icon(*n, b.into()), p);
                 }
                 let s = b.sprite();
                 if let Some(p) = houses.picture(s.picture) {
-                    add(Pic::House(*n, b), p);
+                    add(Pic::House(*n, b.into()), p);
                 }
                 if let Some(p) = s.shadow.and_then(|s| houses.picture(s)) {
-                    add(Pic::HouseShadow(*n, b), p);
+                    add(Pic::HouseShadow(*n, b.into()), p);
                 }
             }
         }
@@ -163,20 +168,20 @@ impl Art {
             Some(image)
         };
         match pic {
-            Pic::Good(g) => good(g, extra::Place::Icon),
+            Pic::Good(g) => good(g.own()?, extra::Place::Icon),
             Pic::NoArmor => own(extra::NO_ARMOR),
             Pic::Job(j) => {
-                let (like, sign) = extra::job(j)?;
+                let (like, sign) = extra::job(j.own()?)?;
                 signed(of(self.map.picture(like.icon())?), sign)
             }
-            Pic::Icon(n, b) => match extra::building(b, n)? {
+            Pic::Icon(n, b) => match extra::building(b.own()?, n)? {
                 extra::House::Own(house) => own(house.icon),
-                extra::House::Like(like, sign) => signed(self.picture(Pic::Icon(n, like), false)?, sign),
+                extra::House::Like(like, sign) => signed(self.picture(Pic::Icon(n, like.into()), false)?, sign),
             },
             Pic::House(n, b) | Pic::HouseShadow(n, b) => {
                 let nation = self.nations.iter().find(|x| x.0 == n)?;
                 let shadow = matches!(pic, Pic::HouseShadow(..));
-                match extra::building(b, n)? {
+                match extra::building(b.own()?, n)? {
                     extra::House::Own(house) => {
                         let sprite = house.sprite(self.winter);
                         own(if shadow { sprite.shadow? } else { sprite.picture })
@@ -198,18 +203,18 @@ impl Art {
             Pic::First(_) | Pic::Hollow => return None,
             Pic::Symbol(symbol, side) => crate::fingers::image(symbol, side),
             Pic::Good(_) | Pic::Job(_) | Pic::NoArmor => self.addon(pic)?,
-            Pic::Icon(_, b) | Pic::House(_, b) | Pic::HouseShadow(_, b) if Building::EXTRA.contains(&b) => {
+            Pic::Icon(_, b) | Pic::House(_, b) | Pic::HouseShadow(_, b) if kinds::Building::EXTRA.contains(&b) => {
                 self.addon(pic)?
             }
             Pic::White => Image { width: 1, height: 1, origin_x: 0, origin_y: 0, rgba: vec![255; 4] },
             Pic::Io(n) => of(self.io.picture(n as usize)?),
             Pic::Map(n) => of(self.map.picture(n as usize)?),
             Pic::Ship(n) => of(self.ship.picture(n as usize)?),
-            Pic::Person { nation, job, colored: false } => of(&self.person(nation, job)?),
-            Pic::Person { nation, job, colored: true } => self.person(nation, job)?.rgba_player_layer()?,
-            Pic::Icon(n, b) => of(nation(n)?.1.picture(b as usize)?),
-            Pic::House(n, b) => of(nation(n)?.2.picture(b.sprite().picture)?),
-            Pic::HouseShadow(n, b) => of(nation(n)?.2.picture(b.sprite().shadow?)?),
+            Pic::Person { nation, job, colored: false } => of(&self.person(nation, job.own()?)?),
+            Pic::Person { nation, job, colored: true } => self.person(nation, job.own()?)?.rgba_player_layer()?,
+            Pic::Icon(n, b) => of(nation(n)?.1.picture(b.own()? as usize)?),
+            Pic::House(n, b) => of(nation(n)?.2.picture(b.own()?.sprite().picture)?),
+            Pic::HouseShadow(n, b) => of(nation(n)?.2.picture(b.own()?.sprite().shadow?)?),
             Pic::Part(p) => match self.border.get(&p) {
                 Some(i) => i.clone(),
                 None => of(self.resource.picture_named(name_of(p)?)?),
@@ -441,5 +446,6 @@ fn texts_of(root: &Path, code: &str, language: Language) -> Texts {
             .filter_map(|n| Some((n, one(&format!("HELP{n:04}"))?)))
             .collect(),
         language,
+        others: Default::default(),
     }
 }

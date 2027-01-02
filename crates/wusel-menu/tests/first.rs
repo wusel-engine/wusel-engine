@@ -197,7 +197,7 @@ fn new_game(w: &mut World, g: GameId, grounds: bool) {
     w.getting = Getting { done: vec![t.into()], finer: Some(Fetch::Here), finer_bytes: 2_159_913_124, ..Getting::default() };
     let all = |of: &[&str]| OptKind::Choice(of.iter().map(|n| Named::is(n, n)).collect());
     let numbers = || all(&["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
-    let mut new = vec![("drag_land", OptKind::Switch, 0), ("zoom_to_pointer", OptKind::Switch, 0), ("hd_graphics", numbers(), 2), ("sharpen", numbers(), 3)];
+    let mut new = vec![("drag_land", OptKind::Switch, 0), ("zoom_to_pointer", OptKind::Switch, 0), ("hd_graphics", numbers(), 2), ("sharpen", numbers(), 4)];
     new.extend([("music_volume", numbers(), 7), ("fx_volume", numbers(), 0), ("fullscreen", OptKind::Switch, 1)]);
     (w.ground_is_open, w.grounds) = (grounds, if grounds { Grounds::There } else { Grounds::Never });
     if grounds {

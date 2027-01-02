@@ -44,9 +44,8 @@ const KEYS: &str = "keys";
 const SCREEN: &str = "fullscreen";
 /// Where the wheel of the mouse zooms to.
 const WHEEL: &str = "zoom_to_pointer";
-/// The finer pictures of Settlers IV, all of them, and how sharp they are: only these, as much as their makers meant.
-const FINE: (&str, i32) = ("hd_graphics", 2);
-const SHARP: (&str, i32) = ("sharpen", 3);
+/// The finer pictures of Settlers IV.
+const FINE: &str = "hd_graphics";
 /// How loud it is, from 0 to 10; on the page it is ten times as much.
 const LOUD: [&str; 2] = ["music_volume", "fx_volume"];
 /// As loud as somebody hears it again who never had it louder.
@@ -208,32 +207,24 @@ impl Menu {
             Some(Fetch::Coming(_)) => false,
             _ => return 0,
         };
-        let now = |key: &str| self.option(key).map_or(0, |o| self.option_value(o));
         match self.at.settling.graphics {
             Some(n) => n,
-            None if there && now(FINE.0) == 0 => 0,
-            None if there && now(SHARP.0) < SHARP.1 => 1,
+            None if there => self.option(FINE).map_or(0, |hd| self.graphics_step(hd) as u8),
             None => 2,
         }
     }
 
     /// Now that the pictures are there.
-    fn set_graphics(&mut self, ui: &mut Ui) {
-        let Some(n) = self.at.settling.graphics.filter(|_| self.world.getting.finer == Some(Fetch::Here)) else { return };
-        let sharp = self.option(SHARP.0).map_or(0, |o| self.option_value(o));
-        self.set_if_new(ui, FINE.0, if n == 0 { 0 } else { FINE.1 });
-        match n {
-            1 => self.set_if_new(ui, SHARP.0, 0),
-            // (whoever has them sharper already keeps that)
-            2 if sharp < SHARP.1 => self.set_if_new(ui, SHARP.0, SHARP.1),
-            _ => {}
+    fn settle_graphics(&mut self, ui: &mut Ui) {
+        if let Some(n) = self.at.settling.graphics.filter(|_| self.world.getting.finer == Some(Fetch::Here) && self.option(FINE).is_some()) {
+            self.set_graphics(ui, n.into());
         }
     }
 
-    fn choose_graphics(&mut self, ui: &mut Ui, n: u8) {
+    fn press_graphics(&mut self, ui: &mut Ui, n: u8) {
         self.at.settling.graphics = Some(n);
         match self.world.getting.finer {
-            Some(Fetch::Here) => self.set_graphics(ui),
+            Some(Fetch::Here) => self.settle_graphics(ui),
             // (this is how one does without them after all)
             Some(Fetch::Coming(_)) if n == 0 => self.finer_answered(ui, false),
             Some(Fetch::Away | Fetch::Failed(_)) if n > 0 => self.ask_finer(ui),
@@ -326,7 +317,7 @@ impl Menu {
             (What::Press, None) if name == "settle-ok" => return self.settled(ui),
             (What::Press, Some(("ground", n))) => self.at.settling.ground = n.parse().unwrap_or(0),
             (What::Press, Some(("wheel", to))) => self.at.settling.pointer = to == "pointer",
-            (What::Press, Some(("graphics", n))) => self.choose_graphics(ui, n.parse().unwrap_or(0)),
+            (What::Press, Some(("graphics", n))) => self.press_graphics(ui, n.parse().unwrap_or(0)),
             (What::Press, Some(("screen", which))) => self.set_option(ui, SCREEN, (which == "full").into()),
             (What::Press, Some(("drag", way))) => self.set_option(ui, DRAG, (way == "with").into()),
             (What::Press, Some(("quiet", key))) => self.silence(ui, key),
@@ -388,7 +379,7 @@ impl Menu {
     /// The answers; they are kept also if they are the usual ones, so nobody is asked again.
     pub(crate) fn settled(&mut self, ui: &mut Ui) {
         let Some(g) = self.settles() else { return self.open(ui, "start") };
-        self.set_graphics(ui);
+        self.settle_graphics(ui);
         let Settling { old, ground, pointer, .. } = std::mem::take(&mut self.at.settling);
         if g == GameId::S4 && !self.world.can.phone {
             self.set_if_new(ui, WHEEL, pointer.into());

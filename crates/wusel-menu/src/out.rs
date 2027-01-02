@@ -272,7 +272,7 @@ pub enum Out {
     SendReport(Box<Written>),
     /// These places on its picture are circled now: show it with them.
     Circle(Vec<Ring>),
-    /// This one (`WaitingReport::id`) is not sent any more.
+    /// This one ([`MyReport::waits`](crate::world::MyReport::waits)) is not sent any more.
     DropReport(String),
     // ---- the next time ----
     /// Keep this for the next time the program runs: `World::memory`.

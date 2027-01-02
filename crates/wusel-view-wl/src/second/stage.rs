@@ -72,7 +72,7 @@ pub struct Tables {
 }
 
 /// The tribe and what comes after it in a name, such as `barbarians_well`.
-fn split<'a>(data: &Data, name: &'a str) -> (&'a str, &'a str) {
+pub fn split<'a>(data: &Data, name: &'a str) -> (&'a str, &'a str) {
     name.split_once('_').filter(|(tribe, _)| data.tribes.iter().any(|t| t.name == *tribe)).unwrap_or(("", name))
 }
 

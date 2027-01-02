@@ -12,11 +12,12 @@ pub mod windows;
 
 use crate::{
     geom::{Rect, rect},
+    kinds::{Building, Good, Job},
     look::Pic,
     paint::Painter,
 };
 use wusel_formats_s1::content::{Building as FirstBuilding, icon, screen};
-use wusel_formats_s2::content::{Building, Good, Job, io::ButtonColor};
+use wusel_formats_s2::content::io::ButtonColor;
 
 /// A window with its frame, and where its inside begins.
 pub const WINDOW: (i32, i32) = (144, 160);
@@ -49,8 +50,7 @@ pub fn good(g: Good) -> Option<Pic> {
 }
 
 fn shield(g: Good) -> bool {
-    use Good::*;
-    matches!(g, ShieldRomans | ShieldVikings | ShieldAfricans | ShieldJapanese)
+    matches!(g, Good::ShieldRomans | Good::ShieldVikings | Good::ShieldAfricans | Good::ShieldJapanese)
 }
 
 /// In the first game's order.

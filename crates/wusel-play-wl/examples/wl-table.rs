@@ -11,6 +11,7 @@ use wusel_gpu::shot::render_to_png;
 use wusel_looks::wardrobe::Folders;
 use wusel_play_wl::act::{Act, Subject, Switch, Topic};
 use wusel_play_wl::options::{Guise, Style};
+use wusel_play_wl::second::Windows;
 use wusel_play_wl::{Asked, Beside, MapLook, Options, Out, Seat, Table, Who};
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_wl::State;
@@ -49,6 +50,7 @@ const HELP: &str = "wl-table <data folder> <saved state> <folder for pictures> <
 
   --size WxH 1600x900   --language de   --player 1   --seats 1   --bare 1 without the interface
   --s2 --s3 --s4 FOLDER   of the other games
+  --windows 1             those of Settlers II (with --s2)
   --map FILE              the map of Settlers II that the match is on
 ";
 
@@ -117,7 +119,7 @@ fn main() -> Result<()> {
     let mut words = std::env::args().skip(1);
     let mut plain = Vec::new();
     let (mut size, mut language, mut player, mut seats) = ((1600u32, 900u32), String::new(), 1u8, 1usize);
-    let (mut others, mut bare, mut map) = (Folders::default(), false, None);
+    let (mut others, mut bare, mut map, mut second) = (Folders::default(), false, None, false);
     while let Some(w) = words.next() {
         let mut value = || words.next().with_context(|| format!("{w} needs a value"));
         match w.as_str() {
@@ -129,6 +131,7 @@ fn main() -> Result<()> {
             "--language" => language = value()?,
             "--player" => player = value()?.parse()?,
             "--seats" => seats = value()?.parse()?,
+            "--windows" => second = value()? == "1",
             "--bare" => bare = value()? == "1",
             "--map" => map = Some(MapLook::of(&wusel_formats_s2::Map::open(value()?.as_ref())?)?),
             "--s2" => others.two = Some(value()?.into()),
@@ -151,6 +154,8 @@ fn main() -> Result<()> {
     let people = (0..seats).map(|n| Seat { player: (player > 0).then_some(player), name: format!("Player {}", n + 1) });
     // (so that its place in the windows can be seen)
     let options = Options { chains: Some("Production chains".into()), report: Some("Report a bug".into()), ..Options::recommended() };
+    let windows = || Windows { language: if language.is_empty() { "en".into() } else { language.clone() }, ui: wusel_ui_s2::Options::plus(), key_help: None };
+    let options = Options { second_windows: second.then(windows), ..options };
     let mut table = Table::new(&gpu, format, &state, beside, people.collect(), options)?;
     table.patient(true);
     let mut diary = Diary::default();

@@ -13,6 +13,7 @@ pub(crate) mod blocks;
 pub mod front;
 mod journey;
 mod newest;
+mod others;
 
 use crate::{
     before, choice,
@@ -418,7 +419,7 @@ fn steady_story((title, text, pic): (&Rc<str>, &Rc<str>, Option<wusel_ui::draw::
     let high = if low || roomy { story_high(room, room.h < 820.0) } else { 150.0 };
     let mut kids: Vec<Node> = Vec::new();
     match pic {
-        Some(p) => kids.push(picture(p, 420.0, high).fitted(if ["maps", "library", "campaign", "plans"].contains(&&*page.kind) { Fit::Land } else { Fit::Cover }).wide()),
+        Some(p) => kids.push(picture(p, 420.0, high).fitted(if ["maps", "library", "map-sources", "campaign", "plans"].contains(&&*page.kind) { Fit::Land } else { Fit::Cover }).wide()),
         None if page.is_pictured() => kids.push(space().height(Len::Units(high))),
         None => {}
     }
@@ -586,8 +587,10 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
 
 /// `apart`: where the button for what has no room goes, if it is not to stand on the page.
 fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<Node>>) -> Node {
+    let wide = room.w >= 1250.0 && room.h >= 640.0;
+    let of_blocks = wide && theme.drops && blocks::has(page);
     // (a briefing in several fields, for a look that has them: here it is one text)
-    let one = in_one_text(page);
+    let one = if of_blocks { None } else { in_one_text(page) };
     let page = one.as_ref().unwrap_or(page);
     match &*page.kind {
         "choose" | "seat" | "message" | "behind" => return sheet(page, room),
@@ -598,7 +601,6 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
     }
     // (that one stands beside the name, see `heading`)
     let mut parts = Parts(page.parts.iter().filter(|p| p.slot != TRIES).collect());
-    let wide = room.w >= 1250.0 && room.h >= 640.0;
     let quiet = !page.parts.iter().any(|p| ["list", "main", "people"].contains(&p.slot));
     // (these reckon with every unit: what the frame around a page takes is not theirs)
     let look = theme.look(Plate::Panel);
@@ -615,6 +617,7 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
     let whole = *room;
     let room = if &*page.kind == "result" { &Room { w: within.w, ..whole } } else { room };
     let roomy = match &*page.kind {
+        _ if of_blocks => None,
         "campaigns" if wide => journey::campaigns(page, &mut parts, &within, theme),
         "campaign" if wide => journey::campaign(page, &mut parts, &within, theme),
         "briefing" => journey::briefing(page, &mut parts, &within, theme),
@@ -622,7 +625,7 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
     };
     let mut body = match &*page.kind {
         _ if roomy.is_some() => roomy.unwrap_or_default(),
-        _ if wide && theme.drops && blocks::has(page) => blocks::body(page, &mut parts, &within, theme),
+        _ if of_blocks => blocks::body(page, &mut parts, &within, theme),
         "profile" if wide && !page.aside.is_empty() => about_somebody(page, room),
         _ if quiet && &*page.kind != "free" => alone(page, &mut parts, room),
         // a table and all rules next to each other need more
@@ -1009,7 +1012,7 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
         }
         Body::Story { title, text, pic } if page.is_steady() => steady_story((title, text, *pic), page, room),
         // (a map with nothing cut off)
-        _ if ["maps", "library", "campaign"].contains(&&*page.kind) => {
+        _ if ["maps", "library", "map-sources", "campaign"].contains(&&*page.kind) => {
             let mut n = aside(p, room, low);
             if let Some(Kind::Picture { fit, .. }) = n.kids.first_mut().map(|k| &mut k.kind) {
                 *fit = Fit::Whole;
