@@ -446,7 +446,7 @@ impl Menu {
         at.map_or(Rules::Own, Rules::Like)
     }
 
-    /// Classic, Wusel, those of the player's own that say anything about rules, and what was changed. The
+    /// Original, Wusel, those of the player's own that say anything about rules, and what was changed. The
     /// number of the one that counts.
     fn rules_at_hand(&self, s: &Setup) -> (Vec<Rules>, usize) {
         let (all, now) = (&self.world.presets, self.rules_now(s));

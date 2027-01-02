@@ -1549,5 +1549,9 @@
  "In a small window all buttons of a recording's bar are on the bar, and its labels are no longer cut off.": "在小窗口中，录像控制条的所有按钮都在控制条之内，文字也不再被截断。",
  "Long names of players above the table of the statistics are no longer cut.": "统计表格上方较长的玩家名称不再被截断。",
  "Settlers IV: Ways and dusty or stony ground of a map stay for ever. Dust under a building wears off some time after it was pulled down, and stone ways that carriers have trodden become dust again when nobody uses them.": "工人物语4：地图上的道路以及尘土或石质地面永久保留。建筑拆除后，其下的尘土过一段时间会消失；搬运工踩出的石路在无人使用时会重新变成尘土。",
- "In a network match everybody sees by name whose computer or connection is too slow, and that player reads what helps.": "在网络对局中，每个人都能看到是谁的电脑或连接太慢，而那位玩家会看到有用的建议。"
+ "In a network match everybody sees by name whose computer or connection is too slow, and that player reads what helps.": "在网络对局中，每个人都能看到是谁的电脑或连接太慢，而那位玩家会看到有用的建议。",
+ "Settlers IV: The interface \"Original\" is now called \"Classic\"; whoever searches the settings for \"Original\" still finds it.": "The Settlers IV：界面“原版”现在叫“经典”；在选项中搜索“原版”仍能找到它。",
+ "The rules \"Classic\" are now called \"Original\" everywhere: you choose between the rules Original and Wusel; the old name still finds them.": "规则“经典”现在统一叫“原版”：可在“原版”和“Wusel”两种规则之间选择；用旧名称仍能找到。",
+ "Settlers IV: The option \"Wusel interface\" is now called \"Interface\", with the choices Classic and Wusel; the old name still finds it.": "The Settlers IV：选项“Wusel 界面”现在叫“界面”，可选“经典”或“Wusel”；用旧名称仍能找到。",
+ "Settlers IV: \"Load progress\" on the page of the campaigns now also takes the missions won in the original's Roman, Viking, Mayan and Dark Tribe campaigns and in The New World from its file MiscData2.cfg.": "The Settlers IV：战役页面的“载入进度”现在还会从原版的 MiscData2.cfg 文件中加入在罗马人、维京人、玛雅人和黑暗部族战役以及《新世界》中赢得的任务。"
 }

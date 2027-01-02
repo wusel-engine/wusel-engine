@@ -34,7 +34,7 @@
 //! ```
 //! use wusel_options::{Game, Preset, find, text};
 //!
-//! let mut mine = Preset::own("My rules", 1); // made from Classic
+//! let mut mine = Preset::own("My rules", 1); // made from Original
 //! mine.set(find("cheap_weapons").unwrap(), 1);
 //! let line = mine.to_text("0.3.700");
 //!

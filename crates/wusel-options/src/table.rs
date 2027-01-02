@@ -4,7 +4,7 @@
 //!
 //! Every option is made with [`local`], [`personal`] or [`rule`]: a new one has to be put in
 //! one of them. When in doubt, `rule`. The three numbers at the end are its
-//! values in Vanilla (always 0, the original), Classic and Wusel; what
+//! values in Vanilla (always 0, the original), Original and Wusel; what
 //! these presets stand for is in `AGENTS.md`.
 //!
 //! An option names the games in which it does something; what belongs to the
@@ -551,7 +551,7 @@ pub const OPTIONS: &[Opt] = &[
         [0, 0, 0],
     ),
     // all three boxes below the panel; the gem of the overview folds it
-    local("overview", C::Interface, &[S4], Kind::Choice(&[("classic", "opt-original"), ("modern", "opt-overview-modern"), ("folded", "opt-overview-folded")]), [0, 1, 1]),
+    local("overview", C::Interface, &[S4], Kind::Choice(&[("classic", "opt-overview-classic"), ("modern", "opt-overview-modern"), ("folded", "opt-overview-folded")]), [0, 1, 1]),
     local("second_view", C::Interface, &[S4], Kind::Choice(&[ORIGINAL, ("off", "sp-off"), ("folded", "opt-second-view-folded")]), [0, 0, 0]),
     // everybody and the ten control groups, between the overview and the second view
     local("soldiers_box", C::Interface, &[S4], Kind::Choice(&[("off", "sp-off"), ("open", "opt-soldiers-box-open"), ("folded", "opt-second-view-folded")]), [0, 0, 1]),
@@ -601,7 +601,7 @@ pub const OPTIONS: &[Opt] = &[
     local("take_back", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
     // (ordinary orders, which anybody could give by hand)
     local("strongest_in", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
-    // (Classic keeps the right button that leads to them)
+    // (Original keeps the right button that leads to them)
     local("unit_pictures", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),
     // (a box takes soldiers without their priests, and a spell is chosen for one time only)
     local("priests_apart", C::Interface, &[S4], Kind::Switch, [0, 0, 1]),

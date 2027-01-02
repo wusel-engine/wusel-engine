@@ -3,7 +3,7 @@ use wusel_formats::{install, map::MapFile};
 use std::sync::Arc;
 use wusel_game::rules::Rules;
 
-/// With either table of soldiers: missions have their own in Classic, and that of all other matches in Wusel.
+/// With either table of soldiers: missions have their own in Original, and that of all other matches in Wusel.
 fn both_tables() -> Option<[Arc<Rules>; 2]> {
     let d = install::find()?;
     Some([false, true].map(|network| Arc::new(Rules::load(&d, network).unwrap())))

@@ -529,14 +529,14 @@ fn text_and_back() {
     }
 }
 
-/// Players read Classic and Wusel. Files, codes and savegames keep the names they always had, and what
-/// somebody writes by hand may have either, also the name that Wusel had before.
+/// Players read Original and Wusel. Files, codes and savegames keep the names they always had, and what
+/// somebody writes by hand may have either, also the names that the two had before.
 #[test]
 fn both_names_of_a_preset() {
     assert_eq!(BUILTIN, ["vanilla", "vanilla-plus", "recommended"], "these are in files: they stay");
     let f = Folder::new("names");
-    for (n, shown) in ["Strict-Vanilla", "Classic", "Wusel"].into_iter().enumerate() {
-        let before = if n == 2 { "Modern" } else { shown };
+    for (n, shown) in ["Strict-Vanilla", "Original", "Wusel"].into_iter().enumerate() {
+        let before = [shown, "Classic", "Modern"][n];
         for name in [BUILTIN[n], shown, &shown.to_lowercase(), before, &before.to_lowercase()] {
             assert_eq!(f.0.load(name).map(|p| p.id), Some(BUILTIN[n].to_string()), "{name}");
             let code = encode(Kind::Preset, "0.6.0", &json!({ "name": "By hand", "base": name, "values": {} }));
@@ -548,8 +548,8 @@ fn both_names_of_a_preset() {
     }
     assert!(f.0.load("nothing").is_none());
     // somebody's own may be called like that
-    let own = f.0.add(Preset::own("Classic", RECOMMENDED)).unwrap();
-    assert_eq!((f.0.load(&own.id).unwrap().custom, f.0.load("classic").unwrap().custom), (true, false));
+    let own = f.0.add(Preset::own("Original", RECOMMENDED)).unwrap();
+    assert_eq!((f.0.load(&own.id).unwrap().custom, f.0.load("original").unwrap().custom), (true, false));
 }
 
 /// A code has a personal option only if it differs from the preset it was made from. Any release reads

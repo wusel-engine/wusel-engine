@@ -159,7 +159,7 @@ handhelds, and environment variables that name a folder.
 
 - Every tribe, campaign and mission with **the interface you know**, computer players, random maps
   and map scripts.
-- **How close to the original is your choice**: *Classic* plays like it, with repaired faults and
+- **How close to the original is your choice**: *Original* plays like it, with repaired faults and
   obvious conveniences, *Wusel* goes a little further. A new installation begins with *Wusel (Preseason)*: Wusel
   with the numbers of the Ultimate Balance Option for Settlers IV. Every addition has a switch of its
   own, and one switch makes everything as in the original.

@@ -743,7 +743,7 @@ impl Menu {
         self.use_preset(to);
     }
 
-    /// Of Classic and Wusel the one that the player has for everything else.
+    /// Of Original and Wusel the one that the player has for everything else.
     fn usual_for_campaigns(&self) -> usize {
         let base = self.world.presets.get(self.world.preset).map_or(0, |p| p.base);
         if base == wusel_options::VANILLA_PLUS { base } else { wusel_options::RECOMMENDED }
@@ -923,7 +923,7 @@ impl Menu {
         (!self.world.news.is_empty()).then(|| self.opener("news", &self.t("news-all"), ""))
     }
 
-    /// "Back to Classic", if this preset is that one with changes.
+    /// "Back to Original", if this preset is that one with changes.
     fn back_to(&self, p: &Preset) -> Option<String> {
         let base = wusel_options::working(&p.id).filter(|_| self.world.preset_fixed.is_none())?;
         Some(self.tw("reset-to", &[("name", &self.built_in_name(base))]))

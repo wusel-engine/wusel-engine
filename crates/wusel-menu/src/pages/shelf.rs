@@ -19,7 +19,7 @@ use std::{
 };
 use wusel_catalog::fold;
 use wusel_input::action::Action;
-use wusel_options::{BUILTIN, VANILLA, balances::{self, Balance, Family}, former, in_order, originals, short_list, working};
+use wusel_options::{BUILTIN, VANILLA, VANILLA_PLUS, balances::{self, Balance, Family}, former, in_order, originals, short_list, working};
 use wusel_ui::{
     node::{Id, Sign},
     page::*,
@@ -62,7 +62,7 @@ pub(crate) struct Facts {
     /// Its place among the others.
     key: String,
     name: Arc<str>,
-    /// What it is: "Classic with 12 changes, 3 numbers of III".
+    /// What it is: "Original with 12 changes, 3 numbers of III".
     line: Arc<str>,
     /// Name, author and groups, without accents.
     who: String,
@@ -274,6 +274,11 @@ impl Menu {
         if balances::of(&p.id).is_some_and(|(b, _)| b.family != Family::Community) {
             who.push_str("\nubo");
         }
+        // (and the one that Original had)
+        if working(&p.id).unwrap_or(&p.id) == BUILTIN[VANILLA_PLUS] {
+            who.push('\n');
+            who.push_str(&fold(&self.t("preset-vanilla-plus-before")));
+        }
         let line = if by.is_empty() { line } else { Menu::line(&[&line, &by]).into() };
         let f = Arc::new(Facts { said: self.said, key: in_order(&fold(&name)), name: name.into(), line, who, what, games });
         p.facts.0.replace(Some(f.clone()));
@@ -405,7 +410,7 @@ impl Menu {
 
     // ---- the few that arrows go through ----
 
-    /// Numbers of presets: Classic, Wusel, the balances that are played, those with a star, and one of the player's own, which is
+    /// Numbers of presets: Original, Wusel, the balances that are played, those with a star, and one of the player's own, which is
     /// the one that counts or the one that did last. Vanilla is there while it counts. All others are one
     /// step further, on the page that chooses one.
     pub(crate) fn presets_at_hand(&self) -> Vec<usize> {
