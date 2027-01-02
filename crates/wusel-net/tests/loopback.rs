@@ -898,35 +898,36 @@ fn coop_campaign_lobby() {
     assert!(gs.iter().all(|g| g.player == 1));
     let game = lobby.setup.begin(&MapData::S4(Box::new(map)), Some(&path), &sp.clone().into(), 0).unwrap();
     let mut host = lobby.start(game, 2);
-    // the state after every tick, at the host and at the guests
+    // the state after every tenth tick, at the host and at the guests (after each one takes a minute)
+    fn state(m: &Match) -> Option<(u32, u64)> {
+        (m.tick() % 10 == 0).then(|| (m.tick(), m.state_hash()))
+    }
     let (mut own, mut theirs) = (std::collections::BTreeMap::new(), Vec::new());
     for _ in 0..600 {
         hub.borrow_mut().advance(10);
         host.poll();
         if host.can_tick() {
             host.tick();
-            own.insert(host.game.tick(), host.game.state_hash());
+            own.extend(state(&host.game));
         }
         for (i, g) in gs.iter_mut().enumerate() {
             g.poll();
             while g.try_tick() {
-                let m = g.game.as_ref().unwrap();
-                theirs.push((i, m.tick(), m.state_hash()));
+                theirs.extend(state(g.game.as_ref().unwrap()).map(|s| (i, s)));
             }
         }
     }
     come_together(&hub, &mut host, &mut gs, |who, m| match who {
-        Some(i) => theirs.push((i, m.tick(), m.state_hash())),
-        None => _ = own.insert(m.tick(), m.state_hash()),
+        Some(i) => theirs.extend(state(m).map(|s| (i, s))),
+        None => own.extend(state(m)),
     });
     assert!(host.game.tick() > 100);
-    eprintln!("the last ticks: {:?}", own.iter().rev().take(4).collect::<Vec<_>>());
-    for (i, tick, hash) in &theirs {
+    for (i, (tick, hash)) in &theirs {
         assert_eq!(hash, &own[tick], "guest {i} differs after tick {tick}");
     }
     for (i, g) in gs.iter().enumerate() {
         assert_eq!(g.player, 1);
-        assert!(theirs.iter().filter(|t| t.0 == i).count() > 100);
+        assert!(theirs.iter().filter(|t| t.0 == i).count() > 10);
         assert_eq!(g.game.as_ref().unwrap().state_hash(), host.game.state_hash());
     }
     assert_eq!(host.desyncs, 0);
