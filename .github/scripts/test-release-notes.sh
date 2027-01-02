@@ -83,16 +83,16 @@ collect() {
     {part: "wusel", kind: "new", text: "All games", words: {de: "Alle Spiele"}},
     {part: "s4", kind: "fixed", text: "Towers stand", words: {de: "Türme stehen"}}]}]' > crates/wusel-engine/changes.json
 }
-echo '{"Settlers I: corn grows": "Die Siedler I: Korn wächst", "Ships swim": "Schiffe schwimmen",
+echo '{"Settlers I: corn grows": "Siedler I: Korn wächst", "Ships swim": "Schiffe schwimmen",
   "Small fixes and improvements inside the engine, nothing new to see this time.": "Nur Kleinigkeiten"}' > .github/release-notes/words/de.json
 history() { notes > "$w/notes.md"; .github/scripts/history.sh "$1" "$w/notes.md" > "$w/history.json"; jq -r "$2" "$w/history.json"; }
 which='[.[] | .version] | join(" ")'
 collect
 commit 'Changelog: Settlers I: Fixed: corn grows'
 is 'before its time' '0.7.9 0.7' "$(history 0.7.9 "$which")"
-is 'a line, its kind and its translation' '{"text":"Settlers I: corn grows","words":{"de":"Die Siedler I: Korn wächst"},"kind":"fixed"}' "$(jq -c '.[0].lines[]' "$w/history.json")"
+is 'a line, its kind and its translation' '{"text":"Settlers I: corn grows","words":{"de":"Siedler I: Korn wächst"},"kind":"fixed"}' "$(jq -c '.[0].lines[]' "$w/history.json")"
 is 'for older programs' '- Alle Spiele
-- Die Siedler IV: Türme stehen' "$(jq -r '.[1].words.de' "$w/history.json")"
+- Siedler IV: Türme stehen' "$(jq -r '.[1].words.de' "$w/history.json")"
 git tag v0.7.9
 commit 'Changelog: Ships swim'
 is 'the releases since then' '0.7.10 0.7.9 0.7' "$(history 0.7.10 "$which")"

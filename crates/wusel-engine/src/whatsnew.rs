@@ -310,7 +310,7 @@ mod tests {
     #[test]
     fn a_line_knows_what_it_is_about() {
         let json = r#"[{"version": "0.6.1", "lines": [
-            {"text": "Settlers IV: towers no longer burn", "words": {"de": "Die Siedler IV: Türme brennen nicht mehr"}},
+            {"text": "Settlers IV: towers no longer burn", "words": {"de": "Siedler IV: Türme brennen nicht mehr"}},
             {"text": "Ships swim", "kind": "other"},
             {"text": "Roads", "part": "s1", "kind": "new", "words": {"de": "Straßen"}}]}]"#;
         let mut all: Vec<Release> = serde_json::from_str(json).unwrap();

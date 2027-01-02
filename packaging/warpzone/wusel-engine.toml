@@ -16,7 +16,7 @@ steamgriddb = 5248521
 # Each in the languages of our menus; a player sees their own, the others English.
 [tagline]
 en = "The Settlers I to IV in one new open-source engine: each like the original or with modern comfort, alone or together, and freely mixed. Native on Linux, Windows, macOS and Android."
-de = "Die Siedler I bis IV in einer neuen, quelloffenen Engine: jedes wie das Original oder mit heutigem Komfort, allein oder zusammen und frei gemischt. Läuft nativ auf Linux, Windows, macOS und Android."
+de = "Siedler I bis IV in einer neuen, quelloffenen Engine: jedes wie das Original oder mit heutigem Komfort, allein oder zusammen und frei gemischt. Läuft nativ auf Linux, Windows, macOS und Android."
 fr = "The Settlers I à IV dans un nouveau moteur open source : chacun comme l'original ou avec le confort d'aujourd'hui, seul ou à plusieurs, et librement mélangés. Natif sous Linux, Windows, macOS et Android."
 es = "The Settlers I a IV en un nuevo motor de código abierto: cada uno como el original o con comodidades actuales, a solas o en compañía, y mezclados a tu gusto. Nativo en Linux, Windows, macOS y Android."
 zh-Hans = "《工人物语》一至四代，同在一个全新的开源引擎里：可以原汁原味，也可以加上现代的便利；独自玩或一起玩，还能自由混搭。原生支持 Linux、Windows、macOS 和 Android。"
@@ -25,7 +25,7 @@ pl = "The Settlers I–IV w jednym nowym silniku o otwartym kodzie: każda gra j
 
 [requires]
 en = "an installed The Settlers IV — History Edition (Ubisoft Connect) or Gold Edition (GOG)"
-de = "eine installierte Kopie von Die Siedler IV: History Edition (Ubisoft Connect) oder Gold Edition (GOG)"
+de = "eine installierte Kopie von Siedler IV: History Edition (Ubisoft Connect) oder Gold Edition (GOG)"
 fr = "une copie installée de The Settlers IV : History Edition (Ubisoft Connect) ou Gold Edition (GOG)"
 es = "una copia instalada de The Settlers IV: History Edition (Ubisoft Connect) o Gold Edition (GOG)"
 zh-Hans = "已安装的《工人物语4》：History Edition（Ubisoft Connect）或 Gold Edition（GOG）"
@@ -50,9 +50,9 @@ Open source (GPL-3.0): https://github.com/wusel-engine/wusel-engine
 
 Not affiliated with Ubisoft or Blue Byte. You need an installed copy of The Settlers IV (History Edition from Ubisoft: https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition, or the Gold Edition from GOG: https://www.gog.com/en/game/the_settlers_4_gold_edition); your other Settlers games are found by themselves or chosen in the menu."""
 de = """
-Wusel Engine hat ein Ziel: Die Siedler I, II, III und IV in einer modernen, quelloffenen Engine, jedes so, wie du es in Erinnerung hast, und bequemer, wo du es möchtest. Du musst die Originalspiele besitzen: In der Wusel Engine steckt nichts davon.
+Wusel Engine hat ein Ziel: Siedler I, II, III und IV in einer modernen, quelloffenen Engine, jedes so, wie du es in Erinnerung hast, und bequemer, wo du es möchtest. Du musst die Originalspiele besitzen: In der Wusel Engine steckt nichts davon.
 
-Das kannst du heute schon spielen: Die Siedler IV mit allen Völkern, Kampagnen, Add-ons und Mehrspieler. Die Siedler II mit freien Spielen und allen Kampagnen. Die Siedler III und das erste Siedler sind spielbar und wachsen noch.
+Das kannst du heute schon spielen: Siedler IV mit allen Völkern, Kampagnen, Add-ons und Mehrspieler. Siedler II mit freien Spielen und allen Kampagnen. Siedler III und das erste Siedler sind spielbar und wachsen noch.
 
 Wie nah es am Original bleibt, entscheidest du. Klassisch spielt sich wie das Original, mit naheliegenden Erleichterungen und behobenen Fehlern, Wusel geht noch ein wenig weiter, und jede einzelne Änderung lässt sich ein- und ausschalten. Ein Schalter macht alles genau wie im Original.
 
@@ -64,7 +64,7 @@ Es läuft nativ, ohne Wine, auf Linux, Windows und macOS und als Vorschau auf An
 
 Quelloffen (GPL-3.0): https://github.com/wusel-engine/wusel-engine
 
-Keine Verbindung zu Ubisoft oder Blue Byte. Du brauchst eine installierte Kopie von Die Siedler IV (History Edition von Ubisoft: https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition, oder die Gold Edition von GOG: https://www.gog.com/en/game/the_settlers_4_gold_edition); deine anderen Siedler-Spiele werden von selbst gefunden oder im Menü ausgewählt."""
+Keine Verbindung zu Ubisoft oder Blue Byte. Du brauchst eine installierte Kopie von Siedler IV (History Edition von Ubisoft: https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition, oder die Gold Edition von GOG: https://www.gog.com/en/game/the_settlers_4_gold_edition); deine anderen Siedler-Spiele werden von selbst gefunden oder im Menü ausgewählt."""
 fr = """
 Wusel Engine a un seul but : réunir The Settlers I, II, III et IV dans un moteur moderne et open source, chacun comme dans tes souvenirs, et plus confortable là où tu le souhaites. Tu dois posséder les jeux originaux : rien d'eux ne se trouve dans Wusel Engine.
 
@@ -324,8 +324,8 @@ extension = "wuselreplay"
 
 [[data]]
 id = "game"
-label = { en = "The Settlers IV game files (History Edition or Gold Edition)", de = "Die Spieldateien von Die Siedler IV (History Edition oder Gold Edition)", fr = "Les fichiers de The Settlers IV (History Edition ou Gold Edition)", es = "Los archivos de The Settlers IV (History Edition o Gold Edition)", zh-Hans = "《工人物语4》的游戏文件（History Edition 或 Gold Edition）", ru = "Файлы игры The Settlers IV (History Edition или Gold Edition)", pl = "Pliki gry The Settlers IV (History Edition lub Gold Edition)" }
-description = { en = "An installed copy of The Settlers IV: the History Edition from Ubisoft Connect or the Gold Edition from GOG. Wusel Engine reads its files where they are; nothing is copied.", de = "Eine installierte Kopie von Die Siedler IV: die History Edition von Ubisoft Connect oder die Gold Edition von GOG. Wusel Engine liest die Dateien dort, wo sie liegen; nichts wird kopiert.", fr = "Une copie installée de The Settlers IV : la History Edition d'Ubisoft Connect ou la Gold Edition de GOG. Wusel Engine lit ses fichiers là où ils sont ; rien n'est copié.", es = "Una copia instalada de The Settlers IV: la History Edition de Ubisoft Connect o la Gold Edition de GOG. Wusel Engine lee sus archivos donde están; no se copia nada.", zh-Hans = "已安装的《工人物语4》：Ubisoft Connect 的 History Edition 或 GOG 的 Gold Edition。Wusel Engine 直接在原处读取文件，不会复制任何内容。", ru = "Установленная копия The Settlers IV: History Edition из Ubisoft Connect или Gold Edition из GOG. Wusel Engine читает файлы там, где они лежат; ничего не копируется.", pl = "Zainstalowana kopia The Settlers IV: History Edition z Ubisoft Connect lub Gold Edition z GOG. Wusel Engine czyta pliki tam, gdzie są; nic nie jest kopiowane." }
+label = { en = "The Settlers IV game files (History Edition or Gold Edition)", de = "Die Spieldateien von Siedler IV (History Edition oder Gold Edition)", fr = "Les fichiers de The Settlers IV (History Edition ou Gold Edition)", es = "Los archivos de The Settlers IV (History Edition o Gold Edition)", zh-Hans = "《工人物语4》的游戏文件（History Edition 或 Gold Edition）", ru = "Файлы игры The Settlers IV (History Edition или Gold Edition)", pl = "Pliki gry The Settlers IV (History Edition lub Gold Edition)" }
+description = { en = "An installed copy of The Settlers IV: the History Edition from Ubisoft Connect or the Gold Edition from GOG. Wusel Engine reads its files where they are; nothing is copied.", de = "Eine installierte Kopie von Siedler IV: die History Edition von Ubisoft Connect oder die Gold Edition von GOG. Wusel Engine liest die Dateien dort, wo sie liegen; nichts wird kopiert.", fr = "Une copie installée de The Settlers IV : la History Edition d'Ubisoft Connect ou la Gold Edition de GOG. Wusel Engine lit ses fichiers là où ils sont ; rien n'est copié.", es = "Una copia instalada de The Settlers IV: la History Edition de Ubisoft Connect o la Gold Edition de GOG. Wusel Engine lee sus archivos donde están; no se copia nada.", zh-Hans = "已安装的《工人物语4》：Ubisoft Connect 的 History Edition 或 GOG 的 Gold Edition。Wusel Engine 直接在原处读取文件，不会复制任何内容。", ru = "Установленная копия The Settlers IV: History Edition из Ubisoft Connect или Gold Edition из GOG. Wusel Engine читает файлы там, где они лежат; ничего не копируется.", pl = "Zainstalowana kopia The Settlers IV: History Edition z Ubisoft Connect lub Gold Edition z GOG. Wusel Engine czyta pliki tam, gdzie są; nic nie jest kopiowane." }
 files = ["Gfx/0.gfx"]
 # Whoever has only one of the other games plays that: Wusel Engine finds those itself, and
 # without any of them it begins with its own page for the games' files.

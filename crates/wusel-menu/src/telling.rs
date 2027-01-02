@@ -223,7 +223,7 @@ mod tests {
         let is = |line: &str, game: Option<GameId>, rest: &str| assert_eq!(about(line), (game, rest.to_string()), "{line}");
         is("The Settlers IV: the rings go on over water", Some(GameId::S4), "The rings go on over water");
         is("Settlers III: smoke", Some(GameId::S3), "Smoke");
-        is("Die Siedler I: Straßen", Some(GameId::S1), "Straßen");
+        is("Siedler I: Straßen", Some(GameId::S1), "Straßen");
         is("The Settlers II : les routes", Some(GameId::S2), "Les routes");
         is("《工人物语4》：圆圈", Some(GameId::S4), "圆圈");
         is("工人物语3：烟", Some(GameId::S3), "烟");
@@ -231,13 +231,13 @@ mod tests {
         is("Widelands: trees", Some(GameId::Wl), "Trees");
         // more than the name: nothing is lost
         is("Settlers IV on Windows: dragging", Some(GameId::S4), "Settlers IV on Windows: dragging");
-        is("Neue Option für Die Siedler IV: Ringe", Some(GameId::S4), "Neue Option für Die Siedler IV: Ringe");
+        is("Neue Option für Siedler IV: Ringe", Some(GameId::S4), "Neue Option für Siedler IV: Ringe");
         // several, none, or something that only looks like it
         for line in [
             "The Settlers III and IV: signs",
-            "Die Siedler II, III und Widelands: Karten",
+            "Siedler II, III und Widelands: Karten",
             "《工人物语3》和《工人物语4》：标志",
-            "Widelands mit den Bildern von Die Siedler II: Häuser",
+            "Widelands mit den Bildern von Siedler II: Häuser",
             "One menu for all games",
             "New option: rings",
             "In a match I can: wait",
@@ -277,11 +277,11 @@ mod tests {
     #[test]
     fn a_change_has_a_part_and_a_kind() {
         let is = |english: &str, said: &str, part: Part, kind: Kind, text: &str| assert_eq!(change(english, said, None, None), Change { part, kind, text: text.into() }, "{english}");
-        is("Settlers III: no more lines", "Die Siedler III: keine Linien mehr", Part::Game(GameId::S3), Kind::Fixed, "Keine Linien mehr");
+        is("Settlers III: no more lines", "Siedler III: keine Linien mehr", Part::Game(GameId::S3), Kind::Fixed, "Keine Linien mehr");
         is("One menu", "Ein Menü", Part::All, Kind::New, "Ein Menü");
         is("3D: softer light", "3D：光线更柔和", Part::Deep, Kind::New, "光线更柔和");
         // (which game it is about would be lost)
-        is("Settlers IV: houses stand on slopes in 3D", "Die Siedler IV: Häuser stehen in 3D am Hang", Part::Deep, Kind::New, "Die Siedler IV: Häuser stehen in 3D am Hang");
+        is("Settlers IV: houses stand on slopes in 3D", "Siedler IV: Häuser stehen in 3D am Hang", Part::Deep, Kind::New, "Siedler IV: Häuser stehen in 3D am Hang");
         // whoever wrote it knew better than its words
         assert_eq!(change("Roads no longer end", "Roads no longer end", Some(Part::Game(GameId::S1)), Some(Kind::Other)).kind, Kind::Other);
         assert_eq!(["wusel", "s1", "s4", "wl", "3d", "s9"].map(Part::of), [Some(Part::All), Some(Part::Game(GameId::S1)), Some(Part::Game(GameId::S4)), Some(Part::Game(GameId::Wl)), Some(Part::Deep), None]);

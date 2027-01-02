@@ -111,7 +111,7 @@ jq -n --slurpfile entries "$entries" --slurpfile collected "$collected" --slurpf
       if $part == "wusel" then ""
       elif $part == "wl" then if $l == "zh-Hans" then "Widelands：" else "Widelands: " end
       elif $part == "3d" then if $l == "zh-Hans" then "3D：" else "3D: " end
-      elif $l == "de" then "Die Siedler \($numbers[$part][0]): "
+      elif $l == "de" then "Siedler \($numbers[$part][0]): "
       elif $l == "zh-Hans" then "《工人物语\($numbers[$part][1])》："
       else "The Settlers \($numbers[$part][0]): " end;
   # the lines of some notes

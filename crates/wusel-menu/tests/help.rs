@@ -102,7 +102,7 @@ fn it_covers_nothing_in_any_look() {
 /// As long as the help of an option may be.
 #[test]
 fn long_help_is_whole() {
-    let long = "Zeigt beim Platzieren, wie weit ein Gebäude reicht, auch bei denen, die schon stehen, und dunkelt alles ab, was außerhalb liegt. Gilt in Die Siedler III und IV; in den übrigen Spielen ist es immer zu sehen.";
+    let long = "Zeigt beim Platzieren, wie weit ein Gebäude reicht, auch bei denen, die schon stehen, und dunkelt alles ab, was außerhalb liegt. Gilt in Siedler III und IV; in den übrigen Spielen ist es immer zu sehen.";
     everywhere(&LANGUAGES[1..2], Some(long));
 }
 

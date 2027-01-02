@@ -22,7 +22,7 @@ Help: https://github.com/wusel-engine/wusel-engine/wiki
 ======================================================================
 
 
-Schaut in die Dateien von Die Siedler IV und holt Bilder, Klänge und Texte
+Schaut in die Dateien von Siedler IV und holt Bilder, Klänge und Texte
 heraus: für alle, die Karten bauen oder neugierig sind. Zum Spielen braucht es
 niemand. Es gehört zu Wusel Engine.
 

@@ -67,7 +67,7 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("opt-swamp", "Dark land returns", "Dunkles Land kehrt zurück"),
     ("opt-swamp-desc", "Land that gardeners have healed can become dark again.", "Land, das Gärtner geheilt haben, kann wieder dunkel werden."),
     ("opt-widelands", "Widelands", "Widelands"),
-    ("opt-widelands-desc", "The free game in the style of The Settlers II, as an add-on.", "Das freie Spiel im Stil von Die Siedler II, als Zusatz."),
+    ("opt-widelands-desc", "The free game in the style of The Settlers II, as an add-on.", "Das freie Spiel im Stil von Siedler II, als Zusatz."),
     ("opt-updates", "Load new versions", "Neue Versionen laden"),
     ("opt-updates-desc", "They start the next time.", "Sie starten beim nächsten Mal."),
     ("opt-crashes", "Report crashes", "Abstürze melden"),
