@@ -118,14 +118,18 @@ const MILITARY: [Building; 4] =
 
 /// Pages of the build tab: picture, tip, buildings.
 fn pages(cx: &Ctx, site: Size, no_military: bool) -> Vec<(usize, usize, Vec<Building>)> {
-    let huts = (io::TAB_HUTS, 239, HUTS.to_vec());
-    let houses = (io::TAB_HOUSES, 240, HOUSES.to_vec());
+    let own = cx.game.kinds();
+    let huts = (io::TAB_HUTS, 239, own.map_or(HUTS.to_vec(), |k| k.huts.clone()));
+    let houses = (io::TAB_HOUSES, 240, own.map_or(HOUSES.to_vec(), |k| k.houses.clone()));
     let castles = |harbor| {
-        let all = CASTLES.into_iter().filter(|b| harbor || *b != Building::Harbor).collect();
+        let all = match own {
+            Some(k) => k.castles.iter().chain(k.harbors.iter().filter(|_| harbor)).copied().collect(),
+            None => CASTLES.into_iter().filter(|b| harbor || *b != Building::Harbor).collect(),
+        };
         (io::TAB_CASTLES, 241, all)
     };
     let mut pages = match site {
-        Size::Mine => vec![(io::TAB_MINES, 242, MINES.to_vec())],
+        Size::Mine => vec![(io::TAB_MINES, 242, own.map_or(MINES.to_vec(), |k| k.mines.clone()))],
         Size::Hut => vec![huts],
         Size::House => vec![huts, houses],
         Size::Castle => vec![huts, houses, castles(false)],
@@ -348,6 +352,11 @@ fn attack(l: &mut Layout, cx: &Ctx, at: Point, most: u16, by_sea: bool, state: &
     }
     let act = and_close(Action::Attack { at, soldiers: count as u16, strong: !weak, by_sea });
     g.add(icon(rect(117, 38, 59, 32), Red, io::ATTACK, cx.t(271), act));
+    if let Some(choose) = cx.game.attackers(at) {
+        l.size.1 += 36;
+        let act = Act::All(vec![Act::Close, Act::Open(Window::Extra(choose.page))]);
+        l.group(11, 139, 180, 32).add(icon(rect(0, 0, 180, 32), Grey, choose.pic, &choose.name, act));
+    }
 }
 
 pub fn road(cx: &Ctx) -> Layout {

@@ -475,6 +475,9 @@ impl Look {
             })
         };
         let text = |list: &str, n: usize| Some(format!("{list} {n}"));
+        let others = |what: &str| {
+            (0..100).map(|n| Other { name: format!("{what} {n}"), help: "Some help. ".repeat(20) }).collect()
+        };
         Self {
             sizes: HashMap::new(),
             widths: [width(0), width(1), width(2)],
@@ -486,7 +489,11 @@ impl Look {
                 read_me: "Read me.\n".repeat(60),
                 help: (0..32).chain(1000..1011).map(|n| (n, "Some help. ".repeat(30))).collect(),
                 language: Language::English,
-                others: Others::default(),
+                others: Others {
+                    buildings: others("House"),
+                    goods: others("Good"),
+                    jobs: others("Job"),
+                },
             },
             language: Language::English,
             first: None,

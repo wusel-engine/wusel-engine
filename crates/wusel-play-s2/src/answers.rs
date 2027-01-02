@@ -320,6 +320,8 @@ impl Answers<'_> {
                         .collect(),
                     ships: (b.typ == BuildingType::Shipyard).then_some(usual.ships),
                     temple: (b.typ == BuildingType::Temple).then(|| names::wish(usual.temple)),
+                    worker: None,
+                    makes: None,
                 })
             }
             What::Military(military) => {

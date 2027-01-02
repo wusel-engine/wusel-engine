@@ -418,6 +418,8 @@ fn inside(s: &mut Sheet, h: &House, state: &State) -> usize {
                 }
             }
         }
+        // (only in matches with others than its own goods)
+        Inside::Materials(_) => {}
         Inside::Work(work) => workshop(s, h.kind, work, middle, pic),
         Inside::Soldiers(g) => garrison(s, g, middle, pic),
         Inside::Store(store) => return stock(s, h.at, store, state),

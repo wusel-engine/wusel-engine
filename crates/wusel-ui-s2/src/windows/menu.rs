@@ -57,15 +57,20 @@ pub fn main(cx: &Ctx) -> Layout {
         let buttons: Vec<_> = buttons.iter().map(|&(pic, tip, window)| (pic, tip, Act::Open(window))).collect();
         row(l, y, w, step, &buttons);
     };
+    // (a match with other settings has buttons of its own for them)
+    let adjust = |i: usize, pic: usize, tip, window: Window| match cx.game.kinds().map(|k| &k.adjust[i]) {
+        Some(own) => (own.pic, own.name.as_str(), window),
+        None => (pic, tip, window),
+    };
     row_of(
         &mut l,
         22,
         53,
         56,
         &[
-            (134, cx.t(139), Window::Distribution),
-            (198, cx.t(189), Window::Transport),
-            (io::TOOLS, cx.t(184), Window::Tools),
+            adjust(0, 134, cx.t(139), Window::Distribution),
+            adjust(1, 198, cx.t(189), Window::Transport),
+            adjust(2, io::TOOLS, cx.t(184), Window::Tools),
         ],
     );
     row_of(
@@ -89,7 +94,7 @@ pub fn main(cx: &Ctx) -> Layout {
         56,
         &[
             (136, cx.t(147), Window::Productivity),
-            (133, cx.t(140), Window::Military),
+            adjust(3, 133, cx.t(140), Window::Military),
             (175, cx.t(187), Window::Ships(ship)),
         ],
     );
