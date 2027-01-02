@@ -473,6 +473,7 @@ impl Game {
                 }
             }
             Command::DarkRoam { player, ids } => self.dark_roam(*player, ids),
+            &Command::DarkUpgrade { player, slot } => self.dark_upgrade(player, slot.into()),
             Command::DarkBoard {
                 player,
                 kopter,

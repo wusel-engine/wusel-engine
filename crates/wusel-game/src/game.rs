@@ -181,6 +181,9 @@ pub enum Command {
     UnloadAt { player: u8, ids: Vec<Id>, to: Pos },
     /// Dark gardeners look for work wherever there is some (`Command::DarkWork`: in a circle).
     DarkRoam { player: u8, ids: Vec<Id> },
+    /// All swordsmen (slot 0) or bowmen (slot 1) of a Dark Tribe get to the next level, also those who
+    /// come later.
+    DarkUpgrade { player: u8, slot: u8 },
 }
 
 /// What a player wants of the free people in one part of their land ([`Command::WantHere`]).
@@ -271,6 +274,7 @@ impl Command {
             | Command::DarkTempleOrder { player, .. }
             | Command::DarkWork { player, .. }
             | Command::DarkRoam { player, .. }
+            | Command::DarkUpgrade { player, .. }
             | Command::DarkBoard { player, .. }
             | Command::Screen { player, .. }
             | Command::WantHere { player, .. }
@@ -1391,6 +1395,7 @@ impl Game {
             Command::DarkTempleOrder { .. }
             | Command::DarkWork { .. }
             | Command::DarkRoam { .. }
+            | Command::DarkUpgrade { .. }
             | Command::DarkBoard { .. }
             | Command::DarkFly { .. }
             | Command::DarkUnload { .. }

@@ -307,7 +307,7 @@ impl Game {
                 }
                 self.release_cell(r.target);
                 if playable {
-                    self.dark_garden_done(owner, r.target);
+                    self.dark_garden_done(owner, r.target, r.stay);
                 } else {
                     if let Some(c) = self.herb_place(pos) {
                         self.plant_herb(c);

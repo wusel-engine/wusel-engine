@@ -287,3 +287,71 @@ fn dark_land_is_seen_but_that_of_another_dark_tribe() {
     let (dark, other) = (fog(&g, 1), fog(&g, 3));
     assert!(cells.iter().all(|&c| dark.visible(c) && !other.visible(c)));
 }
+
+#[test]
+fn fighters_learn_once_for_all() {
+    let Some(rules) = rules() else { return };
+    let Some(mut g) = free_game(rules, &[3, 0], 1, true) else { return };
+    g.players[0].mana = 1500;
+    let (sword, bow) = (people(&g, DARK, dark::SWORDSMAN)[0], people(&g, DARK, dark::BOWMAN)[0]);
+    let health = |g: &Game, id| g.settler_hp(id).unwrap();
+    let full = health(&g, sword).1;
+    g.entities.get_mut(sword).unwrap().health -= 20;
+    // neither somebody else nor for a kind there is not
+    g.step(&[(DARK, Command::DarkUpgrade { player: ROMANS, slot: 0 }), (DARK, Command::DarkUpgrade { player: DARK, slot: 2 })]);
+    assert_eq!((g.dark_level(DARK, dark::SWORDSMAN), g.dark_level(ROMANS, dark::SWORDSMAN)), (1, 1));
+    assert_eq!(g.dark_upgrade_price(DARK, 0), Some(300));
+    let before = g.players[0].mana;
+    g.step(&[(DARK, Command::DarkUpgrade { player: DARK, slot: 0 })]);
+    assert_eq!((g.dark_level(DARK, dark::SWORDSMAN), g.dark_level(DARK, dark::BOWMAN)), (2, 1));
+    assert!(g.players[0].mana <= before - 300 + 5);
+    assert_eq!(health(&g, sword), (full * 3 / 2 - 20, full * 3 / 2));
+    assert_eq!(health(&g, bow).0, health(&g, bow).1);
+    // the third level is dearer than what is left, and there is no fourth
+    g.players[0].mana = 899;
+    g.step(&[(DARK, Command::DarkUpgrade { player: DARK, slot: 0 })]);
+    assert_eq!(g.dark_level(DARK, dark::SWORDSMAN), 2);
+    g.players[0].mana = 900;
+    g.step(&[(DARK, Command::DarkUpgrade { player: DARK, slot: 0 })]);
+    assert_eq!((g.dark_level(DARK, dark::SWORDSMAN), g.dark_upgrade_price(DARK, 0)), (3, None));
+    assert!(health(&g, sword).1 > full * 2);
+}
+
+#[test]
+fn its_fighters_pull_towers_down() {
+    let Some(rules) = rules() else { return };
+    let Some(mut g) = free_game(rules, &[3, 0], 1, true) else { return };
+    let tower = *g.mil.towers.iter().find(|(id, t)| t.occupied && g.entities.get(**id).is_some_and(|e| e.owner == ROMANS)).unwrap().0;
+    let at = pos(&g, tower);
+    assert_eq!(g.world.owner_at(at), ROMANS);
+    let t = g.mil.towers.get_mut(&tower).unwrap();
+    (t.occupied, t.guard) = (false, 0);
+    t.slots.fill(0);
+    let sword = people(&g, DARK, dark::SWORDSMAN)[0];
+    g.enter_building(sword, tower);
+    assert!(!g.entities.get(tower).is_some_and(|e| e.alive && e.pos == at && matches!(e.kind, Kind::Building(_))));
+    assert!(g.entities.get(sword).is_some_and(|e| e.alive) && g.on_map(sword));
+    // the land is free: gardeners can have it now
+    assert_eq!(g.world.owner_at(at), 0);
+    assert_eq!((0..g.world.cells()).filter(|&i| g.world.owner[i] == DARK && g.world.pos(i).dist(at) < 20).count(), 0);
+}
+
+#[test]
+fn another_dark_tribe_falls_to_gardeners_who_are_sent_there() {
+    let Some(rules) = rules() else { return };
+    let Some(mut g) = free_game(rules, &[3, 3], 1, true) else { return };
+    let farm = houses(&g, 2, bt::MUSHROOM_FARM)[0];
+    let at = pos(&g, farm);
+    let gardener = people(&g, DARK, dark::DARK_GARDENER)[0];
+    let door = g.free_cell_near(at.offset(0, 8)).unwrap();
+    // (he has come a long way)
+    let i = g.world.idx(pos(&g, gardener));
+    g.world.map_obj[i] = 0;
+    g.entities.get_mut(gardener).unwrap().pos = door;
+    let i = g.world.idx(door);
+    g.world.map_obj[i] = gardener;
+    g.step(&[(DARK, Command::DarkWork { player: DARK, ids: vec![gardener], at })]);
+    run(&mut g, 14 * 60);
+    let won = (0..g.world.cells()).filter(|&i| g.world.owner[i] == DARK && g.world.pos(i).dist(at) < 30).count();
+    assert!(won > 10, "only {won} cells");
+}

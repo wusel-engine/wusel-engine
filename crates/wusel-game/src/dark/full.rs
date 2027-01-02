@@ -23,6 +23,10 @@ use crate::world::flag;
 /// What temple and fortress train, by order slot.
 pub const UNITS: [u16; 5] = [SWORDSMAN, BOWMAN, SHAMAN, DARK_GARDENER, SLAVE];
 
+/// Its fighters, in the order of `DarkPlayer::levels`, and how many levels there are.
+pub const FIGHTERS: [u16; 2] = [SWORDSMAN, BOWMAN];
+pub const LEVELS: u8 = 3;
+
 /// Temple and fortress throw fire while a farm stands this near to them, the more the more there are.
 pub const FIRE_FARMS: i32 = 40;
 /// A farm counts its mana in parts this small: what one of its slaves makes in a tick, for a farm
@@ -186,6 +190,31 @@ impl Game {
         cells.len()
     }
 
+    /// Dark land of an enemy who is a Dark Tribe, too. (No gardener can make it dark, but one who is sent
+    /// there wins it over: nothing else beats another Dark Tribe.)
+    pub(super) fn dark_of_enemy(&self, player: u8, c: Pos) -> bool {
+        self.may_darken(c) && self.is_dark(c) && {
+            let owner = self.world.owner_at(c);
+            self.dark_full(owner) && self.at_war(player, owner)
+        }
+    }
+
+    pub(super) fn dark_win_over(&mut self, player: u8, at: Pos, r: usize) {
+        let around = Spiral::get().up_to(r).iter().map(|e| at.offset(e.dx.into(), e.dy.into()));
+        let won: Vec<Pos> = around.filter(|&c| self.dark_of_enemy(player, c)).collect();
+        for &c in &won {
+            let i = self.world.idx(c);
+            self.world.owner[i] = player;
+        }
+        self.apply_owner_changes(&won, &[]);
+        self.check_collapse(&won, player);
+    }
+
+    /// Dark land that holds the houses of `owner`: of one who plays the tribe only his own.
+    pub(super) fn dark_holds(&self, owner: u8, c: Pos) -> bool {
+        self.is_dark(c) && (!self.dark_full(owner) || self.world.owner_at(c) == owner)
+    }
+
     /// These cells have turned green, and whoever held them as dark land has lost them: they go to whose
     /// towers reach there, or to nobody.
     pub(crate) fn dark_gives_up(&mut self, cells: &[Pos]) {
@@ -240,7 +269,7 @@ impl Game {
             .collect();
         for (id, owner, at) in sites {
             let around = self.ground_around(id);
-            if around.iter().any(|c| turned.contains(c)) && !around.iter().any(|&c| self.is_dark(c)) {
+            if around.iter().any(|c| turned.contains(c)) && !around.iter().any(|&c| self.dark_holds(owner, c)) {
                 self.notice(owner, at, crate::notices::Notice::Destroyed);
                 self.demolish(id, false);
             }
@@ -383,6 +412,82 @@ impl Game {
         }
         self.dark.events.push(DarkEvent::Produced { player, stype, at });
         true
+    }
+
+    // ------------------------------------------------------------ fighters
+
+    /// What all fighters of this kind of a player have learned: level 1 to [`LEVELS`].
+    pub fn dark_level(&self, player: u8, stype: u16) -> u8 {
+        let kind = FIGHTERS.iter().position(|&f| f == stype);
+        let full = self.dark_player_ref(player).filter(|p| p.full);
+        kind.zip(full).map_or(1, |(k, p)| (1 + p.levels[k]).min(LEVELS))
+    }
+
+    /// A value of a fighter at the level his player has reached: it grows with the level as that of the other
+    /// tribes' soldiers does.
+    pub(crate) fn dark_grown(&self, player: u8, stype: u16, value: i32, of: fn(&wusel_formats::gamedata::SettlerInfo) -> i32) -> i32 {
+        let more = u16::from(self.dark_level(player, stype) - 1);
+        if more == 0 {
+            return value;
+        }
+        let like = |stype: u16| self.settler_values(0, stype).map_or(0, of).clamp(0, 2000);
+        let (from, to) = (like(stype), like(stype + more));
+        if from == 0 || to <= from { value } else { (value * to + from / 2) / from }
+    }
+
+    /// Mana until all fighters of this kind get to the next level; `None`: there is no higher one.
+    pub fn dark_upgrade_price(&self, player: u8, kind: usize) -> Option<u32> {
+        let level = self.dark_level(player, *FIGHTERS.get(kind)?);
+        let price = self.numbers().dark.level[kind].get(usize::from(level) - 1);
+        price.filter(|_| self.dark_full(player)).map(|&p| mana(p))
+    }
+
+    /// A temple or fortress teaches all of them, also those who come later. Who is hurt stays hurt.
+    pub(super) fn dark_upgrade(&mut self, player: u8, kind: usize) {
+        let Some(price) = self.dark_upgrade_price(player, kind) else { return };
+        if self.dark_seats(player).is_empty() || self.players[usize::from(player) - 1].mana < price {
+            return;
+        }
+        let stype = FIGHTERS[kind];
+        let all: Vec<(Id, u8)> = (self.entities.of(player))
+            .filter(|e| e.alive && e.owner == player && matches!(&e.kind, Kind::Settler(s) if s.stype == stype))
+            .map(|e| (e.id, e.tribe))
+            .collect();
+        let before: Vec<i32> = all.iter().map(|&(_, tribe)| self.full_hp(player, tribe, stype)).collect();
+        self.players[usize::from(player) - 1].mana -= price;
+        if let Some(p) = self.dark_player(player) {
+            p.levels[kind] += 1;
+        }
+        for (&(id, tribe), before) in all.iter().zip(before) {
+            let more = self.full_hp(player, tribe, stype) - before;
+            if let Some(e) = self.entities.get_mut(id).filter(|e| e.health > 0) {
+                e.health += more;
+            }
+        }
+    }
+
+    /// Nobody is left in the tower a fighter has got into: he pulls it down and is free again. The land
+    /// that no other tower holds is nobody's then.
+    pub(crate) fn dark_razes(&mut self, unit: Id, tower: Id) {
+        let Some((owner, at, info)) = self.tower_info(tower) else { return };
+        let by = self.entities.get(unit).map_or(0, |e| e.owner);
+        if let Some(p) = self.mil_player(owner) {
+            p.towers_lost += 1;
+        }
+        self.free_unit(unit);
+        self.culprit = by;
+        self.destroy_military(tower, true);
+        self.culprit = 0;
+        let reach = self.numbers().territory_reach(info.id as u16).clamp(0, crate::grid::SPIRAL_MAX_RING);
+        let around = Spiral::get().up_to(reach as usize).iter().map(|e| at.offset(e.dx.into(), e.dy.into()));
+        let free: Vec<Pos> = around.filter(|&c| self.world.inside(c) && self.world.owner_at(c) == owner && self.tower_over(c) == 0).collect();
+        let burn: Vec<Pos> = free.iter().copied().filter(|&c| self.world.flag(c, flag::BUILDING)).collect();
+        for &c in &free {
+            let i = self.world.idx(c);
+            self.world.owner[i] = 0;
+            self.world.flags[i] &= !flag::MILITARY;
+        }
+        self.apply_owner_changes(&free, &burn);
     }
 
     // ------------------------------------------------------------ mushroom farm

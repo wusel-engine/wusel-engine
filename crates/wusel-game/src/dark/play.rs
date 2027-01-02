@@ -580,7 +580,7 @@ impl Game {
         }
         let good = |c: Pos| {
             circle.is_none_or(|(at, r)| c.dist(at) <= r)
-                && self.dark_could(player, c)
+                && (self.dark_could(player, c) || circle.is_some() && self.dark_of_enemy(player, c))
                 && self.world.flags[self.world.idx(c)] & flag::WORK == 0
                 && (t.sector(&self.world, c) == sector
                     || DIRS.iter().any(|&(dx, dy)| t.sector(&self.world, c.offset(dx, dy)) == sector))
@@ -609,7 +609,10 @@ impl Game {
     }
 
     /// A gardener's work.
-    pub(crate) fn dark_garden_done(&mut self, player: u8, at: Pos) {
+    pub(crate) fn dark_garden_done(&mut self, player: u8, at: Pos, sent: bool) {
+        if sent {
+            self.dark_win_over(player, at, PATCH);
+        }
         self.darken_own(player, at, PATCH);
     }
 
