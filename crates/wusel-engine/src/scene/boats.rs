@@ -44,6 +44,11 @@ impl Scene {
         true
     }
 
+    /// Somebody is aboard one of the selected ferries.
+    pub(super) fn carries_people(&self) -> bool {
+        self.mil.selected.iter().any(|&id| self.session.game().ferry_load(id) > 0)
+    }
+
     /// The sign at the one the pointer is on, or the ring of orders of a finger or a controller.
     pub(super) fn draw_ride(&mut self, gpu: &Gpu) {
         let choosing = self.ui.in_mode() || self.ui.selected_building.is_some();

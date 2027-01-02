@@ -427,8 +427,9 @@ impl Scene {
             self.order_units(at, Mods { ctrl: true, ..Mods::default() });
             self.ui.leave_modes();
         } else if self.ui.unload_pending() {
-            // (where none of them can let anybody out it stays chosen, for another place)
-            if self.unload_there(at) {
+            // (where none of them can let anybody out it stays chosen, for another place; but not when nobody is
+            // aboard any more, as a finger has no right button)
+            if self.unload_there(at) || !self.carries_people() {
                 self.ui.leave_modes();
             }
         } else if self.ui.casting() && self.touch_ui {
