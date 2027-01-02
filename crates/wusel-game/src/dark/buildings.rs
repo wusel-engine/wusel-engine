@@ -19,6 +19,15 @@ const UPDATE: u32 = 31;
 /// A computer player's hall puts a piece into the manakopter every so many ticks.
 const PIECE: u32 = 26;
 
+/// How far the strike of a temple at `at` reaches with so many farms, and around which cell.
+pub(super) fn strike_radius(farms: i32) -> i32 {
+    24 - 2 * (4 - farms).max(0)
+}
+
+pub(super) fn struck_around(at: Pos) -> Pos {
+    at.offset(1, 2)
+}
+
 impl Game {
     /// Scheduler entry for Dark Tribe buildings; false = not one of them.
     pub fn update_dark_building(&mut self, id: Id) -> bool {
@@ -188,14 +197,12 @@ impl Game {
     /// until `16·m²` of them have been looked at (m ≥ 4: radius 24, always, all). Of those beyond
     /// ring 16 it looks at 8..15 at most, and at nobody after them. A struck unit takes the damage
     /// 6..21 ticks later, and its player sees the temple for a moment. Whoever stands on green land
-    /// is safe: gardeners make the way.
+    /// is safe: gardeners make the way. Those who have come to beat a player of this tribe
+    /// (`full.rs`) are not struck themselves, or no farm near his temple would ever fall.
     fn temple_strike(&mut self, id: Id, owner: u8, at: Pos, m: i32) {
         const NEAR: i32 = 16;
-        let (r, chance, cap) = if m >= 4 {
-            (24, 100, 0x4000)
-        } else {
-            (24 - 2 * (4 - m), 25 * m as u32, 16 * m * m)
-        };
+        let (r, (chance, cap)) = (strike_radius(m), if m >= 4 { (100, 0x4000) } else { (25 * m as u32, 16 * m * m) });
+        let spares = self.dark_full(owner);
         let far_cap = (self.rng.next() % 8 + 8) as i32;
         let Some(door) = self.exit_cell(id) else {
             return;
@@ -204,7 +211,7 @@ impl Game {
         if sector == 0 {
             return;
         }
-        let middle = at.offset(1, 2);
+        let middle = struck_around(at);
         let within = |g: &Game, c: Pos| {
             g.world.inside(c)
                 && g.world.flags[g.world.idx(c)] & (flag::DARK | flag::BLOCKED) == flag::DARK
@@ -221,7 +228,8 @@ impl Game {
             let Some(t) = self.entities.get(o).filter(|t| o >= 7 && t.alive) else {
                 continue;
             };
-            let fights = matches!(&t.kind, Kind::Settler(s) if s.stype != DOOR_TYPE && warrior_type(s.stype) != 0);
+            let spared = |stype: u16| spares && matches!(stype, super::GARDENER | super::DARK_GARDENER);
+            let fights = matches!(&t.kind, Kind::Settler(s) if s.stype != DOOR_TYPE && warrior_type(s.stype) != 0 && !spared(s.stype));
             if fights && self.at_war(owner, t.owner) && self.on_map(o) {
                 cands.push((o, t.uid, c, e.ring as i32));
             }
