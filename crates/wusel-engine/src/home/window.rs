@@ -256,7 +256,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
         t.attach();
         if fresh.is_some() {
             t.words = words;
-            map_words::news(&title, &t.words).iter().for_each(|line| t.message(line));
+            map_words::news(&title, &t.words, false).iter().for_each(|line| t.message(line));
         }
         super::saving::let_go(r);
         r.views.clear();
@@ -272,7 +272,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
         if fresh.is_some() {
             let news: Vec<String> = views.iter_mut().map(|v| &mut v.scene).chain([&mut scene]).filter_map(|s| {
                 s.set_map_words(&words);
-                let line = map_words::news(&s.flow.info.title, s.map_words())?;
+                let line = map_words::news(&s.flow.info.title, s.map_words(), true)?;
                 s.ui.push_message(line.clone(), None, false);
                 Some(line)
             }).collect();

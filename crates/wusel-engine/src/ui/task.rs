@@ -57,8 +57,10 @@ impl Ui {
     /// The lines of the task, as the page has them.
     pub(super) fn task_lines(&mut self, font: u8, width: f32) -> Vec<String> {
         let (script, letters) = (&self.script, &mut self.text);
-        let body = script.briefing.as_ref().map_or("", |b| b.1.trim());
-        if body.is_empty() { Vec::new() } else { wrap(body, width, |s| letters.line_width(s, font)) }
+        let said = script.briefing.as_ref().map(|b| b.1.trim());
+        let to_win = script.to_win.as_deref().filter(|_| crate::flat::is_ours());
+        let body = said.into_iter().chain(to_win).filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n");
+        if body.is_empty() { Vec::new() } else { wrap(&body, width, |s| letters.line_width(s, font)) }
     }
 
     /// Once per frame, when everything has its place: as much of the task as its box has room for.

@@ -105,14 +105,17 @@ pub enum Own {
     /// or the next ones.
     PlayersNext,
     Settings,
+    /// The help in words, with the interface of the original.
     Manual,
+    /// A mistake or an idea is reported: with our interface, in the place of the help.
+    Report,
     /// Building without materials, for whoever works on the engine.
     DebugBuild,
     /// A page of the panel: main tab and tab.
     Page(u8, u8),
 }
 
-const OWN: [(Own, &str, &str, Use); 73] = [
+const OWN: [(Own, &str, &str, Use); 74] = [
     (Own::Alike, "s4_alike", "Select all like this nearby", Use::Hold),
     (Own::AllAlike, "s4_all_alike", "The same, further away", Use::Hold),
     (Own::Straight, "s4_straight", "Go there without fighting", Use::Press),
@@ -173,6 +176,7 @@ const OWN: [(Own, &str, &str, Use); 73] = [
     (Own::PlayersNext, "s4_players_next", "Lists of players: on", Use::Press),
     (Own::Settings, "s4_settings", "Settings", Use::Press),
     (Own::Manual, "s4_manual", "Manual", Use::Press),
+    (Own::Report, "s4_report", "Report a bug", Use::Press),
     (Own::DebugBuild, "s4_debug_build", "Build without materials", Use::Press),
     (Own::Page(0, 0), "s4_build_basic", "Buildings: raw materials", Use::Press),
     (Own::Page(0, 1), "s4_build_metal", "Buildings: metal", Use::Press),
@@ -338,7 +342,9 @@ const TABLE: &[Line] = {
         (O(Own::PlayersBack), "", "Shift+PageUp", "", ""),
         (O(Own::PlayersNext), "", "Shift+PageDown", "", ""),
         (O(Own::Settings), "", "", "", ""),
+        // (only one of the two is there)
         (O(Own::Manual), "F1", "", "", "PadNorth+PadLeftTrigger"),
+        (O(Own::Report), "F1", "", "", "PadNorth+PadLeftTrigger"),
         (O(Own::DebugBuild), "", "", "", ""),
         (O(Own::Page(0, 0)), "KeyQ", "", "", ""),
         (O(Own::Page(0, 1)), "KeyW", "", "", ""),
@@ -383,6 +389,8 @@ pub struct Rules {
     /// The land is seen in 3D, so the view can be turned: with the middle button, which else drags the map as the
     /// right one does.
     pub solid: bool,
+    /// The interface is ours: a match has no help in words, and its key reports a mistake.
+    pub ours: bool,
 }
 
 impl Rules {
@@ -404,6 +412,7 @@ impl Rules {
             houses: options::on("many_houses"),
             back: options::on("take_back"),
             solid: options::wants_solid(),
+            ours: crate::flat::is_ours(),
         }
     }
 
@@ -543,6 +552,9 @@ impl Keys {
                 Row::A(action) => action,
                 Row::O(own) => self.action(own),
             };
+            if matches!(row, Row::O(Own::Manual | Own::Report)) && !self.has(action) {
+                continue;
+            }
             let keys = rules.instead(row).unwrap_or(keys);
             // (the key is taken)
             let more = if rules.debug && matches!(row, Row::O(Own::LastPlace)) { "" } else { more };
@@ -593,6 +605,8 @@ impl Keys {
             || TABLE.iter().any(|line| match line.0 {
                 Row::A(a) => a == action && (self.rules.solid || !SOLID.contains(&a)),
                 Row::O(Own::DebugBuild) => self.rules.debug && self.action(Own::DebugBuild) == action,
+                Row::O(Own::Manual) => !self.rules.ours && self.action(Own::Manual) == action,
+                Row::O(Own::Report) => self.rules.ours && self.action(Own::Report) == action,
                 Row::O(own) => self.action(own) == action,
             })
     }
@@ -630,7 +644,7 @@ impl Keys {
     /// Works whatever else is held.
     fn loose(&self, action: Action) -> bool {
         use Action::*;
-        let own = |o| matches!(o, Own::Manual | Own::DebugBuild | Own::GroupZero | Own::MakeGroupZero | Own::AddGroup(_));
+        let own = |o| matches!(o, Own::Manual | Own::Report | Own::DebugBuild | Own::GroupZero | Own::MakeGroupZero | Own::AddGroup(_));
         matches!(action, Group(_) | MakeGroup(_) | GameMenu | Cancel | Fullscreen | QuickSave | QuickLoad | Chat | Pause)
             || repeats(action)
             || self.hand(action).is_some()
@@ -720,6 +734,8 @@ mod tests {
             fullscreen: on(n, 3),
             look: on(n, 4),
             settings: on(n, 5),
+            // (another thing that changes no other key)
+            ours: on(n, 5),
             debug: on(n, 6),
             same: on(n, 7),
             strategy: on(n, 8),
@@ -886,6 +902,19 @@ mod tests {
         // held keys go on where that makes sense
         assert_eq!(keys(vanilla).pressed(&[Input::Key(Key::ArrowUp)], NONE, true), [A::ScrollUp]);
         assert_eq!(keys(vanilla).pressed(&[Input::Key(Key::KeyG)], NONE, true), []);
+    }
+
+    /// The help has the key as in the original; with our interface a mistake is reported with it, whatever else is
+    /// set, and never both.
+    #[test]
+    fn one_key_for_help_or_report() {
+        for rules in all_rules() {
+            let keys = keys(rules);
+            let (there, gone) = if rules.ours { (Own::Report, Own::Manual) } else { (Own::Manual, Own::Report) };
+            assert_eq!(keys.pressed(&[Input::Key(Key::F1)], NONE, false), [keys.action(there)], "{rules:?}");
+            assert!(keys.has(keys.action(there)) && !keys.has(keys.action(gone)), "{rules:?}");
+            assert!(keys.bindings.chords(Context::Match, keys.action(gone)).is_empty(), "{rules:?}");
+        }
     }
 
     /// With the keys that every game has.

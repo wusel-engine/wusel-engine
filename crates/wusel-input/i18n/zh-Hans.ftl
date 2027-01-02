@@ -346,6 +346,7 @@ action-match-s4-players-back = 玩家列表：上一页
 action-match-s4-players-next = 玩家列表：下一页
 action-match-s4-settings = 设置
 action-match-s4-manual = 说明书
+action-match-s4-report = 报告错误
 action-match-s4-debug-build = 免费测试建筑
 action-match-s4-build-basic = 建筑：原料
 action-match-s4-build-metal = 建筑：金属

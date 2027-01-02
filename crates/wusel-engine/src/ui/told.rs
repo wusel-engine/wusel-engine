@@ -102,7 +102,7 @@ fn question(x: f32, y: f32) -> f32 {
 impl Ui {
     /// The button, if the options have one.
     pub(super) fn help_button(&mut self) {
-        if crate::options::may_ask_for_help() {
+        if crate::options::four_has_help() {
             // (for fingers it lies over the land, and is a picture: no letter is that large)
             let large = self.help_at.map(|at| Extra::local(at.map(|v| v as f32), "", Local::Help));
             let times = self.map_times();

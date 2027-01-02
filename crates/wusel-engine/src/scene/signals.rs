@@ -242,7 +242,7 @@ impl Scene {
     /// The buttons for fingers, as they are now.
     pub fn lay_fingers(&mut self) {
         let has = self.touch_ui && crate::options::on("touch_buttons");
-        let there = There { minute: has && self.may_skip(), view: has.then_some(self.select_mode), signals: self.has_signal_button("signals"), pencil: self.has_signal_button("map_drawing"), question: self.touch_ui, chat: None };
+        let there = There { minute: has && self.may_skip(), view: has.then_some(self.select_mode), signals: self.has_signal_button("signals"), pencil: self.has_signal_button("map_drawing"), question: self.touch_ui && !crate::flat::is_ours(), chat: None };
         let density = crate::home::folders::density() / self.stretched.max(0.1);
         let [x, y, w, h] = self.open_land(self.ui.screen);
         // (below the bar of a replay, if that reaches so far to the right)

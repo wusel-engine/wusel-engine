@@ -79,6 +79,8 @@ pub struct ScriptUi {
     pub banner: Option<String>,
     /// Mission title and briefing text for the briefing page.
     pub briefing: Option<(String, String)>,
+    /// How the match is won, for our interface: below what the map says.
+    pub to_win: Option<String>,
     /// So much of it is shown.
     pub(super) leaf: super::task::Leaf,
     /// The arrow of a lesson: a place in the panel, as it is in the files.

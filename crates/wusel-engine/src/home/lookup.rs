@@ -12,7 +12,7 @@ use wusel_formats::{defines, own};
 use wusel_game::{game::Game, game::BEAT, military, specialists};
 use wusel_input::draw::Image;
 use wusel_input::lookup::Asked;
-use wusel_match::{Changes, GameId, Rulebook, files, stats};
+use wusel_match::{Changes, GameId, Match, Rulebook, files, stats};
 use wusel_menu::words::decimal;
 use wusel_menu::world::{Lookup, Numbers, Sight, Table, tag};
 
@@ -112,6 +112,26 @@ fn about_the_map(said: &mut Vec<(String, String)>, map: &str, words: &str) -> bo
     !map.is_empty() && said.iter().any(|g| g.0 == map && !g.1.trim().is_empty())
 }
 
+/// Whether this match, whose goal is none of the options, is won as usual. The words of a map may be a story, or only
+/// the wish of whoever drew it: without a script the match itself knows only one way to win.
+fn is_usual(m: &Match, said: &[(String, String)], map: &str) -> bool {
+    let own = m.scripts().is_some() || m.s4().is_some_and(|g| g.script.setup.script.as_deref().is_some_and(|s| !s.trim_ascii().is_empty()));
+    said.is_empty() || !own && !options::campaign() && said.iter().all(|g| !g.0.is_empty() && g.0 == map)
+}
+
+/// How this match is won, for a page with its task that has only what the map says (`said`, with its title). `None`:
+/// that is all there is to say.
+pub fn to_win(session: &Session, said: Option<&(String, String)>, map: &str) -> Option<String> {
+    let m = session.running();
+    match m.race() {
+        Some(race) => Some(format!("{}\n{}", goal::title(race.goal), goal::about(race))),
+        None => {
+            let said: Vec<_> = said.filter(|g| !g.1.trim().is_empty()).cloned().into_iter().collect();
+            is_usual(m, &said, map).then(|| tr!("ui-help-goal-usual"))
+        }
+    }
+}
+
 /// `said`: by the view, titles (or nothing) and texts. The rule of a goal comes first, then how
 /// far everybody is.
 fn goals(session: &Session, said: Vec<(String, String)>, player: Option<u8>, map: &str) -> Vec<(String, String)> {
@@ -119,11 +139,7 @@ fn goals(session: &Session, said: Vec<(String, String)>, player: Option<u8>, map
     // (a map may have no more than a name)
     let said: Vec<_> = said.into_iter().filter(|g| !g.1.trim().is_empty()).collect();
     let Some(race) = m.race() else {
-        // (the words of a map may be a story, or only the wish of whoever drew it: without a script
-        // the match itself knows only one way to win)
-        let own = m.scripts().is_some() || m.s4().is_some_and(|g| g.script.setup.script.as_deref().is_some_and(|s| !s.trim_ascii().is_empty()));
-        let plain = said.is_empty() || !own && !options::campaign() && said.iter().all(|g| !g.0.is_empty() && g.0 == map);
-        let usual = plain.then(|| (String::new(), tr!("ui-help-goal-usual")));
+        let usual = is_usual(m, &said, map).then(|| (String::new(), tr!("ui-help-goal-usual")));
         return said.into_iter().chain(usual).collect();
     };
     let (states, mut all): (Vec<_>, Vec<_>) = said.into_iter().partition(|g| g.0.is_empty());

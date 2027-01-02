@@ -346,6 +346,7 @@ action-match-s4-players-back = Page de joueurs précédente
 action-match-s4-players-next = Page de joueurs suivante
 action-match-s4-settings = Réglages
 action-match-s4-manual = Manuel
+action-match-s4-report = Signaler un bug
 action-match-s4-debug-build = Bâtiments d’essai gratuits
 action-match-s4-build-basic = Bâtiments : matières
 action-match-s4-build-metal = Bâtiments : métal

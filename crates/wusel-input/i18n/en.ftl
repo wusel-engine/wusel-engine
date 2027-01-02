@@ -346,6 +346,7 @@ action-match-s4-players-back = Lists of players: back
 action-match-s4-players-next = Lists of players: on
 action-match-s4-settings = Settings
 action-match-s4-manual = Manual
+action-match-s4-report = Report a bug
 action-match-s4-debug-build = Free test buildings
 action-match-s4-build-basic = Buildings: raw materials
 action-match-s4-build-metal = Buildings: metal

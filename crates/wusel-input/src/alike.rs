@@ -246,6 +246,8 @@ pub const TABLE: &[Function] = &[
     f("match.s3_tools", "KeyF", "", ""),
     f("match.s4_all_alike", "Alt+MouseLeft", "PadRightTrigger+PadNorth", ""),
     f("match.s4_healthy", "Shift+Backspace", "PadLeftTrigger+PadLeftBumper", ""),
+    // (with our interface it stands where the help is in the other games)
+    f("match.s4_report", "F1", "PadRightTrigger+PadLeftStick", "PadNorth+PadLeftTrigger"),
     f("match.s4_debug_build", "Ctrl+'b'", "", ""),
     f("match.wl_wares", "Ctrl+'p'", "", ""),
     f("match.wl_buildings", "Ctrl+'b'", "", ""),
@@ -439,6 +441,10 @@ mod tests {
         // (III and IV have no list of messages, so N is free there for the next place)
         if f.id == "match.messages" {
             return vec!["s2", "wl"];
+        }
+        // (with our interface of IV this takes the place of the help, which is not there then)
+        if f.id == "match.s4_report" {
+            return Vec::new();
         }
         let own = |n: &'static str| ["s2", "s3", "s4", "wl"].into_iter().find(|g| n[6..].starts_with(&format!("{g}_")));
         let all: Vec<_> = f.names().iter().map(|n| own(n)).collect();
