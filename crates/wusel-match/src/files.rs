@@ -280,7 +280,10 @@ fn search(given: &[PathBuf]) -> Found {
     found
 }
 
-/// Games in `folder` itself or in the folders directly in it.
+/// In the folder of II: what somebody can have besides it, each in a folder of its own.
+const ADD_ONS: &str = "Add-ons";
+
+/// Games in `folder` itself or in the folders directly in it, and what is an add-on of one of them.
 fn look_in(folder: &Path, found: &mut Found) {
     let mut folders: Vec<PathBuf> =
         std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
@@ -294,6 +297,16 @@ fn look_in(folder: &Path, found: &mut Found) {
         }
         if is_tenth(p) {
             add_to(&mut found.tenth, p.clone());
+        }
+        let add_ons = entry(p, |n| n.eq_ignore_ascii_case(ADD_ONS)).and_then(|a| std::fs::read_dir(a).ok());
+        let mut add_ons: Vec<PathBuf> = add_ons.into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+        add_ons.sort();
+        for a in add_ons {
+            if is_tenth(&a) {
+                add_to(&mut found.tenth, a);
+            } else if GameId::Wl.is_in(&a) {
+                add(found, GameId::Wl, a);
+            }
         }
     }
 }
@@ -405,6 +418,24 @@ mod tests {
             .collect();
         let s2 = [(GameId::S2, "second"), (GameId::S2, "two")];
         assert_eq!(names, [[(GameId::S4, "four"), (GameId::S1, "one")], s2, [(GameId::S3, "three"); 2]].concat()[..5]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The folder of II may have nothing but its add-ons: then it is no game.
+    #[test]
+    fn add_ons_of_a_game() {
+        let dir = std::env::temp_dir().join(format!("wusel-add-ons-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let tenth = ["settings/buildings.xml", "character/x", "buildings/x"].map(|f| format!("The Settlers II/Add-ons/10th Anniversary/data/{f}"));
+        for f in tenth.iter().map(String::as_str).chain(["The Settlers IV/Plugins/HDPatch/paks/x"]) {
+            let p = dir.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"").unwrap();
+        }
+        let mut found = Found::default();
+        look_in(&dir, &mut found);
+        assert_eq!(found.tenth, [dir.join("The Settlers II/Add-ons/10th Anniversary")]);
+        assert!(found.games.is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

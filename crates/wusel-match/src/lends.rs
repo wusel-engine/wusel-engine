@@ -444,11 +444,17 @@ pub fn own_maps(game: GameId, copy: &Path, from: &Path) -> Vec<Files> {
 
 /// Whether this file of a game or a copy is one of the maps that players make.
 pub fn is_own_map(game: GameId, path: &Path) -> bool {
-    let is_in = |place: &str| {
-        let mut names = path.iter();
-        place.split('/').all(|p| names.next().is_some_and(|n| n.eq_ignore_ascii_case(p))) && names.next().is_some()
-    };
-    map_folders(game).iter().any(|f| f.1 && is_in(f.0))
+    map_folders(game).iter().any(|f| f.1 && is_in(path, f.0))
+}
+
+/// The same with the folders for the maps of the game itself, where players put some, too.
+pub fn is_map(game: GameId, path: &Path) -> bool {
+    map_folders(game).iter().any(|f| is_in(path, f.0))
+}
+
+fn is_in(path: &Path, place: &str) -> bool {
+    let mut names = path.iter();
+    place.split('/').all(|p| names.next().is_some_and(|n| n.eq_ignore_ascii_case(p))) && names.next().is_some()
 }
 
 /// Of these files and folders in `from`, what this copy lacks.

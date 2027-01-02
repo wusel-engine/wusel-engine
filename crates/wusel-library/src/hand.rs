@@ -164,7 +164,7 @@ impl Hand<'_> {
                 self.maps(parcel, work, files)
             }
             What::Game(_) | What::Graphics(_) | What::Music | What::Instruments => {
-                let work = self.folders.work(Kind::Data)?;
+                let work = self.work(&parcel.seen.what)?;
                 let first = names.iter().find(|n| is_picture(n)).map_or("", |n| store::before(n));
                 let pick = |f: &str| wanted(&parcel.seen, first, f);
                 let files = unpack::unpack_as(path, work.path(), Pick::Named(&pick), Limits::LARGE, self.watch)?;
@@ -196,6 +196,11 @@ impl Hand<'_> {
         self.folder_of(order, name, names, seen)
     }
 
+    /// For data: on the disk where it will be.
+    fn work(&self, what: &What) -> Result<Work> {
+        if let What::Graphics(g) = what { self.folders.work_for_graphics(*g) } else { self.folders.work(Kind::Data) }
+    }
+
     fn is_not_ours(&self, folder: &Path) -> Result<()> {
         let folder = folder.canonicalize()?;
         let ours = [&self.folders.maps, &self.folders.data].into_iter().any(|own| own.canonicalize().is_ok_and(|own| folder.starts_with(own)));
@@ -218,8 +223,7 @@ impl Hand<'_> {
             game: game.into(),
             added: crate::update::now(),
         };
-        let copy = |of: &dyn Fn(&str) -> Option<String>, kind, limits| -> Result<(Work, Vec<Unpacked>)> {
-            let work = self.folders.work(kind)?;
+        let copy = |of: &dyn Fn(&str) -> Option<String>, work: Work, limits| -> Result<(Work, Vec<Unpacked>)> {
             let files = self.copy(folder, &names, of, work.path(), limits)?;
             Ok((work, files))
         };
@@ -241,7 +245,7 @@ impl Hand<'_> {
             }
             What::Graphics(_) | What::Music | What::Instruments => {
                 let first = names.iter().find(|n| is_picture(n)).map_or("", |n| store::before(n));
-                let (work, files) = copy(&|f| wanted(&parcel.seen, first, f), Kind::Data, Limits::LARGE)?;
+                let (work, files) = copy(&|f| wanted(&parcel.seen, first, f), self.work(&parcel.seen.what)?, Limits::LARGE)?;
                 self.data(parcel, work, files)
             }
             What::Maps if !order.copy => {
@@ -251,7 +255,7 @@ impl Hand<'_> {
             }
             What::Maps | What::Archives => {
                 let safe = |f: &str| belongs(parcel.source, f, true).then(|| unpack::safe_path(f));
-                let (work, mut files) = copy(&safe, Kind::Map, Limits::PACKS)?;
+                let (work, mut files) = copy(&safe, self.folders.work(Kind::Map)?, Limits::PACKS)?;
                 self.open_inner(&work, &mut files)?;
                 self.maps(parcel, work, files)
             }
@@ -440,9 +444,6 @@ impl Hand<'_> {
 pub(crate) const ARCHIVES: [&str; 2] = ["zip", "7z"];
 /// The folders of the HD graphics that are read: their pictures, films, pointers and settings.
 pub const HD_PARTS: [&str; 5] = ["paks", "paks-lite", "movies", "cursor", "settings"];
-/// Folders of The Settlers II 10th Anniversary that nobody reads: more than half of it. (`scripts` stays: smoke and
-/// dust are described there.)
-const TENTH_REST: [&str; 4] = ["sound", "video", "language", "editor"];
 
 /// Is it a file that a collection of maps needs?
 fn belongs(source: Option<&Known>, path: &str, archives: bool) -> bool {
@@ -486,7 +487,7 @@ fn wanted(seen: &Seen, first: &str, path: &str) -> Option<String> {
                 What::Game(g) => wusel_match::copies::is_needed(g, r),
                 // (the patch has letters and a program for the original, too)
                 What::Graphics(Graphics::Hd) => below(r, &HD_PARTS),
-                What::Graphics(Graphics::Tenth) => !below(r, &TENTH_REST),
+                // (all of the 10th Anniversary, also what nobody reads yet)
                 _ => true,
             };
             Some(rest.to_string()).filter(|r| !r.is_empty() && ours(r))

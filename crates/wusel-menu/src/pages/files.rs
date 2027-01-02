@@ -70,7 +70,7 @@ impl Menu {
         let free = self.free_data(t).map(|o| &o.state);
         let mut progress = None;
         let (note, sign) = match (&g.problem, &g.folder, free) {
-            (Some(_), ..) => (self.t("files-problem"), Sign::Cross),
+            (Some(_), ..) => (self.t(if g.broken { "files-broken" } else { "files-problem" }), Sign::Cross),
             (None, Some(_), _) if g.incomplete.is_some() => (self.t("files-problem"), Sign::Check),
             (None, Some(_), _) => (self.t("files-found"), Sign::Check),
             (.., Some(OfferState::Loading(part))) => {
@@ -142,47 +142,80 @@ impl Menu {
             return;
         }
         let Some(odd) = self.world.odd.clone() else { return };
-        let some = |all: &[String]| {
-            let more = all.len().saturating_sub(ODD);
-            let names = all.iter().take(ODD).cloned().collect::<Vec<_>>().join(", ");
+        // (the whole list only for whoever wants to see it)
+        let some = |all: &[String], most: usize| {
+            let more = all.len().saturating_sub(most);
+            let names = all.iter().take(most).cloned().collect::<Vec<_>>().join(", ");
             if more > 0 { format!("{names} {}", self.tw("odd-more", &[("count", &more.to_string())])) } else { names }
         };
         let game = self.t(&format!("game-{}", odd.tag));
-        let titled = |key: &str, text: String, answers: &[&str]| Question { title: self.tw(key, &[("game", &game)]), text, ..self.question("", "", answers) };
-        let maps = (!odd.maps.is_empty()).then(|| self.tw("odd-maps-text", &[("names", &some(&odd.maps))]));
+        let titled = |key: &str, text: &dyn Fn(usize) -> String, answers: &[&str]| {
+            let all = [&odd.changed, &odd.missing, &odd.maps].iter().any(|l| l.len() > ODD).then(|| text(usize::MAX));
+            Question { title: self.tw(key, &[("game", &game)]), text: text(ODD), all, ..self.question("", "", answers) }
+        };
+        let maps = |most: usize| (!odd.maps.is_empty()).then(|| self.tw("odd-maps-text", &[("names", &some(&odd.maps, most))]));
         if odd.changed.is_empty() && odd.missing.is_empty() {
             // (nothing is wrong with the game itself)
-            let q = titled("odd-maps", maps.unwrap_or_default(), &["ok", "odd-report"]);
+            let q = titled("odd-maps", &|most| maps(most).unwrap_or_default(), &["ok", "odd-report"]);
             self.world.odd = None;
             self.out(Out::OddTold(false));
             return self.over(ui, None, Place::Center, Over::Ask(q, Then::OddMaps));
         }
-        let folder = odd.folder.clone();
-        let of = |word: &str, files: &[String]| (!files.is_empty()).then(|| format!("{}\n{}", self.tw(word, &[("folder", &folder)]), some(files)));
-        let mut lines: Vec<String> = of(if odd.copy { "broken-text" } else { "odd-text" }, &odd.changed).into_iter().chain(of("odd-missing", &odd.missing)).collect();
-        if !odd.lacks.is_empty() {
-            lines.push(odd.lacks.iter().map(|l| self.t(&format!("odd-no-{l}"))).collect::<Vec<_>>().join("\n"));
-        }
-        // (only whoever has changed something wants to change it again)
-        lines.push(match () {
-            _ if odd.hd => self.t("broken-hd"),
-            _ if odd.copy => {
-                let page = self.t("own-copies");
-                let again = if odd.edition.is_empty() { self.t("broken-same") } else { self.tw("broken-ask", &[("edition", &odd.edition)]) };
-                format!("{again} {}", self.tw("broken-other", &[("page", &page)]))
+        let of = |word: &str, files: &[String], most: usize| (!files.is_empty()).then(|| format!("{}\n{}", self.tw(word, &[("folder", &odd.folder)]), some(files, most)));
+        let text = |most: usize| {
+            let changed = if odd.copy { "broken-text" } else { "odd-text" };
+            let mut lines: Vec<String> = of(changed, &odd.changed, most).into_iter().chain(of("odd-missing", &odd.missing, most)).collect();
+            if !odd.lacks.is_empty() {
+                lines.push(odd.lacks.iter().map(|l| self.t(&format!("odd-no-{l}"))).collect::<Vec<_>>().join("\n"));
             }
-            _ if odd.changed.is_empty() => self.t("odd-again"),
-            _ => self.tw("odd-ask", &[("page", &self.t("own-copies"))]),
-        });
-        lines.extend(maps);
-        let (title, go_on) = match () {
-            _ if odd.copy => ("broken", "broken-go-on"),
-            _ if odd.changed.is_empty() => ("odd-less", "odd-go-on"),
-            _ => ("odd", "odd-go-on"),
+            // (only whoever has changed something wants to change it again)
+            let what = match () {
+                _ if odd.hd => self.t("broken-hd"),
+                _ if odd.copy => self.tw("broken-ask", &[("game", &game)]),
+                _ if odd.changed.is_empty() => self.t("odd-again"),
+                _ => self.tw("odd-ask", &[("page", &self.t("own-copies"))]),
+            };
+            // (what can be done about our copy comes first)
+            if odd.copy { lines.insert(0, what) } else { lines.push(what) }
+            lines.extend(maps(most));
+            lines.join("\n\n")
         };
-        let answers = ["files-other", go_on];
-        let q = titled(title, lines.join("\n\n"), &answers[..if odd.may_go_on { 2 } else { 1 }]);
+        let (title, answers): (&str, &[&str]) = match () {
+            _ if odd.hd => ("broken-hd-title", &["ok"]),
+            _ if odd.copy => ("broken", &["ok", "files-choose"]),
+            _ if odd.changed.is_empty() => ("odd-less", &["files-other", "odd-check", "odd-go-on"]),
+            _ => ("odd", &["files-other", "odd-check", "odd-go-on"]),
+        };
+        let q = titled(title, &text, &answers[..answers.len().min(if odd.may_go_on { 3 } else { 2 })]);
         self.over(ui, None, Place::Center, Over::Ask(q, Then::Odd));
+    }
+
+    /// What they have said to it.
+    pub(super) fn odd_answered(&mut self, ui: &mut Ui, answer: usize) {
+        let Some(odd) = self.world.odd.clone() else { return };
+        let page = format!("folder:{}", odd.tag);
+        match (odd.copy, answer) {
+            // (nobody can play with it, and the other games can be played: it is not said again)
+            (true, _) => {
+                self.world.odd = None;
+                self.out(Out::OddTold(false));
+                if answer == 0 {
+                    return;
+                }
+            }
+            (false, 0) => {}
+            (false, 1) => {
+                self.world.odd = None;
+                return self.out(Out::Rescan);
+            }
+            _ => {
+                self.world.odd = None;
+                return self.out(Out::OddTold(true));
+            }
+        }
+        self.open(ui, "files");
+        self.at.files = page;
+        self.refresh(ui);
     }
 
     /// To load a free game: with how much it is.
@@ -198,9 +231,14 @@ impl Menu {
     pub(super) fn file_acts(&self, shown: Option<&GameFiles>, on: bool, short: bool) -> Vec<Item> {
         let (w, can) = (&self.world, &self.world.can);
         let here = shown.is_some_and(|g| g.folder.is_some());
+        // (our copy cannot be played: the game has to come back, from wherever)
+        let broken = shown.is_some_and(|g| g.broken);
         let mut act = Vec::new();
         if on {
             act.push(self.main("go-on", "files-go", Some(Sign::Right)));
+        }
+        if broken {
+            act.push(self.main("rescan", "files-again", Some(Sign::Search)));
         }
         if let Some(o) = shown.filter(|_| !here).and_then(|g| self.free_data(&g.tag)) {
             let item = match o.state {
@@ -213,7 +251,7 @@ impl Menu {
         } else {
             // one that is found can only be found elsewhere
             let choose = |main: bool, name: &str, sign| {
-                let key = if here { "files-other" } else if name == "type" { "folder-type" } else { "files-choose" };
+                let key = if here && !broken { "files-other" } else if name == "type" { "folder-type" } else { "files-choose" };
                 if main { self.main(name, key, sign) } else { self.small(name, key, sign) }
             };
             let main = act.is_empty() && (!here || shown.is_some_and(|g| g.problem.is_some())) && (shown.is_some() || w.have().is_empty());
@@ -229,12 +267,15 @@ impl Menu {
         // nobody has to buy anything first
         let free = self.free_data("wl").filter(|o| w.offers("wl") && shown.is_none() && w.have().is_empty() && !matches!(o.state, OfferState::Loading(_)));
         act.extend(free.map(|o| self.get(o)));
-        if let Some(g) = shown.filter(|_| !here) {
+        if let Some(g) = shown.filter(|g| !here || g.broken) {
             for (n, (_, shop, _)) in SHOPS.iter().enumerate().filter(|(_, s)| s.0 == g.tag) {
                 let name = if short || g.tag == "wl" { shop.to_string() } else { self.tw("files-buy", &[("shop", shop)]) };
                 let help = self.t("files-buy-help").into();
                 act.push(Item { sign: Some(Sign::Globe), rank: Rank::Small, help, ..Item::new(self.id(&format!("shop:{n}")), &name) });
             }
+        }
+        if shown.is_some_and(|g| g.broken && g.made) {
+            act.push(self.small("drop-copy", "files-drop", Some(Sign::Cross)));
         }
         act
     }
@@ -248,7 +289,10 @@ impl Menu {
         let act = self.file_acts(shown.as_ref(), on, false);
         let first = act.first().map(|i| i.id).unwrap_or_default();
         let (title, text) = self.file_story(shown.as_ref());
-        let mut more = vec![self.small("how", "files-way", None), self.small("rescan", "rescan", Some(Sign::Search))];
+        let mut more = vec![self.small("how", "files-way", None)];
+        if !shown.as_ref().is_some_and(|g| g.broken) {
+            more.push(self.small("rescan", "rescan", Some(Sign::Search)));
+        }
         if root && !nothing {
             // graphics, maps and campaigns for them, and all games in one folder
             more.insert(0, self.small("sources", "files-others", None));
@@ -286,6 +330,13 @@ impl Menu {
             "choose" => self.out(Out::ChooseFolder(tag)),
             "type" => self.type_folder(ui, &tag),
             "rescan" => self.out(Out::Rescan),
+            "drop-copy" => {
+                let Some(folder) = shown.filter(|g| g.broken && g.made).and_then(|g| g.folder) else { return };
+                let game = self.t(&format!("game-{tag}"));
+                let q = Question { title: self.tw("files-drop-ask", &[("game", &game)]), ..self.question("", "files-drop-text", &["files-keep", "delete"]) };
+                let gone = Out::Forget(format!("{OWN_COPY}{}", folder.display()));
+                self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![gone])));
+            }
             "get" => {
                 let tag = if tag.is_empty() { "wl" } else { &tag };
                 let Some(id) = self.free_data(tag).map(|o| o.id.clone()) else { return };

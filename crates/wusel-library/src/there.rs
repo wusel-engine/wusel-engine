@@ -179,7 +179,7 @@ mod tests {
             std::fs::write(at(&format!("{map}.wmf/binary/terrain")), text).unwrap();
             std::fs::write(at(&format!("{map}.wmf/elemental")), "the same").unwrap();
         }
-        let folders = Folders { maps: at("library"), data: at("data") };
+        let folders = Folders { maps: at("library"), data: at("data"), games: None };
         for ending in ["map", "wmf"] {
             let of = |name: &str| at(name).with_extension(ending);
             let wanted = fingerprint(&of("theirs/Isle"));

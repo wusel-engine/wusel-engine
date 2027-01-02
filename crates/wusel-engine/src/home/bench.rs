@@ -72,8 +72,9 @@ fn folder() -> PathBuf {
     crate::paths::user_dir().join("maps")
 }
 
+/// (Not in the cache: whoever has not saved a map yet has it only here.)
 fn copies() -> PathBuf {
-    crate::paths::user_dir().join("map-copies")
+    crate::paths::user_dir().join(wusel_setup::MAP_COPIES)
 }
 
 fn is_own(path: &Path) -> bool {
@@ -260,7 +261,7 @@ fn titled(doc: Document, title: &str) -> Document {
 fn trial(t: Trial) -> Result<Begin> {
     let game = game_id(t.game).context("no such game")?;
     let ending = formats::Format::for_game(t.game).map_or(file::EXTENSION, |f| f.extension());
-    let path = crate::paths::user_dir().join("cache").join(format!("trial.{ending}"));
+    let path = wusel_formats::home::cache().join(format!("trial.{ending}"));
     std::fs::create_dir_all(path.parent().context("no folder")?)?;
     std::fs::write(&path, &t.file)?;
     let mut map = HostMap::open(&path)?;

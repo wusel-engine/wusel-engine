@@ -22,7 +22,7 @@ use crate::session::Session;
 use crate::shot::Sheet;
 use crate::table::{Land, open_land};
 use crate::upscale::Upscale;
-use crate::{landscape, options, paths};
+use crate::{landscape, options};
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -903,7 +903,7 @@ fn arrange(map: &HostMap, mut setup: Setup, dice: &mut Dice) -> Result<Option<Ma
 }
 
 fn folder() -> PathBuf {
-    paths::user_dir().join("cache").join("behind")
+    wusel_formats::home::cache().join("behind")
 }
 
 /// Where the match of this map is kept: of this version, with these rules.

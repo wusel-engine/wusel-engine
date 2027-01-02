@@ -106,6 +106,9 @@ impl Menu {
         if let Some(why) = &c.failed {
             parts.push(format!("*{}*", plain(&self.tw("own-failed", &[("why", why)]))));
         }
+        if c.waits {
+            parts.push(format!("*{}*", plain(&self.t("own-waits"))));
+        }
         if let (Some((tag, part)), "own-more") = (&c.now, at) {
             parts.push(plain(&self.tw("own-now", &[("name", &self.copy_name(tag)), ("part", &format!("{:.0}", part * 100.0))])));
         }
@@ -181,6 +184,53 @@ impl Menu {
                 _ => self.back(ui),
             },
             (What::Press, _) => self.at.copies.0 = ways.into_iter().find(|w| *w == name).or(self.at.copies.0),
+            _ => {}
+        }
+    }
+
+    /// Copies of an earlier version are made anew once: asked on the first page, once after each start until that is done.
+    pub fn tell_anew(&mut self, ui: &mut Ui) {
+        let a = &self.world.anew;
+        if self.page() == "start" && self.sheets.is_empty() && !self.world.first && !a.games.is_empty() && !a.begun && !a.told {
+            self.world.anew.told = true;
+            self.open(ui, "anew");
+        }
+    }
+
+    pub(crate) fn anew(&self) -> Page {
+        let (a, c) = (&self.world.anew, self.world.own_copies.as_ref());
+        let games = a.games.iter().map(|t| self.copy_name(t)).collect::<Vec<_>>().join(", ");
+        let now = c.and_then(|c| c.now.as_ref()).filter(|_| a.begun);
+        let (title, text) = match now {
+            _ if a.begun && c.is_some_and(|c| c.waits) => ("anew", self.t("own-waits")),
+            Some((tag, part)) => ("anew", self.tw("own-now", &[("name", &self.copy_name(tag)), ("part", &format!("{:.0}", part * 100.0))])),
+            None if a.games.is_empty() => ("anew-done", self.t("anew-done-text")),
+            None => ("anew", self.tw("anew-text", &[("games", &games)])),
+        };
+        let failed = a.failed.as_ref().map(|why| format!("*{}*\n\n", plain(&self.tw("own-failed", &[("why", why)])))).unwrap_or_default();
+        let story = Body::Story { title: self.t(title).into(), text: format!("{failed}{}", plain(&text)).into(), pic: None };
+        let later = |key: &str| self.small("anew-later", key, None);
+        let act = match () {
+            _ if a.begun => {
+                let part = now.map_or(0.0, |n| n.1);
+                vec![Item { progress: Some(part), locked: true, note: format!("{:.0} %", part * 100.0).into(), ..self.main("anew-ok", "anew-ok", None) }, later("anew-beside")]
+            }
+            _ if a.games.is_empty() => vec![self.main("anew-ok", "ok", Some(Sign::Check))],
+            _ => vec![self.main("anew-ok", "anew-ok", Some(Sign::Check)), later("later")],
+        };
+        Page::new("anew", "anew", &self.t("own-copies")).with("story", story).with("act", Body::Items(Items::new("anew-act", act))).first("anew-ok")
+    }
+
+    pub(crate) fn on_anew(&mut self, ui: &mut Ui, e: &Event, name: &str) {
+        let a = &mut self.world.anew;
+        match (&e.what, name) {
+            (What::Press, "anew-ok") if a.begun => {}
+            (What::Press, "anew-ok") if !a.games.is_empty() => {
+                (a.begun, a.failed) = (true, None);
+                self.out(Out::Own(OwnStep::Anew));
+                self.refresh(ui);
+            }
+            (What::Press, "anew-ok" | "anew-later") => self.back(ui),
             _ => {}
         }
     }
