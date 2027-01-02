@@ -117,6 +117,11 @@ fn planted(w: &World, whose: &Whose, i: usize) -> Option<wusel_looks::s3_for_s4:
     wusel_looks::s3_for_s4::plant(object, w.deco_stage[i], whose.get(w.owner[i])?)
 }
 
+/// The clock of the wind, as fast as a match at normal speed: 14 a second.
+fn gusts(ms: f64) -> u32 {
+    (ms * 0.014) as u32
+}
+
 /// The fog over what grows and lies on a field. With the option `stones_in_fog` a stone that can be
 /// quarried is never darker than at the third step, wherever somebody has been.
 pub(crate) fn fog_over(v: u8, object: u16, stones: bool) -> u8 {
@@ -959,6 +964,8 @@ pub struct Scene {
     damage: damage::Damage,
     stuck: stuck::Sites,
     /// Who stands in front of whom in the picture, and the vehicles in it.
+    /// Milliseconds that the wind has blown: what sways in it does not run with the speed of the match.
+    wind: f64,
     depth: depth::Depth,
     hulls: Vec<hulls::Hull>,
     /// Dots for places to build, with the colours they were made for.
@@ -1316,6 +1323,7 @@ impl Scene {
             house_signs: Default::default(),
             damage,
             stuck: Default::default(),
+            wind: 0.0,
             depth: Default::default(),
             hulls: Vec::new(),
             site_dots: None,
@@ -1729,6 +1737,9 @@ impl Scene {
             return;
         }
         let speed = if self.ahead.is_some() { 1.0 } else { self.game_speed() };
+        if !self.hold && !paused {
+            self.wind += f64::from(ms);
+        }
         let ms = if self.hold || paused { 0.0 } else { ms * speed };
         if let Some((tick, film)) = self.session.take_turned(&mut self.saved_at) {
             self.by_itself.back_to(self.session.running().seconds());
@@ -3514,7 +3525,7 @@ impl Scene {
         let g = self.session.game();
         let there = far.follow(gpu, g, self.mil.fog.as_ref(), &self.spots, &self.sprites.worn, &mut self.sets, &mut self.tree_falls, rows, zoom, fog_tint_at);
         if there {
-            far.prepare(gpu, view, zoom, g.tick);
+            far.prepare(gpu, view, zoom, g.tick, gusts(self.wind));
         }
         there
     }
@@ -3568,6 +3579,7 @@ impl Scene {
             xmin,
             cols,
             tick,
+            gusts(self.wind),
             &mut self.tree_falls,
             |p, i| tint_at(p, i).is_none() || planted(world, whose, i).is_some(),
             &mut objs,

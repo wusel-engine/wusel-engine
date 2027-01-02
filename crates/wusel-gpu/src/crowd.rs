@@ -28,11 +28,13 @@ const ROWS: [u32; 2] = [1024, 4096];
 const TABLE: [u32; 2] = [2048, 64];
 /// So many pictures at most (they are counted with 16 bits), and in one animation.
 const PICTURES: usize = (TABLE[0] * TABLE[1] / 2) as usize;
-const FRAMES: usize = 0x3fff;
+const FRAMES: usize = 0x1fff;
 /// How they follow each other, beside their number (in the shader as well): once, or forwards and
 /// backwards.
 const ONCE: u32 = 1 << 31;
 const TO_AND_FRO: u32 = 1 << 30;
+/// Moves by the clock of the wind.
+const IN_WIND: u32 = 1 << 29;
 /// Rows of the map that lie together on the card.
 const BAND: usize = 16;
 
@@ -116,6 +118,16 @@ fn room(size: [u32; 2]) -> [u32; 2] {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Series(u32);
 
+/// Grass and bushes in the wind: which of so many pictures is seen at that time of the wind's clock (14
+/// a second). Forwards and backwards like [`One::to_and_fro`], three times as slow; then they stand still
+/// for two to eight seconds, each for another time, so that no two keep the same beat.
+pub fn sways(wind: u32, ahead: u32, count: usize) -> usize {
+    let round = (2 * count as u32).saturating_sub(2).max(1);
+    let rest = 28 + ahead % 83;
+    let n = (wind.wrapping_add(ahead.wrapping_mul(17)) % (3 * round + rest) / 3).min(round);
+    n.min(round - n) as usize
+}
+
 /// One of the crowd.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
@@ -137,6 +149,11 @@ impl One {
         Self { at, tint, pictures: series.0 | TO_AND_FRO, since: ahead }
     }
 
+    /// The same by the clock of the wind, whatever the speed of the match.
+    pub fn in_wind(self) -> Self {
+        Self { pictures: self.pictures | IN_WIND, ..self }
+    }
+
     /// Begins at that tick and stays as its last picture is.
     pub fn once(at: [f32; 2], tint: [u8; 4], series: Series, begun: u32) -> Self {
         Self { at, tint, pictures: series.0 | ONCE, since: begun }
@@ -155,7 +172,8 @@ struct Globals {
     view: [[f32; 4]; 4],
     zoom: f32,
     tick: u32,
-    pad: [u32; 2],
+    wind: u32,
+    pad: u32,
 }
 
 /// The sheet with the pictures, and what draws them.
@@ -310,9 +328,10 @@ impl Crowd {
         Some([x, y])
     }
 
-    /// Before the pass in which they are drawn. `zoom`: pixels of the screen for one of the land.
-    pub fn look(&self, queue: &wgpu::Queue, view: [[f32; 4]; 4], zoom: f32, tick: u32) {
-        queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&Globals { view, zoom, tick, pad: [0; 2] }));
+    /// Before the pass in which they are drawn. `zoom`: pixels of the screen for one of the land;
+    /// `wind`: the clock of those [in the wind](One::in_wind).
+    pub fn look(&self, queue: &wgpu::Queue, view: [[f32; 4]; 4], zoom: f32, tick: u32, wind: u32) {
+        queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&Globals { view, zoom, tick, wind, pad: 0 }));
     }
 
     /// Those who stand in some rows of the map, from above to below.
@@ -465,7 +484,7 @@ mod tests {
 
     fn drawn(gpu: &Gpu, crowd: &Crowd, places: &Places, tick: u32, rows: Range<usize>) -> impl Fn(u32, u32) -> [u8; 3] + use<> {
         let size = (32, 16);
-        crowd.look(&gpu.queue, crate::camera::Camera { center: [32.0, 16.0], zoom: 0.5 }.matrix(size.0, size.1), 0.5, tick);
+        crowd.look(&gpu.queue, crate::camera::Camera { center: [32.0, 16.0], zoom: 0.5 }.matrix(size.0, size.1), 0.5, tick, tick + 1);
         let all = crate::shot::pixels(gpu, FORMAT, size, |target, _, _| {
             let mut enc = gpu.device.create_command_encoder(&Default::default());
             crowd.draw(
@@ -543,6 +562,14 @@ mod tests {
             [at(1, 0), at(9, 1)].map(|c| c.map(|v| u8::from(v > 128)))
         };
         assert_eq!([0, 1, 2, 3, 4].map(both), [[r, g], [g, b], [b, g], [g, r], [r, g]]);
+
+        // the wind has a clock of its own, here one ahead of the ticks, and grass rests in between
+        places.set(0, vec![One::moving([0.0, 0.0], white, series, 0).in_wind(), One::to_and_fro([16.0, 0.0], white, series, 5).in_wind()]);
+        places.send(&gpu.device, &gpu.queue);
+        for tick in 0..60 {
+            let of = |n: usize| [r, g, b][n];
+            assert_eq!(both(tick), [of((tick as usize + 1) % 3), of(sways(tick + 1, 5, 3))], "{tick}");
+        }
 
         // half of these two is empty: one is as pale as it is small, the other is a mark
         let half: Vec<u8> = (0..16).flat_map(|i| [255, 255, 255, if i % 2 == 0 { 255 } else { 0 }]).collect();
