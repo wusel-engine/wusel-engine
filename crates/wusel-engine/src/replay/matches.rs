@@ -237,9 +237,14 @@ pub(crate) fn goes_on(path: Option<PathBuf>, tick: u32) {
     NEXT.set(path.map(|p| (p, tick)));
 }
 
+/// The file that this thread has said, for the one that plays the match ([`goes_on`]).
+pub(crate) fn take_next() -> Option<(PathBuf, u32)> {
+    NEXT.take()
+}
+
 /// The file for a match that is at this tick, once.
 pub(super) fn next(tick: u32) -> Option<PathBuf> {
-    NEXT.take().filter(|n| n.1 == tick).map(|n| n.0)
+    take_next().filter(|n| n.1 == tick).map(|n| n.0)
 }
 
 /// Begins to write a match down: in the file it was loaded from, else in a new one in `folder`.
