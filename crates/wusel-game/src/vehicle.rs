@@ -5,6 +5,7 @@
 //! are in ferry.rs, workshop production in workshop.rs, trade in trade.rs.
 
 use crate::entity::{Id, Kind};
+use crate::ferry::SHORE_DIST;
 use crate::game::{Command, Game};
 use crate::grid::{DIRS, Pos, Spiral, direction_of, opposite};
 use crate::military::{MilEvent, tf};
@@ -1251,8 +1252,8 @@ impl Game {
         match order {
             Order::Trade(_) => self.vehicle_trade_failed(id),
             Order::Attack { .. } => {}
-            // (as far as it got: perhaps that is near enough)
-            Order::Unload { to, .. } => self.unload_near(id, to),
+            // (close to its place that is near enough; anywhere else, perhaps where it began, everybody stays aboard)
+            Order::Unload { at, to } if self.entities.get(id).is_some_and(|e| e.pos.dist(at) <= SHORE_DIST) => self.unload_near(id, to),
             _ => self.entities.vehicle_mut(id).unwrap().order = Order::None,
         }
     }

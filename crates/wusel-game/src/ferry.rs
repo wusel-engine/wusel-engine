@@ -14,7 +14,7 @@ use crate::vehicle::{BOARD_DIST, LANDING_RING, Order, WHEELER_LOAD, is_wheeler, 
 pub(crate) const BOARD_TIMEOUT: u32 = 3000;
 /// A ferry under way has its passengers wait on land that is at most this far away; whoever still
 /// waits when it is further away than that is free again.
-const SHORE_DIST: i32 = 12;
+pub(crate) const SHORE_DIST: i32 = 12;
 /// A place on the water, on a house or on a rock means the land so near to it.
 const MEANT: usize = 20;
 /// So far from a place a ferry lands those who are to go there.

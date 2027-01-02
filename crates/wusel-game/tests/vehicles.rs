@@ -2038,6 +2038,17 @@ fn a_ferry_that_does_not_land_keeps_its_people() {
     cmd(&mut g, 1, Command::DestroyVehicle { id: ferry });
     run(&mut g, 10);
     assert_eq!(g.passengers_of(1, 29), 0, "sunk");
+
+    // one that gets no further than to the shore it came from lets nobody out there
+    let dry = |c: Pos| !Spiral::get().up_to(16).iter().any(|s| g.ship_nav(c.offset(s.dx as i32, s.dy as i32)) > 0);
+    let mut cells = (0..h).step_by(4).flat_map(|y| (0..w).step_by(4).map(move |x| Pos::new(x, y)));
+    let at = cells.find(|&c| g.tiling().sector(&g.world, c) == home && dry(c)).expect("a place without water");
+    let to = dry_near(&g, here, home);
+    let ferry = g.add_vehicle(1, vt::FERRY, here, -1).unwrap();
+    assert_eq!(g.add_settlers_to_ferry(ferry, 29, 4), 4);
+    g.entities.vehicle_mut(ferry).unwrap().order = Order::Unload { at, to };
+    run_until(&mut g, 30_000, |g| vehicle(g, ferry).order == Order::None).expect("it gives up");
+    assert_eq!(g.ferry_load(ferry), 4, "everybody stays aboard");
 }
 
 /// To a ferry out of reach specialists go like the soldiers, and an own tower at that shore calls
