@@ -1160,6 +1160,10 @@ impl Game {
         let Some(b) = self.entities.building(id) else {
             return;
         };
+        // (whoever loses the temple has lost: nobody does that by a click)
+        if b.btype == crate::dark::bt::DARK_TEMPLE && self.entities.get(id).is_some_and(|e| self.dark_full(e.owner)) {
+            return;
+        }
         if bt::is_tower(b.btype) && b.site.is_none() {
             if !self.besieged(id) {
                 self.pull_down_military(id);

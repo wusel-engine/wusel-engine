@@ -66,11 +66,15 @@ impl Game {
         let Some((owner, at)) = self.entities.get(id).map(|e| (e.owner, e.pos)) else {
             return;
         };
-        let m = self.mushroom_farms(owner);
+        let full = self.dark_full(owner);
+        // (people who play the tribe need a farm near the house itself, and train in `full.rs`)
+        let m = if full { self.dark_farms_near(owner, at) } else { self.mushroom_farms(owner) };
         if m > 0 {
             self.temple_strike(id, owner, at, m as i32);
         }
-        self.temple_produce(id, owner);
+        if !full {
+            self.temple_produce(id, owner);
+        }
     }
 
     /// Farms of `owner` without a farmer, minus free farmers (they are on

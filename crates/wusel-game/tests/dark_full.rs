@@ -6,9 +6,11 @@ use std::sync::Arc;
 use wusel_formats::install;
 use wusel_game::dark::{self, bt, full, play, set};
 use wusel_game::entity::{Id, Kind};
-use wusel_game::game::Game;
+use wusel_game::game::{Command, Game};
+use wusel_game::grid::{Pos, Spiral};
 use wusel_game::rules::Rules;
 use wusel_game::script::{GameSetup, Slot};
+use wusel_game::world::flag;
 
 const DARK: u8 = 1;
 const ROMANS: u8 = 2;
@@ -56,4 +58,118 @@ fn matches_from_before_keep_their_towers() {
     assert_eq!(g.dark_unit_price(DARK, dark::BOWMAN), play::unit_price(dark::BOWMAN));
     assert_eq!(g.dark_price(DARK, set::TOWER), set::house(set::TOWER).unwrap().mana);
     assert!(g.dark_may_build(DARK, set::CAMP) && !g.dark_may_build(DARK, bt::DARK_TEMPLE));
+}
+
+fn run(g: &mut Game, ticks: u32) {
+    for _ in 0..ticks {
+        g.step(&[]);
+    }
+}
+
+fn people(g: &Game, player: u8, stype: u16) -> Vec<Id> {
+    let is = |k: &Kind| matches!(k, Kind::Settler(s) if s.stype == stype);
+    g.entities.iter().filter(|e| e.alive && e.owner == player && is(&e.kind)).map(|e| e.id).collect()
+}
+
+fn pos(g: &Game, id: Id) -> Pos {
+    g.entities.get(id).unwrap().pos
+}
+
+fn temple(g: &Game) -> Id {
+    houses(g, DARK, bt::DARK_TEMPLE)[0]
+}
+
+/// The nearest place to the temple for a house.
+fn place(g: &Game, btype: u16) -> Pos {
+    let at = pos(g, temple(g));
+    let mut cells = Spiral::get().entries.iter().map(|e| at.offset(e.dx.into(), e.dy.into()));
+    cells.find(|&c| g.world.inside(c) && g.check_build(DARK, btype, c).is_some()).expect("no place")
+}
+
+/// Everything he has is dark but what nobody can walk on.
+fn land(g: &Game, player: u8) -> (usize, usize) {
+    let own = (0..g.world.cells()).filter(|&i| g.world.owner[i] == player);
+    own.fold((0, 0), |n, i| if g.world.flags[i] & flag::DARK != 0 { (n.0 + 1, n.1) } else { (n.0, n.1 + 1) })
+}
+
+#[test]
+fn it_begins_with_a_temple() {
+    let Some(rules) = rules() else { return };
+    let Some(g) = free_game(rules, &[3, 0], 1, true) else { return };
+    assert_eq!((houses(&g, DARK, bt::DARK_TEMPLE).len(), houses(&g, DARK, bt::MUSHROOM_FARM).len()), (1, 1));
+    assert!([set::TOWER, set::FORTRESS, set::TEMPLE, set::CAMP].iter().all(|&h| houses(&g, DARK, h).is_empty()));
+    let n = |t| people(&g, DARK, t).len();
+    assert_eq!((n(dark::SLAVE), n(dark::DARK_GARDENER), n(dark::SWORDSMAN), n(dark::BOWMAN)), (12, 3, 10, 4));
+    assert_eq!(g.players[0].mana, 130);
+    let (dark, green) = land(&g, DARK);
+    assert!(dark > 1500 && green * 10 < dark, "{dark} dark, {green} green");
+    assert_eq!(land(&g, ROMANS).0, 0);
+    assert!(!g.loss_rule(DARK.into()) && !g.loss_rule(ROMANS.into()));
+}
+
+#[test]
+fn the_temple_trains_all_kinds_side_by_side() {
+    let Some(rules) = rules() else { return };
+    let Some(mut g) = free_game(rules, &[3, 0], 1, true) else { return };
+    g.players[0].mana = 1000;
+    let before: Vec<usize> = full::UNITS.iter().map(|&u| people(&g, DARK, u).len()).collect();
+    let orders: Vec<_> = (0..5).map(|slot| (DARK, Command::DarkTempleOrder { player: DARK, slot, count: 1 })).collect();
+    g.step(&orders);
+    // (the slowest takes eight seconds, and who waits at the temple may have gone in)
+    run(&mut g, 14 * 10);
+    let after: Vec<usize> = full::UNITS.iter().map(|&u| people(&g, DARK, u).len()).collect();
+    for (k, (a, b)) in after.iter().zip(&before).enumerate().take(4) {
+        assert_eq!(*a, b + 1, "unit {k}");
+    }
+    assert!(g.players[0].mana <= 1000 - (5 + 100 + 25 + 30 + 45) + 30, "{}", g.players[0].mana);
+    assert_eq!(g.dark_player_ref(DARK).unwrap().orders, [0; 6]);
+    // nobody gets a temple or a second fortress, and his own stays
+    let id = temple(&g);
+    let at = place(&g, bt::FORTRESS);
+    g.players[0].mana = 1000;
+    g.step(&[(DARK, Command::Demolish { id }), (DARK, Command::Build { player: DARK, btype: bt::FORTRESS, at })]);
+    assert_eq!((houses(&g, DARK, bt::DARK_TEMPLE), houses(&g, DARK, bt::FORTRESS).len()), (vec![id], 1));
+    assert!(g.players[0].mana < 1000 - 150 + 20);
+    let anywhere = |g: &Game, btype| (0..g.world.cells()).step_by(7).any(|i| g.check_build(DARK, btype, g.world.pos(i)).is_some());
+    assert!(!anywhere(&g, bt::FORTRESS) && !anywhere(&g, bt::DARK_TEMPLE) && anywhere(&g, bt::MUSHROOM_FARM));
+}
+
+#[test]
+fn who_is_done_goes_where_he_is_told() {
+    let Some(rules) = rules() else { return };
+    let Some(mut g) = free_game(rules, &[3, 0], 1, true) else { return };
+    let seat = temple(&g);
+    assert_eq!(g.dark_rally(seat), None);
+    let home = pos(&g, seat);
+    let sector = |g: &mut Game, c| {
+        g.rebuild_tiling();
+        g.free_cell_near(c)
+    };
+    let to = sector(&mut g, home.offset(0, 18)).unwrap();
+    let old = people(&g, DARK, dark::SWORDSMAN);
+    g.step(&[(DARK, Command::SetWorkArea { id: seat, at: to }), (DARK, Command::DarkTempleOrder { player: DARK, slot: 0, count: 2 })]);
+    assert_eq!(g.dark_rally(seat), Some(to));
+    run(&mut g, 14 * 60);
+    let new: Vec<Id> = people(&g, DARK, dark::SWORDSMAN).into_iter().filter(|id| !old.contains(id)).collect();
+    assert_eq!(new.len(), 2);
+    for id in new {
+        assert!(pos(&g, id).dist(to) < 10, "{:?} is not at {to:?}", pos(&g, id));
+    }
+}
+
+#[test]
+fn without_the_temple_all_is_lost() {
+    let Some(rules) = rules() else { return };
+    let Some(mut g) = free_game(rules, &[3, 0], 1, true) else { return };
+    g.players[0].mana = 1000;
+    let at = place(&g, bt::FORTRESS);
+    g.step(&[(DARK, Command::Build { player: DARK, btype: bt::FORTRESS, at })]);
+    run(&mut g, 14 * 70);
+    let fortress = houses(&g, DARK, bt::FORTRESS)[0];
+    assert!(g.dark_trains(fortress));
+    let id = temple(&g);
+    g.collapse_dark_building(fortress, ROMANS);
+    assert!(!g.loss_rule(DARK.into()) && g.dark_may_build(DARK, bt::FORTRESS));
+    g.collapse_dark_building(id, ROMANS);
+    assert!(g.loss_rule(DARK.into()));
 }

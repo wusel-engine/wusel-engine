@@ -13,12 +13,28 @@
 //!
 //! What it costs and what it begins with is in [`crate::numbers::DarkNumbers`].
 
-use super::{BOWMAN, DARK_GARDENER, ORDER_SLOTS, SHAMAN, SLAVE, SWORDSMAN, bt, play, set};
-use crate::entity::Kind;
-use crate::game::Game;
+use super::{BOWMAN, DARK_GARDENER, DarkEvent, ENDLESS, ORDER_SLOTS, SHAMAN, SLAVE, SWORDSMAN, bt, play, set};
+use crate::entity::{Id, Kind};
+use crate::game::{Command, Game};
+use crate::grid::{Pos, Spiral};
+use crate::start_goods::Least;
+use crate::world::flag;
 
 /// What temple and fortress train, by order slot.
 pub const UNITS: [u16; 5] = [SWORDSMAN, BOWMAN, SHAMAN, DARK_GARDENER, SLAVE];
+
+/// Temple and fortress throw fire while a farm stands this near to them, the more the more there are.
+pub const FIRE_FARMS: i32 = 40;
+/// How far around the start the temple looks for its place.
+const START_RING: usize = 40;
+
+/// What the two smallest starts give people: mana, slaves, gardeners, swordsmen, bowmen.
+fn least_start(least: Least) -> (i32, i32, i32, i32, i32) {
+    match least {
+        Least::Minimal => (35, 3, 2, 2, 0),
+        Least::MinimalPlus => (50, 4, 2, 5, 2),
+    }
+}
 
 fn mana(n: i32) -> u32 {
     n.max(0) as u32
@@ -28,6 +44,10 @@ impl Game {
     /// Somebody plays the Dark Tribe here with the rules of this file.
     pub fn dark_full(&self, player: u8) -> bool {
         self.dark_player_ref(player).is_some_and(|p| p.full)
+    }
+
+    pub fn any_dark_full(&self) -> bool {
+        self.dark.players.iter().any(|p| p.full)
     }
 
     /// What the order slots of a player of the tribe stand for.
@@ -70,17 +90,206 @@ impl Game {
         if self.dark_full(player) { set::FULL_MENU.to_vec() } else { set::HOUSES.iter().map(|h| h.id).collect() }
     }
 
-    /// He can build one of these at all: a second fortress only once the first has fallen, never a
-    /// second temple.
+    /// He can have one of these, or one more: a second fortress only once the first has fallen,
+    /// never a second temple. (Nobody can order a temple at all: `dark_menu`.)
     pub fn dark_may_build(&self, player: u8, btype: u16) -> bool {
-        if !self.dark_full(player) {
-            return set::HOUSES.iter().any(|h| h.id == btype);
-        }
-        set::FULL_MENU.contains(&btype) && (btype != bt::FORTRESS || !self.dark_has(player, bt::FORTRESS))
+        let full = self.dark_full(player);
+        set::is_theirs(btype, full) && !(full && matches!(btype, bt::DARK_TEMPLE | bt::FORTRESS) && self.dark_has(player, btype))
     }
 
     /// He has such a building, finished or not.
     pub fn dark_has(&self, player: u8, btype: u16) -> bool {
         self.entities.of(player).any(|e| e.alive && e.owner == player && matches!(&e.kind, Kind::Building(b) if b.btype == btype))
+    }
+
+    // ------------------------------------------------------------ start
+
+    /// What `player` begins with: the temple on free land, all of it around dark and his own, a farm,
+    /// people and mana.
+    pub(super) fn dark_full_start(&mut self, player: u8, ai: u8) {
+        let Some(start) = self.players.get(usize::from(player) - 1).map(|p| p.start) else {
+            return;
+        };
+        let n = self.numbers().dark.clone();
+        let amount = self.script.setup.start_resources;
+        let k = if amount > 3 { 0 } else { usize::from(amount.max(1)) - 1 };
+        let usual = (n.start_mana[k], n.start[4][k], n.start[3][k], n.start[0][k], n.start[1][k]);
+        let least = Least::of(amount).filter(|_| ai < 2);
+        let (points, slaves, gardeners, mut swords, bows) = least.map_or(usual, least_start);
+        if ai >= 2 {
+            swords += 5; // as the other tribes' computers
+        }
+        let has = self.entities.of(player).find(|e| e.owner == player && matches!(&e.kind, Kind::Building(b) if b.btype == bt::DARK_TEMPLE));
+        let temple = has.map(|e| e.id).or_else(|| self.dark_first_house(player, start, bt::DARK_TEMPLE, START_RING));
+        let at = temple.and_then(|id| self.entities.get(id)).map_or(start, |e| e.pos);
+        // what the map gives him he has only where it is dark
+        let given: Vec<usize> = (0..self.world.cells()).filter(|&i| self.world.owner[i] == player && self.world.flags[i] & flag::DARK == 0).collect();
+        for i in given {
+            self.world.owner[i] = 0;
+            self.world.flags[i] &= !flag::MILITARY;
+        }
+        let reach = self.numbers().territory[0].clamp(8, 60) as usize;
+        self.dark_take(player, at, reach);
+        self.rebuild_tiling();
+        self.rebuild_border();
+        if let Some(id) = temple {
+            self.register_dark_building(id);
+        }
+        if let Some(c) = self.dark_first_farm(player, at, reach)
+            && let Some(id) = self.place_finished_building(player, bt::MUSHROOM_FARM, c)
+        {
+            self.register_dark_building(id);
+        }
+        let door = temple.and_then(|id| self.door_of(id)).unwrap_or(start);
+        // (who has soldiers from the map gets no others)
+        let soldiers = self.entities.of(player).any(|e| e.owner == player && matches!(&e.kind, Kind::Settler(s) if s.stype == SWORDSMAN && s.visible));
+        let fighters = |n: i32| if soldiers { 0 } else { mana(n) };
+        let people = [(SLAVE, mana(slaves)), (DARK_GARDENER, mana(gardeners)), (SWORDSMAN, fighters(swords)), (BOWMAN, fighters(bows))];
+        self.dark_people(player, door, &people);
+        let p = &mut self.players[usize::from(player) - 1];
+        p.mana += mana(points);
+        p.mana_total += mana(points);
+        self.count_dark_land();
+    }
+
+    // ------------------------------------------------------------ land
+
+    /// Land that `player`'s gardeners can turn dark and his: nobody's, and what is his and green.
+    pub(super) fn dark_free(&self, player: u8, c: Pos) -> bool {
+        self.may_darken(c) && !self.beyond_axis(player, c) && !self.walled(player, c) && {
+            let i = self.world.idx(c);
+            let (owner, dark) = (self.world.owner[i], self.world.flags[i] & flag::DARK != 0);
+            owner == 0 || owner == player && !dark
+        }
+    }
+
+    /// All the free land within `r` of `at` turns dark and is `player`'s: how many cells.
+    pub(super) fn dark_take(&mut self, player: u8, at: Pos, r: usize) -> usize {
+        let cells: Vec<Pos> = Spiral::get().up_to(r).iter().map(|e| at.offset(e.dx.into(), e.dy.into())).filter(|&c| self.dark_free(player, c)).collect();
+        for &c in &cells {
+            self.set_land_dark(c, true);
+            let i = self.world.idx(c);
+            self.world.owner[i] = player;
+            // (nobody takes it by walking there)
+            self.world.flags[i] |= flag::MILITARY;
+        }
+        self.apply_owner_changes(&cells, &[]);
+        cells.len()
+    }
+
+    // ------------------------------------------------------------ temple and fortress
+
+    /// Farms of `player` that feed the fire of a house at `at`.
+    pub fn dark_farms_near(&self, player: u8, at: Pos) -> usize {
+        let farms = self.dark_buildings_of(player, &[bt::MUSHROOM_FARM]);
+        farms.into_iter().filter(|&f| self.entities.get(f).is_some_and(|e| e.pos.dist(at) <= FIRE_FARMS)).count()
+    }
+
+    /// A temple or fortress of a player with these rules.
+    pub fn dark_trains(&self, seat: Id) -> bool {
+        let Some((e, b)) = self.entities.get(seat).zip(self.entities.building(seat)) else { return false };
+        e.alive && b.site.is_none() && super::is_dark_temple(e.tribe, b.btype) && self.dark_full(e.owner)
+    }
+
+    /// Where those go who are done here, if somebody has said it (the order that moves a working area).
+    pub fn dark_rally(&self, seat: Id) -> Option<Pos> {
+        let e = self.entities.get(seat)?;
+        let b = self.entities.building(seat)?;
+        let to = (self.dark_trains(seat) && Some(b.work_center) != self.first_work_center(e.owner, b.btype)).then(|| e.pos.offset(b.work_center.0, b.work_center.1));
+        to.filter(|&c| self.world.inside(c))
+    }
+
+    /// Ticks until `seat` is done with the one it trains in this order slot, and how many it takes.
+    pub fn dark_training(&self, seat: Id, slot: usize) -> Option<(u32, u32)> {
+        let e = self.entities.get(seat)?;
+        let until = *self.dark.works.get(&seat).filter(|w| w.uid == e.uid)?.busy.get(slot)?;
+        let time = self.dark_unit_price(e.owner, *UNITS.get(slot)?)?.1;
+        (until != 0).then(|| (until.saturating_sub(self.tick), time))
+    }
+
+    /// Temple and fortress train what is ordered: each of them one of every kind at a time. Somebody is
+    /// paid for when his training begins; whose turn it is and who costs more than there is, is saved for.
+    pub(super) fn dark_train(&mut self, player: u8) {
+        let tick = self.tick;
+        let seats: Vec<Id> = self.dark_seats(player).into_iter().map(|h| h.0).collect();
+        let mut training = 0;
+        for &id in &seats {
+            for (slot, stype) in UNITS.into_iter().enumerate() {
+                let until = self.work_of(id).busy[slot];
+                if until == 0 {
+                    continue;
+                }
+                if until <= tick && self.dark_done(player, id, stype) {
+                    self.work_of(id).busy[slot] = 0;
+                } else {
+                    training += 1;
+                }
+            }
+        }
+        let first = self.dark_player_ref(player).map_or(0, |p| usize::from(p.next_slot));
+        let ordered = |g: &Game, slot: usize| g.dark_player_ref(player).map_or(0, |p| p.orders[slot]);
+        if (0..UNITS.len()).all(|slot| ordered(self, slot) == 0) {
+            return;
+        }
+        let mut room = self.settler_limit().saturating_sub(self.settler_total(player) + training);
+        for slot in (0..UNITS.len()).map(|k| (first + k) % UNITS.len()) {
+            let stype = UNITS[slot];
+            let Some((price, time)) = self.dark_unit_price(player, stype).filter(|_| !self.is_forbidden_unit(player, stype)) else {
+                continue;
+            };
+            for &id in &seats {
+                if room == 0 || ordered(self, slot) == 0 {
+                    break;
+                }
+                if self.work_of(id).busy[slot] != 0 {
+                    continue;
+                }
+                let paid = self.players[usize::from(player) - 1].mana.checked_sub(price);
+                if let Some(left) = paid {
+                    self.players[usize::from(player) - 1].mana = left;
+                    self.work_of(id).busy[slot] = tick + time;
+                    room -= 1;
+                }
+                let Some(p) = self.dark_player(player) else { return };
+                let next = if paid.is_some() { slot + 1 } else { slot };
+                p.next_slot = (next % UNITS.len()) as u8;
+                if paid.is_none() {
+                    return;
+                }
+                if p.orders[slot] != ENDLESS {
+                    p.orders[slot] -= 1;
+                }
+            }
+        }
+    }
+
+    /// Somebody trained in `seat` comes out; not if the door is shut in.
+    fn dark_done(&mut self, player: u8, seat: Id, stype: u16) -> bool {
+        let Some(at) = self.exit_cell(seat) else { return false };
+        let Some(id) = self.spawn_settler(player, stype, at) else { return false };
+        let to = self.dark_rally(seat);
+        if crate::military::is_unit(stype) {
+            self.make_unit(id);
+            if let Some(mp) = self.mil_player(player) {
+                mp.soldiers_produced += 1;
+            }
+            if let Some(to) = to {
+                self.gather_at(id, at, to);
+            } else if let Some(to) = self.dark_muster(at) {
+                // the door stays free
+                self.apply_military(&Command::MoveUnits { player, ids: vec![id], to, flags: 0 });
+            }
+        } else if stype == DARK_GARDENER
+            && let Some(to) = to
+        {
+            self.dark_send_to_work(player, id, to);
+        }
+        self.tally_settler(player, stype);
+        self.unit_made(id);
+        if let Some(p) = self.dark_player(player) {
+            p.produced += 1;
+        }
+        self.dark.events.push(DarkEvent::Produced { player, stype, at });
+        true
     }
 }

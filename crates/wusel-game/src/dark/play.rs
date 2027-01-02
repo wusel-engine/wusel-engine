@@ -118,6 +118,9 @@ pub struct Work {
     pub ready: u32,
     /// Tick from which it looks for land to turn dark again.
     pub spread: u32,
+    /// Temple and fortress of `full.rs`: when it is done with what it trains, by order slot. 0: it
+    /// trains none of them.
+    pub busy: [u32; 5],
 }
 
 impl Game {
@@ -135,11 +138,11 @@ impl Game {
         if self.any_dark_playable() { set::extend(rules, self.dark.players.iter().any(|p| p.full)) } else { rules }
     }
 
-    /// A building of the Dark Tribe of the campaigns: it falls when its land
-    /// turns green and to nothing else.
+    /// A building of the Dark Tribe of the campaigns or of `full.rs`: it falls
+    /// when its land turns green and to nothing else.
     pub(crate) fn dark_untouchable(&self, e: &Entity) -> bool {
         e.tribe == DARK_TRIBE
-            && !self.dark_playable(e.owner)
+            && (!self.dark_playable(e.owner) || self.dark_full(e.owner))
             && !matches!(&e.kind, Kind::Building(b) if crate::military::bt::is_tower(b.btype))
     }
 
@@ -173,6 +176,9 @@ impl Game {
 
     /// Start resources of a player of the tribe.
     pub(crate) fn dark_start(&mut self, player: u8, ai: u8) {
+        if self.dark_full(player) {
+            return self.dark_full_start(player, ai);
+        }
         let Some(start) = self.players.get(usize::from(player) - 1).map(|p| p.start) else {
             return;
         };
@@ -208,13 +214,7 @@ impl Game {
                     self.set_land_dark(c, true);
                 }
             }
-            // (the nearest one with much room, else the one with the most)
-            farm = Spiral::get()
-                .up_to(r)
-                .iter()
-                .map(|e| at.offset(e.dx.into(), e.dy.into()))
-                .filter(|&c| self.check_build(player, set::FARM, c).is_some())
-                .max_by_key(|&c| (self.mushroom_room(player, c, false).min(START_ROOM), -c.dist(at)));
+            farm = self.dark_first_farm(player, at, r);
             if farm.is_some() {
                 break;
             }
@@ -235,7 +235,16 @@ impl Game {
             (SWORDSMAN, if soldiers { 0 } else { swords }),
             (BOWMAN, if soldiers { 0 } else { bows }),
         ];
-        for (stype, n) in people {
+        self.dark_people(player, door, &people);
+        let p = &mut self.players[usize::from(player) - 1];
+        p.mana += mana;
+        p.mana_total += mana;
+        self.count_dark_land();
+    }
+
+    /// People somebody begins with, in front of a door.
+    pub(super) fn dark_people(&mut self, player: u8, door: Pos, people: &[(u16, u32)]) {
+        for &(stype, n) in people {
             for _ in 0..n {
                 // (the door stays free)
                 let apart = if crate::military::is_unit(stype) { self.dark_muster(door) } else { None };
@@ -248,15 +257,19 @@ impl Game {
                 }
             }
         }
-        let p = &mut self.players[usize::from(player) - 1];
-        p.mana += mana;
-        p.mana_total += mana;
-        self.count_dark_land();
+    }
+
+    /// Where the first farm goes: the nearest place with much room, else the one with the most.
+    pub(super) fn dark_first_farm(&self, player: u8, at: Pos, r: usize) -> Option<Pos> {
+        let places = Spiral::get().up_to(r).iter().map(|e| at.offset(e.dx.into(), e.dy.into()));
+        places
+            .filter(|&c| self.check_build(player, set::FARM, c).is_some())
+            .max_by_key(|&c| (self.mushroom_room(player, c, false).min(START_ROOM), -c.dist(at)))
     }
 
     /// Builds the nearest one to the start that can be walked to from there: not on the island
     /// next to it.
-    fn dark_first_house(&mut self, player: u8, start: Pos, btype: u16, ring: usize) -> Option<Id> {
+    pub(super) fn dark_first_house(&mut self, player: u8, start: Pos, btype: u16, ring: usize) -> Option<Id> {
         let land = |g: &Game, c: Pos| if g.world.inside(c) { g.tiling().sector(&g.world, c) } else { 0 };
         let own = land(self, start);
         let military = self.is_military_type(self.tribe_of(player), btype);
@@ -337,6 +350,9 @@ impl Game {
 
     /// A building is paid and starts to rise. The ground gives way at once.
     pub(crate) fn place_dark_site(&mut self, player: u8, btype: u16, at: Pos) -> Option<Id> {
+        if !self.dark_menu(player).contains(&btype) {
+            return None;
+        }
         let house = set::house(btype)?;
         let price = self.dark_price(player, btype);
         let info = self.building_info(DARK_TRIBE, btype)?;
@@ -407,13 +423,18 @@ impl Game {
                         if self.tick / STEP % POOR_ROUNDS == 0 {
                             self.dark_poor(p);
                         }
-                        self.dark_make(p);
+                        if self.dark_full(p) {
+                            self.dark_train(p);
+                        } else {
+                            self.dark_make(p);
+                        }
                     }
                 }
             }
             10 if self.tick / STEP % FIRE_ROUNDS == 0 => {
                 for p in 1..=self.players.len() as u8 {
-                    if self.dark_playable(p) {
+                    // (that of `full.rs`: `update_temple`)
+                    if self.dark_playable(p) && !self.dark_full(p) {
                         self.dark_fire(p);
                     }
                 }
@@ -422,15 +443,15 @@ impl Game {
         }
     }
 
-    /// Without a farm there is no mana and without mana no farm: the towers
-    /// draw as much as the first one costs.
+    /// Without a farm there is no mana and without mana no farm: the towers (or
+    /// temple and fortress) draw as much as the first one costs.
     fn dark_poor(&mut self, player: u8) {
         let price = self.dark_price(player, set::FARM);
         if self.players[usize::from(player) - 1].mana >= price
             || self.entities.of(player).any(|e| {
                 e.alive && e.owner == player && matches!(&e.kind, Kind::Building(b) if b.btype == set::FARM)
             })
-            || !self.dark_houses(player).iter().any(|h| crate::military::bt::is_tower(h.1))
+            || !self.dark_houses(player).iter().any(|h| crate::military::bt::is_tower(h.1) || super::is_dark_temple(DARK_TRIBE, h.1))
         {
             return;
         }
@@ -460,6 +481,10 @@ impl Game {
     /// every start has room for something so big.
     pub fn dark_seats(&self, player: u8) -> Vec<(Id, u16, Pos)> {
         let mut v = self.dark_houses(player);
+        if self.dark_full(player) {
+            v.retain(|h| super::is_dark_temple(DARK_TRIBE, h.1));
+            return v;
+        }
         let age = |h: &(Id, u16, Pos)| self.entities.get(h.0).map_or(u32::MAX, |e| e.uid);
         let oldest = v.iter().filter(|h| h.1 == set::TOWER).min_by_key(|h| age(h)).map(|h| (h.0, set::TEMPLE, h.2));
         v.retain(|h| matches!(h.1, set::TEMPLE | set::FORTRESS));
@@ -481,7 +506,7 @@ impl Game {
         self.dark_seats(player).into_iter().min_by_key(|&(id, _, at)| (at.dist(from), id)).map(|h| h.0)
     }
 
-    fn work_of(&mut self, id: Id) -> &mut Work {
+    pub(super) fn work_of(&mut self, id: Id) -> &mut Work {
         let uid = self.entities.get(id).map_or(0, |e| e.uid);
         let w = self.dark.works.entry(id).or_default();
         if w.uid != uid {
@@ -493,7 +518,10 @@ impl Game {
     // ------------------------------------------------------------ land
 
     /// Green land of `player` that can turn dark.
-    fn dark_could(&self, player: u8, c: Pos) -> bool {
+    pub(super) fn dark_could(&self, player: u8, c: Pos) -> bool {
+        if self.dark_full(player) {
+            return self.dark_free(player, c);
+        }
         self.may_darken(c) && {
             let i = self.world.idx(c);
             self.world.owner[i] == player && self.world.flags[i] & flag::DARK == 0
@@ -502,6 +530,9 @@ impl Game {
 
     /// The land of `player` within `r` of `at` turns dark.
     pub(crate) fn darken_own(&mut self, player: u8, at: Pos, r: usize) -> usize {
+        if self.dark_full(player) {
+            return self.dark_take(player, at, r);
+        }
         let cells: Vec<Pos> = Spiral::get()
             .up_to(r)
             .iter()
@@ -515,7 +546,8 @@ impl Game {
     fn dark_spread(&mut self) {
         let tick = self.tick;
         for player in 1..=self.players.len() as u8 {
-            if !self.dark_playable(player) {
+            // (in `full.rs` only gardeners win land)
+            if !self.dark_playable(player) || self.dark_full(player) {
                 continue;
             }
             for (id, btype, at) in self.dark_houses(player) {
@@ -605,7 +637,7 @@ impl Game {
         }
     }
 
-    fn count_dark_land(&mut self) {
+    pub(super) fn count_dark_land(&mut self) {
         let mut n = vec![0u32; self.players.len() + 1];
         for (&f, &o) in self.world.flags.iter().zip(&self.world.owner) {
             if f & flag::DARK != 0
@@ -669,7 +701,7 @@ impl Game {
     }
 
     /// Where new soldiers wait: a free cell some way off the door.
-    fn dark_muster(&mut self, door: Pos) -> Option<Pos> {
+    pub(super) fn dark_muster(&mut self, door: Pos) -> Option<Pos> {
         let sp = Spiral::get();
         let (a, b) = (sp.first(9), sp.last(16));
         let n = b - a + 1;
@@ -856,7 +888,7 @@ impl Game {
     /// Somebody of another tribe stands on land that has become the Dark
     /// Tribe's: one in three does not get away.
     pub(crate) fn dark_catch(&mut self, id: Id, land: u8, owner: u8) -> bool {
-        if !self.dark_playable(land) || !self.at_war(land, owner) || self.tribe_of(owner) == DARK_TRIBE {
+        if !self.dark_playable(land) || self.dark_full(land) || !self.at_war(land, owner) || self.tribe_of(owner) == DARK_TRIBE {
             return false;
         }
         if !self.rng.percent(CAUGHT) {
