@@ -1548,5 +1548,6 @@
  "The menu of one game no longer tells you to remove a filter when nothing of this game is saved yet.": "某一款游戏还没有任何存档时，它的菜单不再提示你去掉筛选条件。",
  "In a small window all buttons of a recording's bar are on the bar, and its labels are no longer cut off.": "在小窗口中，录像控制条的所有按钮都在控制条之内，文字也不再被截断。",
  "Long names of players above the table of the statistics are no longer cut.": "统计表格上方较长的玩家名称不再被截断。",
- "Settlers IV: Ways and dusty or stony ground of a map stay for ever. Dust under a building wears off some time after it was pulled down, and stone ways that carriers have trodden become dust again when nobody uses them.": "工人物语4：地图上的道路以及尘土或石质地面永久保留。建筑拆除后，其下的尘土过一段时间会消失；搬运工踩出的石路在无人使用时会重新变成尘土。"
+ "Settlers IV: Ways and dusty or stony ground of a map stay for ever. Dust under a building wears off some time after it was pulled down, and stone ways that carriers have trodden become dust again when nobody uses them.": "工人物语4：地图上的道路以及尘土或石质地面永久保留。建筑拆除后，其下的尘土过一段时间会消失；搬运工踩出的石路在无人使用时会重新变成尘土。",
+ "Settlers IV: Computer players from the level normal on gather before they attack, let their bowmen clear the surroundings of a tower before the swordsmen go for it, and turn round when they are losing.": "工人物语4：普通及以上难度的电脑玩家会先集结再进攻，先由弓箭手清除塔楼周围的敌人，再由剑士攻塔，处于劣势时就撤退。"
 }

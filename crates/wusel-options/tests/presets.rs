@@ -325,7 +325,7 @@ fn rules_are_like_a_preset() {
     assert!(BESIDE.iter().all(|key| find(key).is_some_and(|o| o.scope == Scope::Rule)));
 }
 
-/// In Settlers IV "Original" and "Wusel" are the same but for the transport and what goes with it. Who plays exactly as the
+/// In Settlers IV "Original" and "Wusel" are the same but for the transport and what goes with it and how computer players wage war. Who plays exactly as the
 /// original has nothing of it, and no other game changes.
 #[test]
 fn the_same_rules_in_settlers_iv() {
@@ -333,8 +333,8 @@ fn the_same_rules_in_settlers_iv() {
     let (original, wusel) = (of(1, Game::S4), of(RECOMMENDED, Game::S4));
     // (whom people play is chosen beside the rules)
     let differ = original.iter().zip(&wusel).filter(|(a, b)| a.1 != b.1 && !BESIDE.contains(&&*a.0)).map(|(a, _)| &*a.0);
-    assert_eq!(differ.collect::<BTreeSet<&str>>(), BTreeSet::from(["trade_first", "transport_limit_grows", "transport_order"]));
-    assert_eq!([&original, &wusel].map(|r| ["transport_order", "transport_limit_grows", "trade_first"].map(|key| value_in(r, key))), [[0, 1, 0], [1, 0, 1]]);
+    assert_eq!(differ.collect::<BTreeSet<&str>>(), BTreeSet::from(["computer_tactics", "trade_first", "transport_limit_grows", "transport_order"]));
+    assert_eq!([&original, &wusel].map(|r| ["transport_order", "transport_limit_grows", "trade_first", "computer_tactics"].map(|key| value_in(r, key))), [[0, 1, 0, 0], [1, 0, 1, 1]]);
     for rules in [&original, &wusel] {
         let all = ["make_way", "coop_campaign", "shared_tribes", "host_speed", "dark_tribe", "settler_limit", "paths_planted", "same_tribes", "start_choose", "handicap", "goods_early"];
         assert_eq!(all.map(|key| value_in(rules, key)), [1, 1, 1, 1, 1, 3, 0, 0, 0, 0, 0]);
@@ -380,7 +380,7 @@ fn what_an_own_preset_says_about_it() {
 #[test]
 fn older_matches_are_like_their_preset() {
     // (what no release had yet, and what only Wusel had)
-    let new = ["archers_alike", "quarter_strength", "converted_beside", "lasting_ground", "level_first", "seats_count", "unload_there", "transport_limit_grows"];
+    let new = ["archers_alike", "quarter_strength", "converted_beside", "lasting_ground", "level_first", "seats_count", "unload_there", "transport_limit_grows", "computer_tactics"];
     let other = ["dark_tribe", "stone_mine"];
     for base in [0, 1, RECOMMENDED] {
         let then = |key: &str, v: i32| match key {

@@ -2,6 +2,7 @@
 //! evaluation, defence squads, recruitment and weapon orders, the attack
 //! state machine and tower occupation.
 
+use super::campaign::war::War;
 use super::desk::Desk;
 use super::there::{UnitThere, UnitsThere};
 use super::{PlayerAi, pct, var};
@@ -143,6 +144,8 @@ pub struct MilAi {
     pub own_towers: Vec<(Id, u32)>,
     /// Statistics for tests/diagnostics.
     pub attacks: u32,
+    /// How the war goes (`campaign/war.rs`).
+    pub war: War,
 }
 
 /// So long before an agreed peace ends it begins to call for leaders and specialists.
@@ -203,6 +206,7 @@ impl MilAi {
             value: 0,
             own_towers: own_towers(g, player),
             attacks: 0,
+            war: War::default(),
         };
         // all agents start due at once; LIFO: the last added runs first
         for kind in 0..13u8 {
@@ -452,7 +456,7 @@ impl MilAi {
                     influence: i64::MAX / 2,
                 },
             );
-            if self.attack.state == 0 && self.send_squads(g, player, pa, 10, id, false) {
+            if self.attack.state == 0 && self.can_win(g, player, pa, (owner, pos), 10) && self.send_squads(g, player, pa, 10, id, false) {
                 self.attack.state = 1;
                 self.attack.target = id;
                 self.attack.target_uid = uid;
@@ -1294,6 +1298,9 @@ impl MilAi {
 
     /// Attack agent.
     fn attack_agent(&mut self, g: &mut Desk, player: u8, pa: &mut PlayerAi) -> (u32, u32) {
+        if let Some(wait) = self.wages_war(g, player, pa) {
+            return (wait, 0);
+        }
         match self.attack.state {
             0 => return (self.sets_out(g, player, pa), 0),
             1 => self.gathers(g, player, pa),
@@ -1314,7 +1321,7 @@ impl MilAi {
     }
 
     /// The tower it goes for still stands and belongs to an enemy.
-    fn has_target(&self, g: &Game, player: u8) -> bool {
+    pub(super) fn has_target(&self, g: &Game, player: u8) -> bool {
         Self::tower_valid(g, self.attack.target, self.attack.target_uid) && g.entities.get(self.attack.target).is_some_and(|e| g.enemies(player, e.owner))
     }
 
@@ -1428,11 +1435,12 @@ impl MilAi {
         if self.send_squads(g, player, pa, n.max(1) as i32, id, pa.steer.is_some()) {
             self.attack.state = 1;
             self.attacks += 1;
+            self.was_ordered(g, pa);
         }
     }
 
     /// FindTarget: weakest-defended enemy towers first.
-    fn find_target(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi, partial: bool) -> bool {
+    pub(super) fn find_target(&mut self, g: &mut Desk, player: u8, pa: &PlayerAi, partial: bool) -> bool {
         let ev =
             g.ai.eval
                 .get(player as usize - 1)
@@ -1449,7 +1457,7 @@ impl MilAi {
         };
         let caution = pa.skill_if_sturdy(g).caution * if Self::presses(g, pa) { pa.skill().pressed } else { 100 } / 100;
         let whole = pa.skill_if_sturdy(g).whole;
-        let threshold = if whole > 0 { Self::enough(g, pa) } else { (threshold * caution / 100).max(1) };
+        let threshold = if whole > 0 { Self::enough(g, pa) } else { (threshold * caution / 100).max(1) } + self.wary(g, pa);
         let mut goals: Vec<(&Id, &OffGoal)> = self.off.iter().collect();
         goals.sort_by(|a, b| b.1.influence.cmp(&a.1.influence).then(a.0.cmp(b.0)));
         let mut excluded: Vec<u8> = Vec::new();
@@ -1477,7 +1485,9 @@ impl MilAi {
                 excluded.push(o.owner);
                 continue;
             }
-            if !Self::tower_valid(g, id, o.uid) {
+            // (one that goes as a whole has asked that already)
+            let wins = whole > 0 || self.can_win(g, player, pa, (o.owner, o.pos), i32::from(partial));
+            if !Self::tower_valid(g, id, o.uid) || !wins {
                 continue;
             }
             self.attack.target = id;
@@ -1529,7 +1539,7 @@ impl MilAi {
             .map_or(self.attack.target_pos, |e| e.pos);
         // (a whole army gathers at one place, where the nearest of its groups would)
         let nearest = cands.iter().filter_map(|x| Self::squad_center(g, &self.squads[x.1])).min_by_key(|c| (c.dist(tpos), c.y, c.x));
-        let one_place = nearest.filter(|_| ours.whole > 0 && Self::has_one_place(g, pa)).and_then(|c| sneak_position(g, player, c, tpos));
+        let one_place = nearest.filter(|_| ours.whole > 0 && Self::has_one_place(g, pa) || Self::goes_as_one(g, pa)).and_then(|c| sneak_position(g, player, c, tpos));
         for &(_, i) in cands.iter().take(count as usize) {
             let s = &mut self.squads[i];
             s.kind = sk::ATTACK;
@@ -1625,6 +1635,7 @@ impl MilAi {
         }
         self.attack.state = 0;
         self.attack.against = 0;
+        self.war.step = 0;
         self.attack.chance = pct(2);
         self.attack.next_check = g.tick + (g.rng.next() & 127) + 512;
     }

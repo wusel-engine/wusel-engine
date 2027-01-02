@@ -135,6 +135,7 @@ pub(crate) const WAS: &[(Game, &[(&str, [i32; 3])])] = &[(
         ("level_first", [0; 3]),
         ("seats_count", [0; 3]),
         ("unload_there", [0; 3]),
+        ("computer_tactics", [0; 3]),
         ("dark_tribe", [0, 0, 1]),
         ("stone_mine", [0, 0, 1]),
         ("transport_order", [0, 2, 1]),
@@ -742,6 +743,7 @@ pub const OPTIONS: &[Opt] = &[
     rule("computer_towers", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("computer_pioneers", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("computer_provoked", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    rule("computer_tactics", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule(
         "paths_planted",
         C::Gameplay,

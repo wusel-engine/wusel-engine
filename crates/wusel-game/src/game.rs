@@ -608,6 +608,9 @@ pub struct Tweaks {
     /// Ferries can be told where to let people out ([`Command::UnloadAt`]). In the original they only do
     /// it where they are.
     pub unload_there: bool,
+    /// Computer players from the middle level on gather before they attack, send their bowmen first, turn round when
+    /// they are losing and rest after it (`ai/campaign/war.rs`). Never in campaigns.
+    pub computer_tactics: bool,
     /// What the players have agreed on (`agreed.rs`).
     pub agreed: crate::agreed::Agreed,
 }

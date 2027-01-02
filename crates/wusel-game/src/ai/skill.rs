@@ -140,6 +140,10 @@ skill! {
     /// It attacks with one army that goes on from tower to tower (`campaign.rs`), and only with so many percent of
     /// its enemy's fighters (0: with single squads, as the original's).
     whole: i32 = 0,
+    /// Where the rules let it (`campaign/war.rs`), in percent of the strength of whoever stands against it: so strong its
+    /// army wants to be to set out, with less than this it turns round, and so strong its bowmen have to be to go first
+    /// (three times 0: it wages war as the original's).
+    war: [u32; 3] = [0, 0, 0],
     /// Carriers without work that are enough: with fewer it builds another house.
     spare: i32 = 30,
     /// Carriers that stay carriers, for a hundred buildings (0: always the same few).
@@ -209,7 +213,10 @@ const OURS: Skill = Skill {
 
 /// The easy and the middle one of a free match ([`PlayerAi::is_original`]): the original's, but they send out those of their people who take
 /// land and look into the mountains. Theirs knew no pioneers at all: where no tower found a place they stood still for the rest of the match.
-const ORIGINAL: [Skill; 2] = [Skill { pioneers: 3, geologists: 1, ..USUAL }, Skill { pioneers: 5, geologists: 2, ..USUAL }];
+const ORIGINAL: [Skill; 2] = [Skill { pioneers: 3, geologists: 1, ..USUAL }, Skill { pioneers: 5, geologists: 2, war: WAR, ..USUAL }];
+
+/// How the middle and the hard one wage war ([`Skill::war`]).
+const WAR: [u32; 3] = [100, 60, 50];
 
 /// The easy and the middle one only for those that build by a plan: without one they play as the original's ([`ORIGINAL`]).
 /// (Measured over all tribes on six maps, 80 minutes: the hard one is ahead of the middle one in more
@@ -237,7 +244,7 @@ const LEVELS: [Skill; 3] = [
         spare: 50,
         ..OURS
     },
-    Skill { together: 2, large: 1, begins_large: 1, spare: 70, pioneers: 10, geologists: 3, mix: [0, 100, 0], only_best: 1, saves_up: 15, led: 4, whole: 100, ..OURS },
+    Skill { together: 2, large: 1, begins_large: 1, spare: 70, pioneers: 10, geologists: 3, mix: [0, 100, 0], only_best: 1, saves_up: 15, led: 4, whole: 100, war: WAR, ..OURS },
     Skill {
         think: 30,
         pioneers: 20,
@@ -262,6 +269,7 @@ const LEVELS: [Skill; 3] = [
         led: 4,
         // (16 matches against single squads: 57 percent of the land, and no coming and going)
         whole: 100,
+        war: WAR,
         store: 1,
         border: 13,
         // (only where the rules of the match forbid its foresters to plant on paths)
@@ -358,9 +366,9 @@ mod tests {
     fn mayans_and_trojans_do_without_what_only_a_plan_can_use() {
         let of = |plain, level| format!("{:?}", PlayerAi { level, plain, ..PlayerAi::default() }.skill());
         for (plain, level) in [(true, 1), (false, 1), (true, 2), (false, 2)] {
-            let Skill { pioneers, geologists, .. } = ORIGINAL[usize::from(level) - 1];
-            assert_eq!(of(plain, level), format!("{:?}", Skill { pioneers, geologists, ..USUAL }), "easy and normal are as in the original but for their specialists");
-            assert!(pioneers > 0 && geologists > 0);
+            let Skill { pioneers, geologists, war, .. } = ORIGINAL[usize::from(level) - 1];
+            assert_eq!(of(plain, level), format!("{:?}", Skill { pioneers, geologists, war, ..USUAL }), "easy and normal are as in the original but for their specialists and their wars");
+            assert!(pioneers > 0 && geologists > 0 && (war[0] > 0) == (level > 1));
         }
         assert_ne!(of(true, 3), of(false, 3));
         let mut pa = PlayerAi { level: 3, plain: true, ..PlayerAi::default() };

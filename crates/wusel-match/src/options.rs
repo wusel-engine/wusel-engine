@@ -422,6 +422,7 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         level_first: v("level_first") != 0,
         seats_count: v("seats_count") != 0,
         unload_there: v("unload_there") != 0,
+        computer_tactics: v("computer_tactics") != 0,
         agreed: Agreed {
             peace: peace_of(values),
             axis: v("peace_axis") != 0,
@@ -504,6 +505,7 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("level_first", t.level_first.into()),
         ("seats_count", t.seats_count.into()),
         ("unload_there", t.unload_there.into()),
+        ("computer_tactics", t.computer_tactics.into()),
         ("peaceful", (t.agreed.peace == u16::MAX).into()),
         ("peace_time", choice_of(&PEACE, t.agreed.peace)),
         ("peace_axis", t.agreed.axis.into()),

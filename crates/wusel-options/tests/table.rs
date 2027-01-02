@@ -90,6 +90,7 @@ fn shared_or_personal() {
         "computer_towers",
         "computer_pioneers",
         "computer_provoked",
+        "computer_tactics",
         "paths_planted",
         "dark_tribe",
         "archers_retreat",

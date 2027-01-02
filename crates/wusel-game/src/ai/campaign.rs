@@ -5,6 +5,8 @@
 //! there, as long as it is stronger than whoever stands around it; who has been trained in the meantime comes after
 //! it in a group. It turns round as a whole, when it is clearly weaker.
 
+pub mod war;
+
 use super::PlayerAi;
 use super::desk::Desk;
 use super::mil::{MilAi, Squad, sk};
