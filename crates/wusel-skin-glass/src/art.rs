@@ -201,6 +201,12 @@ pub fn twice(i: &Image) -> Image {
     Image { w: i.w * 2, h: i.h * 2, rgba }
 }
 
+/// The weights of four neighbours for a point between the two in the middle (Catmull and Rom).
+fn weights(t: f32) -> [f32; 4] {
+    let (t2, t3) = (t * t, t * t * t);
+    [(-t3 + 2.0 * t2 - t) / 2.0, (3.0 * t3 - 5.0 * t2 + 2.0) / 2.0, (-3.0 * t3 + 4.0 * t2 + t) / 2.0, (t3 - t2) / 2.0]
+}
+
 /// With its alpha multiplied into the colours, and back.
 fn multiplied(i: &Image) -> Vec<[f32; 4]> {
     let of = |p: &[u8]| {

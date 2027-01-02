@@ -217,7 +217,7 @@ fn plain(board: &Image, menu: &Image, source: &Source) -> Result<Image, String> 
 
 /// Beside the heads of the figures begins the cartouche with the title: nothing is left of it.
 fn without_title(mut i: Image) -> Image {
-    for y in 0..106 {
+    for y in 0..106u32 {
         let from = 205 + y.saturating_sub(55) * 3 / 4;
         for x in from..i.w {
             // soft at its edge
