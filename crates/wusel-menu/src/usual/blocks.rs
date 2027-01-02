@@ -139,7 +139,8 @@ impl<'a> Blocks<'a> {
         let (main, small): (Vec<&Item>, Vec<&Item>) = rest.into_iter().partition(|i| i.rank == Rank::Main);
         let mut kids = Vec::new();
         if !small.is_empty() {
-            kids.push(self.pairs(small.into_iter().map(|i| self.button(i).wide()).collect()));
+            let deletes = |i: &Item| ["remove", "delete", "report-drop"].iter().any(|n| i.id == id(n));
+            kids.push(self.pairs(small.into_iter().map(|i| if deletes(i) { self.warning(i) } else { self.button(i) }.wide()).collect()));
         }
         let mut last: Vec<Node> = main.into_iter().map(|i| self.button(i).width(Len::Fill(1.0))).collect();
         // (several of a kind stand below each other)
