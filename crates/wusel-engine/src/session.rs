@@ -590,38 +590,13 @@ impl Session {
                         return;
                     }
                 }
-                // run at the nominal rate; catch up quickly when far behind
                 let ready = g.ready_ticks();
                 // (many ticks may also be there because the way is long and the match fast)
                 let time = ready as f32 * tick_ms / speed;
                 if ready >= wusel_net::lockstep::MAX_LEAD * 2 / 3 && (time >= 300.0 || time > 1.5 * g.round_trip().unwrap_or(0) as f32) {
                     g.lagged = Some(Instant::now());
                 }
-                let keep = g.keeps();
-                *acc += g.store.haste(passed / speed, keep) * speed;
-                if g.store.is_dry() && ready > 0 {
-                    // (what was late is shown at once, and the next one in a whole tick from now)
-                    *acc = tick_ms;
-                }
-                let mut budget = (*acc / tick_ms) as u32;
-                let stays = (keep * speed / tick_ms).ceil() as u32;
-                if ready > stays + 8 {
-                    budget = budget.max(ready - stays - 4);
-                }
-                while ran < budget && g.game.as_ref().is_none_or(|game| pace.allows(game, ran)) && g.try_tick() {
-                    ran += 1;
-                    if let Some(game) = g.game.as_ref() {
-                        on_tick(game, &g.last_step);
-                    }
-                }
-                *acc -= ran.min((*acc / tick_ms) as u32) as f32 * tick_ms;
-                if ran < budget {
-                    *acc = acc.min(tick_ms);
-                    if g.ready_ticks() == 0 {
-                        g.store.runs_dry();
-                        *acc = tick_ms - 1.0;
-                    }
-                }
+                g.run(acc, passed, speed, |game, ran| pace.allows(game, ran), on_tick);
             }
         }
     }
@@ -664,6 +639,20 @@ impl Session {
             Session::Guest(g) => g.round_trip(),
             Session::Local { .. } | Session::Replay(_) => None,
         }
+    }
+
+    /// An order of this machine has happened after less ticks than these, or it was refused. `None`: in the
+    /// next one, nobody else is there.
+    pub fn ticks_to_wait(&self) -> Option<u32> {
+        // (twice as long as it should take)
+        Some(match self {
+            Session::Host(h) => 2 * (h.delay + 2),
+            Session::Guest(g) => {
+                let way = g.round_trip().unwrap_or(0) * g.game.as_ref()?.beat().per_second() / 1000;
+                2 * (way + g.ready_ticks() + 2)
+            }
+            Session::Local { .. } | Session::Replay(_) => return None,
+        })
     }
 
     /// How this machine gets on in a network match. Whoever hosts waits for a guest that lags behind;

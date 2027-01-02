@@ -1287,7 +1287,7 @@ impl<T: Transport> GuestSession<T> {
     }
 
     /// How long (milliseconds) ticks are to lie in the [`Store`] with this line, and as the host wants it.
-    pub fn keeps(&self) -> f32 {
+    fn keeps(&self) -> f32 {
         let least = self.options.as_deref().map_or(0, least_delay);
         // (a long tick is worked out between coming and being due)
         let work = self.game.as_ref().filter(|g| g.is_slow()).map_or(0, |g| g.lead().as_millis() as u32);
@@ -1716,6 +1716,38 @@ impl<T: Transport> GuestSession<T> {
             n += 1;
         }
         n
+    }
+
+    /// Runs the ticks that are due and here, after [`GuestSession::poll`]. So much (milliseconds of the
+    /// match, which goes `speed` times as fast as usual) has gone by since the last one: `acc`, of which
+    /// `passed` is new. `allows` may hold up the next one, after so many of them.
+    pub fn run(&mut self, acc: &mut f32, passed: f32, speed: f32, allows: impl Fn(&Live, u32) -> bool, mut on_tick: impl FnMut(&Match, &[(u8, Order)])) {
+        let Some(tick_ms) = self.game.as_ref().map(|g| g.beat().length()) else { return };
+        let (ready, keep) = (self.ready_ticks(), self.keeps());
+        *acc += self.store.haste(passed / speed, keep) * speed;
+        if self.store.is_dry() && ready > 0 {
+            // (what was late is shown at once, and the next one a whole tick after it)
+            *acc = tick_ms;
+        }
+        let due = (*acc / tick_ms) as u32;
+        // catch up quickly when far behind
+        let stay = (keep * speed / tick_ms).ceil() as u32;
+        let most = if ready > stay + 8 { due.max(ready - stay - 4) } else { due };
+        let mut ran = 0;
+        while ran < most && self.game.as_ref().is_some_and(|g| allows(g, ran)) && self.try_tick() {
+            ran += 1;
+            if let Some(g) = &self.game {
+                on_tick(g, &self.last_step);
+            }
+        }
+        *acc -= ran.min(due) as f32 * tick_ms;
+        if ran < most {
+            *acc = acc.min(tick_ms);
+            if self.ready_ticks() == 0 {
+                self.store.runs_dry();
+                *acc = tick_ms - 1.0;
+            }
+        }
     }
 
     /// Run the next tick if its bundle is here. Returns whether it ran.

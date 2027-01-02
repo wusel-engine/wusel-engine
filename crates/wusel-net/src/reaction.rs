@@ -20,14 +20,15 @@ pub const MAX_DELAY: u32 = 28;
 /// A tick is to be there so many milliseconds before it is due: about half a picture.
 const SPARE: u32 = 10;
 /// A shorter wait has to do for so long before it gets shorter, …
-const CALM: u32 = 10_000;
+const CALM: u32 = 5_000;
 /// … and for so long again before the next tick less.
-const AGAIN: u32 = 2_000;
+const AGAIN: u32 = 1_000;
 
-/// How long a tick takes to get from the host to a guest, in milliseconds, nearly always: `round` is
-/// the way there and back, `spread` how much that varies.
+/// How long a tick takes to get from the host to a guest, in milliseconds, mostly: `round` is the way
+/// there and back, `spread` how much that varies. (What takes longer now and then comes out of the
+/// guest's [`Store`]. The host does not wait for that: it would be waiting all the time.)
 pub(crate) fn way(round: u32, spread: Option<u32>) -> u32 {
-    round / 2 + 2 * spread.unwrap_or(round / 8) + SPARE
+    round / 2 + spread.unwrap_or(round / 8) + SPARE
 }
 
 /// How many ticks an order waits at the host: longer at once when the way to somebody gets longer, and
@@ -120,7 +121,7 @@ impl Store {
     }
 
     /// The next tick is due, but not there.
-    pub fn runs_dry(&mut self) {
+    pub(crate) fn runs_dry(&mut self) {
         self.dry = true;
     }
 
@@ -131,7 +132,7 @@ impl Store {
 
     /// So many milliseconds more than the `ms` that have gone by the match is to go on now, because
     /// every tick of the last time has waited for longer than `keep`.
-    pub fn haste(&mut self, ms: f32, keep: f32) -> f32 {
+    pub(crate) fn haste(&mut self, ms: f32, keep: f32) -> f32 {
         // (one whole span that counts has to be over)
         if self.waited.len() < 3 {
             return 0.0;
@@ -171,10 +172,10 @@ mod tests {
         let once = |round, spread, least, ms| Wait::default().next(0, way(round, spread), least, ms);
         assert_eq!(once(2, Some(1), 0, 71), 1, "in one house");
         assert_eq!(once(30, Some(5), 0, 50), 1, "pictures in between are in the measured time");
-        assert_eq!((once(100, Some(8), 0, 71), once(100, Some(8), 0, 50)), (2, 2));
-        assert_eq!((once(200, Some(10), 0, 71), once(200, None, 0, 71)), (2, 3), "a way that is not known well");
+        assert_eq!((once(100, Some(8), 0, 71), once(100, Some(8), 0, 50)), (1, 2));
+        assert_eq!((once(200, Some(10), 0, 50), once(200, Some(50), 0, 50)), (3, 4), "a way that varies");
         assert_eq!(once(200, Some(10), 300, 71), 5, "the player wants more");
-        assert_eq!(once(900, Some(30), 300, 71), 8, "the way takes longer than that");
+        assert_eq!(once(900, Some(30), 300, 71), 7, "the way takes longer than that");
         assert_eq!((once(0, None, 1000, 35), once(5000, None, 0, 71)), (MAX_DELAY, MAX_DELAY));
     }
 
@@ -183,16 +184,15 @@ mod tests {
         let (near, far) = (way(40, Some(4)), way(400, Some(40)));
         let mut w = Wait::default();
         assert_eq!(after(&mut w, 1, 60, near, 0, 50), 1);
-        assert_eq!(w.next(1, far, 0, 50), 6);
-        assert_eq!(after(&mut w, 6, 9, near, 0, 50), 6, "nobody knows yet whether it comes again");
-        assert_eq!(after(&mut w, 6, 2, near, 0, 50), 5);
-        assert_eq!(after(&mut w, 5, 9, near, 0, 50), 1);
+        assert_eq!(w.next(1, far, 0, 50), 5);
+        assert_eq!(after(&mut w, 5, 4, near, 0, 50), 5, "nobody knows yet whether it comes again");
+        assert_eq!(after(&mut w, 5, 1, near, 0, 50), 4);
+        assert_eq!(after(&mut w, 4, 3, near, 0, 50), 1);
         // a line that gets worse again and again keeps it up
-        let mut now = 6;
+        let mut now = 5;
         for _ in 0..20 {
-            now = after(&mut w, now, 5, near, 0, 50);
-            now = w.next(now, far, 0, 50);
-            assert_eq!(now, 6);
+            now = after(&mut w, w.next(now, far, 0, 50), 4, near, 0, 50);
+            assert_eq!(now, 5);
         }
         // one between two ticks does not make it swing
         now = 2;
