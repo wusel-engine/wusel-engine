@@ -31,6 +31,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use wusel_match::ai::Crew;
 use wusel_match::{Match, Order};
+use wusel_net::lockstep::is_same_match;
 use wusel_net::msg::{Roster, compress};
 use wusel_net::show::{Film, Shelf};
 
@@ -70,7 +71,8 @@ pub struct Note {
     pub debug: Vec<u8>,
     /// As whom the service of a match with others knew its host.
     pub host: Option<String>,
-    /// The number that a match with others has for all who play in it, and keeps when it is hosted again.
+    /// The number that a match with others has for all who play in it. When it is hosted again it has another one, see
+    /// [`is_same_match`].
     pub token: Option<u64>,
 }
 
@@ -147,8 +149,12 @@ fn is_id(id: &str) -> bool {
 }
 
 pub fn is_one(path: &Path) -> bool {
-    let mut first = [0; file::MAGIC.len()];
-    File::open(path).and_then(|mut f| f.read_exact(&mut first)).is_ok() && first == *file::MAGIC
+    begins_with(path, file::MAGIC)
+}
+
+fn begins_with(path: &Path, mark: &[u8; 8]) -> bool {
+    let mut first = [0; 8];
+    File::open(path).and_then(|mut f| f.read_exact(&mut first)).is_ok() && first == *mark
 }
 
 // ---------------------------------------------------------------- whose turn it is
@@ -292,11 +298,15 @@ pub(super) fn begin(folder: &Path, from: Option<PathBuf>, header: Header, whole:
 }
 
 /// The match that the host has sent, if it was played here before: by its number, which everybody in it has. Its last
-/// file, unless somebody plays that now.
+/// file, unless somebody plays that now. (Whoever has just left it and comes again waits until it is written.)
 fn known(folder: &Path, whole: &Whole) -> Option<Listed> {
     // (nobody has played one that has just begun)
     let token = whole.token().filter(|_| whole.kept.game.seconds() > 0)?;
-    all_in(folder).into_iter().find(|l| l.about.note.token == Some(token) && !is_open(&l.path))
+    let writes = !here().is_empty();
+    if writes {
+        savegame::finish();
+    }
+    all_in(folder).into_iter().find(|l| l.about.note.token.is_some_and(|t| is_same_match(t, token)) && !is_open(&l.path))
 }
 
 /// Whether the file is one of ours. Nobody writes to those of others (another build's, one that a friend has sent).
@@ -316,7 +326,9 @@ fn place_for(folder: &Path, theirs: &Path) -> Result<(File, PathBuf, Open)> {
 /// The match goes on in a copy of such a file. That may be a large one: nobody waits for it.
 fn copied((mut file, path, open): (File, PathBuf, Open), theirs: PathBuf, header: Header, whole: Whole) -> Result<MatchWriter> {
     let own = path.clone();
-    let begin = move || match fill(&mut file, &theirs) {
+    // (opened at once: it may be deleted meanwhile)
+    let from = File::open(&theirs);
+    let begin = move || match from.and_then(|mut from| fill(&mut file, &mut from)) {
         Ok(()) => MatchPack::go_on(own, file, header, whole, false),
         Err(e) => {
             log::warn!("{}: {e}; what was played before stays there", theirs.display());
@@ -328,15 +340,38 @@ fn copied((mut file, path, open): (File, PathBuf, Open), theirs: PathBuf, header
     Ok(MatchWriter { behind: Behind::by_hand(begin)?, path, _open: open })
 }
 
-fn fill(to: &mut File, from: &Path) -> std::io::Result<()> {
-    std::io::copy(&mut File::open(from)?, to)?;
+/// So begins a copy until all of it is there. What there is of it up to then would pass for a match that ended earlier, and
+/// the program may end at any time.
+const HALF: &[u8; 8] = b"WUSELMT-";
+
+/// Into an empty file.
+fn fill(to: &mut File, from: &mut File) -> std::io::Result<()> {
+    let mut first = [0; HALF.len()];
+    from.read_exact(&mut first)?;
+    to.write_all(HALF)?;
+    std::io::copy(from, to)?;
+    to.sync_data()?;
+    to.seek(SeekFrom::Start(0))?;
+    to.write_all(&first)?;
     to.sync_data()
+}
+
+/// Deletes what is left of such copies from before this moment, in milliseconds since 1970. They are in no list.
+pub(super) fn drop_halves(folder: &Path, before: i64) {
+    let written = |p: &Path| Some(p.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as i64);
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let is_half = path.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION)) && begins_with(&path, HALF);
+        if is_half && written(&path).is_some_and(|t| t < before) && let Err(e) = remove(&path) {
+            log::warn!("{}: {e:#}", path.display());
+        }
+    }
 }
 
 /// Copies the file of a match. The new one is called like this, or has a number behind its name.
 fn copy(from: &Path, to: &Path) -> Result<PathBuf> {
     let (mut copy, path) = new_file(to)?;
-    if let Err(e) = fill(&mut copy, from) {
+    if let Err(e) = File::open(from).and_then(|mut from| fill(&mut copy, &mut from)) {
         _ = std::fs::remove_file(&path);
         return Err(e).with_context(|| path.display().to_string());
     }
@@ -1394,6 +1429,24 @@ pub(crate) mod tests {
         assert_eq!(glance(&own).unwrap().chapter.id, glance(&path).unwrap().chapter.id);
     }
 
+    /// Where the end of the program has cut a copy off there is no match, and what there is of it goes a day later.
+    #[test]
+    fn half_a_copy_is_no_match() {
+        let folder = Folder::new("half");
+        let (_, _, path) = played(&folder.0);
+        let bytes = std::fs::read(&path).unwrap();
+        let all = copy(&path, &path).unwrap();
+        assert!(all != path && std::fs::read(&all).unwrap() == bytes);
+        let half = folder.0.join(format!("half.{EXTENSION}"));
+        std::fs::write(&half, [&HALF[..], &bytes[HALF.len()..]].concat()).unwrap();
+        assert!(!is_one(&half) && glance(&half).is_none() && list_in(&folder.0).iter().all(|l| l.path != half));
+        // (somebody may be copying it now)
+        drop_halves(&folder.0, now() - 60_000);
+        assert!(half.exists());
+        drop_halves(&folder.0, now() + 60_000);
+        assert!(!half.exists() && path.exists() && all.exists());
+    }
+
     /// Whoever could not go on with a match finds what it has saved by itself.
     #[test]
     fn a_broken_file_is_known_from_then_on() {
@@ -1453,35 +1506,39 @@ pub(crate) mod tests {
         let of_it = |game: &Match, token: u64| Whole { roster: Some(Roster { token, ..Roster::default() }), ..whole(game) };
         let begin = |game: &Match, token: u64| Recorder::in_folder(&folder.0, None, Header::of(game, true, 0, "Meadow", &[]), of_it(game, token)).unwrap();
         let id = |path: &Path| glance(path).unwrap().chapter.id;
+        // (every time it is hosted again the second half is another one)
+        let [first, again, later, other]: [u64; 4] = [77 << 32 | 1, 77 << 32 | 5, 77 << 32 | 3, 78 << 32 | 1];
         let mut game = meadow();
         let started = game.tick();
-        let mut rec = begin(&game, 77);
+        let mut rec = begin(&game, first);
         play(&mut rec, &mut game, 400);
-        rec.whole(of_it(&game, 77));
+        rec.whole(of_it(&game, first));
         let path = rec.path.clone();
         // as long as it is played, a second program here takes it for another one
-        let second = begin(&game, 77);
+        let second = begin(&game, first);
         let theirs = second.path.clone();
         drop((rec, second));
         assert_ne!(id(&theirs), id(&path));
         std::fs::remove_file(&theirs).unwrap();
         // from where it ended: one file, and one film
-        let mut rec = begin(&game, 77);
+        let mut rec = begin(&game, again);
         assert_eq!(rec.path, path);
         play(&mut rec, &mut game, 50);
-        drop(rec);
-        assert_eq!((open(&path).unwrap().film.start, open(&path).unwrap().film.end), (started, game.tick()));
-        // the others have played on meanwhile: nothing of the film is lost, and the match is listed once
+        let end = game.tick();
+        rec.let_go();
+        // the others have played on meanwhile: nothing of the film is lost, and the match is listed once. (Whoever comes again
+        // at once waits for what is still being written.)
         (0..300).for_each(|_| game.step(&[]));
-        let rec = begin(&game, 77);
-        let later = rec.path.clone();
+        let rec = begin(&game, later);
+        let anew = rec.path.clone();
         drop(rec);
-        assert!(later != path && id(&later) == id(&path));
+        assert!(anew != path && id(&anew) == id(&path));
+        assert_eq!((open(&path).unwrap().film.start, open(&path).unwrap().film.end), (started, end));
         assert_eq!(list_in(&folder.0).iter().filter(|l| !l.older).count(), 1);
         // another match with others is another one
-        let rec = begin(&game, 78);
-        let other = rec.path.clone();
+        let rec = begin(&game, other);
+        let theirs = rec.path.clone();
         drop(rec);
-        assert_ne!(id(&other), id(&path));
+        assert_ne!(id(&theirs), id(&path));
     }
 }

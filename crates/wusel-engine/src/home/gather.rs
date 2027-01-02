@@ -825,18 +825,21 @@ pub fn own_maps() -> Vec<PathBuf> {
 }
 
 /// Deletes a map that lies in one of these folders, and nothing anywhere else. What the map editor has written of the same map
-/// for the original game goes with it: it would stand in the list instead.
+/// for the original game goes with it: it would stand in the list instead. Any other file of that name is another map.
 pub fn delete_map(path: &Path, folders: &[PathBuf]) -> anyhow::Result<()> {
     let inside = |p: &Path| p.canonicalize().is_ok_and(|p| folders.iter().filter_map(|f| f.canonicalize().ok()).any(|f| p != f && p.starts_with(f)));
     use anyhow::Context;
     anyhow::ensure!(inside(path), "{}", path.display());
-    let own = |p: &Path| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(wusel_map::file::EXTENSION));
+    use wusel_map::{file, formats::Format};
+    let ends = |p: &Path, ending: &str| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ending));
+    let files = std::fs::read_dir(path.parent().unwrap_or(path))?.flatten().map(|e| e.path());
+    let beside: Vec<PathBuf> = files.filter(|p| p != path && p.with_extension("") == path.with_extension("")).collect();
+    let own = std::iter::once(path).chain(beside.iter().map(PathBuf::as_path)).find(|p| ends(p, file::EXTENSION));
+    let written = own.and_then(|p| file::peek_file(p).ok()).and_then(|h| Format::for_game(h.ground)).map(Format::extension);
+    let of_editor = |p: &Path| ends(p, file::EXTENSION) || written.is_some_and(|e| ends(p, e));
     let mut all = vec![path.to_path_buf()];
-    let beside = std::fs::read_dir(path.parent().unwrap_or(path))?.flatten().map(|e| e.path());
-    let beside: Vec<PathBuf> = beside.filter(|p| p != path && p.with_extension("") == path.with_extension("")).collect();
-    if own(path) || beside.iter().any(|p| own(p)) {
-        let is_map = |p: &PathBuf| p.extension().and_then(|e| e.to_str()).is_some_and(|e| wusel_catalog::FORMATS.iter().any(|f| f.endings.contains(&&*e.to_lowercase())));
-        all.extend(beside.into_iter().filter(is_map));
+    if of_editor(path) {
+        all.extend(beside.iter().filter(|p| of_editor(p)).cloned());
     }
     for p in all {
         let gone = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
@@ -875,11 +878,14 @@ mod tests {
             std::fs::write(&p, b"map").unwrap();
             p
         };
-        let (own, for_game, note) = (file(ours.join("Valley.wuselmap")), file(ours.join("Valley.map")), file(ours.join("Valley.txt")));
+        let own = ours.join("Valley.wuselmap");
+        wusel_map::file::save(&wusel_map::doc::Document::new(wusel_map::doc::Game::S4, 16, 256, 256).unwrap(), &own).unwrap();
+        // (one for Settlers II was never written of a map for IV)
+        let (for_game, note, namesake) = (file(ours.join("Valley.map")), file(ours.join("Valley.txt")), file(ours.join("Valley.swd")));
         let (other, abroad) = (file(ours.join("Hill.map")), file(place.join("Valley.map")));
         let folders = [ours.clone()];
         delete_map(&own, &folders).unwrap();
-        assert!(!own.exists() && !for_game.exists() && note.exists() && other.exists() && abroad.exists());
+        assert!(!own.exists() && !for_game.exists() && note.exists() && namesake.exists() && other.exists() && abroad.exists());
         assert!(delete_map(&abroad, &folders).is_err() && delete_map(&ours.join("../Valley.map"), &folders).is_err() && delete_map(&ours, &folders).is_err());
         assert!(abroad.exists() && other.exists());
         std::fs::remove_dir_all(place).unwrap();
