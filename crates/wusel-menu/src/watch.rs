@@ -81,6 +81,12 @@ impl Sizes {
         2.0 * self.small + self.pace + 2.0 * self.near
     }
 
+    /// The least for two lines of buttons, without the plate.
+    fn two(&self) -> f32 {
+        let steps = 5.0 * self.step + 4.0 * self.near + self.pace_wide();
+        steps.max(2.0 * self.side + self.whom + self.small + 2.0 * self.near) + 40.0
+    }
+
     /// Of a line with everything in it with everything in it, without the plate.
     fn line(&self) -> f32 {
         2.0 * self.side + self.whom + 5.0 * self.step + 3.0 * self.small + self.pace + 8.0 * self.near + self.last + 2.0 * self.apart
@@ -102,6 +108,16 @@ impl Sizes {
         }
     }
 
+    /// A step without its unit.
+    fn bare_step(room: &Room) -> f32 {
+        BARE.max(room.finger)
+    }
+
+    /// How wide the bar has to be for everything in it, without the plate.
+    fn needed(room: &Room) -> f32 {
+        Sizes { step: Sizes::bare_step(room), small: LEAST.small.max(room.finger), ..LEAST }.two()
+    }
+
     /// For so much room beside each other: also whether the steps have their units, and in which lines they stand.
     fn of(room: &Room, wide: f32) -> (Sizes, bool, Lines) {
         // (letters have a least size, so on few pixels a step with its unit needs more of them)
@@ -112,7 +128,7 @@ impl Sizes {
             let t = (wide - least.line()) / (large.line() - least.line()).max(1.0);
             return (Sizes::between(least, large, t.min(1.0)), true, Lines::One);
         }
-        let bare = Sizes { step: BARE.max(room.finger), whom: least.whom.max((wide - 2.0 * least.side - least.small - 30.0).min(LARGE.whom)), ..least };
+        let bare = Sizes { step: Sizes::bare_step(room), whom: least.whom.max((wide - 2.0 * least.side - least.small - 30.0).min(LARGE.whom)), ..least };
         let one = Sizes { whom: least.whom, ..bare };
         if one.line() <= wide {
             return (one, false, Lines::One);
@@ -160,11 +176,11 @@ fn pressed(i: &Item, (w, h): (f32, f32), kids: Vec<Node>) -> Node {
 }
 
 /// Its number in its colour or a sign, and whose it is.
-fn whose(r: &Person) -> Vec<Node> {
+fn whose(r: &Person, lines: u16) -> Vec<Node> {
     let one = |c: &Cell| match c {
         Cell::Place { number, color } => Some(units(40.0, 40.0, disc(*color, *number))),
         Cell::Sign(s) => Some(sign(*s, 34.0)),
-        Cell::Name(n) => Some(label(n).lines(1).wide().brief()),
+        Cell::Name(n) => Some(label(n).lines(lines).wide().brief()),
         _ => None,
     };
     r.cells.iter().filter_map(one).collect()
@@ -197,7 +213,7 @@ fn pace(page: &Page, s: &Sizes, high: f32) -> Vec<Node> {
 }
 
 /// The first line of the bar, or the two that it is where there is little room.
-fn buttons(page: &Page, s: &Sizes, high: f32, spelled: bool, lines: Lines) -> Vec<Node> {
+fn buttons(page: &Page, s: &Sizes, high: f32, spelled: bool, lines: Lines, tight: bool) -> Vec<Node> {
     let group = |kids: Vec<Node>| row(kids).gap(s.near).align(Align::Center, Align::Start);
     let mut left: Vec<Node> = items(page, "left").iter().map(|i| pressed(i, (s.side, high), vec![label(&i.name)])).collect();
     if let Some(Body::People(p)) = page.part("seen") {
@@ -205,7 +221,7 @@ fn buttons(page: &Page, s: &Sizes, high: f32, spelled: bool, lines: Lines) -> Ve
             let help = r.cells.iter().find_map(|c| if let Cell::Note(n) = c { Some(n.as_ref()) } else { None });
             // (`who`: they can choose somebody else)
             let opens = p.columns.is_empty().then(|| sign(Sign::Down, 18.0));
-            let n = press(r.id, row(whose(r).into_iter().chain(opens).collect()).gap(10.0).align(Align::Center, Align::Start)).plate(Plate::Button);
+            let n = press(r.id, row(whose(r, if tight { 2 } else { 1 }).into_iter().chain(opens).collect()).gap(10.0).align(Align::Center, Align::Start)).plate(Plate::Button);
             units(s.whom, high, n).pad(6.0, 0.0).chosen(r.seat.is_some()).help(help.unwrap_or_default())
         }));
     }
@@ -313,7 +329,7 @@ fn people(p: &People, room: &Room, wide: f32, high: f32) -> (Node, f32) {
     let low = (((high - 25.0) / (line + 5.0)) as usize).clamp(1, BELOW + whole);
     let below = low.max(p.rows.len().div_ceil((((wide - 40.0) / (one + 6.0)) as usize).max(1)));
     let each = |r: &Person| {
-        let n = press(r.id, row(whose(r)).gap(10.0).align(Align::Center, Align::Start)).plate(Plate::Button);
+        let n = press(r.id, row(whose(r, 1)).gap(10.0).align(Align::Center, Align::Start)).plate(Plate::Button);
         let help = r.cells.iter().find_map(|c| if let Cell::Note(n) = c { Some(n.as_ref()) } else { None });
         units(one, line, n).pad(6.0, 0.0).chosen(r.seat.is_some()).help(help.unwrap_or_default())
     };
@@ -332,12 +348,13 @@ fn within(n: Node, x: f32, y: f32) -> Node {
     n.rim(Sides { left: x, top: y, right: x, bottom: y })
 }
 
-/// In the middle of the land, below what stands at the upper edge already.
-fn lowered(page: &Page, n: Node, rim: f32) -> Node {
+/// In the middle of the land, or from there on, below what stands at the upper edge already.
+fn lowered(page: &Page, n: Node, from: Option<f32>, rim: f32) -> Node {
     let (left, above) = items(page, "above").first().and_then(|i| i.place).unwrap_or_default();
     let free = units(1.0, above.max(1.0), space());
-    let middle = column(vec![free, n]).gap(0.0).align(Align::Center, Align::Start).wide();
-    let beside = units((left - rim).max(1.0), 1.0, space());
+    let across = if from.is_some() { Align::Start } else { Align::Center };
+    let middle = column(vec![free, n]).gap(0.0).align(across, Align::Start).wide();
+    let beside = units((from.unwrap_or(left) - rim).max(1.0), 1.0, space());
     row(vec![beside, middle]).gap(0.0).align(Align::Start, Align::Start).wide().anchor(0.0, 0.0)
 }
 
@@ -389,6 +406,9 @@ fn resume(p: &People, page: &Page, room: &Room, high: f32) -> Node {
 /// Where the bar is and how large, in units.
 struct Laid {
     lower: f32,
+    /// In a small window it does not stand in the middle of the land but begins here, as near to the left as it may,
+    /// and is as wide as it has to be.
+    from: Option<f32>,
     wide: f32,
     whole: f32,
     pad: (f32, f32),
@@ -406,15 +426,19 @@ fn laid(page: &Page, room: &Room, rim: f32) -> Laid {
     let free = room.w - left.max(rim) - rim - 4.0;
     let may = above.get(1).and_then(|i| i.place).map_or(free, |p| p.0.min(free));
     let pad = if room.h < 900.0 { (16.0, 10.0) } else { PAD };
+    let needed = Sizes::needed(room) + 2.0 * pad.0;
+    let from = (may < needed).then(|| ((left + room.w - may) / 2.0).max(rim));
+    let may = from.map_or(may, |x| needed.min(room.w - x - rim - 4.0).max(may));
     let (sizes, spelled, lines) = Sizes::of(room, may - 2.0 * pad.0);
-    let button = HIGH.max(room.finger);
+    // (names have two lines where there is so little room)
+    let button = (if from.is_some() { HIGH + 4.0 } else { HIGH }).max(room.finger);
     let wide = may.min(LARGE.line().max(sizes.line().min(may)) + 2.0 * pad.0);
     // (the time at the handle stands between the two lines)
     let between = if page.part("time").is_some() { (TOLD.0 + TOLD.1 + 4.0 - button / 2.0).max(6.0) } else { 6.0 };
     let count = if lines == Lines::Two && !items(page, "play").is_empty() { 2.0 } else { 1.0 };
     let first = pad.1 + count * button + (count - 1.0) * 8.0;
     let whole = first + if items(page, "state").is_empty() { 0.0 } else { between + button } + pad.1;
-    Laid { lower, wide, whole, pad, button, between, sizes, spelled, lines }
+    Laid { lower, from, wide, whole, pad, button, between, sizes, spelled, lines }
 }
 
 /// How much of the upper edge the bar takes, with what stands above it. Without a bar nothing.
@@ -434,13 +458,13 @@ pub(crate) fn bar(page: &Page, room: &Room, rim: f32, high: f32) -> Option<Node>
             kids.push(label(&i.name));
             press(i.id, row(kids).gap(8.0).align(Align::Center, Align::Center)).plate(Plate::Button).least(150.0, 0.0).help(&i.help)
         });
-        return Some(lowered(page, Node { id: BAR, ..row(all.collect()) }, rim));
+        return Some(lowered(page, Node { id: BAR, ..row(all.collect()) }, None, rim));
     }
     // (put away: nothing of it, not even its plate)
     page.part("close")?;
-    let Laid { lower, wide, whole, pad: (pad_x, pad_y), button, between, sizes, spelled, lines } = laid(page, room, rim);
+    let Laid { lower, from, wide, whole, pad: (pad_x, pad_y), button, between, sizes, spelled, lines } = laid(page, room, rim);
     let line = time(page, room, &sizes, lines, wide - 2.0 * pad_x, button);
-    let lines = buttons(page, &sizes, button, spelled, lines);
+    let lines = buttons(page, &sizes, button, spelled, lines, from.is_some());
     let mut kids = vec![column(lines).gap(8.0).wide()];
     kids.extend(line);
     let plate = within(column(kids).gap(between).align(Align::Stretch, Align::Start).plate(Plate::Panel), pad_x, pad_y);
@@ -462,5 +486,5 @@ pub(crate) fn bar(page: &Page, room: &Room, rim: f32, high: f32) -> Option<Node>
         let below = column(vec![units(1.0, whole + 4.0, space()), said]).gap(0.0).align(Align::Center, Align::Start).width(Len::Units(wide)).anchor(0.0, 0.0);
         all.push(below);
     }
-    Some(lowered(page, stack(all).width(Len::Units(wide)), rim))
+    Some(lowered(page, stack(all).width(Len::Units(wide)), from, rim))
 }
