@@ -22,6 +22,8 @@ fn pearls(g: &Game, id: Id) -> Vec<(Pos, usize)> {
     let Some(e) = g.entities.get(id).filter(|e| e.alive) else { return Vec::new() };
     let Kind::Building(b) = &e.kind else { return Vec::new() };
     let radius = match g.building_info(e.tribe, b.btype) {
+        // (where those gather who are done in a temple or fortress of the Dark Tribe)
+        _ if g.dark_trains(id) => g.dark_rally(id).map_or(0, |_| 5),
         // (new priests gather like new soldiers)
         Some(i) if i.house_kind == wusel_game::ids::house::BIGTEMPLE && g.tweaks.priests_place => 5,
         Some(i) => i.working_area_radius,
@@ -40,6 +42,9 @@ fn pearls(g: &Game, id: Id) -> Vec<(Pos, usize)> {
     all
 }
 
+/// The picture of the outermost ring.
+const OUTER: usize = 15;
+
 /// The value of the option `work_area` that shows it before the building is placed, too.
 pub(super) const PLACING: i32 = 3;
 
@@ -56,7 +61,8 @@ impl Scene {
         let id = match crate::options::value("work_area") {
             1 => None,
             2 | PLACING => self.ui.work_area.or_else(|| self.own_house_shown()),
-            _ => self.ui.work_area,
+            // (the place where the people of the Dark Tribe gather is seen whenever its page is open)
+            _ => self.ui.work_area.or_else(|| self.own_house_shown().filter(|&id| self.session.game().dark_rally(id).is_some())),
         };
         id.map(|id| pearls(self.session.game(), id)).unwrap_or_default()
     }
@@ -65,7 +71,19 @@ impl Scene {
     pub(super) fn pearls(&self) -> Vec<(Pos, usize)> {
         let mut all = self.work_area_pearls();
         all.extend(self.house_pearls());
+        all.extend(self.circle_pearls());
         all
+    }
+
+    /// The circles the selected dark gardeners stay in.
+    fn circle_pearls(&self) -> Vec<(Pos, usize)> {
+        let g = self.session.game();
+        let circles: std::collections::BTreeSet<(i32, i32, i32)> = self.mil.selected.iter().filter_map(|&id| g.dark_circle(id)).map(|(at, radius)| (at.x, at.y, radius)).collect();
+        let round = |(x, y, radius): (i32, i32, i32)| {
+            let ring = Spiral::get().up_to(radius.min(wusel_game::grid::SPIRAL_MAX_RING) as usize).iter().filter(move |s| i32::from(s.ring) == radius);
+            ring.map(move |s| Pos::new(x, y).offset(s.dx.into(), s.dy.into())).filter(move |&p| !g.world.blocked(p)).map(|p| (p, OUTER))
+        };
+        circles.into_iter().flat_map(round).collect()
     }
 
     pub(super) fn draw_pearls(&mut self, gpu: &Gpu, out: &mut Vec<Draw>) {

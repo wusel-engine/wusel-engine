@@ -170,14 +170,15 @@ impl Ui {
 
 const DARK: u8 = wusel_game::military::DARK_TRIBE;
 
-/// Player 1 plays the Dark Tribe.
-fn dark_game(dir: &std::path::Path, rules: &std::sync::Arc<wusel_game::rules::Rules>) -> Option<Game> {
+/// Player 1 plays the Dark Tribe. `full`: with a temple, and without towers.
+fn dark_game(dir: &std::path::Path, rules: &std::sync::Arc<wusel_game::rules::Rules>, full: bool) -> Option<Game> {
     let map = wusel_game::randmap::open_map(&dir.join("Map/Multiplayer/Rush Me.map")).ok()?;
     let mut setup = wusel_game::script::GameSetup::from_map(&map);
     setup.tribes = vec![0; setup.slots.len()];
     setup.tribes[0] = DARK;
+    setup.dark_full = full;
     let g = Game::from_map_with(&map, rules.clone(), setup).ok()?;
-    g.dark_playable(1).then_some(g)
+    (g.dark_playable(1) && g.dark_full(1) == full).then_some(g)
 }
 
 /// A game in which player 1 has one of everything, and where.
@@ -212,6 +213,27 @@ fn everything(g: &mut Game) -> (Vec<u32>, Vec<Vec<u32>>) {
     }
     groups.push(all);
     groups.extend(g.create_kopter(1, start, 0).map(|id| vec![id]));
+    if g.dark_full(1) {
+        // gardeners, one of them in his circle, a manakopter with somebody aboard and others around it, and orders
+        let gardeners: Vec<u32> = (0..3).filter_map(|_| man(g, 52, false)).collect();
+        let crew: Vec<u32> = [29, 29, 32, 52, 55, 55].into_iter().filter_map(|t| man(g, t, t < 50)).collect();
+        let kopter = g.create_kopter(1, start.offset(3, 3), 0).expect("a manakopter");
+        let order = |slot: u8, count: u8| (1, Command::DarkTempleOrder { player: 1, slot, count });
+        g.players[0].mana = 5000;
+        g.step(&[
+            (1, Command::DarkWork { player: 1, ids: gardeners[..1].to_vec(), at: start }),
+            (1, Command::DarkBoard { player: 1, kopter, ids: crew[..4].to_vec() }),
+            order(0, wusel_game::dark::ENDLESS),
+            order(3, 12),
+        ]);
+        for _ in 0..600 {
+            if g.kopter_passengers(kopter).is_empty() {
+                g.step(&[]);
+            }
+        }
+        assert!(!g.kopter_passengers(kopter).is_empty());
+        groups.extend([gardeners[..1].to_vec(), gardeners, vec![kopter]]);
+    }
     (houses, groups)
 }
 
@@ -312,12 +334,12 @@ fn look_at_all(modern: bool) {
     // fault -> where first, how often
     let mut faults: BTreeMap<String, (String, usize)> = BTreeMap::new();
     let (mut pages, mut lines) = (0, 0);
-    for tribe in [0, 1, 2, 4, DARK] {
+    for (tribe, full) in [(0, false), (1, false), (2, false), (4, false), (DARK, false), (DARK, true)] {
         let mut g = Game::from_map(&map, rules.clone()).unwrap();
         g.players[0].tribe = tribe;
         if tribe == DARK {
             // (its own pages and orders, on a map made for one's own choice)
-            let Some(dark) = dark_game(&dir, &rules) else { continue };
+            let Some(dark) = dark_game(&dir, &rules, full) else { continue };
             g = dark;
         }
         g.tweaks.stock_targets = true;
@@ -329,7 +351,11 @@ fn look_at_all(modern: bool) {
             let many = units.iter().cycle().take(if n == 0 { 120 } else { units.len() });
             g.mil.players[0].groups[n + 1] = many.copied().collect();
         }
-        let least = if tribe == DARK { wusel_game::dark::set::HOUSES.len() } else { 40 };
+        let least = match (tribe, full) {
+            (DARK, true) => wusel_game::dark::set::FULL_MENU.len(),
+            (DARK, false) => wusel_game::dark::set::HOUSES.len(),
+            _ => 40,
+        };
         assert!(houses.len() >= least, "{} houses", houses.len());
         let at = g.players[0].start.offset(12, -4);
         g.step(&[(1, Command::Build { player: 1, btype: wusel_game::ids::building::TOOLSMITH, at })]);
@@ -751,7 +777,7 @@ fn own_place(ui: &Ui, e: &Extra) -> Option<(&'static str, usize)> {
         // (above each of the pages with statistics)
         Local::Standing => return None,
         Local::ToolSooner(_) => return None,
-        Local::ShamanCast(_) | Local::TradePick(_) | Local::Target { .. } | Local::Targets | Local::Ware(_) | Local::Free | Local::Take(_) | Local::Find(_) => return None,
+        Local::ShamanCast(_) | Local::TradePick(_) | Local::Area(_) | Local::Target { .. } | Local::Targets | Local::Ware(_) | Local::Free | Local::Take(_) | Local::Find(_) => return None,
         Local::Good(_) | Local::Page(_) | Local::Fold | Local::Below(_) | Local::Turn { .. } | Local::Corner { .. } | Local::Unfold(_) | Local::EditSlots | Local::Squad(_) => return None,
     };
     let inside = |c: &&Container| within(e.rect, [c.x, c.y, c.width, c.height].map(f32::from));

@@ -30,6 +30,9 @@ fn spec_of(name: &str) -> Option<&'static [u16]> {
 const LINE: f32 = 15.0;
 const WIDE: f32 = 176.0;
 const LINES: usize = 9;
+/// So many above the two buttons of dark gardeners, and where those begin.
+const ABOVE: usize = 6;
+const BUTTONS: f32 = 294.0;
 
 /// Those with the same words are one line, sorted by trade, then by words: the lines keep their
 /// places whatever order the people were chosen in.
@@ -337,11 +340,17 @@ impl Ui {
         let mut alike = alike(lines);
         let (x0, y0) = (cont.x as f32 + 16.0, cont.y as f32 + 192.0);
         let line = |i: usize| [x0 - 3.0, y0 + i as f32 * LINE, WIDE + 6.0, LINE];
+        let gardens = |id: &Id| g.entities.settler(*id).is_some_and(|s| s.stype == wusel_game::dark::DARK_GARDENER);
+        let gardeners: Vec<Id> = self.units.iter().copied().filter(|id| g.dark_full(self.player) && gardens(id)).collect();
+        let lines = if gardeners.is_empty() { LINES } else { ABOVE };
+        if !gardeners.is_empty() {
+            self.gardeners_here(g, &gardeners, [x0 - 2.0, cont.y as f32 + BUTTONS]);
+        }
         let all = alike.len();
-        if all > LINES {
-            let more = format!("… +{}", all - LINES + 1);
-            self.extras.push(Extra::label(line(LINES - 1), more));
-            alike.truncate(LINES - 1);
+        if all > lines {
+            let more = format!("… +{}", all - lines + 1);
+            self.extras.push(Extra::label(line(lines - 1), more));
+            alike.truncate(lines - 1);
         }
         for (i, (text, ids)) in alike.iter().enumerate() {
             let number = if ids.len() > 1 { format!(" ×{}", ids.len()) } else { String::new() };
@@ -379,6 +388,9 @@ impl Ui {
             Some(Phase::Decide | Phase::GoWork | Phase::Work { .. }) => tr!("ui-spec-working"),
             Some(Phase::GoHome) => tr!("ui-spec-carrying", good = &self.good_name(carrying)),
             Some(Phase::Drop) => tr!("ui-spec-unloading"),
+            None if g.dark.workers.get(&id).is_some_and(|w| w.task == wusel_game::dark::Task::Boards) => tr!("ui-spec-on-the-way"),
+            None if g.dark_circle(id).is_some() => tr!("ui-spec-circle"),
+            None if g.dark_full(self.player) && g.dark.workers.contains_key(&id) => tr!("ui-spec-searches"),
             None if g.dark.workers.contains_key(&id) => tr!("ui-spec-working"),
             None => tr!("ui-spec-idle"),
         };
@@ -538,7 +550,7 @@ impl Ui {
         let g_kopter = self.snap.kopter;
         let (player, ids) = (self.player, self.units.clone());
         match self.tname(k.tooltip) {
-            "GUI_CT_UNLOAD_TT" if g_kopter => {
+            "GUI_CT_UNLOAD_TT" if g_kopter && !self.snap.unload_there => {
                 for kopter in ids {
                     self.commands.push(Command::DarkUnload { kopter });
                 }
@@ -799,6 +811,10 @@ impl Ui {
         };
         let Some(e) = g.entities.get(id) else { return };
         self.title(c, cont, tr!("ui-manakopter"));
+        let full = g.dark_full(self.player);
+        let docked = |id: &Id| g.dark.kopters.get(id).is_some_and(|k| k.landed && k.dest.is_none());
+        self.snap.unload_there = full && self.units.iter().any(|id| docked(id) && !g.kopter_passengers(*id).is_empty());
+        self.unload &= self.snap.unload_there;
         for k in &cont.controls {
             let n = self.tname(k.tooltip).to_string();
             if k.kind == 6 && k.width == 120 && k.height == 82 {
@@ -807,12 +823,20 @@ impl Ui {
                 self.set_text(c, k.id, String::new());
             } else if n == "GUI_CT_UNLOAD_TT" {
                 let landed = g.dark.kopters.get(&id).is_some_and(|k| k.landed);
-                self.set_disabled(c, k.id, !landed);
+                let (there, lit) = (self.snap.unload_there, self.unload);
+                self.set_disabled(c, k.id, if full { !there } else { !landed });
+                if let Some(k) = self.ctl(c, k.id).filter(|_| full) {
+                    k.pressed = lit;
+                    k.tip = Some(tr!("ui-unload-there"));
+                }
             } else if n == "GUI_CT_DISLNK_TT" {
                 self.set_hidden(c, k.id, true);
             } else if matches!(n.as_str(), "GUI_CT_LOAD_TT" | "GUI_CT_ESCORT_TT") {
                 self.set_disabled(c, k.id, true);
             }
+        }
+        if full {
+            return self.kopter_here(g, id, [cont.x as f32 + 16.0, cont.y as f32 + 46.0]);
         }
         let max = g.kopter_max_hp().max(1);
         let pass = g.kopter_passengers(id).len();

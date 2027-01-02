@@ -893,7 +893,8 @@ impl Ui {
         }
         let sprite = match who {
             Member::Settler(stype) => {
-                let image = self.settler_image(stype);
+                // (those of the Dark Tribe look different from the others, whom the interface shows)
+                let image = if self.tribe == wusel_game::military::DARK_TRIBE { None } else { self.settler_image(stype) };
                 match image {
                     Some(i) => sets.get(self.set).and_then(|gfx| cache.get(device, queue, gfx, i as usize, 0)),
                     // (the interface has none of a donkey: as it stands on the map)

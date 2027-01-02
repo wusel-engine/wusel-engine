@@ -209,7 +209,7 @@ fn of_s4(titles: &HashMap<String, Vec<(String, String)>>, tribe: Tribe, e: &Econ
     let has = |good: &str| goods.contains(&good);
     let mut titles: HashMap<String, String> = titles.iter().filter_map(|(key, words)| Some((key.clone(), crate::ui::tables::title_of(words, tribe.number, &has)?))).collect();
     titles.extend(crate::ui::own_titles());
-    let dark = (tribe == DARK_TRIBE).then(crate::ui::dark_titles);
+    let dark = (tribe == DARK_TRIBE).then(|| crate::ui::dark_titles(e.house("BUILDING_DARKTEMPLE").is_some()));
     let kind = |name: &str| match name.split('_').next() {
         Some("GOOD") => "good",
         Some("BUILDING") => "building",

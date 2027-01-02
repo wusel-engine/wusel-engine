@@ -133,6 +133,17 @@ impl Game {
         self.heed(kopter);
     }
 
+    /// Who stands around it where it is docked and could get in, the nearest first; whoever is on his way to it is not
+    /// among them.
+    pub fn kopter_near(&self, kopter: Id) -> Vec<Id> {
+        let Some((e, k)) = self.entities.get(kopter).zip(self.kopter_rec(kopter)) else { return Vec::new() };
+        let far = |id: Id| Some(self.entities.get(id).filter(|o| o.alive && o.owner == e.owner)?.pos.dist(e.pos)).filter(|d| *d <= NEAR);
+        let all = self.mil.units.keys().chain(self.dark.workers.keys()).copied();
+        let may = |id: Id| self.may_ride(id) && k.boarding.iter().all(|b| b.0 != id);
+        let near: std::collections::BTreeSet<(i32, Id)> = all.filter_map(|id| Some((far(id)?, id))).filter(|n| may(n.1)).collect();
+        near.into_iter().map(|n| n.1).collect()
+    }
+
     /// Somebody goes to where it docks.
     fn kopter_calls(&mut self, player: u8, kopter: Id, id: Id, meet: Pos) {
         let Some(uid) = self.entities.get(id).map(|e| e.uid) else { return };
