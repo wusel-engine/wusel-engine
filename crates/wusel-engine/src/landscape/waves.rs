@@ -153,7 +153,7 @@ impl Wave {
     }
 }
 
-/// The triangles with water in some rows of a chunk, and behind which corner each row ends. `seas`: see [`seas`];
+/// The triangles with water of a sea in some rows of a chunk, and behind which corner each row ends. `seas`: see [`seas`];
 /// without any, there are no waves.
 pub(super) fn rows(land: &Landscape, seas: &[bool], cx: u32, cy: u32, (first, end): (u32, u32)) -> (Vec<Wave>, Vec<u32>) {
     let (mut all, mut ends) = (Vec::new(), Vec::new());
@@ -167,7 +167,11 @@ pub(super) fn rows(land: &Landscape, seas: &[bool], cx: u32, cy: u32, (first, en
                 if !pts.iter().any(|&(x, y)| is_water(land.tile(x, y))) {
                     continue;
                 }
-                all.extend(pts.map(|at| *known[(at.1 - y) as usize][(at.0 - left) as usize].get_or_insert_with(|| Wave::new(land, seas, at))));
+                let waves = pts.map(|at| *known[(at.1 - y) as usize][(at.0 - left) as usize].get_or_insert_with(|| Wave::new(land, seas, at)));
+                // (a lake is still)
+                if waves.iter().any(|w| w.open > 0) {
+                    all.extend(waves);
+                }
             }
             known.swap(0, 1);
             known[1].fill(None);
@@ -237,7 +241,7 @@ mod tests {
     #[test]
     fn lakes_are_still() {
         let lake = |size: u32| land(60, 60, move |x, y| if (10..10 + size).contains(&x) && (10..10 + size).contains(&y) { 5 } else { 48 });
-        assert!(all(&lake(29), 0, 0).iter().all(|w| w.open == 0));
+        assert!(all(&lake(29), 0, 0).is_empty());
         assert!(!seas(&lake(29)).contains(&true));
         assert!(all(&lake(30), 0, 0).iter().any(|w| w.open > 150));
         assert_eq!(seas(&lake(30)).iter().filter(|s| **s).count(), 900);
@@ -299,6 +303,20 @@ mod tests {
             }
             before = after;
         }
+    }
+
+    /// A ditch makes a lake a part of the sea: it has waves, also where nothing else has changed.
+    #[test]
+    fn a_lake_becomes_a_sea() {
+        let mut l = land(80, 80, |x, y| if (10..35).contains(&x) && (10..40).contains(&y) || (37..75).contains(&x) { 4 } else { 48 });
+        let before = seas(&l);
+        let (mut dirty, mut far) = ([Old::default(); 4], [false; 4]);
+        let ditch = [(35, 20), (36, 20)].map(|(x, y)| y * 80 + x);
+        take_changes(&mut l, 2, ditch.into_iter(), &mut |_| Tile { terrain: 1, sub: 8, ..Tile::default() }, &mut dirty, &mut far);
+        assert!(dirty[0].water);
+        let after = seas(&l);
+        assert_eq!([&before, &after].map(|s| s[12 * 80 + 12]), [false, true]);
+        assert_eq!(before.iter().zip(&after).filter(|(a, b)| a != b).count(), 25 * 30 + 2);
     }
 
     #[test]
