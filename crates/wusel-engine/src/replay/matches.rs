@@ -502,10 +502,9 @@ impl Pack for MatchPack {
     fn turn(&mut self, tick: u32, film: &Film) -> Result<()> {
         self.flush()?;
         if seconds(self.last.saturating_sub(tick).into(), &self.rules) > SHORT {
-            match self.set_aside() {
-                Ok(path) => log::info!("what was played stays in {}", path.display()),
-                Err(e) => log::warn!("what was played is gone: {e:#}"),
-            }
+            // (without room for that nothing is cut off: the player hears that nothing is written)
+            let path = self.set_aside().context("what was played has to stay")?;
+            log::info!("what was played stays in {}", path.display());
         }
         let n = self.states.iter().rposition(|s| s.tick <= tick).context("it begins later")?;
         let at = self.states[n];
