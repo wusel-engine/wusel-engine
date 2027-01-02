@@ -20,8 +20,6 @@ runs:
     - shell: bash
       run: .github/scripts/release-notes.sh --missing
     - shell: bash
-      env:
-        GH_TOKEN: ${{ github.token }}
       run: .github/scripts/history.sh "$(.github/scripts/version.sh)" notes.md > history.json && jq length history.json
     - name: Savegames and messages of the last release stay readable
       shell: bash

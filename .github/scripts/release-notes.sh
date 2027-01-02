@@ -5,8 +5,15 @@
 # on until an empty line or the next `Name:`. A release without any says
 # so briefly. A later commit takes a line back, for example one that says the
 # same as another, with `Changelog-drop: ` and its text (or how it begins).
-# The first release of a new major.minor (0.4, …) has notes
-# written by hand, if there are any: .github/release-notes/<major.minor>.md
+# The first release of a new major.minor has the collection crates/wusel-engine/changes.json in front, if
+# that is the one of this version: what all versions up to the commit in its "until" brought, put
+# together by hand. After it come the lines of the commits since then.
+#   release-notes.sh --of <tag>
+# are the notes of that older release, in the order it had.
+#   release-notes.sh --more [<tag>]
+# leaves the collection out (nothing at all if there is nothing else).
+#   release-notes.sh --collection
+# is the collection alone.
 #   release-notes.sh --test
 # is for a version that is made to be tried (version.sh test): what came since the last version of any
 # kind. (The next finished release says all of it again: most people had no test versions.)
@@ -27,7 +34,8 @@ if [ "${1:-}" = --missing ]; then
   shift
   words=$here/../release-notes/words
   [ $# -gt 0 ] || set -- $(cd "$words" && ls -- *.json | sed 's/\.json$//')
-  lines=$("$0" | sed -E 's/^[ \t]*([-*#]+[ \t]+)?//; s/[ \t\r]+$//' | grep -vE '^(|<!--.*|_.*_)$' || true)
+  # (the word for the kind, "Fixed:", is not in the translations)
+  lines=$("$0" --more | sed -E 's/^[ \t]*([-*#]+[ \t]+)?//; s/[ \t\r]+$//; s/^([^:]*(Settlers|Widelands|3D)[^:]*: )?(New|Fixed|Other): /\1/' | grep -vE '^(|<!--.*|_.*_)$' || true)
   for l in "$@"; do
     [ -f "$words/$l.json" ] || { echo "no translations into $l"; continue; }
     missing=$(jq -rR --slurpfile w "$words/$l.json" 'select($w[0][.] == null)' <<< "$lines")
@@ -40,16 +48,39 @@ if [ "${1:-}" = --missing ]; then
   done
   exit 0
 fi
+collected=$here/../../crates/wusel-engine/changes.json
+# the collection as lines like those of the commits
+collection() {
+  jq -r '{wusel: "", s1: "Settlers I: ", s2: "Settlers II: ", s3: "Settlers III: ", s4: "Settlers IV: ", wl: "Widelands: ", "3d": "3D: "} as $name
+    | .[0].lines[] | "- " + $name[.part] + .text' "$collected"
+}
+if [ "${1:-}" = --collection ]; then collection; exit 0; fi
 test=; [ "${1:-}" != --test ] || test=1
-order=$here/../release-notes/first.txt
-first=; [ ! -f "$order" ] || first=$(sed -E 's/[ \t\r]+$//; s/^[ \t]*([-*][ \t]+)?//; /^(#.*)?$/d' "$order")
+at=HEAD; before=HEAD; order=$here/../release-notes/first.txt
+case ${1:-} in
+--of | --more) [ -z "${2:-}" ] || { at=$2; before=$2^; } ;;
+esac
+if [ "$at" = HEAD ]; then
+  base=$("$here/version.sh"); first=$(cat "$order" 2>/dev/null || true)
+else
+  base=${at#v}; first=$(git show "$at:.github/release-notes/first.txt" 2>/dev/null || true)
+fi
+base=${base%.*}
+first=$(sed -E 's/[ \t\r]+$//; s/^[ \t]*([-*][ \t]+)?//; /^(#.*)?$/d' <<< "$first")
 none=(--exclude 'v*-*')
-[ -z "$test" ] || none=()
-last=$(git describe --tags --abbrev=0 --match 'v*' "${none[@]}" 2>/dev/null || true)
-base=$("$here/version.sh"); base=${base%.*}
-if [ "${1:-}" != --first ] && [ -z "$test" ] && [ -f "$here/../release-notes/$base.md" ] && [[ "$last" != "v$base."* ]]; then
-  cat "$here/../release-notes/$base.md"
-  exit 0
+if [ -n "$test" ] || [[ "$at" == *-* ]]; then none=(); test_one=1; else test_one=; fi
+last=$(git describe --tags --abbrev=0 --match 'v*' "${none[@]}" "$before" 2>/dev/null || true)
+from=$last
+with_collection=
+if [ -z "$test_one" ] && [[ "$last" != "v$base."* ]] && [ "$(jq -r '.[0].version' "$collected" 2>/dev/null || true)" = "$base" ]; then
+  with_collection=1
+  until=$(jq -r '.[0].until' "$collected")
+  if git merge-base --is-ancestor "$until" HEAD 2>/dev/null; then
+    from=$until
+  else
+    echo "changes.json: no commit $until here, the lines since $last follow" >&2
+  fi
+  [ "${1:-}" = --more ] || [ "${1:-}" = --first ] || collection
 fi
 # the lines of these commits, without those that were taken back
 lines_of() {
@@ -74,7 +105,7 @@ lines_of() {
 }
 # whether one of the lines given to it begins with this
 begins() { L=$1 awk 'index($0, ENVIRON["L"]) == 1 { yes = 1 } END { exit !yes }'; }
-lines=$(lines_of "${last:+$last..}HEAD")
+lines=$(lines_of "${from:+$from..}$at")
 if [ "${1:-}" = --first ]; then
   while IFS= read -r l; do
     if [ -z "$l" ] || begins "$l" <<< "$lines"; then continue; fi
@@ -90,7 +121,9 @@ if [ "${1:-}" = --first ]; then
   exit 0
 fi
 [ -z "$test" ] || printf '## Test version\n\n'
-if [ -z "$lines" ]; then
+if [ -z "$lines" ] && [ -n "$with_collection" ]; then
+  :
+elif [ -z "$lines" ]; then
   # Warpzone wants at least eight words.
   echo "Small fixes and improvements inside the engine, nothing new to see this time."
 else
@@ -104,8 +137,9 @@ else
     else if ($0 ~ /^(The )?Settlers II[:,]/) n = 4
     else if ($0 ~ /^(The )?Settlers I[:,]/) n = 5
     else if ($0 ~ /^Widelands[:,]/) n = 6
+    else if ($0 ~ /^3D[:, ]/) n = 7
     for (k = firsts; k > 0; k--) if (index($0, first[k]) == 1) n = k - firsts
     line[NR] = $0; part[NR] = n
   }
-  END { for (n = 1 - firsts; n <= 6; n++) for (i = 1; i <= NR; i++) if (part[i] == n) print "- " line[i] }' <<< "$lines"
+  END { for (n = 1 - firsts; n <= 7; n++) for (i = 1; i <= NR; i++) if (part[i] == n) print "- " line[i] }' <<< "$lines"
 fi
