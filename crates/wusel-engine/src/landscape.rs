@@ -973,7 +973,10 @@ impl LandscapePipeline {
         tex: &LandTextures,
         texture_set: u32,
     ) -> Self {
-        let shader = device.create_shader_module(wgpu::include_wgsl!("landscape.wgsl"));
+        let shader = device.create_shader_module(match std::env::var("WUSEL_TRY_SHADER") {
+            Ok(p) => wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(std::fs::read_to_string(p).unwrap().into()) },
+            Err(_) => wgpu::include_wgsl!("landscape.wgsl"),
+        });
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("globals"),
             size: std::mem::size_of::<Globals>() as u64,
