@@ -13,7 +13,7 @@ use super::hand::Mods;
 use super::Scene;
 use super::eye::Eye;
 use crate::gpu::Gpu;
-use crate::mil_view::{SelKind, sel_kind};
+use crate::mil_view::{SelKind, sel_kind, steered};
 use crate::options;
 use crate::text::{Align, TextRenderer};
 use crate::ui::orders;
@@ -41,7 +41,7 @@ impl Scene {
     fn ring_orders(&self) -> Vec<Order> {
         let g = self.session.game();
         let selected = &self.mil.selected;
-        let kind = selected.iter().find_map(|&id| sel_kind(g, self.player, id));
+        let kind = selected.iter().filter(|&&id| steered(g, id)).find_map(|&id| sel_kind(g, self.player, id));
         let mut all = match kind {
             Some(SelKind::Units) => vec![Order::Then, Order::March, Order::Halt, Order::Patrol],
             Some(SelKind::Specialists) => vec![Order::Walk],
