@@ -1290,7 +1290,9 @@ impl Place {
             let ([x, y], _) = seen.above(x, y, 9.0)?;
             Some((x - at[0]).hypot(y - at[1]))
         };
-        let near = self.own(a.state).filter(|m| seen.reaches(m.pos.xy().0, m.pos.xy().1, 2.0));
+        // (in 3D it takes time to find out where somebody is)
+        let solid = a.shared.solid(self.me.viewer).is_some();
+        let near = self.own(a.state).filter(|m| !solid || seen.reaches(m.pos.xy().0, m.pos.xy().1, 2.0));
         let near = near.filter_map(|m| Some((away(m)?, m.id))).filter(|n| n.0 <= reach);
         let nearest = near.min_by(|a, b| a.0.total_cmp(&b.0));
         // A house that is hit is meant, not somebody beside it.
