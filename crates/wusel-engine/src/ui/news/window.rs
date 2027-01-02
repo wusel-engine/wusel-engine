@@ -551,8 +551,8 @@ impl Ui {
         pen.boxed(&mut kept, (px(12.0) as u32, px(2.0).max(1.0) as u32, GROUND, AROUND), laid.all);
         self.news.area = Some(laid.all);
         // (whoever does not see that it can be drawn larger finds a handle in the middle of the edge)
-        let edges = [Edge::Top, Edge::Right].into_iter().filter(|_| self.has_boxes());
-        for (edge, place) in edges.map(|e| (e, edge_of(&laid, e, touch))) {
+        let edges: &[Edge] = if self.has_boxes() { &[Edge::Top, Edge::Right] } else { &[] };
+        for (edge, place) in edges.iter().map(|e| (*e, edge_of(&laid, *e, touch))) {
             let [x, y, wide, high] = laid.all;
             let handle = match edge {
                 Edge::Top => [x + ((wide - px(44.0)) / 2.0).round(), y + px(2.0), px(44.0), px(3.0)],

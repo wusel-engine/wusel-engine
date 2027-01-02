@@ -186,9 +186,12 @@ mod tests {
     #[test]
     fn a_whisper_is_for_one() {
         let people: Vec<(u8, String)> = [(2, "Clara"), (3, "Clara Lena"), (4, "Ben the Great"), (5, "Женя"), (6, "Bernd"), (7, "Twin"), (8, "Twin")].map(|(p, n)| (p, n.to_owned())).into();
-        let to = |line: &str| addressed(whispered(line).unwrap(), &people);
+        fn told<'a>(line: &'a str, people: &[(u8, String)]) -> Result<(u8, &'a str), NoHearer> {
+            addressed(whispered(line).unwrap(), people)
+        }
+        let to = |line: &'static str| told(line, &people);
         assert_eq!(to("/w Clara come north"), Ok((2, "come north")));
-        assert_eq!(to("/w anna lena  come north"), Ok((3, "come north")), "a name with a space");
+        assert_eq!(to("/w clara lena  come north"), Ok((3, "come north")), "a name with a space");
         assert_eq!(to("!whisper \"Clara\" Lena lies"), Ok((2, "Lena lies")));
         assert_eq!(to("/W Ben now"), Ok((4, "now")), "its beginning is enough");
         assert_eq!(to("/w ben the great now"), Ok((4, "now")));

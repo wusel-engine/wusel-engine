@@ -131,6 +131,13 @@ pub struct Looks {
 }
 
 impl Looks {
+    /// What comes after what it is shown with now, and after the last the first: where there is no window to
+    /// choose in. `ready`: nothing is missing for 3D.
+    pub fn after(&self, ready: bool) -> Option<Look> {
+        let n = self.all.len();
+        (1..n).map(|by| self.all[(self.now + by) % n].0).find(|l| *l != Look::Solid || ready)
+    }
+
     pub fn name(&self, look: Look) -> String {
         match look {
             Look::Mixed(_) => tr!("look-mixed"),
