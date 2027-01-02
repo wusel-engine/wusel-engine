@@ -136,7 +136,7 @@ missing. Widelands is free, but it has to be installed all the same.
 - Mistakes in the graphics are repaired for everybody, without an option.
 - Old mistakes in the rules are repaired in "Original", too. For Settlers IV the reference is the History Edition.
 - In Settlers IV the two differ only in transport and balance.
-- The interface is a choice of its own. It begins with the modern one, whichever rules are chosen.
+- The interface is a choice of its own. It begins with Wusel's own, whichever rules are chosen.
 - The main menu is no choice: each game has one, ours, and nothing anybody has saved leads to another.
 
 This holds for Settlers I to IV.
