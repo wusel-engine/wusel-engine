@@ -1479,6 +1479,45 @@ page-no-rating = Noch nicht auf der Rangliste
 page-ranked-text = Eins gegen eins auf einer fairen Karte. Die Regeln sind für alle gleich.
 page-ladder-row = { $rating } Punkte, { $won } von { $played } gewonnen
 
+# The best lists
+page-seasons = Season
+page-seasons-help = Wer hat das stärkste Heer? Alle spielen dieselbe Karte mit denselben Regeln.
+page-seasons-none = Keine Bestenlisten
+page-seasons-none-text = Bestenlisten gibt es für Siedler IV.
+page-seasons-tab = { $list } · { $first } + { $second } Min.
+page-seasons-best = Bestenliste
+page-seasons-tries = Meine Versuche: { $n }
+page-seasons-all = Alle
+page-seasons-player = Spieler
+page-seasons-match = Partie
+page-seasons-minute = { $n } Min.
+page-seasons-might = Heeresmacht
+page-seasons-measured = Nach { $n } Minuten: { $might }
+page-seasons-soldiers = Stufe 3: { $three } · Stufe 2: { $two } · Stufe 1: { $one }
+page-seasons-strength = Kampfkraft { $strength } % · Mana { $mana }
+page-seasons-checked = Geprüft: Die Aufzeichnung ergibt dasselbe.
+page-seasons-counts = Soldaten zählen 8 (Stufe 3), 2 (Stufe 2) und 1 (Stufe 1), mal Kampfkraft. Dazu kommt das gesammelte Mana, höchstens ein Viertel davon. Der Stand nach { $n } Minuten zählt doppelt.
+page-seasons-hghg = Viele Bodenschätze, viele Waren.
+page-seasons-hglg = Viele Bodenschätze, wenige Waren.
+page-seasons-fixed = Du spielst allein, immer auf dem linken Platz. Die Friedensmauer steht die ganze Zeit. Gespielt wird bis Minute { $n }.
+page-seasons-map = Testkarte
+page-seasons-empty = Noch niemand
+page-seasons-here = Partien von diesem Gerät
+page-seasons-closed = Partien von diesem Gerät. Die der anderen siehst du, sobald das Onlinespiel eingeschaltet ist.
+page-seasons-reading = Die Liste wird geholt …
+page-seasons-own = Dein Volk
+page-seasons-play = Jetzt spielen
+page-seasons-play-help = Jede Partie beginnt gleich. Du kannst unterbrechen und später genau dort weiterspielen.
+page-seasons-watch = Aufzeichnung ansehen
+page-seasons-enter = Ergebnisse eintragen
+page-seasons-enter-help = Deine Ergebnisse und ihre Aufzeichnungen kommen in die Bestenlisten, für alle sichtbar.
+page-seasons-keep = Nicht mehr eintragen
+page-seasons-keep-help = Neue Ergebnisse bleiben auf diesem Gerät.
+page-seasons-ask = Ergebnisse eintragen?
+page-seasons-ask-text = Dann stehen sie in den Bestenlisten, mit deinem Namen und der Aufzeichnung. Du kannst das später auf dieser Seite ändern.
+page-seasons-ask-no = Nicht eintragen
+page-seasons-ask-yes = Eintragen
+
 # Savegames and replays
 
 page-saves-none = Noch keine Spielstände

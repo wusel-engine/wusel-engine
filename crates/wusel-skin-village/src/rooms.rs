@@ -9,7 +9,7 @@ use wusel_ui::scene::Scene;
 const ROOMS: [(&str, &[&str]); 15] = [
     ("harbour", &["campaigns", "campaign", "briefing"]),
     ("hall", &["free", "map", "maps", "starts", "repeat", "modes", "tribe"]),
-    ("armoury", &["ranked", "duel"]),
+    ("armoury", &["ranked", "duel", "seasons"]),
     ("inn", &["people", "players", "online", "seat"]),
     ("store", &["saves", "result", "chains", "help", "book"]),
     ("tower", &["replays"]),

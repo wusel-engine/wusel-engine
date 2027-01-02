@@ -1059,6 +1059,37 @@ pub fn plain_new() -> World {
     w
 }
 
+/// A best list with a few people in it, and one of them sits here.
+pub fn season() -> Season {
+    use wusel_match::season::{Army, Entry, List, MAPS, might, result};
+    let army = |[one, two, three]: [u32; 3], strength, mana| Army { soldiers: [one, two, three], strength, mana, might: might([one, two, three, 0], strength, mana) };
+    let entry = |(name, tribe, first, second, at): (&str, u8, Army, Army, i64)| Entry {
+        name: name.into(),
+        tribe,
+        result: result(first.might, second.might),
+        armies: Some([first, second]),
+        at,
+        recording: format!("/matches/{at}.wuselmatch"),
+        ..Entry::default()
+    };
+    let mut rows = [
+        ("Ann", 0, army([36, 20, 262], 118, 310), army([40, 20, 330], 121, 420), 1),
+        ("Ben", 1, army([50, 30, 240], 112, 250), army([60, 30, 300], 116, 380), 2),
+        ("Cleo", 2, army([600, 40, 0], 112, 120), army([700, 60, 0], 114, 160), 3),
+    ]
+    .map(entry);
+    rows[0].checked = true;
+    rows[1].own = true;
+    Season {
+        board: Board { map: MAPS[0].into(), list: List::Hghg, tribe: None },
+        tries: vec![rows[1].clone()],
+        rows: rows.into(),
+        lists: Lists::Open,
+        state: Net::Ready,
+        enter: None,
+    }
+}
+
 /// The same in the menu of one of the original games, which has lessons.
 pub fn original(game: GameId) -> World {
     let mut w = World { only: Some(game), ..full() };
@@ -1066,6 +1097,7 @@ pub fn original(game: GameId) -> World {
     w.games.iter_mut().filter(|g| g.tag == tag && g.folder.is_none()).for_each(|g| g.folder = Some("/games/settlers".into()));
     w.games.iter_mut().filter(|g| g.tag == tag).for_each(|g| (g.intro, g.manual) = (true, true));
     w.campaigns.insert(0, lessons(game));
+    w.season = (game == GameId::S4).then(season);
     // (there are random maps for all of them but Widelands)
     if game != GameId::Wl && !w.generator.games.contains(&game) {
         w.generator.games.push(game);
@@ -1575,6 +1607,12 @@ impl Client {
             Out::Duel { runs, .. } => {
                 let tally = wusel_match::duel::Tally { runs: *runs, wins: [runs / 2, runs / 4], left: [u64::from(runs * 3), u64::from(*runs)], seconds: u64::from(runs * 95), error: None };
                 menu.world.duel = Some(Fights { tally, all: *runs, over: true });
+                menu.refresh(ui);
+            }
+            // (the sample has one list: of another tribe or another time there is nobody)
+            Out::Season(crate::SeasonStep::Look(board)) if menu.world.season.is_some() => {
+                let all = season();
+                menu.world.season = Some(if all.board == *board { all } else { Season { board: board.clone(), rows: Vec::new(), tries: Vec::new(), ..all } });
                 menu.refresh(ui);
             }
             Out::ShowCode => menu.show_code(ui, "K7MWP2XQ", 600),

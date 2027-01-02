@@ -1489,6 +1489,45 @@ page-no-rating = Пока не в рейтинге
 page-ranked-text = Один на один на честной карте. Правила для всех одинаковы.
 page-ladder-row = Очки: { $rating }, победы: { $won } из { $played }
 
+# The best lists
+page-seasons = Season
+page-seasons-help = У кого самая сильная армия? Все играют на одной карте по одним правилам.
+page-seasons-none = Списков лучших нет
+page-seasons-none-text = Списки лучших есть для The Settlers IV.
+page-seasons-tab = { $list } · { $first } + { $second } мин
+page-seasons-best = Список лучших
+page-seasons-tries = Мои попытки: { $n }
+page-seasons-all = Все
+page-seasons-player = Игрок
+page-seasons-match = Партия
+page-seasons-minute = { $n } мин
+page-seasons-might = Мощь армии
+page-seasons-measured = Через { $n } минут: { $might }
+page-seasons-soldiers = Уровень 3: { $three } · Уровень 2: { $two } · Уровень 1: { $one }
+page-seasons-strength = Боевая сила { $strength } % · Мана { $mana }
+page-seasons-checked = Проверено: запись даёт тот же результат.
+page-seasons-counts = Солдаты дают 8 (уровень 3), 2 (уровень 2) и 1 (уровень 1), умножить на боевую силу. К этому прибавляется собранная мана, не больше четверти от этого. Счёт через { $n } минут идёт вдвойне.
+page-seasons-hghg = Много ископаемых, много товаров.
+page-seasons-hglg = Много ископаемых, мало товаров.
+page-seasons-fixed = Ты играешь один, всегда на левом месте. Стена мира стоит всё время. Игра идёт до минуты { $n }.
+page-seasons-map = Тестовая карта
+page-seasons-empty = Пока никого
+page-seasons-here = Партии с этого устройства
+page-seasons-closed = Партии с этого устройства. Партии других ты увидишь, когда включишь онлайн-игру.
+page-seasons-reading = Список загружается …
+page-seasons-own = Твой народ
+page-seasons-play = Играть
+page-seasons-play-help = Каждая партия начинается одинаково. Можно прерваться и потом продолжить с того же места.
+page-seasons-watch = Смотреть запись
+page-seasons-enter = Вносить результаты
+page-seasons-enter-help = Твои результаты и их записи попадут в списки лучших, их увидят все.
+page-seasons-keep = Больше не вносить
+page-seasons-keep-help = Новые результаты останутся на этом устройстве.
+page-seasons-ask = Вносить твои результаты?
+page-seasons-ask-text = Тогда они будут в списках лучших, с твоим именем и записью. Это можно потом изменить на этой странице.
+page-seasons-ask-no = Не вносить
+page-seasons-ask-yes = Вносить
+
 # Savegames and replays
 
 page-saves-none = Сохранений пока нет

@@ -32,7 +32,7 @@ pub fn area(kind: &str) -> Area {
         "library" | "sources" | "chains" => (1, "chest"),
         "help" | "book" => (5, "lighthouse"),
         "generator" | "map-key" => (1, "treehouse"),
-        "ranked" => (2, "colosseum"),
+        "ranked" | "seasons" => (2, "colosseum"),
         "online" => (2, "pagoda"),
         "honours" => (2, "temple"),
         "result" => (2, "gate"),

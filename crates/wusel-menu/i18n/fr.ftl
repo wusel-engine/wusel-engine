@@ -1481,6 +1481,45 @@ page-no-rating = Pas encore classé
 page-ranked-text = Un contre un sur une carte équitable. Les règles sont les mêmes pour tous.
 page-ladder-row = { $rating } points, { $won } victoires sur { $played }
 
+# The best lists
+page-seasons = Season
+page-seasons-help = Qui a l’armée la plus forte ? Tous jouent la même carte avec les mêmes règles.
+page-seasons-none = Pas de classements
+page-seasons-none-text = Il y a des classements pour The Settlers IV.
+page-seasons-tab = { $list } · { $first } + { $second } min
+page-seasons-best = Classement
+page-seasons-tries = Mes essais : { $n }
+page-seasons-all = Tous
+page-seasons-player = Joueur
+page-seasons-match = Partie
+page-seasons-minute = { $n } min
+page-seasons-might = Puissance de l’armée
+page-seasons-measured = Après { $n } minutes : { $might }
+page-seasons-soldiers = Niveau 3 : { $three } · Niveau 2 : { $two } · Niveau 1 : { $one }
+page-seasons-strength = Force de combat { $strength } % · Mana { $mana }
+page-seasons-checked = Vérifié : l’enregistrement donne le même résultat.
+page-seasons-counts = Les soldats comptent 8 (niveau 3), 2 (niveau 2) et 1 (niveau 1), fois la force de combat. S’y ajoute le mana récolté, au plus un quart de ce total. L’état après { $n } minutes compte double.
+page-seasons-hghg = Beaucoup de ressources, beaucoup de marchandises.
+page-seasons-hglg = Beaucoup de ressources, peu de marchandises.
+page-seasons-fixed = Tu joues seul, toujours à la place de gauche. Le mur de paix reste debout tout le temps. La partie dure jusqu’à la minute { $n }.
+page-seasons-map = Carte de test
+page-seasons-empty = Encore personne
+page-seasons-here = Parties de cet appareil
+page-seasons-closed = Parties de cet appareil. Tu verras celles des autres dès que le jeu en ligne sera activé.
+page-seasons-reading = La liste arrive …
+page-seasons-own = Ton peuple
+page-seasons-play = Jouer
+page-seasons-play-help = Chaque partie commence de la même façon. Tu peux t’arrêter et reprendre plus tard au même endroit.
+page-seasons-watch = Voir l’enregistrement
+page-seasons-enter = Inscrire les résultats
+page-seasons-enter-help = Tes résultats et leurs enregistrements vont dans les classements, visibles par tous.
+page-seasons-keep = Ne plus inscrire
+page-seasons-keep-help = Les nouveaux résultats restent sur cet appareil.
+page-seasons-ask = Inscrire tes résultats ?
+page-seasons-ask-text = Ils seront alors dans les classements, avec ton nom et l’enregistrement. Tu pourras changer cela plus tard sur cette page.
+page-seasons-ask-no = Ne pas inscrire
+page-seasons-ask-yes = Inscrire
+
 # Savegames and replays
 
 page-saves-none = Pas encore de sauvegardes

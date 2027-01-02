@@ -1480,6 +1480,45 @@ page-no-rating = Not on the ladder yet
 page-ranked-text = One against one on a fair map. The rules are the same for everybody.
 page-ladder-row = { $rating } points, won { $won } of { $played }
 
+# The best lists
+page-seasons = Season
+page-seasons-help = Who has the strongest army? Everybody plays the same map by the same rules.
+page-seasons-none = No best lists
+page-seasons-none-text = There are best lists for The Settlers IV.
+page-seasons-tab = { $list } · { $first } + { $second } min
+page-seasons-best = Best list
+page-seasons-tries = My attempts: { $n }
+page-seasons-all = All
+page-seasons-player = Player
+page-seasons-match = Match
+page-seasons-minute = { $n } min
+page-seasons-might = Army might
+page-seasons-measured = After { $n } minutes: { $might }
+page-seasons-soldiers = Level 3: { $three } · Level 2: { $two } · Level 1: { $one }
+page-seasons-strength = Strength { $strength } % · Mana { $mana }
+page-seasons-checked = Checked: the recording comes to the same.
+page-seasons-counts = Soldiers count 8 (level 3), 2 (level 2) and 1 (level 1), times strength. To that comes the collected mana, at most a quarter as much. What you have after { $n } minutes counts twice.
+page-seasons-hghg = Many resources, many goods.
+page-seasons-hglg = Many resources, few goods.
+page-seasons-fixed = You play alone, always in the left place. The peace wall stands all the time. The match goes on until minute { $n }.
+page-seasons-map = Test map
+page-seasons-empty = Nobody yet
+page-seasons-here = Matches of this device
+page-seasons-closed = Matches of this device. You see those of the others as soon as online play is switched on.
+page-seasons-reading = Getting the list …
+page-seasons-own = Your tribe
+page-seasons-play = Play now
+page-seasons-play-help = Every match begins the same. You can stop and go on exactly there later.
+page-seasons-watch = Watch recording
+page-seasons-enter = Enter results
+page-seasons-enter-help = Your results and their recordings go into the best lists, where everybody can see them.
+page-seasons-keep = Stop entering results
+page-seasons-keep-help = New results stay on this device.
+page-seasons-ask = Enter your results?
+page-seasons-ask-text = Then they stand in the best lists, with your name and the recording. You can change this later on this page.
+page-seasons-ask-no = Do not enter
+page-seasons-ask-yes = Enter
+
 # Savegames and replays
 
 page-saves-none = No savegames yet

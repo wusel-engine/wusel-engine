@@ -1490,6 +1490,45 @@ page-no-rating = Jeszcze poza rankingiem
 page-ranked-text = Jeden na jednego na sprawiedliwej mapie. Zasady są takie same dla wszystkich.
 page-ladder-row = Punkty: { $rating }, wygrane: { $won } z { $played }
 
+# The best lists
+page-seasons = Season
+page-seasons-help = Kto ma najsilniejszą armię? Wszyscy grają na tej samej mapie według tych samych zasad.
+page-seasons-none = Brak list najlepszych
+page-seasons-none-text = Listy najlepszych są dla The Settlers IV.
+page-seasons-tab = { $list } · { $first } + { $second } min
+page-seasons-best = Lista najlepszych
+page-seasons-tries = Moje próby: { $n }
+page-seasons-all = Wszystkie
+page-seasons-player = Gracz
+page-seasons-match = Partia
+page-seasons-minute = { $n } min
+page-seasons-might = Potęga armii
+page-seasons-measured = Po { $n } minutach: { $might }
+page-seasons-soldiers = Poziom 3: { $three } · Poziom 2: { $two } · Poziom 1: { $one }
+page-seasons-strength = Siła bojowa { $strength } % · Mana { $mana }
+page-seasons-checked = Sprawdzone: nagranie daje ten sam wynik.
+page-seasons-counts = Żołnierze liczą się za 8 (poziom 3), 2 (poziom 2) i 1 (poziom 1), razy siła bojowa. Do tego dochodzi zebrana mana, najwyżej jedna czwarta tej liczby. Stan po { $n } minutach liczy się podwójnie.
+page-seasons-hghg = Dużo surowców, dużo towarów.
+page-seasons-hglg = Dużo surowców, mało towarów.
+page-seasons-fixed = Grasz samotnie, zawsze na miejscu po lewej. Mur pokoju stoi przez cały czas. Gra się do minuty { $n }.
+page-seasons-map = Mapa testowa
+page-seasons-empty = Jeszcze nikt
+page-seasons-here = Partie z tego urządzenia
+page-seasons-closed = Partie z tego urządzenia. Partie innych zobaczysz, gdy gra online będzie włączona.
+page-seasons-reading = Pobieranie listy …
+page-seasons-own = Twój lud
+page-seasons-play = Graj teraz
+page-seasons-play-help = Każda partia zaczyna się tak samo. Możesz przerwać i później grać dalej dokładnie od tego miejsca.
+page-seasons-watch = Obejrzyj nagranie
+page-seasons-enter = Wpisuj wyniki
+page-seasons-enter-help = Twoje wyniki i ich nagrania trafią na listy najlepszych, widoczne dla wszystkich.
+page-seasons-keep = Nie wpisuj więcej
+page-seasons-keep-help = Nowe wyniki zostaną na tym urządzeniu.
+page-seasons-ask = Wpisywać twoje wyniki?
+page-seasons-ask-text = Będą wtedy na listach najlepszych, z twoim imieniem i nagraniem. Możesz to później zmienić na tej stronie.
+page-seasons-ask-no = Nie wpisuj
+page-seasons-ask-yes = Wpisuj
+
 # Savegames and replays
 
 page-saves-none = Nie ma jeszcze zapisów gry

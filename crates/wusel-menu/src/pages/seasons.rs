@@ -116,7 +116,7 @@ impl Menu {
         let goods = self.t(if self.at.seasons.list == List::Hghg { "seasons-hghg" } else { "seasons-hglg" });
         let counts = self.tw("seasons-counts", &[("n", &first.to_string())]);
         let fixed = self.tw("seasons-fixed", &[("n", &last.to_string())]);
-        format!("{}\n\n{goods} {}", plain(&counts), plain(&fixed))
+        format!("*{}*\n{goods} {}\n\n{}", self.t("seasons-map"), plain(&fixed), plain(&counts))
     }
 
     pub(crate) fn seasons(&self) -> Page {

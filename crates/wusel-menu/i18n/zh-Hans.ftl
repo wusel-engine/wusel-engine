@@ -1468,6 +1468,45 @@ page-no-rating = 尚未上榜
 page-ranked-text = 在公平的地图上一对一。所有人规则相同。
 page-ladder-row = { $rating } 分，{ $played } 局中胜 { $won } 局
 
+# The best lists
+page-seasons = Season
+page-seasons-help = 谁的军队最强？所有人在同一张地图上按同样的规则进行游戏。
+page-seasons-none = 没有排行榜
+page-seasons-none-text = 排行榜适用于 The Settlers IV。
+page-seasons-tab = { $list } · { $first } + { $second } 分钟
+page-seasons-best = 排行榜
+page-seasons-tries = 我的尝试：{ $n }
+page-seasons-all = 全部
+page-seasons-player = 玩家
+page-seasons-match = 对局
+page-seasons-minute = { $n } 分钟
+page-seasons-might = 军力
+page-seasons-measured = { $n } 分钟后：{ $might }
+page-seasons-soldiers = 3 级：{ $three } · 2 级：{ $two } · 1 级：{ $one }
+page-seasons-strength = 战斗力 { $strength }% · 法力 { $mana }
+page-seasons-checked = 已核实：录像得出相同的结果。
+page-seasons-counts = 士兵分别计 8（3 级）、2（2 级）和 1（1 级），再乘以战斗力。另加收集到的法力，最多为其四分之一。{ $n } 分钟时的结果计双倍。
+page-seasons-hghg = 资源多，货物多。
+page-seasons-hglg = 资源多，货物少。
+page-seasons-fixed = 你独自游戏，始终在左侧位置。和平之墙一直存在。游戏进行到第 { $n } 分钟。
+page-seasons-map = 测试地图
+page-seasons-empty = 还没有人
+page-seasons-here = 本设备上的对局
+page-seasons-closed = 本设备上的对局。开启在线游戏后即可看到其他人的对局。
+page-seasons-reading = 正在获取排行榜……
+page-seasons-own = 你的民族
+page-seasons-play = 开始游戏
+page-seasons-play-help = 每局的开局都相同。你可以中断，之后从原处继续。
+page-seasons-watch = 观看录像
+page-seasons-enter = 登记成绩
+page-seasons-enter-help = 你的成绩及其录像会进入排行榜，所有人都能看到。
+page-seasons-keep = 不再登记
+page-seasons-keep-help = 新成绩只保留在本设备上。
+page-seasons-ask = 登记你的成绩吗？
+page-seasons-ask-text = 成绩将连同你的名字和录像显示在排行榜中。之后可以在此页面更改。
+page-seasons-ask-no = 不登记
+page-seasons-ask-yes = 登记
+
 # Savegames and replays
 
 page-saves-none = 还没有存档

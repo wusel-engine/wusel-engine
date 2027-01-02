@@ -4132,7 +4132,7 @@ fn the_menu_of_an_original_game() {
         _ => Vec::new(),
     };
     // as little as possible, and nothing is further away than two steps
-    let all = ["tutorial", "single", "online", "saves", "continue", "people", "editor", "options", "quit"];
+    let all = ["tutorial", "single", "online", "seasons", "saves", "continue", "people", "editor", "options", "quit"];
     assert_eq!(ways(&d), all);
     let single = ["campaigns", "maps", "generator", "showcase", "back"];
     d.click("single");
@@ -8090,6 +8090,48 @@ fn another_release_in_a_room() {
     d.menu.refresh(&mut d.ui);
     d.wait(0.3);
     assert_eq!(d.at("other-release"), None);
+}
+
+/// The best lists of Settlers IV: what stands in them, whose recording is shown, and a match for them. The first time
+/// it is asked whether results are entered, and never again.
+#[test]
+fn best_lists() {
+    use wusel_match::season::{List, MAPS};
+    use wusel_menu::SeasonStep;
+    let steps = |d: &Desk| d.client.done.iter().filter_map(|o| if let Out::Season(s) = o { Some(s.clone()) } else { None }).collect::<Vec<_>>();
+    let mut d = desk(sample::original(GameId::S4));
+    d.click("seasons");
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "seasons");
+    assert_eq!(steps(&d), [SeasonStep::Look(Board { map: MAPS[0].into(), ..Board::default() })]);
+    for text in ["Ann", "Ben", "Cleo", "2872"] {
+        assert!(d.reads(text), "{text}: {:?}", d.texts());
+    }
+    // the own place is the one that is told about
+    let own = sample::season().rows[1].clone();
+    d.say("season-watch", What::Press);
+    assert_eq!(steps(&d).last(), Some(&SeasonStep::Watch(Box::new(own))));
+    d.say("season:0", What::Press);
+    d.wait(0.3);
+    assert!(d.reads("262"), "{:?}", d.texts());
+    // the other list is empty, and whoever looks at a tribe plays it
+    d.say("season-list", What::Choose(1));
+    d.say("season-tribe", What::Choose(4));
+    d.wait(0.3);
+    assert!(!d.reads("Ann"), "{:?}", d.texts());
+    assert_eq!(steps(&d).last(), Some(&SeasonStep::Look(Board { map: MAPS[0].into(), list: List::Hglg, tribe: Some(4) })));
+    let play = SeasonStep::Play { map: MAPS[0].into(), list: List::Hglg, tribe: 4 };
+    // without an answer nothing begins
+    d.click("season-play");
+    d.wait(0.3);
+    assert!(!steps(&d).contains(&play));
+    d.click("answer:0");
+    d.wait(0.3);
+    assert!(!steps(&d).iter().any(|s| matches!(s, SeasonStep::Play { .. } | SeasonStep::Enter(_))));
+    d.menu.world.season.as_mut().unwrap().enter = Some(false);
+    d.click("season-play");
+    d.wait(0.3);
+    assert_eq!(steps(&d).last(), Some(&play));
 }
 
 /// Two armies: people are chosen, copied to the other side, and the fights begin, are told about
