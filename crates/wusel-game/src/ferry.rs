@@ -431,7 +431,9 @@ impl Game {
         if sea == 0 || !self.world.inside(to) {
             return None;
         }
-        let free = |c: Pos| self.ship_nav(c) > 0 && self.sea(c) == sea && self.ship_fits(c, ferry) && !taken.contains(&c);
+        // (nor is it on the other side of the axis while there is peace)
+        let owner = self.entities.get(ferry).map_or(0, |e| e.owner);
+        let free = |c: Pos| self.ship_nav(c) > 0 && self.sea(c) == sea && self.ship_fits(c, ferry) && !taken.contains(&c) && !self.beyond_axis(owner, c);
         let around = Spiral::get().up_to(INLAND).iter().map(|e| to.offset(e.dx as i32, e.dy as i32));
         let water: Vec<Pos> = around.filter(|&c| free(c)).collect();
         (self.lands_meant(to).into_iter()).find_map(|land| water.iter().copied().find(|&c| self.lands_on(c, LANDING_RING, land)))
