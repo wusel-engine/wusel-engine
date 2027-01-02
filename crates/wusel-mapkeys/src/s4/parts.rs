@@ -188,11 +188,11 @@ impl Plan {
         let (layout, parts) = (&self.layout, &self.parts);
         let all = layout.all().map(|(c, _)| (c, layout.corner((c.0 + 1, c.1 + 1))));
         let all = all.filter(|(c, at)| c.0 + 1 < layout.n && c.1 + 1 < layout.n && parts.depth(*at) >= layout.edge && parts.home(*at) == *at);
-        // (in a very small part perhaps none has all four cells)
+        // (one of the four cells may lie beyond the line to the next part: small ones have little room)
         let known = |c: Cell| four(c).iter().filter(|c| self.cells.contains(c)).count();
         let all: Vec<(usize, Cell, Cell)> = all.map(|(c, at)| (known(c), c, at)).collect();
-        let most = all.iter().map(|a| a.0).max().unwrap_or(0);
-        let all: Vec<(Cell, Cell)> = all.into_iter().filter(|a| a.0 == most).map(|a| (a.1, a.2)).collect();
+        let most = all.iter().map(|a| a.0).max().unwrap_or(0).min(3);
+        let all: Vec<(Cell, Cell)> = all.into_iter().filter(|a| a.0 >= most).map(|a| (a.1, a.2)).collect();
         if all.is_empty() {
             return Vec::new();
         }
