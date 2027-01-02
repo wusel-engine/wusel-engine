@@ -4,6 +4,7 @@
 //! for Settlers IV the finer pictures of its community, from the site of their makers, who have allowed it and are named there.
 //! The pictures go on being loaded during a match; after a restart both go on where they stopped, until they are there or
 //! somebody has stopped them. Not on a phone: there the page has a button for the pictures, and the games stay where they are.
+//! Whoever has done without the pictures gets them in the same way from the line "Graphics" in the settings.
 
 use super::{Home, folders, gather, own, sources::HD};
 use crate::{hd, remembered};
@@ -28,7 +29,7 @@ const FILE: &str = "hd-patch.zip";
 /// So much of the bar is for loading them; the rest is for unpacking.
 const LOADED: f32 = 0.8;
 /// The pages that show how far it is, and how often that is looked up for them.
-const SHOWN: [&str; 6] = ["bought", "games", "files", "anew", "missing", "landscape"];
+const SHOWN: [&str; 8] = ["bought", "games", "files", "anew", "missing", "landscape", "options", "topic"];
 const OFTEN: Duration = Duration::from_millis(150);
 
 /// The pictures are being loaded.

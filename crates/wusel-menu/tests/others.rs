@@ -112,21 +112,54 @@ fn the_pictures_of_settlers_iv_in_one_line() {
     assert_eq!(names(&d), ["head:count", "graphic-steps"]);
 }
 
-/// Without the pictures in HD the line says how large they are, asks, and the browser loads them.
+/// Without the pictures in HD the line says how large they are and asks, and the program loads them.
 #[test]
 fn pictures_in_hd_are_offered_where_they_are_chosen() {
-    let mut w = settings();
-    let fine = w.sources.iter().find(|s| s.browser.is_some()).unwrap().id.clone();
-    w.sources.iter_mut().for_each(|s| (s.waits, s.busy) = (None, None));
-    w.options.iter_mut().filter(|o| o.key == "hd_graphics").for_each(|o| (o.lacks, o.value) = (Some(fine.clone()), 2));
-    let mut d = open(w, 3);
-    let l = line(&d, "graphic-steps");
-    assert!(at(&l) == 0 && l.note.contains("2.2"), "{}", l.note);
-    d.say("graphic-steps", What::Choose(2));
+    let with = |finer: Fetch| Getting { done: vec!["s4".into()], finer: Some(finer), finer_bytes: 2_159_913_124, ..Getting::default() };
+    let fetched = |d: &Desk| [true, false].map(|on| d.asked(|o| *o == Out::Fetch { finer: true, on }));
+    let browsed = |d: &Desk| d.asked(|o| matches!(o, Out::Browser(_)));
+    let asked = || {
+        let mut w = settings();
+        let fine = w.sources.iter().find(|s| s.browser.is_some()).unwrap().id.clone();
+        w.sources.iter_mut().for_each(|s| (s.waits, s.busy) = (None, None));
+        w.options.iter_mut().filter(|o| o.key == "hd_graphics").for_each(|o| (o.lacks, o.value) = (Some(fine.clone()), 2));
+        w.getting = with(Fetch::Away);
+        let mut d = open(w, 3);
+        let l = line(&d, "graphic-steps");
+        assert!(at(&l) == 0 && l.note.contains("2.2"), "{}", l.note);
+        d.say("graphic-steps", What::Choose(2));
+        d.wait(0.3);
+        assert!(d.ui.is_open("message") && d.reads("2.2 GB") && fetched(&d) == [0, 0]);
+        d
+    };
+    // (not now: the old pictures stay)
+    let mut d = asked();
+    d.click("answer:0");
     d.wait(0.3);
-    assert!(d.asked(|o| matches!(o, Out::Browser(_))) == 0 && d.at("answer:1").is_some());
+    assert_eq!((fetched(&d), browsed(&d), at(&line(&d, "graphic-steps"))), ([0, 0], 0, 0));
+    // yes: the line says how far it is, and keeps the step
+    let mut d = asked();
+    d.click("answer:2");
+    d.wait(0.3);
+    assert_eq!((fetched(&d), browsed(&d)), ([1, 0], 0));
+    d.menu.getting(&mut d.ui, with(Fetch::Coming(0.4)));
+    let l = line(&d, "graphic-steps");
+    assert!(at(&l) == 2 && l.note.contains("40"), "{}", l.note);
+    // another step meanwhile asks nothing, and the first one does without them after all
+    d.say("graphic-steps", What::Choose(1));
+    assert_eq!((fetched(&d), at(&line(&d, "graphic-steps")), d.ui.is_open("message")), ([1, 0], 1, false));
+    d.say("graphic-steps", What::Choose(0));
+    assert_eq!((fetched(&d), at(&line(&d, "graphic-steps"))), ([1, 1], 0));
+    // they do not come: it is said here, too
+    let mut d = asked();
+    d.click("answer:2");
+    d.wait(0.3);
+    d.menu.getting(&mut d.ui, with(Fetch::Coming(0.3)));
+    d.menu.getting(&mut d.ui, with(Fetch::Failed("no net".into())));
+    d.wait(0.4);
+    assert!(d.ui.is_open("message") && d.reads("no net") && at(&line(&d, "graphic-steps")) == 0);
     d.click("answer:1");
-    assert_eq!(d.asked(|o| matches!(o, Out::Browser(id) if *id == fine)), 1);
+    assert_eq!((fetched(&d), browsed(&d)), ([2, 0], 0));
 }
 
 /// What the wheel does is asked for Settlers IV, and the interface of a match is a list that begins with ours.

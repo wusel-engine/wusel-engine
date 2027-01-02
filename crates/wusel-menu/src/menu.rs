@@ -203,12 +203,10 @@ pub(crate) enum Then {
     Solid,
     /// Games are missing for the land in 3D: this source (or game) has their folder, and these pages sell them.
     Buy(String, Vec<&'static str>),
-    /// The finer pictures of Settlers IV: without them, the page of their makers, or load them.
-    Finer,
+    /// The finer pictures of Settlers IV: without them, the page of their makers, or load them, and then this step of them.
+    Finer(Option<usize>),
     /// They did not come: without them, or once more.
     FinerAgain,
-    /// The finer pictures of Settlers IV are not here: load them from this source, and then this step of them.
-    Graphics(String, usize),
     /// The last answer is "yes": do this.
     Do(Vec<Out>),
     /// Whether there shall be an icon on the desktop: "no" is an answer, too.
@@ -1073,7 +1071,7 @@ impl Menu {
                     let shop = shop.to_string();
                     return self.out(Out::Web(shop));
                 }
-                if let (What::Press, Then::Finer, "answer:1") = (&e.what, &*then, name) {
+                if let (What::Press, Then::Finer(_), "answer:1") = (&e.what, &*then, name) {
                     // (it stays there, as above)
                     return self.out(Out::Web(crate::pages::games::HD.1.into()));
                 }
