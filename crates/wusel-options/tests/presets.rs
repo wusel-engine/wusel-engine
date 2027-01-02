@@ -380,7 +380,8 @@ fn what_an_own_preset_says_about_it() {
 #[test]
 fn older_matches_are_like_their_preset() {
     // (what no release had yet, and what only Wusel had)
-    let (new, other) = (["archers_alike", "quarter_strength", "converted_beside", "lasting_ground", "level_first"], ["dark_tribe", "stone_mine"]);
+    let new = ["archers_alike", "quarter_strength", "converted_beside", "lasting_ground", "level_first", "seats_count", "unload_there"];
+    let other = ["dark_tribe", "stone_mine"];
     for base in [0, 1, RECOMMENDED] {
         let then = |key: &str, v: i32| match key {
             _ if new.contains(&key) => 0,

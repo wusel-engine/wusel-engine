@@ -147,6 +147,9 @@ pub(super) struct Snap {
     pub wheelers: Vec<Id>,
     /// The ferry they would go aboard.
     pub ferry: Option<Id>,
+    /// A selected ferry has somebody aboard and can be told where to let them out (the rule
+    /// `unload_there`).
+    pub unload_there: bool,
     /// Where the arrow on the page of a single vehicle leads.
     pub next_vehicle: Option<(Id, wusel_game::grid::Pos)>,
     /// The selection is a manakopter.

@@ -8,13 +8,41 @@ use crate::game::Game;
 use crate::grid::{Pos, Spiral};
 use crate::military::{is_unit, warrior_type};
 use crate::trade::Courier;
-use crate::vehicle::{BOARD_DIST, Order, WHEELER_LOAD, is_wheeler, vt};
+use crate::vehicle::{BOARD_DIST, LANDING_RING, Order, WHEELER_LOAD, is_wheeler, vt};
+use std::collections::BTreeSet;
 
 /// Give up a boarding walk after this many ticks.
 pub(crate) const BOARD_TIMEOUT: u32 = 3000;
 /// A ferry under way has its passengers wait on land that is at most this far away; whoever still
 /// waits when it is further away than that is free again.
-const SHORE_DIST: i32 = 12;
+pub(crate) const SHORE_DIST: i32 = 12;
+/// A place on the water, on a house or on a rock means the land so near to it.
+const MEANT: usize = 20;
+/// So far from a place a ferry lands those who are to go there.
+const INLAND: usize = 60;
+/// A ferry that found its place at the shore taken lies so much further away from the land.
+const BESIDE: usize = 2;
+
+/// Who would get into a ferry or manakopter now ([`Game::ride`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Ride {
+    /// Seats in all, and those nobody has and nobody else is on the way to. A wheeled vehicle needs
+    /// [`WHEELER_LOAD`] of them.
+    pub seats: i32,
+    pub free: i32,
+    /// Who of those asked about comes along: whoever is on the way already, then the nearest.
+    pub who: Vec<Id>,
+}
+
+/// Somebody who goes to a ferry.
+struct Boarder {
+    id: Id,
+    /// The cell at the shore where he waits for it.
+    at: Pos,
+    wheeler: bool,
+    /// The ferry rests too far away from there for him to get in.
+    far: bool,
+}
 
 fn drives_to(order: &Order, ferry: Id, uid: u32) -> bool {
     matches!(order, Order::Board { ferry: f, uid: u, .. } if (*f, *u) == (ferry, uid))
@@ -113,6 +141,80 @@ impl Game {
             || (self.tweaks.agreed.allied_ferries || self.numbers().ferry_allies != 0) && owner != 0 && self.alliance(owner) == self.alliance(player)
     }
 
+    /// Who of `player`'s `ids` goes aboard a ferry now: the nearest first, as many as there are seats.
+    fn boarders(&self, player: u8, ferry: Id, ids: &[Id]) -> Vec<Boarder> {
+        let Some((fuid, fpos)) = self.entities.get(ferry).map(|f| (f.uid, f.pos)) else {
+            return Vec::new();
+        };
+        let mut seats = self.ferry_seats(ferry, fuid);
+        let rests = self.at_rest(ferry);
+        let mut near: Vec<(i32, Id)> = ids.iter().filter_map(|&id| Some((self.entities.get(id)?.pos.dist(fpos), id))).collect();
+        near.sort_unstable();
+        near.dedup();
+        // (all who come from the same land go to the same cell)
+        let mut shore: Option<((bool, u32), Option<Pos>)> = None;
+        let mut out = Vec::new();
+        for (_, id) in near {
+            let Some(e) = self.entities.get(id) else {
+                continue;
+            };
+            if !e.alive || e.owner != player || id == ferry {
+                continue;
+            }
+            let wheeler = match self.entities.vehicle(id) {
+                Some(v) if !is_wheeler(v.vtype) || !v.ready() || v.aboard != 0 || drives_to(&v.order, ferry, fuid) => continue,
+                v => v.is_some(),
+            };
+            let needs = if wheeler { i32::from(WHEELER_LOAD) } else { 1 };
+            if seats < needs || !wheeler && !self.may_board(id) {
+                continue;
+            }
+            let from = (wheeler, self.tiling.as_ref().map_or(0, |t| t.sector(&self.world, e.pos)));
+            let at = match shore {
+                Some((f, at)) if f == from => at,
+                _ => self.shore_cell(ferry, id, wheeler),
+            };
+            shore = Some((from, at));
+            let Some(at) = at else {
+                continue;
+            };
+            let far = !wheeler && rests && at.dist(fpos) > BOARD_DIST;
+            if !far || self.tweaks.seats_count {
+                seats -= needs;
+            }
+            out.push(Boarder { id, at, wheeler, far });
+        }
+        out
+    }
+
+    /// Who of `player`'s `ids` would come along if they were sent into this ferry or manakopter now.
+    /// `None`: it takes nobody of his.
+    pub fn ride(&self, player: u8, boat: Id, ids: &[Id]) -> Option<Ride> {
+        if self.dark.kopters.contains_key(&boat) {
+            return self.kopter_ride(player, boat, ids);
+        }
+        if !self.is_ferry(boat) || !self.takes_aboard(boat, player) {
+            return None;
+        }
+        let uid = self.entities.get(boat)?.uid;
+        let comes = |id: Id| self.entities.get(id).is_some_and(|e| e.alive && e.owner == player) && self.goes_aboard(id, boat, uid);
+        let coming: BTreeSet<Id> = ids.iter().copied().filter(|&id| comes(id)).collect();
+        let needs = |id: &Id| if self.entities.vehicle(*id).is_some() { i32::from(WHEELER_LOAD) } else { 1 };
+        Some(Ride {
+            seats: self.numbers().ferry_load,
+            free: (self.ferry_seats(boat, uid) + coming.iter().map(needs).sum::<i32>()).max(0),
+            who: coming.iter().copied().chain(self.boarders(player, boat, ids).into_iter().map(|b| b.id)).collect(),
+        })
+    }
+
+    /// Somebody is on the way to this ferry.
+    fn goes_aboard(&self, id: Id, ferry: Id, uid: u32) -> bool {
+        match self.entities.vehicle(id) {
+            Some(v) => drives_to(&v.order, ferry, uid),
+            None => matches!(self.veh.couriers.get(&id), Some(Courier::Board { ferry: f, ferry_uid, .. }) if (*f, *ferry_uid) == (ferry, uid)),
+        }
+    }
+
     /// `Command::BoardFerry`: the settlers walk to the shore next to the
     /// ferry and step aboard when within `BOARD_DIST`; wheeled vehicles
     /// drive there. Only as many go as there are seats, the nearest first; the others stay as
@@ -121,32 +223,15 @@ impl Game {
         if !self.is_ferry(ferry) || !self.takes_aboard(ferry, player) {
             return;
         }
-        let (fuid, fpos) = self.entities.get(ferry).map(|f| (f.uid, f.pos)).unwrap();
+        let fuid = self.entities.get(ferry).map_or(0, |f| f.uid);
         let tick = self.tick;
-        let mut seats = self.ferry_seats(ferry, fuid);
-        let rests = self.at_rest(ferry);
         let mut ashore = Vec::new();
-        let mut near: Vec<(i32, Id)> = ids.iter().filter_map(|&id| Some((self.entities.get(id)?.pos.dist(fpos), id))).collect();
-        near.sort_unstable();
-        near.dedup();
-        for (_, id) in near {
-            let Some(e) = self.entities.get(id) else {
-                continue;
-            };
-            if !e.alive || e.owner != player || id == ferry {
-                continue;
-            }
-            if let Some(v) = self.entities.vehicle(id) {
-                if !is_wheeler(v.vtype) || !v.ready() || v.aboard != 0 {
-                    continue;
-                }
-                if drives_to(&v.order, ferry, fuid) || seats < i32::from(WHEELER_LOAD) {
-                    continue;
-                }
-                let Some(at) = self.shore_cell(ferry, id, true) else {
+        for Boarder { id, at, wheeler, far } in self.boarders(player, ferry, ids) {
+            if wheeler {
+                let Some(vtype) = self.entities.vehicle(id).map(|v| v.vtype) else {
                     continue;
                 };
-                let at = self.vehicle_goal_near(v.vtype, at);
+                let at = self.vehicle_goal_near(vtype, at);
                 let v = self.entities.vehicle_mut(id).unwrap();
                 v.order = Order::Board {
                     ferry,
@@ -155,21 +240,14 @@ impl Game {
                 };
                 v.path.clear();
                 self.heed(id);
-                seats -= i32::from(WHEELER_LOAD);
                 continue;
             }
-            if seats < 1 || !self.may_board(id) {
-                continue;
-            }
-            let uid = e.uid;
-            let Some(at) = self.shore_cell(ferry, id, false) else {
-                continue;
-            };
-            if rests && at.dist(fpos) > BOARD_DIST {
+            if far {
                 // nobody gets aboard from there: they go to the shore as with any other order
                 ashore.push((at, id));
                 continue;
             }
+            let uid = self.entities.get(id).map_or(0, |e| e.uid);
             self.mil.units.remove(&id);
             self.veh.couriers.insert(
                 id,
@@ -182,9 +260,7 @@ impl Game {
                 },
             );
             self.start_activity(id, Activity::Courier);
-            seats -= 1;
         }
-        // (nobody gets aboard there, so nobody counts the seats)
         if let Some(&(to, _)) = ashore.first() {
             let unit = |id: &Id| self.unit(*id).is_some();
             let (units, others): (Vec<Id>, Vec<Id>) = ashore.into_iter().map(|x| x.1).partition(unit);
@@ -333,9 +409,71 @@ impl Game {
         }
     }
 
+    /// The connected land a cell is on; 0: nobody can stand there.
+    fn land_at(&self, c: Pos) -> u32 {
+        let dry = self.world.inside(c) && !self.world.blocked(c) && !self.is_water(c);
+        self.tiling.as_ref().filter(|_| dry).map_or(0, |t| t.sector(&self.world, c))
+    }
+
+    /// The land somebody means who points at a place: that one; or what is near it, the nearest first.
+    fn lands_meant(&self, to: Pos) -> Vec<u32> {
+        let here = self.land_at(to);
+        if here != 0 {
+            return vec![here];
+        }
+        let mut all = Vec::new();
+        for e in Spiral::get().up_to(MEANT) {
+            let land = self.land_at(to.offset(e.dx as i32, e.dy as i32));
+            if land != 0 && !all.contains(&land) {
+                all.push(land);
+            }
+        }
+        all
+    }
+
+    fn lands_on(&self, ship: Pos, ring: usize, land: u32) -> bool {
+        Spiral::get().up_to(ring).iter().any(|e| self.land_at(ship.offset(e.dx as i32, e.dy as i32)) == land)
+    }
+
+    /// Where a ferry goes to let people out near a place ([`Command::UnloadAt`](crate::game::Command)): the
+    /// nearest cell of its own water beside that land, where no ship is and none of `taken`. `None`: it
+    /// cannot bring anybody there.
+    pub fn landing_for(&self, ferry: Id, to: Pos, taken: &[Pos]) -> Option<Pos> {
+        let sea = self.sea(self.entities.get(ferry).filter(|_| self.is_ferry(ferry))?.pos);
+        if sea == 0 || !self.world.inside(to) {
+            return None;
+        }
+        // (nor is it on the other side of the axis while there is peace)
+        let owner = self.entities.get(ferry).map_or(0, |e| e.owner);
+        let free = |c: Pos| self.ship_nav(c) > 0 && self.sea(c) == sea && self.ship_fits(c, ferry) && !taken.contains(&c) && !self.beyond_axis(owner, c);
+        let around = Spiral::get().up_to(INLAND).iter().map(|e| to.offset(e.dx as i32, e.dy as i32));
+        let water: Vec<Pos> = around.filter(|&c| free(c)).collect();
+        (self.lands_meant(to).into_iter()).find_map(|land| water.iter().copied().find(|&c| self.lands_on(c, LANDING_RING, land)))
+    }
+
+    /// A ferry has reached the shore ([`Order::Unload`]). Whoever finds no room there stays aboard.
+    pub(crate) fn unload_near(&mut self, ferry: Id, to: Pos) {
+        let Some((pos, v)) = self.entities.get(ferry).map(|e| e.pos).zip(self.entities.vehicle_mut(ferry)) else {
+            return;
+        };
+        v.order = Order::None;
+        let land = self.lands_meant(to).into_iter().find(|&land| self.lands_on(pos, LANDING_RING + BESIDE, land));
+        if land.is_some() {
+            self.let_out(ferry, land);
+        }
+    }
+
     /// `Command::UnloadFerry`: passengers go ashore on free land near the
     /// ferry (needs a landing). Returns the number unloaded.
     pub fn unload_ferry(&mut self, ferry: Id) -> usize {
+        match self.entities.get(ferry) {
+            Some(e) if self.at_landing(e.pos) => self.let_out(ferry, None),
+            _ => 0,
+        }
+    }
+
+    /// Passengers go ashore, as many as find room; `land`: only there.
+    fn let_out(&mut self, ferry: Id, land: Option<u32>) -> usize {
         let Some(fe) = self.entities.get(ferry) else {
             return 0;
         };
@@ -343,7 +481,7 @@ impl Game {
         let Some(v) = self.entities.vehicle(ferry).cloned() else {
             return 0;
         };
-        if v.aboard != 0 || !self.at_landing(fpos) {
+        if v.aboard != 0 {
             return 0;
         }
         let sp = Spiral::get().up_to(14);
@@ -364,6 +502,7 @@ impl Game {
                 .find(|&c| {
                     self.world.inside(c)
                         && !self.is_water(c)
+                        && land.is_none_or(|l| self.land_at(c) == l)
                         && if wheeler {
                             self.wheeler_fits(c, 0)
                         } else {
