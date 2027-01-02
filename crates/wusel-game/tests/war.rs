@@ -78,6 +78,13 @@ fn field(level: u8, mine: [usize; 2], theirs: [usize; 2]) -> Option<Game> {
     Some(g)
 }
 
+/// Two of the middle level that are equally strong leave each other alone for hours: this one is content with so many percent.
+fn bold(g: &mut Game, p: u8, percent: i32) {
+    for what in ["AttackThresholdPartial", "AttackThresholdTotal"] {
+        g.ai_set_var(p, what, [percent; 3]);
+    }
+}
+
 fn mind(g: &Game, p: u8) -> Option<&MilAi> {
     g.ai.players.get(usize::from(p) - 1)?.mil.as_ref()
 }
@@ -195,6 +202,7 @@ fn nobody_goes_to_and_fro() {
         for p in [1, 2] {
             g.set_ai(p, level);
             g.ai_set_var(p, "AttackDelay", [1, 1, 1]);
+            bold(&mut g, p, 90);
         }
         let mut was = [[0u8; 2]; 2];
         // (when it set out, how often, how often it turned round, and how often within half a minute)
@@ -270,14 +278,16 @@ fn has(g: &Game) -> [[i64; 2]; 2] {
 /// The new way against the old one, on several maps with several lucks, each twice with changed sides. Whoever is left, or has
 /// more land and soldiers when the time is up, has won. It takes long and prints a table (`--ignored --nocapture`).
 ///
-/// `WAR_LEVEL=2` only this level, `WAR_MINUTES=120`, `WAR_LUCKS=4` beginning with `WAR_FIRST=0`, `WAR_MAPS=Omega,Borderline`, `WAR_NEW=110-60-50` other numbers
-/// for the new one (`Skill::war`), `WAR_OLD` for the old one.
+/// `WAR_LEVEL=2` only this level, `WAR_MINUTES=120`, `WAR_LUCKS=4` beginning with `WAR_FIRST=0`, `WAR_MAPS=Omega,Borderline`,
+/// `WAR_THRESHOLD=100` lets both of the middle level set out with so many percent (or there is hardly a war between two of them),
+/// `WAR_NEW=110-60-50` other numbers for the new one (`Skill::war`), `WAR_OLD` for the old one.
 #[test]
 #[ignore = "long: whole matches"]
 fn new_against_old() {
     let text = |key: &str, usual: &str| std::env::var(key).unwrap_or_else(|_| usual.to_string());
     let number = |key: &str, usual: u32| text(key, &usual.to_string()).parse::<u32>().expect("a number");
     let (minutes, lucks, first) = (number("WAR_MINUTES", 120), number("WAR_LUCKS", 3), number("WAR_FIRST", 0));
+    let threshold = number("WAR_THRESHOLD", 0);
     let (new, old) = (text("WAR_NEW", ""), text("WAR_OLD", "0-0-0"));
     let maps = text("WAR_MAPS", "Rush Puppy,Borderline,Keep Smiling,Barretar,Omega,Countdown");
     let levels: Vec<u8> = text("WAR_LEVEL", "2,3").split(',').map(|l| l.parse().expect("a level")).collect();
@@ -294,6 +304,9 @@ fn new_against_old() {
             // (everybody has the same people: only the war is different)
             for (i, p) in [1, 2].into_iter().enumerate() {
                 g.set_ai(p, level);
+                if threshold > 0 {
+                    bold(&mut g, p, threshold as i32);
+                }
                 let war = if i == side { &new } else { &old };
                 if !war.is_empty() {
                     g.ai.players[i].try_out(&format!("war={war}")).unwrap();

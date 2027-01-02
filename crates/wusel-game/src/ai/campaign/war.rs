@@ -262,7 +262,9 @@ impl MilAi {
             // (those who have begun go on with half as many)
             let enough = plan.bows / if self.war.sent > 0 { 2 } else { 1 };
             let able = bows > 0 && plan.bows > 0 && bows * abroad * 100 >= left * enough;
-            let clear = left * 100 <= blades * abroad * CLEAR;
+            // (from afar nobody knows who will stand there)
+            let there = middle.dist(door) <= OUT_OF_REACH + ABOUT;
+            let clear = there && left * 100 <= blades * abroad * CLEAR;
             if clear || !able || g.tick > self.war.since + CLEARS_FOR {
                 (self.war.step, self.war.since, self.war.sent) = (step::STORMS, g.tick, 0);
             }
