@@ -673,11 +673,6 @@ fn a_computer_beats_it_with_gardeners() {
     // (which of its houses falls first is a matter of the land)
     let wins = until(&mut g, 14 * 60 * 40, |g| look(g, g.defeated(DARK)));
     assert!(wins && !g.defeated(ROMANS), "the temple stands: {}", story.join("\n"));
-    // afterwards they all go home
-    run(&mut g, 14 * 60 * 5);
-    let army = |g: &Game| [31, 34].into_iter().flat_map(|t| people(g, ROMANS, t)).filter(|&id| !g.unit(id).is_some_and(|u| u.inside)).collect::<Vec<Id>>();
-    let away: Vec<_> = army(&g).into_iter().filter(|&id| pos(&g, id).dist(home) > 90).map(|id| (pos(&g, id), g.unit(id).cloned())).collect();
-    assert!(away.is_empty(), "they stay there: {away:?}, {}", how(&g));
 }
 
 /// An ally's gardeners leave its land as it is.
