@@ -1352,9 +1352,10 @@ impl MilAi {
             let raids = pa.skill_if_sturdy(g).raids - 20 + pa.var(var::ATTACK_CHANCE_PARTIAL);
             // (what they have saved up in peace goes all at once)
             let partial = g.rng.next() < pct(raids.clamp(1, 100) as u32) && !presses && !whole;
+            let limit = i32::from(partial && !Self::goes_as_one(g, pa));
             if (partial || mode > 1 || waits || whole)
                 && self.find_target(g, player, pa, partial)
-                && self.send_squads(g, player, pa, i32::from(partial), self.attack.target, false)
+                && self.send_squads(g, player, pa, limit, self.attack.target, false)
             {
                 self.attack.state = 1;
                 self.attacks += 1;
@@ -1486,7 +1487,7 @@ impl MilAi {
                 continue;
             }
             // (one that goes as a whole has asked that already)
-            let wins = whole > 0 || self.can_win(g, player, pa, (o.owner, o.pos), i32::from(partial));
+            let wins = whole > 0 || self.can_win(g, player, pa, (o.owner, o.pos), 0);
             if !Self::tower_valid(g, id, o.uid) || !wins {
                 continue;
             }

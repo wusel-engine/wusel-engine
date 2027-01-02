@@ -138,7 +138,7 @@ impl MilAi {
         }
     }
 
-    /// The whole army gathers at one place.
+    /// The whole army gathers at one place, for a raid, too: one group alone would be beaten.
     pub(in crate::ai) fn goes_as_one(g: &Game, pa: &PlayerAi) -> bool {
         pa.war(g).is_some()
     }

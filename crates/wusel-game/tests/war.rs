@@ -26,7 +26,8 @@ fn rules() -> Arc<wusel_game::rules::Rules> {
 
 /// Two players on a map of the game, without anybody who thinks for them; `chance` is other luck.
 fn two(map: &str, goods: u8, chance: u32) -> Option<Game> {
-    let map = MapFile::open(&install::find()?.join(format!("Map/Multiplayer/{map}.map"))).ok()?;
+    let file = install::resolve(&install::find()?.join(format!("Map/Multiplayer/{map}.map")));
+    let map = MapFile::open(&file).inspect_err(|e| eprintln!("skipped: {map}: {e}")).ok()?;
     let mut setup = GameSetup::from_map(&map);
     setup.start_resources = goods;
     for (n, s) in setup.slots.iter_mut().enumerate() {
@@ -72,8 +73,8 @@ fn field(level: u8, mine: [usize; 2], theirs: [usize; 2]) -> Option<Game> {
         g.mil.players[usize::from(p) - 1].strength_override = 100;
     }
     g.set_ai(1, level);
+    g.set_ai(2, 0);
     g.ai_set_var(1, "AttackDelay", [1, 1, 1]);
-    assert!(mind(&g, 2).is_none());
     Some(g)
 }
 
@@ -269,21 +270,21 @@ fn has(g: &Game) -> [[i64; 2]; 2] {
 /// The new way against the old one, on several maps with several lucks, each twice with changed sides. Whoever is left, or has
 /// more land and soldiers when the time is up, has won. It takes long and prints a table (`--ignored --nocapture`).
 ///
-/// `WAR_LEVEL=2` only this level, `WAR_MINUTES=120`, `WAR_LUCKS=4`, `WAR_MAPS=Omega,Borderline`, `WAR_NEW=110-60-50` other numbers
+/// `WAR_LEVEL=2` only this level, `WAR_MINUTES=120`, `WAR_LUCKS=4` beginning with `WAR_FIRST=0`, `WAR_MAPS=Omega,Borderline`, `WAR_NEW=110-60-50` other numbers
 /// for the new one (`Skill::war`), `WAR_OLD` for the old one.
 #[test]
 #[ignore = "long: whole matches"]
 fn new_against_old() {
     let text = |key: &str, usual: &str| std::env::var(key).unwrap_or_else(|_| usual.to_string());
     let number = |key: &str, usual: u32| text(key, &usual.to_string()).parse::<u32>().expect("a number");
-    let (minutes, lucks) = (number("WAR_MINUTES", 120), number("WAR_LUCKS", 3));
+    let (minutes, lucks, first) = (number("WAR_MINUTES", 120), number("WAR_LUCKS", 3), number("WAR_FIRST", 0));
     let (new, old) = (text("WAR_NEW", ""), text("WAR_OLD", "0-0-0"));
     let maps = text("WAR_MAPS", "Rush Puppy,Borderline,Keep Smiling,Barretar,Omega,Countdown");
     let levels: Vec<u8> = text("WAR_LEVEL", "2,3").split(',').map(|l| l.parse().expect("a level")).collect();
     let mut all: Vec<(u8, &str, u32, usize)> = Vec::new();
     for &level in &levels {
         for map in maps.split(',') {
-            all.extend((0..lucks).flat_map(|luck| [0, 1].map(|side| (level, map, luck, side))));
+            all.extend((first..first + lucks).flat_map(|luck| [0, 1].map(|side| (level, map, luck, side))));
         }
     }
     let (next, results) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
