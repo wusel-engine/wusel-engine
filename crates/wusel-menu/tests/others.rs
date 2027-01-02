@@ -143,7 +143,7 @@ fn the_wheel_and_the_interface_of_a_match() {
 /// The menu of Settlers IV with a collection that may be loaded, one campaign that may be, too, and a page for the rest.
 fn places_with_maps() -> World {
     let mut w = sample::original(GameId::S4);
-    let source = |id: &str, group, press| Source {
+    let source = |id: &str, group, press: bool| Source {
         id: id.into(),
         group,
         games: vec!["s4".into()],
