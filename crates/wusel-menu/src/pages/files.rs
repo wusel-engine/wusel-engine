@@ -112,6 +112,7 @@ impl Menu {
         }
         if let Some(folder) = &g.folder {
             lines.push(plain(&g.edition));
+            lines.extend((!g.patch.is_empty()).then(|| plain(&g.patch)));
             lines.push(plain(&folder.display().to_string()));
         } else if let Some(o) = self.free_data(&g.tag) {
             if let OfferState::Failed(why) = &o.state {

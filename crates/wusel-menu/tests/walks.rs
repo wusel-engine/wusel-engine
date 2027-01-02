@@ -3702,6 +3702,19 @@ fn a_free_game() {
     assert_eq!(d.asked(|o| *o == Out::ChooseFolder("s1".into())), 1);
 }
 
+/// Whether a game has its last patch is a line beside its folder, and nobody is stopped by it.
+#[test]
+fn an_older_patch_is_said_beside_the_folder() {
+    let mut w = sample::full();
+    let line = "Version 2.47.1300. There is a newer one: 2.50.1516.";
+    w.games.iter_mut().filter(|g| g.tag == "s4").for_each(|g| g.patch = line.into());
+    let mut d = desk(w);
+    d.show("files");
+    d.say("folder:s4", What::Press);
+    assert!(d.reads(line), "{:?}", d.texts());
+    assert_eq!(d.menu.page(), "files");
+}
+
 /// Widelands is an add-on for Settlers II: without that one it is not offered, and the line says why.
 #[test]
 fn the_free_game_needs_settlers_ii() {

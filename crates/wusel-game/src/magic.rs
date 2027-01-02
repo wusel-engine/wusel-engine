@@ -41,6 +41,18 @@ pub mod spell {
     pub const SPECIAL: u8 = 7;
 }
 
+/// What a spell does where it is cast, by the rules in force.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reach {
+    /// Fields around the target.
+    pub radius: i32,
+    /// So many it reaches there: chance decides between the two.
+    pub least: i32,
+    pub most: i32,
+    /// How long it lasts, if it is one that does.
+    pub seconds: i32,
+}
+
 impl Game {
     fn magic_array(&self, name: &str, tribe: u8, k: u8, default: i32) -> i32 {
         let t = crate::folk::magic_name(tribe);
@@ -72,10 +84,37 @@ impl Game {
             .unwrap_or_else(|| self.base_cost(self.tribe_of(player), k))
     }
 
+    /// What this spell of a tribe costs once it has been cast for `cost`.
+    pub fn spell_cost_after(&self, tribe: u8, k: u8, cost: i32) -> i32 {
+        let of = |own: &[[i32; 8]], key: &str, usual: i32| {
+            let own = own.get(usize::from(tribe)).map_or(-1, |t| t[usize::from(k & 7)]);
+            if own < 0 { self.rules().config.int("MAGIC", key, usual) } else { own }
+        };
+        let inc256 = of(&self.numbers().increase, "SpellCostIncrease", 25) * 256 / 100;
+        let maxinc = of(&self.numbers().increase_max, "SpellCostMaxIncrease", 400);
+        let cap = self.base_cost(tribe, k) * (maxinc + 100) / 100;
+        (cost + ((cost * inc256) >> 8).max(1)).min(cap.max(cost))
+    }
+
     /// How far around its target a spell works, and the most it does there.
     pub fn spell_size(&self, tribe: u8, k: u8) -> (i32, i32) {
         let radius = self.magic_array("SpellRadii", tribe, k, 8).clamp(0, 30);
         (radius, self.magic_array("SpellLimitsMax", tribe, k, 10).clamp(1, 5000))
+    }
+
+    /// All the numbers of a spell that are the same for every kind of it.
+    pub fn spell_reach(&self, tribe: u8, k: u8) -> Reach {
+        let (radius, most) = self.spell_size(tribe, k);
+        let least = self.magic_array("SpellLimitsMin", tribe, k, 10).clamp(1, 5000);
+        let seconds = self.magic_array("SpellDurations", tribe, k, 20).clamp(1, 600);
+        Reach { radius, least, most: most.max(least), seconds }
+    }
+
+    /// The least and the most that a flash of lightning takes from whom it hits.
+    pub fn lightning_damage(&self) -> (i32, i32) {
+        let of = |key| self.rules().config.int("MAGIC", key, 100);
+        let (least, most) = (of("LightningBoltDamageMin"), of("LightningBoltDamageMax"));
+        (least, most.max(least))
     }
 
     /// Spell range: unlimited for the Maya defence and Trojan special spell.
@@ -181,17 +220,10 @@ impl Game {
         if let Some(p) = self.player_mut(owner) {
             p.mana -= cost as u32;
         }
-        let of = |own: &[[i32; 8]], key: &str, usual: i32| {
-            let own = own.get(usize::from(tribe)).map_or(-1, |t| t[usize::from(job.spell & 7)]);
-            if own < 0 { self.rules().config.int("MAGIC", key, usual) } else { own }
-        };
-        let inc256 = of(&self.numbers().increase, "SpellCostIncrease", 25) * 256 / 100;
-        let maxinc = of(&self.numbers().increase_max, "SpellCostMaxIncrease", 400);
-        let base = self.base_cost(tribe, job.spell);
-        let cap = base * (maxinc + 100) / 100;
+        let dearer = self.spell_cost_after(tribe, job.spell, cost);
         if let Some(p) = self.mil_player(owner) {
             if let Some(c) = p.spell_cost.get_mut(job.spell as usize) {
-                *c = (*c + ((*c * inc256) >> 8).max(1)).min(cap.max(*c));
+                *c = dearer;
             }
             if let Some(n) = p.spell_casts.get_mut(job.spell as usize) {
                 *n += 1;
@@ -239,22 +271,9 @@ impl Game {
     /// Execute spell `k` of `tribe` at `at` (military spells).
     pub(crate) fn cast_effect(&mut self, priest: Id, owner: u8, tribe: u8, k: u8, at: Pos) -> usize {
         let tick = self.tick;
-        let radius = self.magic_array("SpellRadii", tribe, k, 8).clamp(0, 30);
-        let lmin = self
-            .magic_array("SpellLimitsMin", tribe, k, 10)
-            .clamp(1, 5000);
-        let lmax = self
-            .magic_array("SpellLimitsMax", tribe, k, 10)
-            .clamp(1, 5000);
-        let limit = if lmin >= lmax {
-            lmin
-        } else {
-            lmin + self.rng.modulo((lmax - lmin + 1) as u32) as i32
-        } as usize;
-        let dur = self
-            .magic_array("SpellDurations", tribe, k, 20)
-            .clamp(1, 600) as u32
-            * 14;
+        let Reach { radius, least, most, seconds } = self.spell_reach(tribe, k);
+        let limit = if least >= most { least } else { least + self.rng.modulo((most - least + 1) as u32) as i32 } as usize;
+        let dur = seconds as u32 * 14;
         let me = self.alliance(owner);
         let own = |g: &Game, id: Id| {
             g.entities
@@ -295,14 +314,7 @@ impl Game {
             }
             // Roman lightning
             (0, spell::ATTACK) => {
-                let dmin = self
-                    .rules()
-                    .config
-                    .int("MAGIC", "LightningBoltDamageMin", 100);
-                let dmax = self
-                    .rules()
-                    .config
-                    .int("MAGIC", "LightningBoltDamageMax", 100);
+                let (dmin, dmax) = self.lightning_damage();
                 let mut ids = self.settlers_in(at, radius);
                 ids.retain(|&i| enemy(self, i) && (2..=7).contains(&self.unit_wt(i)));
                 if self.numbers().lightning_soldiers != 0 {

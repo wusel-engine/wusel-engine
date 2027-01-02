@@ -85,7 +85,7 @@ impl Home {
         if id == super::release::BY_HAND {
             return self.release_starts();
         }
-        if self.limits_answered(id, answer) || self.opened_answered(id, answer) {
+        if self.limits_answered(id, answer) || self.older_answered(id, answer) || self.opened_answered(id, answer) {
             return;
         }
         if let Some(q) = self.question.take_if(|q| q.id == id) {
