@@ -615,7 +615,7 @@ impl Menu {
             self.at.free.shown_first = Some(Box::new(s.clone()));
             return;
         };
-        let of = |s: &Setup| -> Vec<_> { s.places.iter().map(|p| (p.computer.clone(), p.closed, p.tribe, p.team, p.temper, p.plain_start)).collect() };
+        let of = |s: &Setup| -> Vec<_> { s.places.iter().map(|p| (p.computer.clone(), p.closed, p.tribe, p.team, p.temper, p.plain_start, p.most_soldiers)).collect() };
         let here = self.plays_here(s).is_none_or(|c| c == shown());
         let same = here && s.map == first.map && s.goods == first.goods && s.options == first.options && s.changes == first.changes && of(s) == of(first);
         let now = if self.shows_others(s) { 2 } else { u8::from(!same) };

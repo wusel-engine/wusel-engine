@@ -87,6 +87,7 @@ impl Setup {
                 Some(_) => was.plain_start,
                 None => false,
             };
+            p.most_soldiers = if p.computer.is_some() { was.most_soldiers } else { 0 };
         }
         self.places = places;
         for n in 1..=self.places.len().min(old.places.len()) as u8 {

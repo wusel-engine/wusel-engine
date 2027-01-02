@@ -66,11 +66,16 @@ impl Game {
     fn rest(&mut self, player: u8) {
         let own: Vec<Id> = self.entities.of(player).filter(|e| e.alive && e.owner == player).map(|e| e.id).collect();
         // (sites first: they let their people go)
-        for &id in &own {
-            let works = |b: &crate::entity::Building| b.working && (b.site.is_some() || !bt::is_tower(b.btype));
-            if self.entities.building(id).is_some_and(works) {
-                self.set_working(id, false);
-            }
+        let works = |g: &Game, id: Id| g.entities.building(id).is_some_and(|b| b.working && (b.site.is_some() || !bt::is_tower(b.btype)));
+        let open: Vec<Id> = own.iter().copied().filter(|&id| works(self, id)).collect();
+        if !open.is_empty() {
+            self.many_houses(|g| {
+                for id in open {
+                    if works(g, id) {
+                        g.set_working(id, false);
+                    }
+                }
+            });
         }
         for id in own {
             let Some(e) = self.entities.get(id).filter(|e| e.alive) else { continue };

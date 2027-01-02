@@ -8,7 +8,7 @@ use crate::grid::{DIRS, Pos, Spiral, direction_of, hex_ring};
 use crate::job::Walked;
 use crate::notices::Notice;
 use crate::military::{
-    Class, DARK_TRIBE, DOOR_TYPE, MilEvent, Mode, class_of, fight_part, level, tf,
+    Class, DARK_TRIBE, DOOR_TYPE, MilEvent, Mode, bt, class_of, fight_part, level, tf,
     warrior_type,
 };
 use crate::walk::{State, wflag};
@@ -1119,5 +1119,17 @@ impl Game {
         }
         self.mil.units.remove(&id);
         self.release_settler(id);
+    }
+
+    /// These barracks go: the recruits on their way there give up.
+    pub(crate) fn recruits_give_up(&mut self, id: Id) {
+        if self.entities.building(id).is_none_or(|b| b.btype != bt::BARRACKS) {
+            return;
+        }
+        let there = |u: &crate::military::Unit| u.recruit.as_ref().is_some_and(|r| r.barracks == id);
+        let recruits: Vec<Id> = self.mil.units.iter().filter(|(_, u)| there(u)).map(|(&i, _)| i).collect();
+        for r in recruits {
+            self.cancel_recruit(r);
+        }
     }
 }

@@ -295,7 +295,7 @@ impl Game {
             _ => false,
         };
         let there = |e: &crate::entity::Entity| eco.is_none_or(|eco| self.eco_of(e.pos) == eco);
-        self.entities.iter().filter(|e| e.alive && e.owner == player && stays(e) && there(e)).count()
+        self.entities.of(player).filter(|e| e.alive && stays(e) && there(e)).count()
     }
 
     /// Whether carriers of a player may be taken for something else.

@@ -134,8 +134,12 @@ fn meals(mine: u16, [fish, meat, bread]: [Food; 3], stones: Stones) -> [u8; 3] {
 }
 
 impl Game {
-    /// A sturdy computer player makes no soldiers of its last carriers.
+    /// A sturdy computer player makes no soldiers of its last carriers, and a hard one not more than somebody said
+    /// (`set_ai_soldier_limit`).
     pub(crate) fn ai_spares_a_soldier(&self, player: u8) -> bool {
+        if self.ai_has_its_soldiers(player) {
+            return false;
+        }
         let sturdy = self.ai.players.get(usize::from(player).wrapping_sub(1)).filter(|p| self.ai_level(player) > 0 && p.sturdy(self));
         sturdy.is_none_or(|p| self.carriers_left(player, None) > EcoAi::carriers_needed(p))
     }
@@ -241,8 +245,8 @@ impl EcoAi {
     /// (Whoever has no bed is on strike and does nothing until there is one.)
     fn idle(g: &Game, player: u8, pa: &PlayerAi, most: usize) -> usize {
         let coming = Self::to_come(g, pa);
-        let idle = |e: &Entity| e.alive && e.owner == player && matches!(&e.kind, Kind::Settler(s) if s.stype == settler::CARRIER && s.is_idle() && !s.strike);
-        coming + g.entities.iter().filter(|e| idle(e)).take(most.saturating_sub(coming)).count()
+        let idle = |e: &Entity| e.alive && matches!(&e.kind, Kind::Settler(s) if s.stype == settler::CARRIER && s.is_idle() && !s.strike);
+        coming + g.entities.of(player).filter(|e| idle(e)).take(most.saturating_sub(coming)).count()
     }
 
     /// So many carriers its town keeps busy: about as many as it has buildings. They do not become
@@ -369,6 +373,14 @@ impl EcoAi {
             piles.iter().filter_map(|p| g.entities.pile(*p)).filter(|p| FOODS.contains(&p.good)).map(|p| u32::from(p.amount)).sum()
         };
         Self::mines(pa, btype).all(|id| food(id) < 2)
+    }
+
+    /// The mines of one that plays as the original's easy one, whose miners eat, have hardly anything left to eat. Without them there is
+    /// no iron and no weaponsmith, and if its bakery and its slaughterhouse waited for him there would never be any of it.
+    pub(super) fn mines_go_hungry(g: &Game, pa: &PlayerAi) -> bool {
+        let mines = [b::COALMINE, b::IRONMINE].into_iter().any(|t| Self::working(pa, t) > 0);
+        let food = || FOODS.iter().map(|f| pa.census.stock(*f)).sum::<u32>();
+        mines && pa.is_original() && pa.sturdy(g) && pa.digs_like_people(g) && food() < SPARE_FOOD
     }
 
     /// Finished houses nobody works in: there is no tool for them.

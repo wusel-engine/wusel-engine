@@ -295,7 +295,7 @@ impl EcoAi {
             JOB_WEAKEST => link(job.step).map(middle),
             _ => None,
         };
-        let (mut region, whole) = self.region(&own, btype, at);
+        let (mut region, whole) = self.region(own, btype, at);
         region.retain(|q| self.suitable(g, tribe, btype, q.0, q.1));
         let squares: Vec<(i32, i32)>;
         let reference;
@@ -337,7 +337,7 @@ impl EcoAi {
         // (what an earlier group had it look at is known already)
         let mut fresh = region;
         for i in (0..job.step).filter(|&i| job.kind == JOB_WEAKEST && job.steps[i] == btype) {
-            let (known, _) = self.region(&own, btype, link(i).map(middle));
+            let (known, _) = self.region(own, btype, link(i).map(middle));
             fresh.retain(|q| !known.contains(q));
         }
         Search {
@@ -448,7 +448,7 @@ impl EcoAi {
         let (_, wider, enough) = reach(job.kind, s.btype);
         if matches!(job.kind, JOB_NEAR | JOB_CHAIN) && !(job.kind == JOB_CHAIN && job.step == 0) && !job.widened && !job.everywhere && s.cell_i < enough {
             job.widened = true;
-            let own: Vec<(i32, i32)> = self.own_squares(g, player).into_iter().filter(|q| self.suitable(g, tribe, s.btype, q.0, q.1)).collect();
+            let own: Vec<(i32, i32)> = self.own_squares(g, player).iter().copied().filter(|q| self.suitable(g, tribe, s.btype, q.0, q.1)).collect();
             s.squares = near_squares(&own, s.reference, wider);
             s.sq_i = 0;
             return s.squares.is_empty();
@@ -514,10 +514,8 @@ impl EcoAi {
     fn towers_to_come(&self, g: &Game, player: u8) -> Vec<(Pos, i32)> {
         let is_tower = |t: u16| matches!(t, b::SMALLTOWER | b::BIGTOWER);
         let planned = self.entries.iter().filter_map(|(_, e)| if let Entry::Site(s) = e { Some((s.pos, s.btype)) } else { None });
-        let empty = g.mil.towers.iter().filter(|(_, t)| !t.occupied).filter_map(|(&id, _)| {
-            let e = g.entities.get(id).filter(|e| e.alive && e.owner == player)?;
-            Some((e.pos, g.entities.building(id)?.btype))
-        });
+        let own = g.ai_towers(player);
+        let empty = own.iter().filter(|id| g.mil.towers.get(*id).is_some_and(|t| !t.occupied)).filter_map(|&id| Some((g.entities.get(id)?.pos, g.entities.building(id)?.btype)));
         // (a claim is round, not six-sided: so far it goes in every direction)
         planned.chain(empty).filter(|x| is_tower(x.1)).map(|(at, t)| (at, g.numbers().territory_reach(t) * 9 / 10)).collect()
     }
@@ -616,19 +614,9 @@ impl EcoAi {
                 if self.has_tower_beside(g, player, pos) { 0 } else { 10_000 - 3 * level - 20 * i64::from(pos.dist(s.reference)) }
             }
             b::SMALLTOWER | 47 => {
-                let own_near = g
-                    .mil
-                    .towers
-                    .keys()
-                    .filter_map(|&id| g.entities.get(id))
-                    .filter(|e| {
-                        e.alive
-                            && e.owner == player
-                            && e.pos.dist(pos) < APART
-                            && matches!(&e.kind, Kind::Building(x) if x.btype == t)
-                    })
-                    .count() as i64;
-                if own_near > 0 {
+                let own = g.ai_towers(player);
+                let mut near = own.iter().filter_map(|&id| g.entities.get(id)).filter(|e| e.pos.dist(pos) < APART);
+                if near.any(|e| matches!(&e.kind, Kind::Building(x) if x.btype == t)) {
                     return 0;
                 }
                 if !s.sturdy {

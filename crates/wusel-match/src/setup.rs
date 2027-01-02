@@ -182,6 +182,15 @@ pub struct Place {
     /// The computer player here begins with what a person begins with ([`Setup::has_start_goods`]).
     #[serde(default)]
     pub plain_start: bool,
+    /// The computer player here has no more soldiers than this until the peace is over, 0: as many as it can
+    /// ([`Setup::most_soldiers`]).
+    #[serde(default)]
+    pub most_soldiers: u16,
+}
+
+impl Place {
+    /// The highest limit of soldiers a host can set.
+    pub const MOST_SOLDIERS: u16 = 500;
 }
 
 /// A machine that takes part. The host is number 0.
@@ -862,6 +871,7 @@ impl Setup {
                 given: false,
                 handicap: Handicap::NONE,
                 plain_start: false,
+                most_soldiers: 0,
             });
             // (whoever was adopted elsewhere is at home here)
             let moves = |t: Tribe| !self.playable().contains(&t.game) || t.is_adopted() && t.home().game == self.rules();
@@ -958,7 +968,7 @@ impl Setup {
         self.places.truncate(count);
         while self.places.len() < count {
             let color = self.free_color(self.places.len());
-            self.places.push(Place { tribe: None, fixed: false, team: 0, color, computer: None, closed: false, at: None, guise: None, temper: Temper::Usual, given: false, handicap: Handicap::NONE, plain_start: false });
+            self.places.push(Place { tribe: None, fixed: false, team: 0, color, computer: None, closed: false, at: None, guise: None, temper: Temper::Usual, given: false, handicap: Handicap::NONE, plain_start: false, most_soldiers: 0 });
         }
         for p in self.people.iter_mut().filter(|p| p.place.is_some_and(|at| usize::from(at) > count)) {
             (p.place, p.ready) = (None, false);
@@ -1267,7 +1277,7 @@ impl Setup {
         if let Some(p) = self.place_mut(player) {
             if computer.is_none() {
                 // (for whoever was here, not for whoever comes)
-                p.handicap = Handicap::NONE;
+                (p.handicap, p.most_soldiers) = (Handicap::NONE, 0);
             }
             // (another one begins as it wants to, also at another level if that one wants something else; the same one as the
             // host has chosen)
@@ -1325,6 +1335,22 @@ impl Setup {
             p.plain_start = !on;
         }
         true
+    }
+
+    /// How many soldiers the computer player of this place has at most until the agreed peace is over; 0: as many as
+    /// it can. `None`: nothing to choose, as it is not the hard one of Settlers IV, or there is no peace.
+    pub fn most_soldiers(&self, player: u8) -> Option<u16> {
+        let value = |key| wusel_options::value_in(&self.options, key);
+        let place = self.place(player).filter(|_| !self.campaign && (value("peace_time") != 0 || value("peaceful") != 0))?;
+        let game = place.tribe.map_or(self.map.game, |t| t.game);
+        let ours = place.computer.as_ref().is_some_and(|c| c.as_chosen().is_ours());
+        (ours && game == GameId::S4).then_some(place.most_soldiers.min(Place::MOST_SOLDIERS))
+    }
+
+    /// Host: that limit. False if there is nothing to choose.
+    pub fn set_most_soldiers(&mut self, player: u8, most: u16) -> bool {
+        let can = self.most_soldiers(player).is_some();
+        self.place_mut(player).filter(|_| can).map(|p| p.most_soldiers = most.min(Place::MOST_SOLDIERS)).is_some()
     }
 
     /// The temper of all computer players here, `None` if they differ. Without any: of all places.
@@ -1526,7 +1552,7 @@ impl Setup {
         if let Some(p) = self.place_mut(player) {
             p.closed = closed;
             p.computer = None;
-            p.handicap = Handicap::NONE;
+            (p.handicap, p.most_soldiers) = (Handicap::NONE, 0);
         }
         if closed {
             self.clear(player);
@@ -1762,6 +1788,9 @@ impl Setup {
             m.begin_scripts(start)?;
         }
         m.set_tempers((1..=s.places.len() as u8).map(|n| s.temper(n)).collect());
+        for n in s.players() {
+            m.limit_soldiers(n, s.most_soldiers(n).unwrap_or(0));
+        }
         Ok(m)
     }
 
@@ -2331,6 +2360,30 @@ mod tests {
         assert!((0..64).filter(|c| s.wear(1, *c) == Wear::Free).count() > 40);
         // whoever is not there yet is no reason
         assert!(s.set_computer(3, None) && near(&s, 3).is_none() && s.wear(1, computer) == Wear::Free);
+    }
+
+    /// A limit of soldiers is there for the hard one of Settlers IV and with a peace only: nobody else would keep to it.
+    #[test]
+    fn a_hard_one_can_be_held_back_in_the_peace() {
+        let mut s = setup(3);
+        assert!(s.set_computer(2, Some(Computer::new(ai::S4_OWN, 3))));
+        assert!(s.most_soldiers(2).is_none() && !s.set_most_soldiers(2, 100), "no peace");
+        s.options = vec![("peace_time".into(), 1)];
+        assert_eq!((s.most_soldiers(2), s.most_soldiers(1)), (Some(0), None));
+        assert!(s.set_most_soldiers(2, 100) && s.most_soldiers(2) == Some(100));
+        assert!(s.set_most_soldiers(2, u16::MAX) && s.most_soldiers(2) == Some(Place::MOST_SOLDIERS));
+        assert!(s.set_computer(2, Some(Computer::new(ai::S4_OWN, 2))) && s.most_soldiers(2).is_none(), "normal");
+        assert!(s.set_computer(2, Some(Computer::new(ai::S4_OWN, 3))) && s.most_soldiers(2).is_some(), "it waits for a hard one");
+        // the next match has it, too; whoever comes instead does not
+        let mut next = setup(3);
+        next.arrange_like(&s, s.options.clone());
+        assert_eq!(next.most_soldiers(2), Some(Place::MOST_SOLDIERS));
+        assert!(s.set_computer(2, None) && s.set_computer(2, Some(Computer::new(ai::S4_OWN, 3))));
+        assert_eq!(s.most_soldiers(2), Some(0));
+        // an older release says nothing about it
+        let mut old = serde_json::to_value(&s).unwrap();
+        old["places"].as_array_mut().unwrap().iter_mut().for_each(|p| assert!(p.as_object_mut().unwrap().remove("most_soldiers").is_some()));
+        assert_eq!(serde_json::from_value::<Setup>(old).unwrap(), s);
     }
 
     #[test]
