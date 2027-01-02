@@ -161,14 +161,7 @@ impl Menu {
         if self.world.home.replace(g) != Some(g) {
             self.out(Out::Original(g));
         }
-        // (what somebody has made their own, or somebody else decides, stays)
-        let free = self.world.preset_fixed.is_none() && self.world.presets.get(self.world.preset).is_some_and(|p| p.built_in);
-        let own = free || self.world.only.is_some();
-        self.world.only = own.then_some(g);
-        if !own {
-            // (all games are there: the lists begin with this one)
-            (self.at.campaigns.game, self.at.maps.list.game) = (tag(g).into(), tag(g).into());
-        }
+        self.world.only = Some(g);
         self.guests_changed();
     }
 

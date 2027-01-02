@@ -46,12 +46,10 @@ const SEA: usize = 2;
 /// Of the choices of `whose`: those with a star.
 const STARRED: usize = 5;
 
-/// Where the originals kept their maps, as choices of the filters `kind` and `origin`. The first:
-/// all of them.
-const FOLDERS: [(usize, usize); 4] = [(0, 0), (2, 1), (1, 1), (0, 2)];
+/// The tabs of the maps, as choices of the filter `kind`. The first: all of them.
+const FOLDERS: [usize; 3] = [0, 2, 1];
 const SINGLE: usize = 1;
 const SEVERAL: usize = 2;
-const OWN: usize = 3;
 
 /// What a tab of the page leads to.
 #[derive(Clone, Copy, PartialEq)]
@@ -82,7 +80,7 @@ impl Menu {
     fn map_kind(&self) -> (usize, usize) {
         let m = &self.at.maps;
         match self.world.only {
-            Some(_) => (FOLDERS[self.folder()].0, m.of_four[WHOSE]),
+            Some(_) => (FOLDERS[self.folder()], m.of_four[WHOSE]),
             None => (m.filter[2], m.filter[3]),
         }
     }
@@ -143,17 +141,14 @@ impl Menu {
     fn folders(&self) -> Vec<usize> {
         let maps: Vec<&MapEntry> = self.world.maps.iter().filter(|x| x.path().is_some() && self.lists(&self.at.maps.list, &x.source)).collect();
         // (nobody plays those of one player with others)
-        let four = self.one_page();
-        let of = |n: usize| if four { (FOLDERS[n].0, 0) } else { FOLDERS[n] };
-        let here = |n: &usize| !(four && *n == OWN) && maps.iter().any(|x| is_in(x, of(*n))) && !(*n == SINGLE && self.others() && self.one_page());
-        (SINGLE..=OWN).filter(here).collect()
+        let here = |n: &usize| maps.iter().any(|x| is_in(x, (FOLDERS[*n], 0))) && !(*n == SINGLE && self.others() && self.one_page());
+        (SINGLE..=SEVERAL).filter(here).collect()
     }
 
     /// The one that is shown. Those of an original menu have no list of everything.
     fn folder(&self) -> usize {
-        let f = &self.at.maps.filter;
         let all = self.folders();
-        let now = FOLDERS.iter().position(|x| x.0 == f[2] && (x.1 == f[3] || self.one_page())).filter(|n| all.contains(n));
+        let now = FOLDERS.iter().position(|x| *x == self.at.maps.filter[2]).filter(|n| all.contains(n));
         now.or(all.first().copied().filter(|_| self.one_page())).unwrap_or(0)
     }
 
@@ -161,7 +156,6 @@ impl Menu {
         match n {
             SINGLE => self.t("original-alone"),
             SEVERAL => self.t("original-multi"),
-            OWN => self.t("maps-own"),
             _ => self.t("filter-kind-0"),
         }
     }
@@ -177,9 +171,7 @@ impl Menu {
             false => folders.into_iter().map(Tab::Folder).collect(),
         };
         if self.random_apart() {
-            // before one's own, as there
-            let at = tabs.iter().position(|t| *t == Tab::Folder(OWN)).unwrap_or(tabs.len());
-            tabs.insert(at, Tab::Random);
+            tabs.push(Tab::Random);
         }
         tabs
     }
@@ -220,13 +212,7 @@ impl Menu {
     }
 
     fn set_folder(&mut self, n: usize) {
-        let four = self.one_page();
-        let f = &mut self.at.maps.filter;
-        if four {
-            f[2] = FOLDERS[n].0;
-            return;
-        }
-        (f[2], f[3]) = FOLDERS[n];
+        self.at.maps.filter[2] = FOLDERS[n];
     }
 
     /// By what the list is sorted, and whether it begins at the other end: the most players and the largest maps come first.
@@ -366,13 +352,6 @@ impl Menu {
             p = p.with("tabs", tabs);
         }
         p = p.with("game", Body::Pick(game)).with("search", self.search("search", &m.list.text, "search"));
-        let folders = if self.world.only.is_some() && !self.one_page() { self.folders() } else { Vec::new() };
-        if folders.len() > 1 {
-            let all: Vec<usize> = std::iter::once(0).chain(folders).collect();
-            let at = all.iter().position(|n| *n == self.folder()).unwrap_or(0);
-            let names = all.iter().map(|n| self.folder_name(*n)).collect();
-            p = p.with("kind", Body::Pick(self.pick("map-kind", "filter-kind", names, at)));
-        }
         p = match self.one_page() {
             true => {
                 let names = (0..OF_FOUR[WHOSE].1).map(|n| self.t(&format!("maps-from-{n}"))).collect();
@@ -569,9 +548,7 @@ impl Menu {
         }
         // (nobody knows yet whether it has one)
         self.at.maps.of_four[SEA] = 0;
-        let of = if single { SINGLE } else { SEVERAL };
-        let folder = if self.one_page() || !self.folders().contains(&OWN) { of } else { OWN };
-        self.set_folder(folder);
+        self.set_folder(if single { SINGLE } else { SEVERAL });
         let list = &mut self.at.maps.list;
         (list.text, list.chosen, list.seen) = (String::new(), name, String::new());
         self.lists.borrow_mut().remove("map-list");
@@ -605,10 +582,6 @@ impl Menu {
                 self.at.maps.list.game = tags.get(*n).copied().unwrap_or("").into();
             }
             (What::Choose(n), "folders") => self.take_folder(ui, *n, false),
-            (What::Choose(n), "map-kind") => {
-                let folder = n.checked_sub(1).and_then(|n| self.folders().get(n).copied()).unwrap_or(0);
-                self.set_folder(folder);
-            }
             (What::Choose(n), "map-from") => {
                 let now = &mut self.at.maps.of_four[WHOSE];
                 *now = if n == now { 0 } else { (*n).min(OF_FOUR[WHOSE].1 - 1) };
