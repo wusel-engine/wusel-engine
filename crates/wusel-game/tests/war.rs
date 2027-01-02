@@ -275,19 +275,44 @@ fn has(g: &Game) -> [[i64; 2]; 2] {
     })
 }
 
+/// What a player's army is about just now: how strong it is, and who stands around its goal.
+fn told(g: &Game, p: u8, new: bool) -> String {
+    let m = mind(g, p).unwrap();
+    let of = |kind: u8| -> i32 { m.squads.iter().filter(|s| s.kind == kind).flat_map(|s| &s.members).filter_map(|m| g.entities.settler(m.0)).map(|s| weight(s.stype)).sum() };
+    let goal = m.attack.target_pos;
+    let around = g.entities.iter().filter(|e| e.alive && e.owner == 3 - p && e.pos.dist(goal) <= 32).filter_map(|e| g.entities.settler(e.id)).map(|s| weight(s.stype)).sum::<i32>();
+    let all = has(g);
+    format!(
+        "{} min, {} ({p}) {:?}, army {} (at home {}) x{} against {around} x{}, goal is of {}, land {} : {}, soldiers {} : {}",
+        g.tick / MINUTE,
+        if new { "new" } else { "old" },
+        now(g, p),
+        of(sk::ATTACK),
+        of(sk::DEFENCE),
+        g.offence(p),
+        g.defence(3 - p),
+        owner(g, m.attack.target),
+        all[usize::from(p) - 1][0],
+        all[2 - usize::from(p)][0],
+        all[usize::from(p) - 1][1],
+        all[2 - usize::from(p)][1],
+    )
+}
+
 /// The new way against the old one, on several maps with several lucks, each twice with changed sides. Whoever is left, or has
 /// more land and soldiers when the time is up, has won. It takes long and prints a table (`--ignored --nocapture`).
 ///
 /// `WAR_LEVEL=2` only this level, `WAR_MINUTES=120`, `WAR_LUCKS=4` beginning with `WAR_FIRST=0`, `WAR_MAPS=Omega,Borderline`,
 /// `WAR_THRESHOLD=100` lets both of the middle level set out with so many percent (or there is hardly a war between two of them),
-/// `WAR_NEW=110-60-50` other numbers for the new one (`Skill::war`), `WAR_OLD` for the old one.
+/// `WAR_NEW=110-60-50` other numbers for the new one (`Skill::war`), `WAR_OLD` for the old one,
+/// `WAR_TRACE=1` tells each step of every attack.
 #[test]
 #[ignore = "long: whole matches"]
 fn new_against_old() {
     let text = |key: &str, usual: &str| std::env::var(key).unwrap_or_else(|_| usual.to_string());
     let number = |key: &str, usual: u32| text(key, &usual.to_string()).parse::<u32>().expect("a number");
     let (minutes, lucks, first) = (number("WAR_MINUTES", 120), number("WAR_LUCKS", 3), number("WAR_FIRST", 0));
-    let threshold = number("WAR_THRESHOLD", 0);
+    let (threshold, traces) = (number("WAR_THRESHOLD", 0), number("WAR_TRACE", 0) > 0);
     let (new, old) = (text("WAR_NEW", ""), text("WAR_OLD", "0-0-0"));
     let maps = text("WAR_MAPS", "Rush Puppy,Borderline,Keep Smiling,Barretar,Omega,Countdown");
     let levels: Vec<u8> = text("WAR_LEVEL", "2,3").split(',').map(|l| l.parse().expect("a level")).collect();
@@ -312,8 +337,15 @@ fn new_against_old() {
                     g.ai.players[i].try_out(&format!("war={war}")).unwrap();
                 }
             }
+            let mut was = [[0u8; 2]; 2];
             let end = (0..minutes * MINUTE).find(|_| {
                 g.step(&[]);
+                for i in [0, 1].into_iter().filter(|_| traces) {
+                    let is = now(&g, i as u8 + 1);
+                    if is != std::mem::replace(&mut was[i], is) {
+                        println!("  {map} {luck} {side}: {}", told(&g, i as u8 + 1, i == side));
+                    }
+                }
                 g.defeated(1) || g.defeated(2)
             });
             let [a, b] = has(&g);
