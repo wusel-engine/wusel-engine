@@ -22,6 +22,8 @@ pub const YARD: u8 = 8;
 pub const BANK: u8 = 16;
 /// The wood of the start on the right side of the river.
 pub const WOOD: u8 = 32;
+/// The best places at the river, for waterworks only.
+pub const WELL: u8 = 64;
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Plan {
@@ -65,6 +67,9 @@ impl Plan {
         }
         for p in &groups.yard {
             self.add(false, *p, YARD);
+        }
+        for p in &groups.wells {
+            self.disc(*p, 3, WELL);
         }
     }
 

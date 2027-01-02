@@ -94,6 +94,19 @@ fn layers_plays_on_after_loading() {
     assert!(after > before, "{before} houses before, {after} after");
 }
 
+/// The same once pioneers dig for gold and the heavy industry stands: by then it remembers a lot more.
+#[test]
+fn layers_plays_on_after_loading_later() {
+    let Some(mut m) = begin(2, &[]) else { return };
+    let mut crew = Crew::default();
+    play(&mut m, &mut crew, 36 * MINUTE + 7);
+    let (state, memory) = (m.to_bytes(), crew.to_bytes());
+    play(&mut m, &mut crew, 4 * MINUTE);
+    let mut again = Match::from_bytes(&state, &m.book()).unwrap();
+    play(&mut again, &mut Crew::from_bytes(&memory), 4 * MINUTE);
+    assert_eq!(again.state_hash(), m.state_hash());
+}
+
 #[test]
 fn and_not_where_the_plan_is_not_made_for() {
     let sturdy = ("sturdy_computers", 1);

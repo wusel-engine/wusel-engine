@@ -42,6 +42,27 @@ fn fish_to_spare(g: &Game, v: &View) -> bool {
     full && v.idle >= 15 && v.has(good::COAL) < 4
 }
 
+/// RobS4, 2 January: at the start the bread piles up at the stone mines while the coal mines go without. So until the
+/// seventh bakery bakes, the stone mines get only the fish that gold and iron leave, and bread after that; never more than they need soon.
+/// 0: no meal at all for now.
+fn stone_meal(g: &Game, v: &View) -> u8 {
+    let least = |t: u16, goods: &[u8]| v.houses.iter().filter(|h| h.built && h.btype == t).map(|h| goods.iter().map(|x| lies_in(g, h.id, *x)).sum::<u32>()).min();
+    let lies = least(b::STONEMINE, &[good::BREAD, good::FISH]).unwrap_or(0);
+    if v.has(good::STONE) > 40 || lies >= 3 {
+        return 0;
+    }
+    // (and even then only when there is coal enough, or when stones are rare)
+    if v.built(b::BAKERY) >= 7 && (v.has(good::COAL) >= 15 || v.has(good::STONE) < 15) {
+        return good::BREAD;
+    }
+    let fed = least(b::GOLDMINE, &[good::FISH]).unwrap_or(9) >= 2 && (v.built(b::SLAUGHTER) > 0 || least(b::IRONMINE, &[good::FISH]).unwrap_or(9) >= 2);
+    if v.has(good::FISH) >= 4 && fed {
+        return good::FISH;
+    }
+    // (no fish to spare and hardly a stone left: a little bread is better than a town that stands still)
+    if lies == 0 && v.has(good::STONE) < 8 { good::BREAD } else { 0 }
+}
+
 #[derive(Default, Serialize, Deserialize)]
 pub struct Watch {
     /// What is set only once.
@@ -50,6 +71,8 @@ pub struct Watch {
     pub pioneers: bool,
     /// Diggers and builders that have been asked for in the opening.
     asked: [i32; 2],
+    /// When the smelter was stopped for the coal that lies there; 0 once it works again.
+    stopped: Option<u32>,
 }
 
 impl Watch {
@@ -70,13 +93,13 @@ impl Watch {
         // A meal it likes best lasts a mine five times as long as any other. So it gets nothing else,
         // unless nobody makes that yet.
         let need = fish_to_spare(g, v);
+        let stone = stone_meal(g, v);
         for (btype, best, maker) in MEALS {
             for food in [good::FISH, good::BREAD, good::MEAT] {
                 let weight = match btype {
+                    b::STONEMINE => if stone == food { 100 } else { 0 },
                     _ if !goes(btype, food) => 0,
                     b::COALMINE if food == good::FISH => if need { 100 } else { 0 },
-                    // (the coal mines need the bread more)
-                    b::STONEMINE if v.has(good::STONE) > 40 => 0,
                     // (as long as there is no meat, the fish goes to the iron)
                     b::IRONMINE if v.built(maker) == 0 && v.has(best) == 0 && v.has(good::FISH) > 0 => if food == good::FISH { 100 } else { 0 },
                     _ if food == best || v.built(maker) == 0 && v.has(best) == 0 => 100,
@@ -107,7 +130,6 @@ impl Watch {
         let settled = v.homes().any(|h| h.built);
         // (the toolsmith needs a hammer himself, and without him nobody ever gets another one)
         let smith = v.houses.iter().any(|h| h.btype == b::TOOLSMITH && h.manned);
-
         let mut people = |stype: u16, want: i32, has: u32, asked: i16, tool: u8, kept: i32| {
             let more = (want - has as i32 - i32::from(asked)).min(v.has(tool) as i32 - i32::from(asked) - kept).min(spare);
             if more > 0 {
@@ -161,7 +183,7 @@ impl Watch {
                     let still = |most: usize, t: u16| (most.saturating_sub(v.count(t)) as i32 + waiting(g, v, tool) - v.has(tool) as i32).clamp(0, 6) as u8;
                     match tool {
                         // (a saw for three woodcutters each, when these are there)
-                        good::SAW => still(((v.count(b::WOODCUTTER) + 1) / 3).min(5), b::SAWMILL),
+                        good::SAW => still(if v.count(b::WOODCUTTER) >= 14 { 6 } else { ((v.count(b::WOODCUTTER) + 1) / 3).min(5) }, b::SAWMILL),
                         // (no more than two axes ahead: they would lie there while pickaxes for the stones are missing)
                         good::AXE => still(14, b::WOODCUTTER).min((waiting(g, v, tool) + 2 - v.has(tool) as i32).clamp(0, 6) as u8),
                         good::PICKAXE if v.count(b::WOODCUTTER) >= 8 => still(8, b::STONECUTTER).min((waiting(g, v, tool) + 2 - v.has(tool) as i32).clamp(0, 6) as u8),
@@ -191,6 +213,29 @@ impl Watch {
         let scarce = wanted && v.has(good::COAL) < 6;
         let gold = if scarce { 0 } else { 40 };
         let iron = if scarce && v.has(good::IRONBAR) >= 4 { 0 } else { 80 };
+        // (RobS4, 1 January: the smelter and the toolsmith work at the same time. When the ore of the start is used up and the
+        // toolsmith has too little coal, the smelter is stopped once for a moment, and what lies there can be fetched.)
+        if v.count(b::TOOLSMITH) > 0 {
+            let of = |t: u16| v.houses.iter().filter(move |h| h.btype == t && h.built);
+            let lie = |t: u16, what: u8| of(t).map(|h| lies_in(g, h.id, what)).sum::<u32>();
+            match self.stopped {
+                None if v.built(b::SMELTIRON) > 0 && v.built(b::TOOLSMITH) > 0 && me.produced[usize::from(good::COAL)] == 0 => {
+                    let used_up = v.has(good::IRONORE) + lie(b::SMELTIRON, good::IRONORE) == 0;
+                    let lacks = lie(b::TOOLSMITH, good::COAL) + v.has(good::COAL) < lie(b::TOOLSMITH, good::IRONBAR) + v.has(good::IRONBAR);
+                    // (nobody carries coal to a house where some lies still)
+                    let low = lie(b::TOOLSMITH, good::COAL) == 0;
+                    if used_up && lacks && low && lie(b::SMELTIRON, good::COAL) > 0 {
+                        orders.extend(of(b::SMELTIRON).map(|h| Command::SetWorking { id: h.id, on: false }));
+                        self.stopped = Some(g.tick);
+                    }
+                }
+                Some(at) if at > 0 && (lie(b::SMELTIRON, good::COAL) == 0 || g.tick >= at + 30 * SECOND) => {
+                    orders.extend(of(b::SMELTIRON).map(|h| Command::SetWorking { id: h.id, on: true }));
+                    self.stopped = Some(0);
+                }
+                _ => {}
+            }
+        }
         for (btype, good, weight) in [
             (b::TOOLSMITH, good::IRONBAR, 100), (b::TOOLSMITH, good::COAL, 100), (b::WEAPONSMITH, good::IRONBAR, less), (b::WEAPONSMITH, good::COAL, if plenty == Plenty::Weapons { less.min(20) } else { less }),
             (b::SMELTGOLD, good::COAL, if wanted { gold } else if plenty == Plenty::Gold { 20 } else { 80 }), (b::SMELTIRON, good::COAL, if plenty == Plenty::Weapons { iron.min(20) } else { iron }),
@@ -213,7 +258,9 @@ impl Watch {
         let few = v.built(b::SAWMILL) >= 3 && v.spare() < 5 && !v.homes().any(|h| h.inside > 0);
         let dry = v.has(good::STONE) == 0 && v.idle_diggers + 3 > v.diggers;
         let first = |t: u16| if dry && is_tower(t) && !v.sites().any(|h| matches!(h.btype, b::STONECUTTER | b::STONEMINE)) { true } else if few && b::HOMES.contains(&t) { true } else if short { matches!(t, b::STONECUTTER | b::STONEMINE) } else { brings(t) };
-        let first = |h: &crate::view::House| first(h.btype) || board.has(News::Hurry(h.pos));
+        // (as long as it is being levelled it takes nothing, and all others would wait for it)
+        let takes = |h: &crate::view::House| h.to_level == 0 && h.lacks != [0, 0];
+        let first = |h: &crate::view::House| takes(h) && first(h.btype) || board.has(News::Hurry(h.pos));
         orders.extend(v.sites().filter(|h| first(h) != h.first).map(|h| Command::SitePriority { id: h.id }));
 
         if let Some(barracks) = v.houses.iter().find(|h| h.btype == b::BARRACKS && h.built) {
@@ -249,7 +296,7 @@ pub enum Plenty {
 impl Plenty {
     pub fn of(v: &View) -> Plenty {
         let (gold, weapons) = (v.has(good::GOLDBAR), v.has(good::SWORD) + v.has(good::BOW));
-        let much = 10;
+        let much = 4;
         if gold > 2 * much + 2 * weapons {
             Plenty::Gold
         } else if 2 * weapons > 2 * much + gold {
@@ -258,6 +305,12 @@ impl Plenty {
             Plenty::Neither
         }
     }
+}
+
+/// So much of it lies ready in a house that uses it.
+pub fn lies_in(g: &Game, id: wusel_game::entity::Id, good: u8) -> u32 {
+    let piles = g.entities.building(id).map_or(&[][..], |x| &x.piles);
+    piles.iter().filter_map(|p| g.entities.pile(*p)).filter(|p| p.good == good && p.role == wusel_game::entity::PileRole::Deliver).map(|p| u32::from(p.amount + p.coming)).sum()
 }
 
 #[cfg(test)]

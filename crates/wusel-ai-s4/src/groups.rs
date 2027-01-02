@@ -96,6 +96,8 @@ pub struct Groups {
     pub fields: Vec<Pos>,
     /// The ground kept for the first barracks and the store below them, and where they are to stand.
     pub yard: Vec<Pos>,
+    /// The best places for waterworks, kept for them.
+    pub wells: Vec<Pos>,
     pub yard_at: Option<Pos>,
     /// Where the barracks of the yard go, the first one first.
     pub yard_spots: Vec<Pos>,
@@ -141,9 +143,6 @@ impl Groups {
     pub fn settle(&mut self, g: &Game, v: &View, land: &Land, shore: &Shore) {
         let reach = 8;
         let Some(i) = self.all.iter().position(|x| !x.settled && x.forester.is_some() && x.cutters.len() == CUTTERS) else { return };
-        if reach == 0 {
-            return;
-        }
         let door = |uid: &u32| {
             let h = v.houses.iter().find(|h| h.uid == *uid)?;
             let info = g.building_info(v.tribe, h.btype)?;
@@ -167,7 +166,7 @@ impl Groups {
             }
             // (a tree takes the room of twenty fields)
             let room = crate::place::places(g, v.eco, p, GROUND, wusel_game::nature::Search::TreeSeedPos) / 20 + land.trees_near(g, p, GROUND);
-            let way: i32 = forester.map_or(0, |d| d.dist(p)) * 30;
+            let way = forester.map_or(0, |d| d.dist(p)) * 30;
             let good = room.min(10) * 20 - way;
             if best.is_none_or(|x| good > x.0) {
                 best = Some((good, p));

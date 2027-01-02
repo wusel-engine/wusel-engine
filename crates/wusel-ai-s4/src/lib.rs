@@ -110,6 +110,10 @@ impl Ai for Layers {
     }
 }
 
+/// What the memory in a saved match begins with. Another number with every change to what it remembers: the memory of an
+/// older version would be read as something else.
+const MEMORY: u32 = 0x4c61_0002;
+
 #[derive(Default, Serialize, Deserialize)]
 struct Memory {
     board: board::Board,
@@ -118,6 +122,23 @@ struct Memory {
     watch: watch::Watch,
     pioneers: pioneers::Pioneers,
     porters: porters::Porters,
+}
+
+impl Memory {
+    /// `None`: it is none of this version.
+    fn read(bytes: &[u8]) -> Option<Memory> {
+        let (of, memory) = bytes.split_first_chunk()?;
+        (u32::from_le_bytes(*of) == MEMORY).then(|| bincode::deserialize(memory).ok()).flatten()
+    }
+
+    fn write(&self) -> Vec<u8> {
+        let mut bytes = MEMORY.to_le_bytes().to_vec();
+        // (nothing at all rather than half of it)
+        if bincode::serialize_into(&mut bytes, self).is_err() {
+            bytes.clear();
+        }
+        bytes
+    }
 }
 
 pub struct Mind {
@@ -130,7 +151,7 @@ pub struct Mind {
 impl Mind {
     pub fn new(player: u8, level: u8, memory: Option<&[u8]>) -> Mind {
         // (without any it goes on with what can be seen in the match)
-        let memory = memory.and_then(|m| bincode::deserialize(m).ok()).unwrap_or_default();
+        let memory = memory.and_then(Memory::read).unwrap_or_default();
         Mind { player, level, asked: None, memory }
     }
 
@@ -160,6 +181,9 @@ impl Brain for Mind {
         let mut orders: Vec<Command> = Vec::new();
         let Memory { board, architect, areas, watch, pioneers, porters } = &mut self.memory;
         board.forget(g.tick);
+        if second % 3 != 0 && !architect.opened() {
+            porters.first(g, &v, &mut orders);
+        }
         if second % 3 == 0 {
             watch.pioneers = architect.dig.is_some();
             watch.look(g, &v, board, &mut orders);
@@ -174,7 +198,7 @@ impl Brain for Mind {
     }
 
     fn memory(&self) -> Vec<u8> {
-        bincode::serialize(&self.memory).unwrap_or_default()
+        self.memory.write()
     }
 
     fn plans(&self, _: &Match) -> Vec<String> {
@@ -182,5 +206,20 @@ impl Brain for Mind {
         lines.extend(self.memory.board.notes().map(|n| format!("{n:?}")));
         lines.extend(self.memory.architect.groups.says());
         lines
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A match saved with an older version goes on with what can be seen in it, and not with a memory read wrongly.
+    #[test]
+    fn only_its_own_memory_is_read() {
+        let mut memory = Memory::default();
+        memory.watch.pioneers = true;
+        assert!(Memory::read(&memory.write()).is_some_and(|m| m.watch.pioneers));
+        let older = bincode::serialize(&memory).unwrap();
+        assert!(Memory::read(&older).is_none() && Memory::read(&[]).is_none());
     }
 }
