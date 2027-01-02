@@ -496,6 +496,50 @@ impl Game {
         }
     }
 
+    /// A slave of `full.rs` walks to the temple with the mana of his farm, and then back to it.
+    fn slave_brings_mana(&mut self, id: Id, r: &Worker, farm_ok: bool) {
+        let Some((owner, pos)) = self.entities.get(id).map(|e| (e.owner, e.pos)) else {
+            return;
+        };
+        let stands = |t: Id| t != 0 && self.entities.get(t).is_some_and(|e| e.alive && e.owner == owner);
+        let seat = if stands(r.building2) { r.building2 } else { self.nearest_temple(owner, pos).unwrap_or(0) };
+        let door = self.door_of(seat);
+        let there = door.map(|d| if self.dark_in_crowd(id, d, r) { Some(true) } else { self.dark_walk(id, d, wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH, "SS_WALK") });
+        match there {
+            Some(Some(false)) => return,
+            Some(None) if r.fails < self.dark_fails(id) => {
+                self.dark.workers.get_mut(&id).unwrap().fails += 1;
+                self.sched.register(id, 31);
+                return;
+            }
+            Some(Some(true)) => {
+                if let Some(p) = self.player_mut(owner) {
+                    p.mana += r.mana;
+                    p.mana_total += r.mana;
+                }
+                if let Some(p) = self.dark_player(owner) {
+                    p.mana_spheres += 1;
+                }
+                self.dark.events.push(super::DarkEvent::Mana { player: owner, at: door.unwrap_or(pos) });
+            }
+            // nobody takes it: it goes back to the farm
+            _ if farm_ok => {
+                if let Some(f) = self.dark.farms.get_mut(&r.building) {
+                    f.mana += r.mana * super::full::PART;
+                }
+            }
+            _ => {}
+        }
+        let w = self.dark.workers.get_mut(&id).unwrap();
+        (w.mana, w.building2, w.fails) = (0, 0, 0);
+        if farm_ok {
+            self.slave_next_spot(id);
+        } else {
+            w.task = Task::Search;
+            self.sched.register(id, 1);
+        }
+    }
+
     /// Until when a worker of a tribe somebody plays tries to get to a place
     /// this many cells away.
     pub(super) fn dark_patience(&self, owner: u8, way: i32) -> Option<u32> {
@@ -584,6 +628,7 @@ impl Game {
                     }
                 }
             }
+            Task::GoTemple => self.slave_brings_mana(id, &r, farm_ok),
             Task::Inside => {} // carried by a manakopter
             Task::Polish => {
                 if tick < r.until {

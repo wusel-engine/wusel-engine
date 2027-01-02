@@ -212,6 +212,9 @@ pub struct Farm {
     /// Where in its area it goes on looking for ripe mushrooms and for places to plant.
     pub ripe: u16,
     pub seed: u16,
+    /// The farm of `full.rs`: what its slaves have made and nobody has fetched, in
+    /// `full::PART`ths of a point.
+    pub mana: u32,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -13,7 +13,7 @@
 //!
 //! What it costs and what it begins with is in [`crate::numbers::DarkNumbers`].
 
-use super::{BOWMAN, DARK_GARDENER, DarkEvent, ENDLESS, ORDER_SLOTS, SHAMAN, SLAVE, SWORDSMAN, bt, play, set};
+use super::{BOWMAN, DARK_GARDENER, DarkEvent, ENDLESS, Farm, ORDER_SLOTS, SHAMAN, SLAVE, SPHERE, SWORDSMAN, Task, bt, play, set};
 use crate::entity::{Id, Kind};
 use crate::game::{Command, Game};
 use crate::grid::{Pos, Spiral};
@@ -25,6 +25,15 @@ pub const UNITS: [u16; 5] = [SWORDSMAN, BOWMAN, SHAMAN, DARK_GARDENER, SLAVE];
 
 /// Temple and fortress throw fire while a farm stands this near to them, the more the more there are.
 pub const FIRE_FARMS: i32 = 40;
+/// A farm counts its mana in parts this small: what one of its slaves makes in a tick, for a farm
+/// that makes one point in a minute.
+pub const PART: u32 = play::FARM_SLAVES as u32 * 14 * 60;
+/// So much fills the sphere; then a slave takes along what there is. Without one it fills up
+/// to this much.
+pub const LOAD: u32 = 5;
+const FULL_FARM: u32 = 60;
+/// Ticks between two looks at a farm.
+const FARM_UPDATE: u32 = 14;
 /// How far around the start the temple looks for its place.
 const START_RING: usize = 40;
 
@@ -291,5 +300,62 @@ impl Game {
         }
         self.dark.events.push(DarkEvent::Produced { player, stype, at });
         true
+    }
+
+    // ------------------------------------------------------------ mushroom farm
+
+    /// Mana a farm makes in a minute with the slaves it has.
+    pub fn dark_farm_minute(&self, farm: Id) -> u32 {
+        let hands = self.slaves_at(farm).min(play::FARM_SLAVES) as u32;
+        mana(self.numbers().dark.farm_minute) * hands / play::FARM_SLAVES as u32
+    }
+
+    /// A farm needs no farmer: its slaves make the mana, and when the sphere is full one of them carries it to
+    /// the nearest temple or fortress and comes back.
+    pub(super) fn dark_farm(&mut self, id: Id) {
+        self.sched.register(id, FARM_UPDATE);
+        let Some((owner, uid, at)) = self.entities.get(id).map(|e| (e.owner, e.uid, e.pos)) else { return };
+        let tick = self.tick;
+        let working = self.entities.building(id).is_some_and(|b| b.working);
+        let hands = if working { self.slaves_at(id).min(play::FARM_SLAVES) as u32 } else { 0 };
+        let new = Farm { uid, last: tick, ..Farm::default() };
+        let mut f = self.dark.farms.remove(&id).filter(|f| f.uid == uid).unwrap_or(new);
+        let made = tick.wrapping_sub(f.last).min(14 * 60) * mana(self.numbers().dark.farm_minute) * hands;
+        f.mana = (f.mana + made).min(FULL_FARM * PART);
+        f.last = tick;
+        let points = f.mana / PART;
+        if points >= LOAD && self.dark_send_mana(id, owner, at, points) {
+            f.mana -= points * PART;
+            self.dark_mushrooms(id, &mut f);
+        }
+        f.sphere = (f.mana * u32::from(SPHERE) / (LOAD * PART)).min(SPHERE.into()) as u8;
+        self.dark.farms.insert(id, f);
+    }
+
+    /// A slave of the farm sets out with so much mana; whether there is one, and somebody to bring it to.
+    fn dark_send_mana(&mut self, farm: Id, owner: u8, at: Pos, points: u32) -> bool {
+        let bearer = self.dark.workers.iter().find(|(w, r)| r.building == farm && r.task == Task::Polish && self.is_slave(**w)).map(|(&w, _)| w);
+        let Some((bearer, seat)) = bearer.zip(self.nearest_temple(owner, at)) else { return false };
+        let way = self.entities.get(seat).map_or(0, |e| e.pos.dist(at));
+        let until = self.dark_patience(owner, way).unwrap_or(0);
+        let Some(w) = self.dark.workers.get_mut(&bearer) else { return false };
+        (w.task, w.building2, w.mana, w.until, w.fails) = (Task::GoTemple, seat, points, until, 0);
+        self.sched.register(bearer, 1);
+        true
+    }
+
+    /// Mushrooms grow around a farm, and ripe ones dissolve into spores that fly to it. (For the eye:
+    /// how much mana there is does not hang on them.)
+    fn dark_mushrooms(&mut self, farm: Id, f: &mut Farm) {
+        const CELLS: usize = 40;
+        let Some(((center, radius), from)) = self.work_area(farm).zip(self.exit_cell(farm)) else { return };
+        let area = (center, radius, from);
+        if let Some(c) = self.farm_look(area, true, &mut f.ripe, CELLS) {
+            self.remove_plant(c);
+            self.spores(c, farm);
+        }
+        if let Some(c) = self.farm_look(area, false, &mut f.seed, CELLS) {
+            self.plant(c, crate::ids::plant::MUSHROOM, crate::military::DARK_TRIBE);
+        }
     }
 }

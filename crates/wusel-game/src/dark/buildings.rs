@@ -310,6 +310,9 @@ impl Game {
         const OPENING: u32 = 20;
         const FLOWING: u32 = 31;
         let tick = self.tick;
+        if self.entities.get(id).is_some_and(|e| self.dark_full(e.owner)) {
+            return self.dark_farm(id);
+        }
         let Some(b) = self.entities.building(id).cloned() else {
             return;
         };
@@ -379,7 +382,7 @@ impl Game {
     }
 
     /// The spores of a mushroom fly to a farm: how long that takes.
-    fn spores(&mut self, from: Pos, farm: Id) -> u32 {
+    pub(super) fn spores(&mut self, from: Pos, farm: Id) -> u32 {
         const GROW: u32 = 16;
         /// Pixels per tick, and where at the farm they arrive.
         const SPEED: u32 = 5;
@@ -453,7 +456,7 @@ impl Game {
 
     /// Goes on with the search at `next`, for `cells` more: a ripe mushroom, or a place for one
     /// with a way from `from`.
-    fn farm_look(&self, (center, radius, from): (Pos, usize, Pos), ripe: bool, next: &mut u16, cells: usize) -> Option<Pos> {
+    pub(super) fn farm_look(&self, (center, radius, from): (Pos, usize, Pos), ripe: bool, next: &mut u16, cells: usize) -> Option<Pos> {
         let area = Spiral::get().up_to(radius);
         let sector = self.tiling().sector(&self.world, from);
         for _ in 0..cells {
@@ -472,7 +475,7 @@ impl Game {
     }
 
     /// Working-area centre and radius of a building.
-    fn work_area(&self, id: Id) -> Option<(Pos, usize)> {
+    pub(super) fn work_area(&self, id: Id) -> Option<(Pos, usize)> {
         let e = self.entities.get(id)?;
         let b = self.entities.building(id)?;
         let info = self.building_info(e.tribe, b.btype)?;

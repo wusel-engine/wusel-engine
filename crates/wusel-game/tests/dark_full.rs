@@ -173,3 +173,46 @@ fn without_the_temple_all_is_lost() {
     g.collapse_dark_building(id, ROMANS);
     assert!(g.loss_rule(DARK.into()));
 }
+
+#[test]
+fn three_slaves_make_fifteen_mana_a_minute() {
+    let Some(rules) = rules() else { return };
+    let Some(mut g) = free_game(rules, &[3, 0], 1, true) else { return };
+    let farm = houses(&g, DARK, bt::MUSHROOM_FARM)[0];
+    let minute = 14 * 60;
+    run(&mut g, 2 * minute);
+    assert_eq!((g.slaves_at(farm), g.dark_farm_minute(farm)), (play::FARM_SLAVES, 15));
+    // six wait at the temple, the others have gone in
+    assert_eq!(people(&g, DARK, dark::SLAVE).len(), play::FARM_SLAVES + 6);
+    assert!(people(&g, DARK, dark::MUSHROOM_FARMER).is_empty());
+    let before = g.players[0].mana_total;
+    run(&mut g, 4 * minute);
+    let made = g.players[0].mana_total - before;
+    assert!((50..=70).contains(&made), "{made} in four minutes");
+    // they come back to their farm
+    assert_eq!(g.slaves_at(farm), play::FARM_SLAVES);
+    assert!(g.dark_player_ref(DARK).unwrap().mana_spheres > 8);
+}
+
+#[test]
+fn slaves_carry_the_mana_to_the_nearest_of_both() {
+    let Some(rules) = rules() else { return };
+    let Some(mut g) = free_game(rules, &[3, 0], 1, true) else { return };
+    let farm = houses(&g, DARK, bt::MUSHROOM_FARM)[0];
+    let carries = |g: &Game| g.dark.workers.values().find(|w| w.task == dark::Task::GoTemple).map(|w| (w.building, w.building2, w.mana));
+    for _ in 0..14 * 120 {
+        g.step(&[]);
+        if carries(&g).is_some() {
+            break;
+        }
+    }
+    let (from, to, mana) = carries(&g).expect("nobody carries mana");
+    assert_eq!((from, to), (farm, temple(&g)));
+    assert!(mana >= full::LOAD);
+    // without one that takes it, nobody sets out and the farm keeps what it has
+    g.collapse_dark_building(temple(&g), ROMANS);
+    let before = g.players[0].mana;
+    run(&mut g, 14 * 120);
+    assert!(carries(&g).is_none() && g.players[0].mana == before);
+    assert!(g.dark.farms[&farm].mana > full::LOAD * full::PART);
+}
