@@ -476,6 +476,15 @@ impl Tiles {
         tile.parts().into_iter().filter(move |t| (0..2).all(|i| t.from()[i] < fields[i]))
     }
 
+    /// The tile, or if it is larger than `size` all its parts of that size that are on the map.
+    pub fn divided(&self, tile: &Tile, size: i8) -> Vec<Tile> {
+        let mut parts = vec![*tile];
+        for _ in size..tile.size {
+            parts = parts.iter().flat_map(|t| self.cut(t)).collect();
+        }
+        parts
+    }
+
     /// Its four corners on the map: the last tiles in a row end with it.
     fn corners(&self, tile: &Tile, [x, z]: [f32; 2]) -> [[f32; 2]; 4] {
         let (from, wide) = (tile.from(), tile.wide());
@@ -708,5 +717,21 @@ mod tests {
         let tile = Tile { size: -1, at: [7, 4], copy: [0; 2] };
         assert_eq!(tile.above(2), Tile { size: 1, at: [1, 1], copy: [0; 2] });
         assert_eq!(tiles.cells(&tile), 0);
+    }
+
+    #[test]
+    fn parts_of_a_tile_are_all_of_it() {
+        let land = land(None);
+        let tiles = Tiles::new(land.shape, land.fields(), &land.net(2), 0.9);
+        let tile = Tile { size: 4, at: [2, 1], copy: [0; 2] };
+        assert_eq!((tiles.divided(&tile, 4), tiles.divided(&tile, 5)), (vec![tile], vec![tile]));
+        // (the map ends within it)
+        let (columns, rows) = land.fields();
+        let mut parts = tiles.divided(&tile, 2);
+        parts.sort_by_key(|t| (t.at[1], t.at[0]));
+        let on = |from: i32, end: i32| (from..from + 4).filter(move |n| n * 4 < end);
+        let all: Vec<Tile> = on(4, rows).flat_map(|r| on(8, columns).map(move |c| Tile { size: 2, at: [c, r], copy: [0; 2] })).collect();
+        assert!(all.len() < 16);
+        assert_eq!(parts, all);
     }
 }
