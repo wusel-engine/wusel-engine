@@ -66,7 +66,7 @@ fn noise_dots() -> Vec<u8> {
     for wide in (1..SIZES).map(|n| (NOISE >> n) as usize) {
         let from = all.len();
         for i in 0..wide * wide * 2 {
-            let at = last + (i / 2 / wide * wide * 4 + i / 2 % wide) * 4 + i % 2;
+            let at = last + (i / 2 / wide * wide * 2 + i / 2 % wide) * 4 + i % 2;
             let four = [0, 2, wide * 4, wide * 4 + 2].map(|n| u32::from(all[at + n]));
             all.push((four.iter().sum::<u32>() / 4) as u8);
         }
@@ -421,6 +421,24 @@ mod tests {
                 }
             }
             before = after;
+        }
+    }
+    /// Each size of the noise is the one before from farther away, and goes round like it.
+    #[test]
+    fn noise_from_farther_away() {
+        let all = noise_dots();
+        let sizes = (0..SIZES).map(|n| ((NOISE >> n) * (NOISE >> n) * 2) as usize);
+        assert_eq!(all.len(), sizes.clone().sum::<usize>());
+        let (first, mut from) = (&all[..(NOISE * NOISE * 2) as usize], 0);
+        for (n, size) in sizes.enumerate() {
+            let (wide, part) = ((NOISE >> n) as usize, 1 << n);
+            for (x, y) in [(0, 0), (3, 1), (wide - 1, wide / 2), (2, wide - 1)] {
+                let here = i32::from(all[from + (y * wide + x) * 2]);
+                let dots = (0..part * part).map(|i| first[((y * part + i / part) * NOISE as usize + x * part + i % part) * 2] as usize);
+                let mean = (dots.sum::<usize>() / (part * part)) as i32;
+                assert!((here - mean).abs() <= 6, "{n}: {here} and not {mean} at {x} {y}");
+            }
+            from += size;
         }
     }
 }
