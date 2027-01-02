@@ -91,7 +91,8 @@ fn tile(i: &Item, chosen: bool, space: Space, plate: Plate, emblem: Option<Pic>)
     kids.push(match (i.progress, i.sign) {
         (Some(p), _) => progress(p).wide(),
         (None, Some(s)) if space == Space::Little => row(vec![sign(s, 36.0).tone(tone)]).align(Align::Center, Align::Center),
-        _ => label(&i.note).tone(tone).centered(),
+        // (what somebody needs for it would make the tile so wide that the last one has a row of its own)
+        _ => label(&i.note).lines(if i.note.chars().count() > 16 { 2 } else { 1 }).tone(tone).centered(),
     });
     let n = column(kids).gap(if space == Space::Plenty { 8.0 } else { 0.0 }).align(Align::Stretch, Align::Center);
     held(i, press(i.id, n).plate(plate).chosen(chosen)).help(&i.note)

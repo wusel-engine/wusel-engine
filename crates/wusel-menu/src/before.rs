@@ -127,7 +127,8 @@ impl Size {
     pub fn fits(&self, s: &str, much: f32, inside: f32) -> (f32, u16) {
         let usual = if self.framed { much * self.t } else { 1.0 };
         let least = (usual * 0.74).max(self.small / theme().texts[Role::Label as usize].size).min(usual);
-        let fits = inside / wide(s, Role::Label, theme()).max(1.0);
+        // (letters are drawn in whole pixels, in a small window up to that much wider)
+        let fits = 0.97 * inside / wide(s, Role::Label, theme()).max(1.0);
         (usual.min(fits.max(least)), if fits < least { 2 } else { 1 })
     }
 

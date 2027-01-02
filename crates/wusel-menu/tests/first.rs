@@ -471,7 +471,8 @@ fn beside_its_name(d: &Desk) -> Vec<String> {
         for e in all.iter() {
             let name = d.ui.texts().iter().find(|t| *t.text == *e.name).map(|t| t.at.center().1);
             let (Some(r), Some(y)) = (d.ui.rect(e.id), name) else { continue };
-            if (r.center().1 - y).abs() > 4.0 {
+            // (the same share of the screen on all of them)
+            if (r.center().1 - y).abs() > 4.0 * d.ui.screen().unit().max(1.0) {
                 out.push(format!("not in the middle: {:?} at {y}, and its value at {}", e.name, r.center().1));
             }
         }
