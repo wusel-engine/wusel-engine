@@ -181,5 +181,5 @@ pub mod words;
 pub mod world;
 
 pub use menu::{BESIDE, Insert, KINDS, Menu, Question, behind};
-pub use out::{EditionStep, Errand, Out, OwnStep, PlacesStep, Ring, SetupStep, Written};
+pub use out::{EditionStep, Errand, Out, OwnStep, PlacesStep, Ring, SeasonStep, SetupStep, Written};
 pub use pages::Solid;

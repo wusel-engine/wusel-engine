@@ -47,6 +47,7 @@ pub use players::Solid;
 mod presets;
 mod profile;
 mod release;
+mod seasons;
 pub(crate) mod rest;
 mod saves;
 pub(crate) mod saving;
@@ -143,6 +144,7 @@ pub struct Pages {
     /// What goes when everything is to be as on the first day.
     pub first_day: std::collections::BTreeSet<String>,
     pub duel: duel::Armies,
+    pub seasons: seasons::Shown,
     /// The game that is shown, `folder:s2`; empty: all of them.
     pub files: String,
     pub minds: List,
@@ -173,9 +175,9 @@ pub struct List {
     pub seen: String,
 }
 
-const ROWS: [&str; 29] = [
+const ROWS: [&str; 30] = [
     "campaign:", "mission:", "map:", "item:", "room:", "friend:", "request:", "save:", "replay:", "preset:", "credit:",
-    "honour:", "recent:", "subject:", "folder:", "mind:", "mode:", "news:", "source:", "copy:", "part:", "found:", "house:", "thing:", "look:", "plan:", "player:", "book:", "mine:",
+    "honour:", "recent:", "subject:", "folder:", "mind:", "mode:", "news:", "source:", "copy:", "part:", "found:", "house:", "thing:", "look:", "plan:", "player:", "book:", "mine:", "season:",
 ];
 
 pub const TAGS: [&str; 5] = ["s1", "s2", "s3", "s4", "wl"];
@@ -214,6 +216,7 @@ impl Pages {
             "credits" => &mut self.credits,
             "news" => &mut self.news,
             "my-reports" => &mut self.my_reports,
+            "seasons" => &mut self.seasons.rows,
             _ => return None,
         })
     }

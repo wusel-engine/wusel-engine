@@ -176,6 +176,7 @@ impl Home {
             Out::Economy(tribe) => self.cook(tribe),
             Out::Duel { armies, place, runs } => self.fight(*armies, place, runs),
             Out::EndDuel => self.stop_fighting(),
+            Out::Season(step) => self.season(step),
             Out::Generate(r) => self.generate(&r),
             Out::MakeKey(key) => self.make_key(key),
             Out::Surprise(r, kept) => self.surprise(&r, &kept),
@@ -569,6 +570,7 @@ impl Home {
         };
         self.loading(title, picture, false);
         (self.starting, self.simulating, self.testing) = (Some((SHOWN, Box::new(setup))), false, false);
+        self.contest = None;
     }
 
     /// Every frame.
@@ -608,10 +610,16 @@ impl Home {
 
     fn start_here(&mut self, setup: &Setup) -> Result<(Session, u32)> {
         let map = self.map.as_ref().context("no map")?;
-        let game = map.begin(setup)?;
+        let contest = self.contest.take();
+        let game = match &contest {
+            Some(c) => map.begin_with(setup, c.number)?,
+            None => map.begin(setup)?,
+        };
         let me = setup.players_of(0).into_iter().find(|p| *p > 0).unwrap_or(1);
         platform::get().game_started(launch(setup, map).as_ref());
-        Ok((Session::local(game, me), map.texture_set().into()))
+        let mut session = Session::local(game, me);
+        contest.into_iter().for_each(|c| session.set_contest(c));
+        Ok((session, map.texture_set().into()))
     }
 
     /// What the campaign goes on with after the mission played last.
@@ -640,7 +648,10 @@ impl Home {
             return self.mission(m, true);
         }
         let last = last_setup().lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let (Some(setup), Some(path)) = (last, settings::get().last_map) else { return };
+        if let Some((_, Some(c))) = last {
+            return self.play_season(c.list, &c.map, c.tribe);
+        }
+        let (Some((setup, _)), Some(path)) = (last, settings::get().last_map) else { return };
         match HostMap::open(&path) {
             Ok(mut map) => {
                 map.title.clone_from(&setup.map.name);

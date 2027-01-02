@@ -146,7 +146,7 @@ impl Home {
         true
     }
 
-    fn show_replay(&mut self, file: PathBuf) {
+    pub(super) fn show_replay(&mut self, file: PathBuf) {
         match replay::open(&file) {
             Ok(r) if r.header.is_ours() => self.acts.push(Act::Watch(file)),
             Ok(r) => {

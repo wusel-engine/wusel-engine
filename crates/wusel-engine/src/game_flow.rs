@@ -259,6 +259,7 @@ impl Scene {
         self.ui.script.might = None;
         // (with the last minute in it, whatever happens afterwards)
         self.write_down(self.desk());
+        self.replay_rec.iter_mut().for_each(|r| r.settle());
         let file = self.replay_rec.as_ref().and_then(|r| r.file()).map(Path::to_path_buf);
         let result = season::result(armies[0].might, armies[1].might);
         let text = match counts {

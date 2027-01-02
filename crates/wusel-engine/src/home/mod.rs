@@ -54,6 +54,7 @@ pub mod opened;
 mod noise;
 mod older;
 pub mod script;
+mod season;
 mod seen;
 pub mod minds;
 mod settling;
@@ -71,6 +72,7 @@ use crate::online::{self, Browser, HostMap};
 use crate::rooms::{News, Room, Rooms};
 use crate::session::Session;
 use wusel_match::repeat::Repeat;
+use wusel_match::season::Contest;
 use crate::upscale::Upscale;
 use crate::{audio, options, remembered, savegame, settings, table};
 use noise::Noise;
@@ -189,6 +191,10 @@ enum Read {
     Economies(Vec<wusel_menu::world::Known>),
     /// The file here that is the map of the room, by its checksum.
     Same(u64, Option<PathBuf>),
+    /// A best list of everybody.
+    List(wusel_menu::world::Board, Result<Vec<wusel_match::season::Entry>, String>),
+    /// The recording of an entry of it.
+    Recording(Result<PathBuf, String>),
 }
 
 /// A map, and the match it suggests. A mission of a campaign starts at once if
@@ -278,6 +284,8 @@ pub struct Home {
     kitchen: chains::Kitchen,
     /// Two armies that somebody wants to know about.
     arena: arena::Arena,
+    /// The match that begins is one for a best list.
+    contest: Option<Contest>,
     /// The match begins in so many frames.
     starting: Option<(u8, Box<Setup>)>,
     /// As one in which somebody tries things.
@@ -453,9 +461,9 @@ const SETUP_UNIT: f32 = 0.62;
 /// What [`remembered`] calls the memory of the pages.
 const MENU: &str = "menu";
 
-/// The match that was played last, for "once more".
-fn last_setup() -> &'static Mutex<Option<Setup>> {
-    static LAST: OnceLock<Mutex<Option<Setup>>> = OnceLock::new();
+/// The match that was played last, for "once more"; with a contest it was one for a best list.
+fn last_setup() -> &'static Mutex<Option<(Setup, Option<Contest>)>> {
+    static LAST: OnceLock<Mutex<Option<(Setup, Option<Contest>)>>> = OnceLock::new();
     LAST.get_or_init(Default::default)
 }
 
@@ -467,8 +475,10 @@ pub(crate) fn forget_last() {
 
 /// The map of that match, if there is one.
 fn last_ground() -> Option<PathBuf> {
-    let known = last_setup().lock().unwrap_or_else(|e| e.into_inner()).is_some();
-    settings::get().last_map.filter(|_| known)
+    match last_setup().lock().unwrap_or_else(|e| e.into_inner()).as_ref()? {
+        (_, Some(c)) => Some(c.file()),
+        _ => settings::get().last_map,
+    }
 }
 
 /// What the pages show, read from the disk, and the pictures of the skin: what takes
@@ -701,6 +711,7 @@ impl Home {
         world.last_map = kept.last_map;
         world.maps_folder = gather::own_maps().into_iter().next();
         world.last_tribe = kept.last_tribe.unwrap_or_default();
+        world.season = Some(season::first());
         world
     }
 
@@ -786,6 +797,7 @@ impl Home {
             simulating: false,
             testing: false,
             arena: Default::default(),
+            contest: None,
             choosing: None,
             preparing: None,
             settled: false,
@@ -1507,6 +1519,8 @@ impl Home {
                     all.into_iter().for_each(|k| self.menu.world.chains.learn(k));
                     changed = true;
                 }
+                Read::List(board, rows) => changed |= self.list_read(&board, rows),
+                Read::Recording(file) => self.recording_read(file),
             }
         }
         if let Some(land) = self.surveying.as_ref().and_then(|r| r.try_recv().ok()) {
@@ -1793,6 +1807,7 @@ impl Home {
         let device = |local: u8| self.input.seats.device_name(local.into(), &self.input.devices);
         let seats = people.map(|p| table::Seat { player: p.place, name: p.name.clone(), device: device(p.local) }).collect();
         let mission = self.mission.take();
+        let contest = session.contest().cloned();
         (self.choosing, self.preparing) = (None, None);
         // (next time everybody chooses anew; the match of somebody else is theirs to begin again)
         let kept = setup.filter(|s| machine == 0 && !s.campaign && !testing).map(|mut s| {
@@ -1801,7 +1816,7 @@ impl Home {
             }
             s
         });
-        *last_setup().lock().unwrap_or_else(|e| e.into_inner()) = kept;
+        *last_setup().lock().unwrap_or_else(|e| e.into_inner()) = kept.map(|s| (s, contest));
         self.acts.push(Act::Begin(Box::new(Begin { session, texture_set, title, map, seats, mission, trial: false })));
     }
 

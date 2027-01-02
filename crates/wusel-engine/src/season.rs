@@ -254,6 +254,8 @@ fn complete(file: &Path) -> Result<(replay::Recording, Contest)> {
     let contest = r.header.contest.clone().context("it is no match for a best list")?;
     ensure!(r.header.is_ours(), "version {} played it with other rules", r.header.version);
     ensure!(r.film.start == 0, "its beginning is missing");
+    let [_, last] = contest.list.minutes();
+    ensure!(replay::seconds(r.film.end.into(), &r.header.rules) >= u64::from(last) * 60, "it ends too early");
     Ok((r, contest))
 }
 

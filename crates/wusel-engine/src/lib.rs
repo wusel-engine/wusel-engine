@@ -259,7 +259,7 @@ pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
             "--join" => join = Some(it.next().context("--join CODE")?),
             // (a recording for a best list is played again, without a window)
             "--check" => {
-                season::print_check(Path::new(&it.next().context("--check RECORDING")?))?;
+                season::print_check(std::path::Path::new(&it.next().context("--check RECORDING")?))?;
                 std::process::exit(0);
             }
             "--build" => build.push(it.next().context("--build BUILDING_NAME")?),

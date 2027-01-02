@@ -78,11 +78,11 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 67] = [
+pub const KINDS: [&str; 68] = [
     "start", "extras", "games", "campaigns", "campaign", "briefing", "free", "match-rules", "starts", "repeat", "modes", "maps", "map-sources", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "saving", "replays",
     "options", "topic", "first-day", "places", "cleanup", "preset", "presets", "numbers", "compare", "balance", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
     "news", "welcome", "loading", "result", "minds", "mind", "duel", "help", "plans", "my-starts", "sources", "own-copies", "edition", "setup", "players", "report", "my-reports", "book", "update",
-    "landscape", "account", "profile", "bought", "commands", "vote", "anew", "missing",
+    "landscape", "account", "profile", "bought", "commands", "vote", "anew", "missing", "seasons",
 ];
 
 /// The pages before the main menu, which look the same whatever the menus look like ([`before`](crate::before)); `games` and
@@ -207,6 +207,8 @@ pub(crate) enum Then {
     Finer(Option<usize>),
     /// They did not come: without them, or once more.
     FinerAgain,
+    /// Before the first match for a best list: whether results are entered.
+    Season,
     /// The last answer is "yes": do this.
     Do(Vec<Out>),
     /// Whether there shall be an icon on the desktop: "no" is an answer, too.
@@ -490,6 +492,7 @@ impl Menu {
             "book" => self.ask_houses(),
             "own-copies" => self.out(Out::Own(OwnStep::Look)),
             "duel" => self.first_armies(),
+            "seasons" => self.look_at_board(),
             "edition" => self.out(Out::Edition(EditionStep::Look)),
             "places" | "cleanup" => self.out(Out::Places(PlacesStep::Look)),
             "landscape" => self.begin_settling(),
@@ -747,6 +750,7 @@ impl Menu {
             "result" => self.result(),
             "minds" => self.minds(),
             "duel" => self.duel(),
+            "seasons" => self.seasons(),
             "plans" => self.plans(),
             "my-starts" => self.my_starts(),
             "players" => self.players(),
@@ -1322,6 +1326,7 @@ impl Menu {
             "people" => self.on_people(ui, e, name, seat),
             "minds" => self.on_minds(ui, e, name),
             "duel" => self.on_duel(ui, e, name),
+            "seasons" => self.on_seasons(ui, e, name),
             "plans" => self.on_plans(ui, e, name),
             "my-starts" => self.on_my_starts(ui, e, name),
             "players" => self.on_players(ui, e, name),

@@ -2,7 +2,7 @@
 
 //! What the client has to do.
 
-use crate::world::{Away, Door, Mark, Memory, Mind, MyStart, Plan, Preset, Recipe};
+use crate::world::{Away, Board, Door, Mark, Memory, Mind, MyStart, Plan, Preset, Recipe};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use wusel_mapkeys::MapKey;
@@ -10,6 +10,7 @@ use wusel_catalog::campaigns::Difficulty;
 use wusel_match::{
     GameId,
     duel::{Army, Place},
+    season::{Entry, List},
     setup::{Setup, Tribe, Wish},
 };
 
@@ -62,6 +63,8 @@ pub enum Out {
     Duel { armies: Box<[Army; 2]>, place: Place, runs: u32 },
     /// Nobody wants to know any more.
     EndDuel,
+    /// The best lists.
+    Season(SeasonStep),
     /// The host changed the match: tell the guests, and keep it for next time.
     Setup(Box<Setup>),
     /// A guest wants something: send it to the host.
@@ -375,6 +378,19 @@ pub enum Out {
     Fetch { finer: bool, on: bool },
     /// The answer to whether there shall be an icon on the desktop (`Keeping::asks_desktop`).
     DesktopIcon(bool),
+}
+
+/// What the page `seasons` asks for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SeasonStep {
+    /// Somebody looks at this list: `World::season` shall be about it.
+    Look(Board),
+    /// Begin a match for a list: a map by its key, and the number of a tribe of Settlers IV.
+    Play { map: String, list: List, tribe: u8 },
+    /// Whether results go into the lists of everybody from now on.
+    Enter(bool),
+    /// Show the recording of this entry.
+    Watch(Box<Entry>),
 }
 
 /// What the pages `places` and `cleanup` ask for.

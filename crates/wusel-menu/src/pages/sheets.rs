@@ -867,6 +867,10 @@ impl Menu {
         match then {
             Then::Client | Then::Nothing | Then::Away | Then::Cheats | Then::Solid | Then::Buy(..) | Then::Finer(_) | Then::FinerAgain | Then::Read | Then::StartOver | Then::Desktop | Then::Odd | Then::Shorter(_) => {}
             Then::Do(all) => all.into_iter().for_each(|o| self.out(o)),
+            Then::Season => {
+                self.enter_seasons(answer > 1);
+                self.play_season(ui);
+            }
             Then::OddMaps => self.out(Out::AskReport),
             Then::Wrong(text) => self.report_wrong(ui, &text),
             Then::Source(id) => self.show_source(ui, &id),

@@ -34,7 +34,7 @@ fn shape(page: &Page) -> Option<Shape> {
         "generator" | "map-key" | "new-map" => Shape::Fields,
         "extras" => Shape::Tiles,
         "free" => Shape::Match,
-        "saves" | "replays" | "library" | "map-sources" | "plans" | "minds" | "online" | "ranked" | "honours" | "report" | "my-reports" => Shape::List,
+        "saves" | "replays" | "library" | "map-sources" | "plans" | "minds" | "online" | "ranked" | "honours" | "report" | "my-reports" | "seasons" => Shape::List,
         // (one whose missions are places of a world keeps its map to choose from)
         "campaign" if !others::is_world(page) => Shape::List,
         "duel" => Shape::Fields,

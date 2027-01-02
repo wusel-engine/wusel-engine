@@ -37,7 +37,7 @@ pub(super) struct Old {
 impl Home {
     /// `true`: a match is about to begin, and there is something to say first. It begins after that.
     pub(super) fn asks_limits(&mut self, out: &Out) -> bool {
-        let begins = matches!(out, Out::Continue | Out::Mission { .. } | Out::Load(_) | Out::Start(_));
+        let begins = matches!(out, Out::Continue | Out::Mission { .. } | Out::Load(_) | Out::Start(_) | Out::Season(wusel_menu::SeasonStep::Play { .. }));
         // (the others in a room do not wait for it)
         if !begins || ASKED.load(Relaxed) || self.rooms.room.is_some() || !replay::recording() {
             return false;

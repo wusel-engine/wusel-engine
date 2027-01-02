@@ -36,10 +36,11 @@ const PLACES: Entries = &[
 ];
 
 /// Their signs. (A house: one learns to build. The flag is that of the report below them.)
-const SIGNS: [(&str, Sign); 5] = [
+const SIGNS: [(&str, Sign); 6] = [
     ("tutorial", Sign::House),
     ("single", Sign::Person),
     ("online", Sign::Globe),
+    ("seasons", Sign::Star),
     ("continue", Sign::Play),
     ("saves", Sign::Save),
 ];
@@ -357,6 +358,10 @@ impl Menu {
             all => all,
         };
         let mut main: Vec<Item> = PLACES.iter().flat_map(of).collect();
+        if let Some(i) = self.to_seasons(g) {
+            let online = main.iter().position(|i| i.id == self.id("online"));
+            main.insert(online.map_or(main.len(), |n| n + 1), i);
+        }
         for i in &mut main {
             i.sign = SIGNS.iter().find(|s| i.id == self.id(s.0)).map(|s| s.1);
         }

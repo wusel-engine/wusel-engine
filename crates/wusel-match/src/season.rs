@@ -163,8 +163,13 @@ impl Contest {
     /// The file the map would be called after ([`MapData::open`] needs no file for it). It is fixed here, as one
     /// key makes different land with and without rivers that reach the sea.
     pub fn file(&self) -> PathBuf {
-        format!("RD_{}-sea.s4world", self.map).into()
+        file_of(&self.map)
     }
+}
+
+/// [`Contest::file`] of a map of a season.
+pub fn file_of(map: &str) -> PathBuf {
+    format!("RD_{map}-sea.s4world").into()
 }
 
 /// An order that there cannot be in such a match of `player`: only that one plays, without cheats and without

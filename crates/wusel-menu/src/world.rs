@@ -123,6 +123,8 @@ pub struct World {
     pub chains: Chains,
     /// For the page `duel`; `None`: these armies have not met yet.
     pub duel: Option<Fights>,
+    /// For the page `seasons`; `None`: there is no way there.
+    pub season: Option<Season>,
     /// For the page `help`, over a match only.
     pub lookup: Option<Box<Lookup>>,
     pub controls: Vec<Control>,
@@ -1385,6 +1387,43 @@ pub struct Fights {
     pub all: u32,
     /// Nothing more comes.
     pub over: bool,
+}
+
+/// Which best list: the key of a map, how long and with how many goods, and for which tribe of Settlers IV (`None`:
+/// for all of them).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Board {
+    pub map: String,
+    pub list: wusel_match::season::List,
+    pub tribe: Option<u8>,
+}
+
+/// Where the best lists come from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Lists {
+    /// From this machine: there is nothing else.
+    #[default]
+    Here,
+    /// From this machine, as nobody here has said yet that they want to play with others.
+    Closed,
+    /// Those of everybody.
+    Open,
+}
+
+/// The best lists.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Season {
+    /// What all of the following is about.
+    pub board: Board,
+    /// The best first.
+    pub rows: Vec<wusel_match::season::Entry>,
+    /// Every match of this machine for it that was played to the end, whatever the tribe; the last one first.
+    pub tries: Vec<wusel_match::season::Entry>,
+    pub lists: Lists,
+    /// How it stands with the rows of everybody.
+    pub state: Net,
+    /// Whether results are entered there; `None`: nobody was asked.
+    pub enter: Option<bool>,
 }
 
 /// For the page `chains`.

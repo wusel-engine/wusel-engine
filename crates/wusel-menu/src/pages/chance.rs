@@ -103,7 +103,7 @@ impl Menu {
     }
 
     /// `today`, `yesterday`, or how many days ago.
-    fn days_ago(&self, at: u64) -> String {
+    pub(crate) fn days_ago(&self, at: u64) -> String {
         const DAY: u64 = 86400;
         match (super::shelf::now() / DAY).saturating_sub(at / DAY) {
             _ if at == 0 => String::new(),
