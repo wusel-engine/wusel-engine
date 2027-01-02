@@ -10,6 +10,7 @@ use crate::doing::{Act, Now};
 use crate::eyes::{self, Among};
 use crate::keys::Keys;
 use crate::layout;
+use crate::lesson;
 use crate::letters::{self, Words};
 use crate::mission;
 use crate::names;
@@ -1207,6 +1208,7 @@ impl Table {
             Action::Answer { question, choice } => {
                 self.out.extend(place.seat.player.map(|player| Out::Answer { player, question, choice }));
             }
+            Action::Lesson(way) => self.out.push(Out::Lesson(way)),
             Action::Saves { load } => self.out.push(Out::Saves { load }),
             Action::AskToLeave => self.out.push(Out::AskToLeave),
             Action::Headquarters(at) => {
@@ -1876,6 +1878,7 @@ impl Table {
         let seen = Seen::new(place, a.shared);
         overlay::numbers(place, a, &seen, &mut below);
         overlay::buildings(place, a, &seen, &mut below);
+        lesson::sign(place, a, &seen, &mut below);
         let mut draws = below.out;
         let game = a.shared.answers(state, place.viewpoint(a.shared));
         draws.extend(place.ui.paint(&game));
@@ -1921,6 +1924,10 @@ impl Table {
     /// A seat, to look at or to open windows in.
     pub fn place(&self, seat: usize) -> &Place {
         &self.places[seat]
+    }
+
+    pub(crate) fn places(&self) -> &[Place] {
+        &self.places
     }
 
     pub fn place_mut(&mut self, seat: usize) -> &mut Place {

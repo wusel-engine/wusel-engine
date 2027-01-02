@@ -157,6 +157,8 @@ pub struct ClientInfo {
     pub goal: Vec<Vec<String>>,
     /// What each player is asked, in the same order.
     pub asked: Vec<Option<ui::Asked>>,
+    /// For everybody who plays at this screen.
+    pub lesson: Option<ui::Lesson>,
     /// What the computer players that are calculated here think, for the window about it.
     pub thoughts: Vec<ui::Thoughts>,
     /// The time, the pictures a second and so on, in the corner.
@@ -832,6 +834,10 @@ impl Game for Answers<'_> {
     fn goal(&self) -> Vec<String> {
         let at = if self.watches { 0 } else { usize::from(self.player) + 1 };
         self.client.goal.get(at).cloned().unwrap_or_default()
+    }
+
+    fn lesson(&self) -> Option<ui::Lesson> {
+        self.client.lesson.clone().filter(|_| !self.watches)
     }
 
     fn asked(&self) -> Option<ui::Asked> {
