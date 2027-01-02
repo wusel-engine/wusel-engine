@@ -2011,13 +2011,14 @@ pub fn tag(g: GameId) -> &'static str {
     }
 }
 
-/// Games that are still being tried out as a whole: a flask and the word stand beside them where one
-/// chooses a game, in the room of a match and at whoever plays one of their tribes. Nothing of them is
-/// hidden for that. This table is the one place that decides it.
 /// The option that brings Widelands into the menu, see [`World::offers`].
 pub(crate) const WIDELANDS: &str = "widelands";
 
-const ON_TRIAL: [(GameId, bool); 5] = [(GameId::S1, true), (GameId::S2, true), (GameId::S3, false), (GameId::S4, false), (GameId::Wl, true)];
+/// Games that are still being tried out as a whole: a flask and the word stand beside them where one
+/// chooses a game, in the room of a match and at whoever plays one of their tribes. Nothing of them is
+/// hidden for that. This table is the one place that decides it. (What is tried out when games are
+/// mixed has its flask whatever stands here.)
+const ON_TRIAL: [(GameId, bool); 5] = [(GameId::S1, false), (GameId::S2, false), (GameId::S3, false), (GameId::S4, false), (GameId::Wl, true)];
 
 /// Whether a whole game is still being tried out.
 pub fn is_on_trial(g: GameId) -> bool {
