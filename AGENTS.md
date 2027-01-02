@@ -713,6 +713,8 @@ distribution:
   menus write "since December 2026" beside the names; 0 is "not known" and writes
   nothing. Whatever is kept about somebody goes by `Transport::peer_identity` (the
   number of the account), never by the name: people can change that;
+- how long orders wait in a match follows what a transport says about its line: `Transport::rtt_ms`
+  and, if it knows that, `Transport::rtt_spread_ms` (without it an eighth of the former is taken);
 - a platform with recordings in a form of its own keeps them through `Platform::replays` and says
   with `replay_reader` which files are its own, by their first bytes. They end in
   `replay::EXTENSION` as well, so a double click opens them, also where `replays` is `None`;
