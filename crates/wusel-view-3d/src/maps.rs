@@ -228,11 +228,11 @@ impl Game {
             },
             Game::Second | Game::Fourth | Game::Tenth => country.tree(kind),
             Game::Third => match kind {
-                2 | 3 => tree("gnarled", 0.72),
-                4 | 5 => tree("gnarled", 0.55),
-                10 | 11 => tree("palm", 0.72),
-                n if n % 2 == 0 => tree("round", 0.84),
-                _ => tree("roundblue", 0.84),
+                2 | 3 => tree("gnarled", 1.08),
+                4 | 5 => tree("gnarled", 0.82),
+                10 | 11 => tree("palm", 1.08),
+                n if n % 2 == 0 => tree("round", 1.26),
+                _ => tree("roundblue", 1.26),
             },
         }
     }
@@ -267,7 +267,7 @@ impl Game {
             Game::First => ("heap", 0.55, left * 0.8),
             Game::Second => ("heap", 1.0, left),
             Game::Tenth => ("granite", 0.9, left),
-            Game::Third => ("granite", 0.66, left),
+            Game::Third => ("granite", 1.0, left),
             Game::Fourth => ("granite", 1.1, left),
         };
         What { file, size, left: Some(left), sort: Sort::Rock }
@@ -283,7 +283,8 @@ impl Game {
         let size = match self {
             Game::First => 0.7,
             Game::Second | Game::Tenth => 1.0,
-            Game::Third | Game::Fourth => 0.5,
+            Game::Third => 0.75,
+            Game::Fourth => 0.5,
         };
         let (file, size) = if wine { ("vines", 1.0) } else { ("wheat", size) };
         What { file, size, left: Some(grown), sort: Sort::Small }
@@ -310,6 +311,7 @@ pub struct Found {
 }
 
 /// Units from node to node, so that a person is about 1.9 high in all games.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Scale {
     pub field: f32,
     pub pixels: [f32; 2],
@@ -320,6 +322,8 @@ pub struct Scale {
 pub const FIRST: Scale = Scale { field: 3.6, pixels: [32.0, 20.0], step: 4.0 };
 /// Heights are told in steps of its files; a person is as high as there.
 pub const FOURTH: Scale = Scale { field: 1.5, pixels: [24.0, 12.0], step: 0.051_562_5 * 24.0 };
+/// Its heights are told in steps of two pixels; people and houses are as large as in the fourth.
+pub const THIRD: Scale = Scale { field: 1.5, pixels: [16.0, 9.0], step: 2.0 };
 pub const SECOND: Scale = Scale { field: 6.0, pixels: [TRIANGLE_WIDTH as f32, TRIANGLE_HEIGHT as f32], step: HEIGHT_STEP as f32 };
 
 /// So much of a height is left in 3D. The flat pictures show a mountain by its height alone; here one looks at it from
@@ -713,7 +717,8 @@ pub fn numbered(number: u8) -> Option<Ground> {
     })
 }
 
-fn ground(number: u8) -> Ground {
+/// The ground of the third and, where it is the same, of the fourth game.
+pub(crate) fn third_ground(number: u8) -> Ground {
     numbered(number).unwrap_or(Ground::Meadow)
 }
 
@@ -722,43 +727,55 @@ pub(crate) fn fourth_ground(number: u8) -> Ground {
     match number {
         18 => Ground::DarkMeadow,
         25 => Ground::DryMeadow,
-        _ => ground(number),
+        _ => third_ground(number),
     }
+}
+
+/// What lies about on maps of the third game: the name of its kind, and which of them it is, from 1 on.
+pub fn third_lying(name: &str, which: u8) -> Option<What> {
+    use crate::fourth::objects::OWN;
+    Some(match name {
+        "big stone" => rock("palestone", 1.2),
+        "stone" | "boundary stone" => rock("palestone", 0.75),
+        "small stone" => small("pebbles", 1.2),
+        "wreck" => made("shipwreck", OWN),
+        "grave" => made("grave-mound", OWN),
+        "small plant" => small("fern", 1.3),
+        "mushroom" => small("toadstool", 0.9),
+        "tree stump" => small("stump", 1.3),
+        "dead tree" => small("branch", 2.4),
+        "cactus" => rock("cactus", 1.2),
+        "bones" => made("carcass", 1.0),
+        "flower" => small("redflowers", 1.2),
+        "small shrub" => small("fern", 1.5),
+        "shrub" => rock("bush", [0.9, 1.0, 1.05][usize::from(which % 3)]),
+        "reed" => small("reed", 1.4),
+        "reef" => rock("reef", 1.0),
+        _ => return None,
+    })
 }
 
 fn third(map: &wusel_formats_s3::map::MapFile) -> Result<Known> {
     use wusel_formats_s3::map::types::{MapObject, map_object};
     let area = map.area()?;
-    let scale = Scale { field: 1.0, pixels: [16.0, 9.0], step: 1.0 };
-    let shape = Shape { columns: area.size as i32, rows: area.height as i32, field: 1.0, round: None };
+    let scale = THIRD;
+    let shape = Shape { columns: area.size as i32, rows: area.height as i32, field: scale.field, round: None };
     let mut things = Vec::new();
     for (i, tile) in area.tiles.iter().enumerate() {
         let node = (i as i32 % shape.columns, i as i32 / shape.columns);
         let what = match map_object(tile.object) {
             Some(MapObject::Tree(kind)) => Game::Third.tree(kind, Country::Green),
             Some(MapObject::CuttableStone(left)) => Game::Third.granite(f32::from(left) / 12.0),
-            Some(MapObject::Decoration(name, n)) => match name {
-                "big stone" => rock("palestone", 0.8),
-                "stone" | "boundary stone" => rock("palestone", 0.5),
-                "small stone" => small("pebbles", 0.8),
-                "small plant" => small("fern", 0.9),
-                "mushroom" => small("toadstool", 0.6),
-                "tree stump" => small("stump", 0.9),
-                "dead tree" => small("branch", 1.8),
-                "cactus" => rock("cactus", 0.8),
-                "flower" => small("redflowers", 0.8),
-                "small shrub" => small("fern", 1.0),
-                "shrub" => rock("bush", [0.6, 0.65, 0.7][usize::from(n % 3)]),
-                "reed" => small("reed", 0.95),
-                "reef" => rock("pebbles", 2.0),
-                _ => continue,
+            Some(MapObject::Decoration(name, n)) => match third_lying(name, n) {
+                Some(what) => what,
+                None => continue,
             },
             _ => continue,
         };
         things.push(Thing { what, node });
     }
     let heights = area.tiles.iter().map(|t| f32::from(t.height) * scale.rise()).collect();
-    let cover = Cover::Nodes(area.tiles.iter().map(|t| ground(t.landscape)).collect());
+    let cover = Cover::Nodes(area.tiles.iter().map(|t| third_ground(t.landscape)).collect());
     let start = map.players()?.first().map_or((shape.columns / 2, shape.rows / 2), |p| (p.start_x as i32, p.start_y as i32));
     Ok(Known { game: Game::Third, shape, heights, cover, things, start, scale, large: 1.0, country: Country::Green })
 }
@@ -826,6 +843,17 @@ mod tests {
         // (what is less than 72 are trees and signs, and beyond 92 fields and what is felled)
         without.extend((72..=92).filter(|o| first_object(*o).is_none()).map(|o| format!("I: {o}")));
         assert!(without.is_empty(), "{without:#?}");
+    }
+
+    /// And whatever may lie on one of the third.
+    #[test]
+    fn all_objects_of_the_third_have_models() {
+        use wusel_formats_s3::map::types::{MapObject, map_object};
+        for number in 0..=255 {
+            if let Some(MapObject::Decoration(name, n)) = map_object(number) {
+                assert!(third_lying(name, n).is_some(), "{number}: {name}");
+            }
+        }
     }
 
     #[test]
