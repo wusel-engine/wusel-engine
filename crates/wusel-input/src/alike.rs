@@ -156,7 +156,8 @@ pub const TABLE: &[Function] = &[
     // together
     f("match.chat", "Enter, NumpadEnter", "", ""),
     f("match.team_chat", "Shift+Enter", "", ""),
-    f("match.ping", "'j'", "PadLeftStick", "PadLeftStick"),
+    // (and the key to the right of the left Shift, which has < on many keyboards, and is missing on others)
+    f("match.ping", "'j', IntlBackslash", "PadLeftStick", "PadLeftStick"),
     f("match.ping_attack", "Ctrl+'j'", "PadLeftTrigger+PadLeftStick", "PadNorth+PadLeftStick"),
     f("match.ping_defend", "Shift+'j'", "PadLeftTrigger+PadRightStick", "PadNorth+PadRightStick"),
     f("match.last_message", "'l'", "PadUp", "PadNorth+PadDown").named(&["match.last_message", "match.wl_news_place"])

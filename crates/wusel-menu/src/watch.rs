@@ -9,7 +9,7 @@
 //! faster), `close`. Of the second one: `state` (what is going on, with its help; chosen: not the match that runs),
 //! `time` (the line of time) with `passed` (what stands at its handle) and `hover` (what stands where the pointer
 //! is; its `place` says where that is, from 0 to 1), `more` (signs for what is not always there), `end` (on from here, and to the end).
-//! Open below them: `menu` (under the first button), `whose` (people to look at, under `seen`), `seats` (a list to
+//! Open below them: `whose` (people to look at, under `seen`), `seats` (a list to
 //! choose from, with the page's title), `news` (what others have just done).
 //!
 //! `fold`: only a small handle that opens the rest. `resume`: who plays which settlement from here on, a table in a
@@ -446,11 +446,6 @@ pub(crate) fn bar(page: &Page, room: &Room, rim: f32, high: f32) -> Option<Node>
     let plate = within(column(kids).gap(between).align(Align::Stretch, Align::Start).plate(Plate::Panel), pad_x, pad_y);
     let mut all = vec![Node { id: BAR, ..units(wide, whole, plate) }.anchor(0.0, 0.0)];
     let rest = (high - lower - whole - 8.0).max(120.0);
-    if let Some(Body::Items(l)) = page.part("menu") {
-        let rows = l.items.iter().map(|i| pressed(i, (380.0, LINE.max(room.finger)), vec![label(&i.name).lines(1).wide()]).pad(8.0, 0.0).chosen(i.first)).collect();
-        let menu = within(Node { id: l.id, ..column(rows) }.gap(5.0).plate(Plate::Sheet), 10.0, 10.0);
-        all.push(open(menu, (pad_x - 10.0, pad_y + button + 4.0)));
-    }
     if let Some(Body::People(p)) = page.part("whose") {
         let y = pad_y + button + 4.0;
         let (n, w) = people(p, room, wide, high - lower - y - 4.0);

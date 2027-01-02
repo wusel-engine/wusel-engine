@@ -516,6 +516,7 @@ impl Setup {
             temper: self.temper_of_all().unwrap_or_default(),
             given: false,
             plain_start: false,
+            most_soldiers: 0,
         }
     }
 

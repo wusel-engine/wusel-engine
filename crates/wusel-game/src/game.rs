@@ -442,6 +442,9 @@ pub struct Game {
     /// Whose doing it is that a building falls now; 0: nobody's.
     #[serde(skip)]
     pub(crate) culprit: u8,
+    /// See [`Game::many_houses`]: everybody who is on his way with goods or to fetch some.
+    #[serde(skip)]
+    pub(crate) underway: Option<Vec<Id>>,
     /// What began at a house in this tick, for those who look at it: the `TRIGGER_*` that a step
     /// of its worker's list names, or [`crate::ids::HERD`].
     #[serde(skip)]
@@ -776,6 +779,7 @@ impl Game {
             notices: Vec::new(),
             happened: Vec::new(),
             culprit: 0,
+            underway: None,
             stirs: Vec::new(),
             falls: Vec::new(),
             waits: Default::default(),

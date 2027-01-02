@@ -697,6 +697,14 @@ impl Match {
         self.tempers = tempers;
     }
 
+    /// The hard computer player of Settlers IV has no more soldiers than this until the peace is over (0: as many as it can).
+    /// Once, when the match begins.
+    pub(crate) fn limit_soldiers(&mut self, player: u8, most: u16) {
+        if let Some(g) = self.s4_mut().filter(|g| most > 0 && !g.is_guest(player)) {
+            g.set_ai_soldier_limit(player, most);
+        }
+    }
+
     /// The numbers of a game that are changed in this match, for its whole
     /// length. (The rules of the running game have them applied already.)
     pub fn changes(&self, game: GameId) -> &Changes {

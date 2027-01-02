@@ -77,6 +77,7 @@ impl Home {
                 }
             }
             Out::Door(door) => self.door(door),
+            Out::Say(text) if wusel_match::typed::whispered(&text).is_some() => self.error(&tr!("whisper-not-here")),
             Out::Say(text) => {
                 if let Some(r) = &mut self.rooms.room {
                     r.say(&text);

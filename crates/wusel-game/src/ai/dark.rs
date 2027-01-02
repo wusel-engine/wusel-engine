@@ -365,7 +365,7 @@ impl DarkAi {
             buy(SHAMAN, 2u32.saturating_sub(c.settlers(SHAMAN)).min(1));
         }
         // three swordsmen to two bowmen, as many as there are places to make them
-        let limit = [120, 400, 900][level];
+        let limit = g.ai_soldier_limit(player).map_or([120, 400, 900][level], |most| most as u32);
         let hands = ((c.built(set::TEMPLE) + c.built(set::FORTRESS)) as u32).max(1);
         for _ in 0..hands {
             if swords + bows >= limit {

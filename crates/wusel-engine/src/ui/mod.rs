@@ -552,6 +552,10 @@ pub struct Ui {
     pub(crate) leaving: crate::home::saving::Question,
     /// What can be done with this match.
     pub(crate) ways: crate::home::saving::Ways,
+    /// Nobody loses anything if they leave: they are not asked.
+    pub(crate) free: bool,
+    /// It is over for the people here, and the window that tells how it went is where they leave.
+    pub(crate) ended: bool,
     /// The match is written down by itself, and is at this second.
     pub(crate) saved: Option<u64>,
     /// The key for the help, and at which state of the options that was looked up.
@@ -824,6 +828,8 @@ impl Ui {
             standing: false,
             leaving: Default::default(),
             ways: Default::default(),
+            free: false,
+            ended: false,
             saved: None,
             help_key: None,
             centred: None,
@@ -1477,6 +1483,8 @@ impl Ui {
                 Some(Local::SaveNow) => return Some(self.save_match()),
                 Some(Local::Saves { load }) => return Some(UiEvent::Saves { load }),
                 Some(Local::Options) => self.show_main_tab(tables::MAIN_TABS[4]),
+                Some(Local::AskToLeave) if self.free => return Some(UiEvent::QuitToMenu),
+                Some(Local::AskToLeave) if self.ended => return Some(UiEvent::EndGame),
                 Some(Local::AskToLeave) => self.ask_to_leave(),
                 Some(Local::Fine) => {
                     let on = crate::options::on("hd_graphics");

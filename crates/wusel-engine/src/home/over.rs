@@ -374,6 +374,7 @@ pub(crate) fn pages_mut(r: &mut Running) -> Option<&mut Home> {
 pub(crate) fn look(r: &mut Running) {
     if r.table.is_some() || r.scene.is_some() {
         after::look(r);
+        saving::look(r);
         cheating::look(r);
         crate::voting::look(r);
         crate::typing::look(r);

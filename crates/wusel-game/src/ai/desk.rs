@@ -64,6 +64,11 @@ impl Game {
     /// Everybody of `thinkers` thinks about this tick. Their notes are not in `self.ai.players`
     /// meanwhile, neither their own nor those of the others.
     pub(super) fn ai_think(&mut self, mut thinkers: Vec<(u8, PlayerAi)>) {
+        if thinkers.is_empty() {
+            return;
+        }
+        // (nothing changes until the last one is done)
+        self.ai.towers = Some(self.ai_all_towers());
         let game = &*self;
         let mut papers: Vec<_> = thinkers.iter_mut().map(|(player, notes)| (*player, notes, Vec::new())).collect();
         wusel_threads::pool::each(&mut papers, |_, (player, notes, orders)| {
@@ -72,6 +77,7 @@ impl Game {
             *orders = desk.orders;
         });
         let orders: Vec<_> = papers.into_iter().flat_map(|p| p.2).collect();
+        self.ai.towers = None;
         self.ai.queue.extend(orders);
         for (player, notes) in thinkers {
             self.ai.players[usize::from(player) - 1] = notes;

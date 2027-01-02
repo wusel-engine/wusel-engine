@@ -3,6 +3,7 @@
 //! state machine and tower occupation.
 
 use super::desk::Desk;
+use super::there::{UnitThere, UnitsThere};
 use super::{PlayerAi, pct, var};
 use crate::entity::Id;
 use crate::game::{Command, Game};
@@ -11,6 +12,7 @@ use crate::ids::good;
 use crate::military::{bt, level, warrior_type, wt};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::ops::Bound;
 use std::sync::Arc;
 
 /// Agents of a normal sector AI, in the order they are added.
@@ -33,9 +35,6 @@ pub mod ag {
 const AGENT_DELAYS: [u32; 13] = [100, 5, 10, 100, 100, 37, 100, 100, 250, 100, 100, 100, 150];
 const AGENT_COST: u32 = 256;
 const BUDGET: u32 = 511;
-
-/// A unit on the land: where, whose, its weight and settler type.
-pub(crate) type UnitThere = (Pos, u8, i32, u16);
 
 const SQUAD_MIN_FIGHTERS: usize = 10;
 const SQUAD_MIN_EXTRA: usize = 2;
@@ -467,8 +466,8 @@ impl MilAi {
     // --------------------------------------------------------------- evaluation
 
     /// All units, for all computer players that ask in this tick.
-    pub(super) fn units(g: &Game) -> Arc<Vec<UnitThere>> {
-        g.ai.units.get_or_init(|| Arc::new(Self::look_for_units(g))).clone()
+    pub(super) fn units(g: &Game) -> Arc<UnitsThere> {
+        g.ai.units.get_or_init(|| Arc::new(UnitsThere::new(Self::look_for_units(g), (g.world.w, g.world.h)))).clone()
     }
 
     fn look_for_units(g: &Game) -> Vec<UnitThere> {
@@ -490,13 +489,13 @@ impl MilAi {
         v
     }
 
-    pub(super) fn influence(units: &[UnitThere], at: Pos, r: i32, f: impl Fn(u8) -> bool) -> i32 {
+    pub(super) fn influence(units: &UnitsThere, at: Pos, r: i32, f: impl Fn(u8) -> bool) -> i32 {
         units
-            .iter()
+            .near(at, r)
             .filter(|u| f(u.1))
-            .filter_map(|u| {
+            .map(|u| {
                 let d = u.0.dist(at);
-                (d <= r).then(|| if d > 12 { 16 * u.2 / d } else { 16 * u.2 })
+                if d > 12 { 16 * u.2 / d } else { 16 * u.2 }
             })
             .sum()
     }
@@ -642,29 +641,16 @@ impl MilAi {
                 .get(id)
                 .is_some_and(|e| e.alive && e.uid == o.uid && g.enemies(player, e.owner))
         });
-        let enemy_towers: Vec<Id> = g
-            .mil
-            .towers
-            .iter()
-            .filter(|(id, t)| {
-                g.entities
-                    .get(**id)
-                    .is_some_and(|e| e.alive && e.uid == t.uid && g.enemies(player, e.owner))
-            })
-            .map(|(&id, _)| id)
-            .filter(|&id| {
-                Self::ensign(g, id).is_some_and(|f| g.tiling().sector(&g.world, f) == sector)
-            })
-            .filter(|&id| g.entities.get(id).is_some_and(|e| pa.has_seen(g, super::sq_of(e.pos))))
-            .collect();
-        if enemy_towers.is_empty() {
+        let in_reach = |id: Id, t: &crate::military::Tower| {
+            g.entities.get(id).is_some_and(|e| e.alive && e.uid == t.uid && g.enemies(player, e.owner) && pa.has_seen(g, super::sq_of(e.pos)))
+                && Self::ensign(g, id).is_some_and(|f| g.tiling().sector(&g.world, f) == sector)
+        };
+        // (the next one after the last, and after all of them the first again)
+        let after = (Bound::Excluded(self.off_cursor), Bound::Unbounded);
+        let mut in_turn = g.mil.towers.range(after).chain(g.mil.towers.range(..=self.off_cursor));
+        let Some(id) = in_turn.find(|(id, t)| in_reach(**id, t)).map(|(&id, _)| id) else {
             return (0, 1);
-        }
-        let id = enemy_towers
-            .iter()
-            .copied()
-            .find(|&t| t > self.off_cursor)
-            .unwrap_or(enemy_towers[0]);
+        };
         self.off_cursor = id;
         let e = g.entities.get(id).unwrap();
         let (pos, owner, uid) = (e.pos, e.owner, e.uid);
@@ -1671,8 +1657,8 @@ fn weapons_for((swords, bows): (i64, i64), share: i64) -> (i64, i64) {
 
 /// Own finished towers (id, uid).
 fn own_towers(g: &Game, player: u8) -> Vec<(Id, u32)> {
-    let own = g.mil.towers.iter().filter_map(|(id, t)| g.entities.get(*id).filter(|e| e.alive && e.owner == player && e.uid == t.uid));
-    own.map(|e| (e.id, e.uid)).collect()
+    let uid = |id: &Id| g.entities.get(*id).map(|e| e.uid).filter(|uid| g.mil.towers.get(id).is_some_and(|t| t.uid == *uid));
+    g.ai_towers(player).iter().filter_map(|id| Some((*id, uid(id)?))).collect()
 }
 
 fn nearest_own_tower(g: &Game, player: u8, p: Pos) -> Option<(Id, u32)> {

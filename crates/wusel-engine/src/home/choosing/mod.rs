@@ -667,7 +667,11 @@ impl Choosing {
             (What::Undone, page::SAY) => s.writing = None,
             (What::Left, page::SAY) => s.draft = s.writing.take().unwrap_or_default(),
             (What::Done, page::SAY) => {
-                if let Some(text) = s.writing.take().filter(|t| !t.trim().is_empty()) {
+                let text = s.writing.take().filter(|t| !t.trim().is_empty());
+                if text.as_deref().is_some_and(|t| wusel_match::typed::whispered(t).is_some()) {
+                    let local = s.local;
+                    self.say_why(local, Note::Why(tr!("whisper-not-here")));
+                } else if let Some(text) = text {
                     // several people at one screen have one line to the others
                     let several = self.seats.len() > 1;
                     let who = setup.person(room.machine(), self.seats[seat].local).filter(|_| several);
@@ -1135,7 +1139,7 @@ mod tests {
     use wusel_match::setup::Place;
 
     fn setup() -> Setup {
-        let place = |n| Place { tribe: None, guise: None, fixed: false, team: 0, color: n, computer: None, closed: false, at: None, temper: Default::default(), given: false, handicap: Default::default(), plain_start: false };
+        let place = |n| Place { tribe: None, guise: None, fixed: false, team: 0, color: n, computer: None, closed: false, at: None, temper: Default::default(), given: false, handicap: Default::default(), plain_start: false, most_soldiers: 0 };
         let mut s = Setup { places: (0..4).map(place).collect(), ..Setup::default() };
         for (machine, local, place) in [(0, 0, Some(1)), (0, 1, None), (1, 0, None), (1, 1, None), (0, 2, Some(3))] {
             s.people.push(Person { machine, local, name: format!("{machine}{local}"), device: Default::default(), place, ready: false });

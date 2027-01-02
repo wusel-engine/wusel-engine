@@ -12,12 +12,15 @@ use crate::sprite::{Atlas, Batch, SpritePipeline, SpriteRef};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
 use wusel_gpu::Camera;
 use wusel_input::action::Action;
+use wusel_input::feel::Radial;
+use wusel_input::ring::HOLD;
 use wusel_match::signals::{Shown, Signal};
 use wusel_match::{Match, Order};
 use wusel_players::color::ink;
-use wusel_players::fingers::{Symbol, shape};
+use wusel_players::fingers::{Symbol, line as stroke, shape, slab};
 use wusel_players::marks::Mark;
 use wusel_sound::signal::Kind;
 
@@ -25,9 +28,9 @@ use wusel_sound::signal::Kind;
 pub const STAY: f32 = 6.0;
 /// It fades away in the last ones.
 const FADE: f32 = 0.6;
-/// So many signals a player can give in so many seconds. (The match counts, too, for those of
-/// others.)
-const MOST: (usize, f64) = (3, 5.0);
+/// So many signals a player can give in so many seconds, and no more of one are shown. (The match
+/// counts, too, but in its own time, which can be a faster one.)
+pub const MOST: (usize, f64) = (wusel_match::signals::MOST, 10.0);
 /// Directions that a pin at the edge can point to.
 const WAYS: usize = 16;
 /// Seconds between two sounds of the same signal: people at one screen hear it once.
@@ -45,9 +48,9 @@ pub fn of_action(action: Action) -> Option<Signal> {
 
 pub fn sound_of(signal: Signal) -> Kind {
     match signal {
-        Signal::Look => Kind::Look,
-        Signal::Attack => Kind::Attack,
-        Signal::Help => Kind::Help,
+        Signal::Look | Signal::Gather | Signal::Coming => Kind::Look,
+        Signal::Attack | Signal::Back => Kind::Attack,
+        Signal::Help | Signal::Careful => Kind::Help,
     }
 }
 
@@ -57,15 +60,73 @@ pub fn line(signal: Signal, who: &str) -> String {
         Signal::Look => tr!("signal-look", who = who),
         Signal::Attack => tr!("signal-attack", who = who),
         Signal::Help => tr!("signal-help", who = who),
+        Signal::Careful => tr!("signal-careful", who = who),
+        Signal::Gather => tr!("signal-gather", who = who),
+        Signal::Coming => tr!("signal-coming", who = who),
+        Signal::Back => tr!("signal-back", who = who),
     }
 }
 
-/// Its sign, on the land and on the button for fingers.
+/// What it is called in the wheel.
+fn name(signal: Signal) -> String {
+    match signal {
+        Signal::Look => tr!("wheel-look"),
+        Signal::Attack => tr!("wheel-attack"),
+        Signal::Help => tr!("wheel-help"),
+        Signal::Careful => tr!("wheel-careful"),
+        Signal::Gather => tr!("wheel-gather"),
+        Signal::Coming => tr!("wheel-coming"),
+        Signal::Back => tr!("wheel-back"),
+    }
+}
+
+/// Its sign on the button for fingers.
 pub fn symbol(signal: Signal) -> Symbol {
     match signal {
         Signal::Look => Symbol::Look,
         Signal::Attack => Symbol::Attack,
         Signal::Help => Symbol::Help,
+        // (these are only in the wheel)
+        Signal::Careful | Signal::Gather | Signal::Coming | Signal::Back => Symbol::Signals,
+    }
+}
+
+/// Its sign on the land and in the wheel: how far a place is from the edge of that, negative within.
+/// From -1 to 1 both ways.
+fn sign(signal: Signal, x: f32, y: f32) -> f32 {
+    match signal {
+        Signal::Look | Signal::Attack | Signal::Help => shape(symbol(signal), x, y),
+        // a triangle with an exclamation mark
+        Signal::Careful => {
+            let sides = (1.55 * x.abs() - 0.88 * (y + 0.86)) / 1.55f32.hypot(0.88);
+            let mark = stroke(x, y, [0.0, -0.26], [0.0, 0.18]) - 0.1;
+            let dot = x.hypot(y - 0.46) - 0.11;
+            sides.max(y - 0.69).max(-mark.min(dot))
+        }
+        // a flag
+        Signal::Gather => {
+            let pole = stroke(x, y, [-0.5, -0.8], [-0.5, 0.8]) - 0.09;
+            let foot = stroke(x, y, [-0.74, 0.8], [-0.26, 0.8]) - 0.09;
+            let cut = 0.7 * ((y + 0.34).abs() - (x - 0.4));
+            let cloth = slab(x - 0.14, y + 0.34, 0.64, 0.42).max(-cut);
+            pole.min(foot).min(cloth)
+        }
+        // an arrow down to a line
+        Signal::Coming => {
+            let shaft = slab(x, y + 0.44, 0.2, 0.4);
+            let tip = ((x.abs() + y - 0.52) * std::f32::consts::FRAC_1_SQRT_2).max(-0.1 - y);
+            let ground = stroke(x, y, [-0.62, 0.74], [0.62, 0.74]) - 0.11;
+            shaft.min(tip).min(ground)
+        }
+        // an arrow that turns round
+        Signal::Back => {
+            const WIDE: f32 = 0.14;
+            let upper = stroke(x, y, [-0.3, -0.34], [0.26, -0.34]) - WIDE;
+            let bend = (((x - 0.26).hypot(y - 0.1) - 0.44).abs() - WIDE).max(0.26 - x);
+            let lower = stroke(x, y, [0.26, 0.54], [-0.5, 0.54]) - WIDE;
+            let tip = (((y + 0.34).abs() - (x + 0.84)) * std::f32::consts::FRAC_1_SQRT_2).max(x + 0.34);
+            upper.min(bend).min(lower).min(tip)
+        }
     }
 }
 
@@ -156,21 +217,23 @@ pub struct Signals {
     /// The tick that was looked at last.
     after: Option<u32>,
     clock: f64,
-    /// What was given here: by whom, when, what.
-    given: Vec<(u8, f64, Signal, [u16; 2])>,
+    /// What was given here: by whom, when, what, and whether it has come back.
+    given: Vec<(u8, f64, Signal, [u16; 2], bool)>,
+    /// What has come: from whom, when.
+    come: Vec<(u8, f64)>,
 }
 
 impl Signals {
     /// Whether a player may give another one now; if so it counts. `at`: as in the order.
-    pub fn give(&mut self, player: u8, signal: Signal, at: [u16; 2]) -> Option<Order> {
+    pub fn give(&mut self, player: u8, signal: Signal, at: [u16; 2]) -> Option<Vec<Order>> {
         let now = self.clock;
         self.given.retain(|g| now - g.1 < 2.0 * MOST.1);
         let lately = self.given.iter().filter(|g| g.0 == player && now - g.1 < MOST.1).count();
         if !options::on("signals") || lately >= MOST.0 {
             return None;
         }
-        self.given.push((player, now, signal, at));
-        Some(Order::Signal { signal, at })
+        self.given.push((player, now, signal, at, false));
+        Some(signal.orders(at))
     }
 
     /// Once per frame: what has come since the last one. `names`: of the people.
@@ -193,12 +256,18 @@ impl Signals {
         if come.is_empty() {
             return Vec::new();
         }
-        let (names, mut new) = (names(), Vec::new());
+        let (names, mut new, now) = (names(), Vec::new(), self.clock);
+        self.come.retain(|c| now - c.1 < MOST.1);
         for shown in come.into_iter().filter(|s| !names.get(&s.player).is_some_and(|n| is_muted(n))) {
+            // (whatever another machine lets through)
+            if self.come.iter().filter(|c| c.0 == shown.player).count() >= MOST.0 {
+                continue;
+            }
+            self.come.push((shown.player, now));
             let color = crate::table::color(m, shown.player);
             self.seen.push(Seen { shown, color, age: 0.0, stay: STAY, of_script: false });
-            let given = self.given.iter().position(|g| (g.0, g.2, g.3) == (shown.player, shown.signal, shown.at));
-            new.push(New { shown, own: given.map(|i| self.given.remove(i)).is_some() });
+            let given = self.given.iter_mut().find(|g| (g.0, g.2, g.3, g.4) == (shown.player, shown.signal, shown.at, false));
+            new.push(New { shown, own: given.map(|g| g.4 = true).is_some() });
         }
         new
     }
@@ -253,10 +322,10 @@ pub fn in_window(camera: &Camera, [x, y, w, h]: [f32; 4], at: [f32; 2]) -> [f32;
 struct Stamp(usize, [f32; 4], [u8; 4]);
 
 const RING: usize = 0;
-/// The signs of the three signals.
+/// The signs of the signals.
 const SIGNS: usize = 1;
 /// Pins; the first one points to the right, the others go on clockwise.
-const PINS: usize = 4;
+const PINS: usize = SIGNS + Signal::ALL.len();
 const DISC: usize = PINS + WAYS;
 /// The same without an edge, for lines.
 const DOT: usize = DISC + 1;
@@ -340,7 +409,7 @@ impl Pictures {
     pub fn new(gpu: &Gpu, atlas: &mut Atlas) -> Self {
         const SIDE: u32 = 160;
         let mut all = vec![picture(SIDE, |x, y| ((x.hypot(y) - 0.86).abs() - 0.07, 0.05))];
-        all.extend(Signal::ALL.map(|s| picture(SIDE / 2, move |x, y| (shape(symbol(s), x, y), 0.0))));
+        all.extend(Signal::ALL.map(|s| picture(SIDE / 2, move |x, y| (sign(s, x, y), 0.0))));
         for way in 0..WAYS {
             let (sin, cos) = (way as f32 / WAYS as f32 * std::f32::consts::TAU).sin_cos();
             all.push(picture(SIDE, move |x, y| {
@@ -361,6 +430,17 @@ impl Pictures {
             for Stamp(n, rect, tint) in at.map(|at| stamps(s, at, open, k, lines, &mut edge_used)).unwrap_or_default() {
                 batch.push_rect(&self.0[n], rect, tint);
             }
+        }
+    }
+
+    /// The wheel with all signals, each on a disc of its own.
+    pub fn draw_wheel(&self, batch: &mut Batch, wheel: &Wheel) {
+        for (signal, [x, y], chosen) in wheel.signs() {
+            let size = wheel.size * if chosen { 1.15 } else { 1.0 };
+            let ([r, g, b], on_it) = if chosen { ([255, 214, 90], [0, 0, 0, 255]) } else { ([66, 52, 40], [255; 4]) };
+            let square = |size: f32| [x - size / 2.0, y - size / 2.0, size, size];
+            batch.push_rect(&self.0[DISC], square(size), [r, g, b, 235]);
+            batch.push_rect(&self.0[SIGNS + signal as usize], square(size * 0.6), on_it);
         }
     }
 
@@ -401,6 +481,93 @@ fn pin(along: f32, across: f32) -> f32 {
         across.hypot(along - h) - r2
     } else {
         across * a + along * b - r1
+    }
+}
+
+/// Who holds what opens the wheel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum By {
+    Key,
+    /// Its stick points, not its pointer.
+    Pad,
+    Finger,
+}
+
+/// The wheel with more signals, as long as a key, a button or a finger is held.
+pub struct Wheel {
+    /// The place that is shown, in the view, and the middle of the wheel: that place, unless the
+    /// wheel would not fit there.
+    pub at: (f32, f32),
+    middle: [f32; 2],
+    /// Of one sign.
+    size: f32,
+    pub by: By,
+    /// What is given without choosing.
+    plain: Signal,
+    since: Instant,
+    radial: Radial,
+}
+
+impl Wheel {
+    /// From the top on, clockwise. In the middle is the plain one.
+    const ROUND: [Signal; 6] = [Signal::Attack, Signal::Careful, Signal::Coming, Signal::Gather, Signal::Back, Signal::Help];
+    /// From the middle to the middle of a sign, in sizes of that.
+    const FAR: f32 = 1.5;
+
+    /// `open`: the part of the view that no panel covers; `size`: of one sign.
+    pub fn new(at: (f32, f32), [x, y, w, h]: [f32; 4], size: f32, by: By, plain: Signal) -> Self {
+        // (so much with the name above it)
+        let room = size * (Self::FAR + 0.6);
+        let size = if 2.0 * room > w.min(h) { size * w.min(h) / (2.0 * room) } else { size };
+        let room = size * (Self::FAR + 0.6);
+        let fit = |v: f32, from: f32, long: f32| v.clamp(from + room, (from + long - room).max(from + room));
+        let middle = [fit(at.0, x, w), fit(at.1, y, h)];
+        Self { at, middle, size, by, plain, since: Instant::now(), radial: Radial::new(Self::ROUND.len(), 1) }
+    }
+
+    /// A short press gives the plain signal, and no wheel is seen.
+    pub fn is_shown(&self) -> bool {
+        self.by == By::Finger || self.seconds() >= HOLD
+    }
+
+    fn seconds(&self) -> f64 {
+        self.since.elapsed().as_secs_f64()
+    }
+
+    /// The pointer or the finger is there.
+    pub fn point(&mut self, (x, y): (f32, f32)) {
+        let far = self.size * Self::FAR;
+        self.turn((x - self.at.0) / far, (y - self.at.1) / far);
+    }
+
+    /// A direction; 1: as far as the signs are.
+    pub fn turn(&mut self, x: f32, y: f32) {
+        let now = self.seconds();
+        self.radial.point(x, y, now);
+    }
+
+    pub fn chosen(&self) -> Signal {
+        let turned = self.radial.chosen().filter(|_| self.is_shown());
+        turned.and_then(|(_, n)| Self::ROUND.get(n).copied()).unwrap_or(self.plain)
+    }
+
+    /// Each with its place, and whether it is chosen.
+    fn signs(&self) -> impl Iterator<Item = (Signal, [f32; 2], bool)> + use<> {
+        let (chosen, [x, y], far) = (self.chosen(), self.middle, self.size * Self::FAR);
+        let round = (0u8..).zip(Self::ROUND).map(move |(n, signal)| {
+            let (sin, cos) = (f32::from(n) / Self::ROUND.len() as f32 * std::f32::consts::TAU).sin_cos();
+            (signal, [x + sin * far, y - cos * far])
+        });
+        // (an armed one of the six is not there twice)
+        let plain = (!Self::ROUND.contains(&self.plain)).then_some((self.plain, [x, y]));
+        round.chain(plain).map(move |(s, at)| (s, at, s == chosen))
+    }
+
+    /// What is chosen, and where that stands: in the middle, and its lower and upper edge.
+    pub fn name(&self) -> (String, [f32; 3]) {
+        let [x, y] = self.middle;
+        let far = self.size * (Self::FAR + 0.6);
+        (name(self.chosen()), [x, y - far, y + far])
     }
 }
 
@@ -559,10 +726,49 @@ mod tests {
         assert_eq!((alpha(1.0), alpha(STAY)), (255, 0));
     }
 
+    /// Ten in ten seconds and no more, and they are known again when they come back.
+    #[test]
+    fn not_more_than_ten() {
+        let mut all = Signals::default();
+        for n in 0..10 {
+            all.clock = f64::from(n) * 0.5;
+            assert_eq!(all.give(1, Signal::Careful, [n, 4]).map(|o| o.len()), Some(2), "{n}");
+        }
+        assert!(all.give(1, Signal::Look, [3, 4]).is_none());
+        assert!(all.give(2, Signal::Look, [3, 4]).is_some(), "somebody else at this screen");
+        all.clock = 10.1;
+        assert!(all.give(1, Signal::Look, [3, 4]).is_some());
+        assert!(all.give(1, Signal::Look, [5, 4]).is_none());
+    }
+
+    /// Whoever only presses gives the plain one; whoever holds and points gets what lies there, also at
+    /// an edge, where the wheel stands beside the place.
+    #[test]
+    fn the_wheel() {
+        let open = [200.0, 0.0, 800.0, 600.0];
+        for at in [(600.0, 300.0), (201.0, 2.0), (999.0, 599.0)] {
+            let mut w = Wheel::new(at, open, 40.0, By::Finger, Signal::Look);
+            assert_eq!((w.chosen(), w.signs().count()), (Signal::Look, 7));
+            for (_, [x, y], _) in w.signs() {
+                assert!(x >= open[0] + 20.0 && x <= open[0] + open[2] - 20.0 && y >= 20.0 && y <= open[3] - 20.0, "{at:?}: {x} {y}");
+            }
+            for (signal, [x, y], _) in w.signs().take(6).collect::<Vec<_>>() {
+                w.point((at.0 + x - w.middle[0], at.1 + y - w.middle[1]));
+                assert_eq!(w.chosen(), signal);
+                assert_eq!(w.signs().filter(|s| s.2).map(|s| s.0).collect::<Vec<_>>(), [signal]);
+            }
+        }
+        let mut short = Wheel::new((600.0, 300.0), open, 40.0, By::Key, Signal::Look);
+        short.point((600.0, 100.0));
+        assert_eq!((short.is_shown(), short.chosen()), (false, Signal::Look), "the mouse was moving while the key was pressed");
+        let armed = Wheel::new((600.0, 300.0), open, 40.0, By::Finger, Signal::Help);
+        assert_eq!((armed.chosen(), armed.signs().count()), (Signal::Help, 6));
+    }
+
     /// The signs fill their pictures and can be told apart.
     #[test]
-    fn three_signs() {
-        let all = Signal::ALL.map(|s| picture(48, move |x, y| (shape(symbol(s), x, y), 0.0)).1);
+    fn all_signs() {
+        let all = Signal::ALL.map(|s| picture(48, move |x, y| (sign(s, x, y), 0.0)).1);
         for (i, a) in all.iter().enumerate() {
             let filled = a.chunks(4).filter(|p| p[3] > 128).count();
             assert!((300..1500).contains(&filled), "{i}: {filled}");

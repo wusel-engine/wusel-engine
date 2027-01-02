@@ -147,7 +147,7 @@ pub(crate) fn switch(r: &mut Running) {
     r.fade.step = Step::Changing(asked);
     // (the choice says itself what is taken)
     if !r.choice.is_open() {
-        say(r, who, &tr!("look-now-other", game = all.name(look)));
+        say(r, who, &tr!("look-now-other", game = &all.name(look)));
     }
 }
 

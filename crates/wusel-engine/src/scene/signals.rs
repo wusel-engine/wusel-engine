@@ -15,7 +15,7 @@ use super::{Gpu, Scene};
 use crate::fingers::{Key, Stroke, There};
 use crate::pencil::Lines;
 use crate::session::Session;
-use crate::signals::{self, Pictures, Signals};
+use crate::signals::{self, By, Pictures, Signals, Wheel};
 
 #[derive(Default)]
 pub struct Signs {
@@ -23,6 +23,8 @@ pub struct Signs {
     lines: Lines,
     /// The key for drawing is held.
     draws: bool,
+    /// The wheel with all of them, open or about to be.
+    wheel: Option<Wheel>,
     pictures: Option<Pictures>,
     /// The last frame.
     last: Option<Instant>,
@@ -61,9 +63,105 @@ impl Scene {
             let on = crate::options::on("signals");
             return at.filter(|_| on).is_some_and(|at| v.point(self.place, signal, at));
         }
-        let Some(order) = at.and_then(|at| self.signs.all.give(self.player, signal, at)) else { return false };
-        self.session.command(self.player, order);
+        let Some(orders) = at.and_then(|at| self.signs.all.give(self.player, signal, at)) else { return false };
+        self.session.signal(self.player, orders);
         true
+    }
+
+    /// What shows a place goes down, or up: a short press gives the plain signal, a long one what was
+    /// chosen in the wheel meanwhile.
+    pub(crate) fn signal_key(&mut self, down: bool, by: By) {
+        if self.session.is_replay() {
+            // (whoever watches with others can only show them the plain ones: there is nothing to choose)
+            if down {
+                self.give_signal(Signal::Look, self.cursor);
+            }
+        } else if down {
+            self.open_wheel(self.cursor, by, Signal::Look);
+        } else {
+            self.close_wheel();
+        }
+    }
+
+    fn open_wheel(&mut self, at: (f32, f32), by: By, plain: Signal) {
+        let (w, h) = self.ui.screen;
+        let size = match by {
+            By::Finger => {
+                let density = crate::home::folders::density() / self.stretched.max(0.1);
+                wusel_players::fingers::side(density, (w as f32, h as f32), crate::ui::fingers::LEAST) as f32
+            }
+            By::Key | By::Pad => 46.0 * signals::scale(h as f32),
+        };
+        // (on the small map, too: there it stands beside the place)
+        self.signs.wheel = self.shown_cell(at.0, at.1).map(|_| Wheel::new(at, self.open_land((w, h)), size, by, plain));
+    }
+
+    /// Gives what is chosen in the wheel. False: there is none.
+    pub(crate) fn close_wheel(&mut self) -> bool {
+        let Some(wheel) = self.signs.wheel.take() else { return false };
+        if wheel.by == By::Finger {
+            self.fingers.disarm();
+        }
+        self.give_signal(wheel.chosen(), wheel.at);
+        true
+    }
+
+    /// The same when a finger lifts, and only for that.
+    pub(crate) fn close_wheel_of_finger(&mut self) -> bool {
+        self.signs.wheel.as_ref().is_some_and(|w| w.by == By::Finger) && self.close_wheel()
+    }
+
+    /// Nothing is given.
+    pub(crate) fn drop_wheel(&mut self) {
+        self.signs.wheel = None;
+    }
+
+    /// Whether a finger that rests there opens the wheel: it has taken a signal into its hand before.
+    pub(crate) fn may_wheel(&self, x: f32, y: f32) -> bool {
+        !self.session.is_replay() && self.fingers.armed().is_some() && self.shown_cell(x, y).is_some()
+    }
+
+    /// Before every picture, as [`Self::turn_ring`]. True: there is a wheel.
+    pub(super) fn turn_wheel(&mut self, held: Option<(f32, f32)>, now: (f32, f32)) -> bool {
+        if self.signs.wheel.is_none()
+            && let (Some(at), Some(signal)) = (held, self.fingers.armed())
+            && self.may_wheel(at.0, at.1)
+        {
+            self.open_wheel(at, By::Finger, signal);
+        }
+        let Some(wheel) = &mut self.signs.wheel else { return false };
+        match (wheel.by, held) {
+            // a second finger came
+            (By::Finger, None) => self.signs.wheel = None,
+            (By::Finger, Some(_)) => wheel.point(now),
+            (By::Key, _) => wheel.point(self.cursor),
+            (By::Pad, _) => {}
+        }
+        self.signs.wheel.is_some()
+    }
+
+    /// The stick of a controller points into the wheel. False: it has none open.
+    pub(super) fn point_wheel(&mut self, x: f32, y: f32) -> bool {
+        let Some(wheel) = self.signs.wheel.as_mut().filter(|w| w.by == By::Pad) else { return false };
+        wheel.turn(x, y);
+        true
+    }
+
+    /// The same, as long as it is to be seen.
+    pub(super) fn wheels_with_pad(&self) -> bool {
+        self.signs.wheel.as_ref().is_some_and(|w| w.by == By::Pad && w.is_shown())
+    }
+
+    /// Over everything else, with the name of what is chosen.
+    pub(super) fn draw_wheel(&mut self, gpu: &Gpu, w: u32) {
+        let Some(wheel) = self.signs.wheel.as_ref().filter(|w| w.is_shown()) else { return };
+        let pictures = self.signs.pictures.get_or_insert_with(|| Pictures::new(gpu, &mut self.sprites.atlas));
+        pictures.draw_wheel(&mut self.ui_batch, wheel);
+        let (name, [x, top, bottom]) = wheel.name();
+        let [wide, high] = self.ui.name_size(&name);
+        let y = if top - high >= 0.0 { top - high } else { bottom };
+        let left = (x - wide / 2.0).min(w as f32 - wide).max(0.0);
+        self.ui.draw_name((&gpu.device, &gpu.queue), &mut self.sprites, &mut self.ui_batch, &name, [left.round(), y.round()]);
     }
 
     /// The key for drawing on the map goes down, or up.
@@ -140,7 +238,7 @@ impl Scene {
 
     /// One step back in the panel for trying things. False: it is not open.
     pub fn leave_things(&mut self) -> bool {
-        let there = self.session.aids().is_some_and(|a| a.lab);
+        let there = self.session.is_trying();
         there && self.session.timeline(&mut self.net.local_paused).is_some_and(|mut time| time.step_back())
     }
 

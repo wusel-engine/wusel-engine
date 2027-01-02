@@ -142,6 +142,13 @@ pub struct Point {
     pub at: [u16; 2],
 }
 
+impl Point {
+    /// The same with a signal that can be written: the newer ones cannot ([`Signal::orders`]).
+    fn plain(self) -> Point {
+        Point { signal: self.signal.plain(), ..self }
+    }
+}
+
 /// So long after somebody's jump nobody else can jump: two who do it at the same moment would
 /// only throw each other about.
 pub const REST_MS: f32 = 1500.0;

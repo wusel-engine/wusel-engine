@@ -764,14 +764,17 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
             "switch" => {
                 let started = Instant::now();
                 let p = played.as_mut().context("no match was played")?;
-                let all = match &p.on {
-                    On::Table(t) => crate::pictures::of_match(t.session.running()),
-                    On::Scene(s) => crate::pictures::of_four(&s.scene.session.running().games()),
+                let (all, kind) = match &p.on {
+                    On::Table(t) => (crate::pictures::of_match(t.session.running()), super::into_3d::kind(t.session.running())),
+                    On::Scene(s) => {
+                        let games = s.scene.session.running().games();
+                        (crate::pictures::of_four(&games), games)
+                    }
                 };
                 let all = all.context("the key for it is off")?;
-                let look = all.after(all.now).map(|n| all.all[n].0).with_context(|| all.alone.clone().unwrap_or_default())?;
+                let look = all.after(super::into_3d::is_ready(&kind)).with_context(|| all.alone.clone().unwrap_or_default())?;
                 crate::pictures::show(look);
-                let text = tr!("look-now-other", game = all.name(look));
+                let text = tr!("look-now-other", game = &all.name(look));
                 match &mut p.on {
                     On::Table(t) => {
                         t.finish(&gpu);

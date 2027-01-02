@@ -4,7 +4,7 @@
 //! briefing page (container 35). The scene feeds `ScriptOutput`s in;
 //! positions in the window follow the original's.
 
-use super::flat::{self, ALL, INK, LINE, NAME, NOTICE, QUIET, Sides, TEXT, TITLE};
+use super::flat::{self, ALL, INK, NAME, NOTICE, OVER_LAND, OVER_LAND_LINE, QUIET, Sides};
 use super::news::Spot;
 use super::{Ui, UiEvent};
 use crate::objects::{Sets, SpriteCache};
@@ -421,7 +421,7 @@ impl Ui {
             .container(74)
             .map_or((70.0, 20.0), |c| (c.width as f32, c.height as f32));
         // (our letters are larger than the original's)
-        let (w, h) = (w.max(104.0), h.max(28.0));
+        let (w, h) = (w.max(116.0), h.max(32.0));
         // (below the bar and the numbers)
         [self.corner_right() - w, self.glance.height() + self.pulse_height(), w, h]
     }
@@ -591,29 +591,30 @@ impl Ui {
             // (13: the last minute)
             let colour = if font == 13 { NOTICE } else { INK };
             self.draw_sign(gpu, cache, batch, r, Sides { right: false, ..ALL });
-            self.say_amid(gpu, cache, batch, &text, (20.0, true), colour, r);
+            self.say_amid(gpu, cache, batch, &text, (23.0, true), colour, r);
         }
         // how fast it runs, beside the clock or in its place
         if let Some(text) = &self.script.speed {
             let [x, y, w, h] = self.clock_rect();
             let text = text.clone();
-            let wide = (self.text.wide(&text, 20.0, true) + 24.0).ceil();
+            let wide = (self.text.wide(&text, 23.0, true) + 24.0).ceil();
             let right = if clock.is_some() { x - 2.0 } else { x + w };
             let r = [right - wide, y, wide, h];
             self.draw_sign(gpu, cache, batch, r, Sides { right: clock.is_some(), ..ALL });
-            self.say_amid(gpu, cache, batch, &text, (20.0, true), INK, r);
+            self.say_amid(gpu, cache, batch, &text, (23.0, true), INK, r);
         }
         // the goal of a match, in the same corner
+        const HEAD: flat::Letters = (21.0, true);
         let room = (self.screen.0 as f32 - 260.0).max(100.0);
         let goal = self.script.goal.clone().into_iter().enumerate();
-        let goal: Vec<_> = goal.map(|(n, line)| (self.shortened(&line, 6, room * 0.8), if n == 0 { (TITLE, NAME) } else { (TEXT, INK) })).collect();
+        let goal: Vec<_> = goal.map(|(n, line)| (self.shortened(&line, 6, room * 0.7), if n == 0 { (HEAD, NAME) } else { (OVER_LAND, INK) })).collect();
         if !goal.is_empty() {
             let wide = goal.iter().map(|(l, (font, _))| self.text.wide(l, font.0, font.1)).fold(0.0, f32::max);
             let [side, above] = flat::PAD;
             let (x, y) = (self.screen.0 as f32 - wide - 2.0 * side, self.corner_below() + 4.0);
-            self.draw_sign(gpu, cache, batch, [x, y, wide + 2.0 * side, goal.len() as f32 * LINE + 2.0 * above], Sides { right: false, ..ALL });
+            self.draw_sign(gpu, cache, batch, [x, y, wide + 2.0 * side, goal.len() as f32 * OVER_LAND_LINE + 2.0 * above], Sides { right: false, ..ALL });
             for (n, (line, (font, colour))) in goal.iter().enumerate() {
-                self.say(gpu, cache, batch, line, *font, *colour, [x + side, y + above + n as f32 * LINE, LINE]);
+                self.say(gpu, cache, batch, line, *font, *colour, [x + side, y + above + n as f32 * OVER_LAND_LINE, OVER_LAND_LINE]);
             }
         }
         self.draw_arrow(device, queue, cache, sets, batch);
