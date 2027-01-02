@@ -361,7 +361,7 @@ fn is_as_decided(rules: &[(String, i32)], game: Game) -> bool {
     all.peek().is_some() && all.all(|(decided, v)| decided == v)
 }
 
-/// The built-in preset that these rules of a match are most like, Modern before the others, and how many
+/// The built-in preset that these rules of a match are most like, Wusel before the others, and how many
 /// of them are different. What is only [`BESIDE`] them says nothing about it.
 pub fn most_like(rules: &[(String, i32)], game: Game) -> (usize, usize) {
     // (an older match is compared with what the presets said then)

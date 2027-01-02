@@ -405,7 +405,7 @@ impl Menu {
 
     // ---- the few that arrows go through ----
 
-    /// Numbers of presets: Classic, Modern, the balances that are played, those with a star, and one of the player's own, which is
+    /// Numbers of presets: Classic, Wusel, the balances that are played, those with a star, and one of the player's own, which is
     /// the one that counts or the one that did last. Vanilla is there while it counts. All others are one
     /// step further, on the page that chooses one.
     pub(crate) fn presets_at_hand(&self) -> Vec<usize> {

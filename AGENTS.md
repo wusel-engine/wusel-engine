@@ -128,22 +128,22 @@ way: a savegame, a recording, somebody else's room, a map in the editor, the com
 new way into a match, and a new thing to mix, goes through them and has a test with a game
 missing. Widelands is free, but it has to be installed all the same.
 
-## What "Original" and "Modern" mean
+## What "Original" and "Wusel" mean
 
-"Original" and "Modern" are two ways a game behaves: its rules. They say nothing about graphics.
+"Original" and "Wusel" are two ways a game behaves: its rules. They say nothing about graphics.
 
 - Graphics are the same in both, always the best we have.
 - Mistakes in the graphics are repaired for everybody, without an option.
 - Old mistakes in the rules are repaired in "Original", too. For Settlers IV the reference is the History Edition.
 - In Settlers IV the two differ only in transport and balance: what else there was to choose is decided for both
   (`DECIDED` in `crates/wusel-options/src/table.rs`), or off and only found by the search (`SOUGHT`).
-- The interface is a choice of its own. It begins with the modern one, whichever rules are chosen.
+- The interface is a choice of its own. It begins with Wusel's own, whichever rules are chosen.
 - The main menu is no choice: each game has one, ours, and nothing anybody has saved leads to another.
 
 This holds for Settlers I to IV.
 
 **This is the goal, the code is not there yet:** the table of options still has the three columns
-Vanilla, Classic and Modern, some graphics are off in the first two, and some old mistakes come back
+Vanilla, Classic and Wusel, some graphics are off in the first two, and some old mistakes come back
 with Vanilla. Build new things after the goal. What exists is changed step by step; savegames,
 recordings and matches in the network keep the rules they began with.
 
@@ -162,9 +162,9 @@ convenience, a new control, a new mode) must be:
      "Exactly as the original") and *Classic* (`vanilla-plus`): both are to become
      "Original", so a new option has the same value in both: off, or on for obvious
      conveniences (any resolution …) with which the game still feels the same;
-   - *Modern* (`recommended`): on for non-obtrusive improvements, but no significant
+   - *Wusel* (`recommended`): on for non-obtrusive improvements, but no significant
      change of the gameplay. A new installation
-     begins with *UBO* (`ubo`), which is Modern with that balance for The Settlers IV;
+     begins with *Wusel (Preseason)* (`ubo`), which is *Wusel* with that balance for The Settlers IV;
 
    The names in brackets are those in files, savegames and the network: they stay for ever.
 4. **shared or personal**, declared with `rule(…)` or `local(…)` in the
@@ -187,7 +187,7 @@ What the History Edition of Settlers IV repaired or changed, and what we do abou
 ### Adding an option
 
 1. A line in `crates/wusel-options/src/table.rs`: key, category, kind, the
-   games it does something in, its values in Vanilla, Classic and Modern.
+   games it does something in, its values in Vanilla, Classic and Wusel.
    **The value 0 is what the original does.** If another game has the same idea already,
    add your game to that option instead of making a second one.
 2. Its texts in every language: `opt-<key>`, `opt-<key>-desc` and a name for
