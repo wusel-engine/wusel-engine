@@ -1733,7 +1733,7 @@ impl<T: Transport> GuestSession<T> {
         let due = (*acc / tick_ms) as u32;
         // catch up quickly when far behind
         let stay = (keep * speed / tick_ms).ceil() as u32;
-        let most = if ready > stay + 8 { due.max(ready - stay - 4) } else { due };
+        let most = if reaction::is_far(ready, stay) { due.max(ready - stay - 4) } else { due };
         let mut ran = 0;
         while ran < most && self.game.as_ref().is_some_and(|g| allows(g, ran)) && self.try_tick() {
             ran += 1;
@@ -1748,6 +1748,9 @@ impl<T: Transport> GuestSession<T> {
                 self.store.runs_dry();
                 *acc = tick_ms - 1.0;
             }
+        }
+        if reaction::is_behind(self.ready_ticks(), stay) {
+            self.lagged = Some(Instant::now());
         }
     }
 
