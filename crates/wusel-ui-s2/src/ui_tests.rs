@@ -615,6 +615,72 @@ fn time_passes() {
 
 /// What the match asks opens by itself, and can be put off.
 #[test]
+fn questions_of_a_window() {
+    let game = Demo::foreign();
+    let at = Point { x: 3, y: 4 };
+    let below = Window::Extra(Extra { kind: 3, ..Extra::default() });
+    let question = Window::Extra(Extra { kind: Extra::QUESTION, number: 0, at });
+    for view in VIEWS {
+        let mut ui = ui(Options::vanilla(), view);
+        ui.open(&game, below);
+        ui.open(&game, question);
+        let shown = ui.shown(&game).pop().expect("the question");
+        everything_fits("question", ui.size, &shown);
+        assert_eq!(ui.windows(), [below, question]);
+        // Return says yes, and the window below stays.
+        ui.keys = false;
+        let done = ui.event(&game, Event::Key(Key::Confirm)).actions;
+        assert!(done.iter().any(|a| matches!(a, Action::Other(o) if o.kind == 2 && o.at == at)), "{done:?}");
+        assert_eq!(ui.windows(), [below]);
+        // Back says no.
+        ui.open(&game, question);
+        let done = ui.event(&game, Event::Key(Key::Back)).actions;
+        assert!(!done.iter().any(Action::is_command), "{done:?}");
+        assert_eq!(ui.windows(), [below]);
+        // What it is about is gone.
+        ui.open(&game, Window::Extra(Extra { kind: Extra::QUESTION, number: 0, at: Point { x: 1000, y: 0 } }));
+        ui.tick(&game, 1);
+        assert_eq!(ui.windows(), [below]);
+    }
+}
+
+/// A name that is there already can be written over, and comes back with the order.
+#[test]
+fn names_of_a_window() {
+    let game = Demo::foreign();
+    let at = Point { x: 3, y: 4 };
+    let name = Window::Extra(Extra { kind: Extra::QUESTION + 1, number: 0, at });
+    for view in VIEWS {
+        let mut ui = ui(Options::vanilla(), view);
+        ui.open(&game, name);
+        let shown = ui.shown(&game).pop().expect("the field");
+        everything_fits("name", ui.size, &shown);
+        ui.keys = false;
+        ui.event(&game, Event::Key(Key::Erase));
+        ui.event(&game, Event::Letter('o'));
+        let done = ui.event(&game, Event::Key(Key::Confirm)).actions;
+        assert!(done.iter().any(|a| matches!(a, Action::Named(o, text) if o.kind == 3 && o.at == at && text == "Livio")), "{done:?}");
+        assert_eq!(ui.windows(), []);
+    }
+}
+
+/// What the match adds to the windows of a place and of the game.
+#[test]
+fn buttons_of_the_match() {
+    let (game, usual) = (Demo::foreign(), Demo::new());
+    let gives_up = Act::Open(Window::Extra(Extra { kind: Extra::QUESTION, ..Extra::default() }));
+    for view in VIEWS {
+        for (game, there) in [(&game, true), (&usual, false)] {
+            let mut ui = ui(Options::vanilla(), view);
+            ui.open(game, Window::GameMenu);
+            let shown = ui.shown(game).pop().expect("the menu");
+            everything_fits("menu", ui.size, &shown);
+            assert_eq!(shown.placed.items.iter().any(|i| i.act == gives_up), there);
+        }
+    }
+}
+
+#[test]
 fn questions_of_the_match() {
     let answer = |a: &Act| matches!(a, Act::Game(Action::Answer { choice: 1, .. }));
     let mut first = first_ui();

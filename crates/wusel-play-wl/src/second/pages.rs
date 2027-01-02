@@ -5,7 +5,7 @@
 
 use super::answers::Answers;
 use super::names::{self, Word};
-use super::{kept, orders, point, pt, topic};
+use super::{kept, orders, point, pt, questions, topic};
 use wusel_formats_s2::content::io;
 use wusel_formats_wl::model::{BuildingId, BuildingKind, HelpTexts, Item, WareId, Wares, WorkerId};
 use wusel_formats_wl::program::SiteAction;
@@ -15,7 +15,7 @@ use wusel_ui_s2::item::Act;
 use wusel_ui_s2::look::Pic;
 use wusel_ui_s2::window::Window;
 use wusel_wl::building::Use;
-use wusel_wl::economy::Priority;
+use wusel_wl::economy::{NEVER_ENOUGH, Priority};
 use wusel_wl::ship::{Goal, Phase};
 use wusel_wl::soldier::Preference;
 use wusel_wl::state::{Class, number};
@@ -32,24 +32,29 @@ pub const HELP_GOOD: u16 = 6;
 pub const HELP_JOB: u16 = 7;
 /// `at`: the building under attack.
 pub const ATTACK: u16 = 8;
+/// `at`: the port of an expedition.
+pub const LUGGAGE: u16 = 9;
+/// Everything between this player and the others.
+pub const TRADES: u16 = 10;
+/// `number`: one of them.
+pub const TRADE: u16 = 11;
+/// `at`: the market from which something is offered.
+pub const OFFER: u16 = 12;
 
-/// From this on a stock is never enough.
-const WITHOUT_END: u32 = 65_534;
-
-fn headline(name: impl Into<String>) -> Line {
+pub(super) fn headline(name: impl Into<String>) -> Line {
     Line { name: name.into(), ..Line::default() }
 }
 
-fn line(pic: Pic, name: impl Into<String>, words: impl Into<String>) -> Line {
+pub(super) fn line(pic: Pic, name: impl Into<String>, words: impl Into<String>) -> Line {
     Line { pic: Some(pic), name: name.into(), words: words.into(), ..Line::default() }
 }
 
-fn press(pic: usize, name: impl Into<String>, on: bool, act: Act) -> Press {
+pub(super) fn press(pic: usize, name: impl Into<String>, on: bool, act: Act) -> Press {
     Press { pic: Pic::io(pic), name: name.into(), on, act }
 }
 
 /// `act`, or a grey button.
-fn if_so(so: bool, act: impl FnOnce() -> Act) -> Act {
+pub(super) fn if_so(so: bool, act: impl FnOnce() -> Act) -> Act {
     if so { act() } else { Act::Nothing }
 }
 
@@ -57,8 +62,16 @@ pub(super) fn open(kind: u16, number: u32, at: Point) -> Act {
     Act::Open(Window::Extra(Extra { kind, number, at }))
 }
 
+fn tone_of(p: Priority) -> Tone {
+    match p {
+        Priority::VeryLow | Priority::Low => Tone::Bad,
+        Priority::Normal => Tone::Usual,
+        Priority::High | Priority::VeryHigh => Tone::Good,
+    }
+}
+
 /// Lines of text as a page has them.
-fn paragraphs(text: &str) -> Vec<Line> {
+pub(super) fn paragraphs(text: &str) -> Vec<Line> {
     crate::pages::plain(text).lines().filter(|l| !l.trim().is_empty()).map(|l| Line { words: l.trim().into(), ..Line::default() }).collect()
 }
 
@@ -86,11 +99,14 @@ impl Answers<'_> {
         self.book.look.texts.building(Building::Other(b.0)).into()
     }
 
-    fn icon(&self, b: BuildingId) -> Pic {
+    pub(super) fn icon(&self, b: BuildingId) -> Pic {
         Pic::Icon(self.nation_of(self.me), Building::Other(b.0))
     }
 
     pub(super) fn page(&self, of: Extra) -> Option<Page> {
+        if of.is_question() {
+            return self.question(of);
+        }
         let player = self.me;
         let mut page = match of.kind {
             STOCKS => self.stocks(player),
@@ -101,6 +117,12 @@ impl Answers<'_> {
             HELP_GOOD => self.about_good(player, WareId(of.number as u16))?,
             HELP_JOB => self.about_job(player, WorkerId(of.number as u16))?,
             ATTACK => self.chosen(player, of.at)?,
+            // (the ship may have left)
+            LUGGAGE => self.luggage(player, of.at).unwrap_or_else(|| Page { title: self.word(Word::Luggage), ..Page::default() }),
+            TRADES => self.all_trades(player),
+            // (either may be over)
+            TRADE => self.trade(player, of.number).unwrap_or_else(|| Page { title: self.word(Word::Trade), ..Page::default() }),
+            OFFER => self.offer(player, of.at).unwrap_or_else(|| Page { title: self.word(Word::Trade), ..Page::default() }),
             _ => return None,
         };
         if page.lines.is_empty() {
@@ -111,7 +133,7 @@ impl Answers<'_> {
 
     /// How much of everything each settlement shall have.
     fn stocks(&self, player: u8) -> Page {
-        let (state, mut lines) = (self.a.state, Vec::new());
+        let (state, mut lines) = (self.a.state, Vec::from_iter(self.to_trades(player)));
         let tribe = state.tribe(player);
         let wares = tribe.wares.iter().flatten().filter(|w| w.target_quantity.is_some()).map(|w| Item::Ware(w.ware));
         let workers = tribe.workers.iter().flatten().filter(|w| w.target_quantity.is_some()).map(|w| Item::Worker(w.worker));
@@ -125,14 +147,14 @@ impl Answers<'_> {
                     let (there, wanted) = (economy.stock.get(number(item)).copied().unwrap_or(0), economy.targets.get(number(item)).map_or(0, |t| t.amount));
                     let set = |amount: u32| orders::act(orders::TARGET, orders::spot(item), id.number, amount as i32);
                     let step = if wanted >= 20 { 5 } else { 1 };
-                    let endless = wanted >= WITHOUT_END;
+                    let endless = wanted >= NEVER_ENOUGH;
                     let shown = if endless { "∞".to_string() } else { wanted.to_string() };
                     let less = if_so(self.rules && wanted > 0 && !endless, || set(wanted - if wanted > 20 { 5 } else { 1 }));
                     let more = if_so(self.rules && !endless, || set(wanted + step));
                     lines.push(Line {
                         tone: if there < wanted { Tone::Bad } else if there == wanted { Tone::Middle } else { Tone::Good },
                         count: Some((format!("{there}/{shown}"), less, more)),
-                        presses: vec![press(io::NEXT, self.word(Word::Endless), endless, if_so(self.rules, || set(if endless { 10 } else { WITHOUT_END })))],
+                        presses: vec![press(io::NEXT, self.word(Word::Endless), endless, if_so(self.rules, || set(if endless { 10 } else { NEVER_ENOUGH })))],
                         ..line(self.pic(item), self.item_name(item), "")
                     });
                 }
@@ -203,7 +225,11 @@ impl Answers<'_> {
     /// What the window of a building has on its next pages.
     pub(super) fn house_pages(&self, at: Point) -> Vec<Page> {
         let Some(id) = orders::house_at(self.a.state, pt(at)).filter(|id| self.a.state.owner(*id) == self.me || self.player.is_none()) else { return Vec::new() };
-        let mut pages = vec![self.what_to_do(id)];
+        let mut pages: Vec<Page> = self.at_market(id).into_iter().collect();
+        pages.push(self.what_to_do(id));
+        if let Some(page) = self.when_built(id) {
+            pages.push(page);
+        }
         if let Some(page) = self.workers(id) {
             pages.push(page);
         }
@@ -220,6 +246,16 @@ impl Answers<'_> {
         let Some(b) = state.as_building(id) else { return Page::default() };
         let (at, rules) = (point(b.at), self.rules);
         let warehouse = b.warehouse().is_some();
+        if warehouse || b.market().is_some() {
+            let rename = press(io::NOTE, self.word(Word::Rename), false, if_so(rules, || open(questions::NAME_HOUSE, 0, at)));
+            lines.push(Line { presses: vec![rename], ..line(self.icon(b.kind), state.warehouse_name(id), "") });
+        }
+        if let Some((w, worker)) = b.site().and_then(|s| s.builder).and_then(|w| Some((w, state.as_worker(w)?))) {
+            let (what, value) = orders::who(w);
+            let away = press(io::NO, self.word(Word::Builder), false, if_so(rules, || orders::act(orders::EVICT, Point::default(), what, value)));
+            let builder = Item::Worker(worker.kind);
+            lines.push(Line { presses: vec![away], ..line(self.pic(builder), self.item_name(builder), "") });
+        }
         if let Some(p) = b.production() {
             lines.push(Line {
                 presses: vec![
@@ -242,17 +278,10 @@ impl Answers<'_> {
             let more = if_so(rules && q.wanted < q.size, || set(q.wanted + 1));
             let mut presses = Vec::new();
             if let Item::Ware(w) = q.item {
-                let now = orders::PRIORITIES.iter().position(|p| *p == b.priority(q.item)).unwrap_or(2) as i32;
-                let to = |value: i32| if_so(rules && (0..5).contains(&value), || orders::act(orders::PRIORITY, at, w.0.into(), value));
-                presses.push(press(io::UP, self.word(Word::Priority), now > 2, to(now + 1)));
-                presses.push(press(io::DOWN, self.word(Word::Priority), now < 2, to(now - 1)));
+                presses = self.priority(at, w, b.priority(q.item), rules);
             }
             lines.push(Line {
-                tone: match b.priority(q.item) {
-                    Priority::VeryLow | Priority::Low => Tone::Bad,
-                    Priority::Normal => Tone::Usual,
-                    Priority::High | Priority::VeryHigh => Tone::Good,
-                },
+                tone: tone_of(b.priority(q.item)),
                 count: (!fixed).then(|| (format!("{}/{}", q.filled(), q.wanted), less, more)),
                 presses,
                 ..line(self.pic(q.item), self.item_name(q.item), if fixed { format!("{}/{}", q.filled(), q.size) } else { String::new() })
@@ -266,17 +295,80 @@ impl Answers<'_> {
         if let Some(e) = enhancement.filter(|e| state.players[usize::from(state.owner(id))].buildings[e.building.index()]) {
             let name = self.word(Word::Enhance).replace("{}", &self.house_name(e.building));
             lines.push(headline(name.clone()));
-            let act = if_so(rules, || Act::All(vec![orders::act(orders::ENHANCE, at, e.building.0.into(), 0), Act::Close]));
+            let act = if_so(rules, || open(questions::ENHANCE, e.building.0.into(), at));
             lines.push(Line { presses: vec![press(io::YES, name, false, act)], ..line(self.icon(e.building), self.house_name(e.building), "") });
             lines.extend(self.cost(&e.cost));
         }
         if state.may_dismantle(id) {
-            let act = if_so(rules, || Act::All(vec![orders::act(orders::DISMANTLE, at, 0, 0), Act::Close]));
+            let act = if_so(rules, || open(questions::DISMANTLE, 0, at));
             lines.push(headline(self.word(Word::TakeDown)));
             lines.push(Line { presses: vec![press(io::DEMOLISH, self.word(Word::TakeDown), false, act)], ..line(self.icon(kind), self.house_name(kind), "") });
         }
         lines.push(Line { presses: vec![press(io::HELP, self.word(Word::Help), false, open(HELP_HOUSE, kind.0.into(), Point::default()))], ..line(self.icon(kind), self.word(Word::Help), "") });
         Page { title: self.house_name(kind), lines }
+    }
+
+    /// Buttons for who gets a ware first.
+    fn priority(&self, at: Point, ware: WareId, now: Priority, may: bool) -> Vec<Press> {
+        let now = orders::PRIORITIES.iter().position(|p| *p == now).unwrap_or(2) as i32;
+        let to = |value: i32| if_so(may && (0..5).contains(&value), || orders::act(orders::PRIORITY, at, ware.0.into(), value));
+        vec![press(io::UP, self.word(Word::Priority), now > 2, to(now + 1)), press(io::DOWN, self.word(Word::Priority), now < 2, to(now - 1))]
+    }
+
+    /// Which soldiers a house likes best.
+    fn likes(&self, at: Point, now: Option<Preference>) -> Vec<Press> {
+        let prefer = |pic: usize, word: Word, p: Preference| {
+            let value = orders::PREFERENCES.iter().position(|q| *q == p).unwrap_or(0) as i32;
+            press(pic, self.word(word), now == Some(p), if_so(self.rules, || orders::act(orders::PREFER, at, 0, value)))
+        };
+        vec![
+            prefer(io::SOLDIERS_WEAK, Word::Weak, Preference::Rookies),
+            prefer(io::SOLDIERS_STRONG, Word::Strong, Preference::Heroes),
+            prefer(io::YES, Word::AnySoldier, Preference::Any),
+        ]
+    }
+
+    /// What a building shall do as soon as it is finished.
+    fn when_built(&self, id: Id) -> Option<Page> {
+        let state = self.a.state;
+        let b = state.as_building(id)?;
+        let s = b.construction()?;
+        let (at, rules, set) = (point(b.at), self.rules, &s.settings);
+        let kind = &state.data.buildings[s.becomes.index()];
+        let mut lines = Vec::new();
+        if kind.site().is_some() {
+            let stop = press(io::NO, self.word(Word::StopBuilt), set.stopped, if_so(rules, || Act::Game(Action::Production { at, stopped: !set.stopped })));
+            lines.push(Line { presses: vec![stop], ..line(self.icon(s.becomes), self.word(Word::StopBuilt), "") });
+        }
+        if state.seafaring && state.port(s.becomes) {
+            let gather = press(io::SHIP, self.word(Word::GatherBuilt), set.expedition, if_so(rules, || orders::act(orders::EXPEDITION, at, 0, 0)));
+            lines.push(Line { presses: vec![gather], ..line(self.icon(s.becomes), self.word(Word::GatherBuilt), "") });
+        }
+        if !set.queues.is_empty() {
+            lines.push(headline(self.word(Word::Wanted)));
+        }
+        for &(item, size, wanted, priority) in &set.queues {
+            let want = |n: u32| orders::act(orders::QUEUE, at, orders::code(item), n as i32);
+            // (while the building needs a ware itself, this is about that)
+            let presses = if let Item::Ware(w) = item { self.priority(at, w, priority, rules && b.queue(item).is_none()) } else { Vec::new() };
+            lines.push(Line {
+                tone: tone_of(priority),
+                count: Some((format!("{wanted}/{size}"), if_so(rules && wanted > 0, || want(wanted - 1)), if_so(rules && wanted < size, || want(wanted + 1)))),
+                presses,
+                ..line(self.pic(item), self.item_name(item), "")
+            });
+        }
+        if let Some((most, wanted)) = set.soldiers {
+            let least = u32::from(kind.conquers() > 0);
+            let want = |n: u32| orders::act(orders::SOLDIERS, at, 0, n as i32);
+            let pic = self.pic(Item::Worker(state.tribe(state.owner(id)).soldier));
+            lines.push(Line {
+                count: Some((format!("{wanted}/{most}"), if_so(rules && wanted > least, || want(wanted - 1)), if_so(rules && wanted < most, || want(wanted + 1)))),
+                presses: if set.preference.is_some() { self.likes(at, set.preference) } else { Vec::new() },
+                ..line(pic, self.word(Word::Soldiers), "")
+            });
+        }
+        Some(Page { title: self.word(Word::WhenBuilt), lines })
     }
 
     fn cost(&self, all: &Wares) -> Vec<Line> {
@@ -314,17 +406,9 @@ impl Answers<'_> {
             Use::Warehouse(w) => Some(w.preference),
             _ => None,
         };
-        let prefer = |pic: usize, word: Word, p: Preference| {
-            let value = orders::PREFERENCES.iter().position(|q| *q == p).unwrap_or(0) as i32;
-            press(pic, self.word(word), likes == Some(p), if_so(self.rules, || orders::act(orders::PREFER, at, 0, value)))
-        };
         let mut lines = vec![Line {
             count: Some((format!("{}/{wanted}", there.len()), if_so(self.rules && wanted > least, || set(wanted - 1)), if_so(self.rules && wanted < most, || set(wanted + 1)))),
-            presses: vec![
-                prefer(io::SOLDIERS_WEAK, Word::Weak, Preference::Rookies),
-                prefer(io::SOLDIERS_STRONG, Word::Strong, Preference::Heroes),
-                prefer(io::YES, Word::AnySoldier, Preference::Any),
-            ],
+            presses: self.likes(at, likes),
             ..line(kind, self.word(Word::Soldiers), "")
         }];
         let may_go = self.rules && there.len() > least as usize && b.warehouse().is_none();
@@ -348,23 +432,23 @@ impl Answers<'_> {
             let b = state.as_building(port)?;
             let (own, more) = b.queues.split_at(state.expedition_basics(port).min(b.queues.len()));
             lines.extend(own.iter().map(|q| {
+                // (the ship waits for as much as it can take, whatever is wanted now)
+                let set = |wanted: u32| orders::act(orders::QUEUE, at, orders::code(q.item), wanted as i32);
+                let less = if_so(self.rules && q.wanted > 0, || set(q.wanted - 1));
+                let more = if_so(self.rules && q.wanted < q.size, || set(q.wanted + 1));
                 let tone = if q.filled() < q.size { Tone::Middle } else { Tone::Good };
-                Line { tone, ..line(self.pic(q.item), self.item_name(q.item), format!("{}/{}", q.filled(), q.size)) }
+                Line { tone, count: Some((format!("{}/{}", q.filled(), q.wanted), less, more)), ..line(self.pic(q.item), self.item_name(q.item), q.size.to_string()) }
             }));
-            let tribe = state.tribe(state.owner(port));
-            let used: u32 = b.queues.iter().map(|q| q.size).sum();
-            let room = used < state.data.ships[tribe.ship.index()].capacity;
-            // What else can go with them: soldiers, builders, and whatever the next house over there needs.
-            let first = [Item::Worker(tribe.soldier), Item::Worker(tribe.builder)];
-            let wares = tribe.wares.iter().flatten().map(|w| Item::Ware(w.ware)).filter(|i| b.warehouse().is_some_and(|w| w.stock(*i) > 0));
-            for item in first.into_iter().chain(wares) {
-                let there = more.iter().filter(|q| q.item == item).map(|q| q.size).sum::<u32>();
-                let set = |add: bool| orders::act(orders::LUGGAGE, at, orders::code(item), i32::from(add));
-                let stock = b.warehouse().map_or(0, |w| w.stock(item));
-                lines.push(Line {
-                    count: Some((there.to_string(), if_so(self.rules && there > 0, || set(false)), if_so(self.rules && room, || set(true)))),
-                    ..line(self.pic(item), self.item_name(item), stock.to_string())
-                });
+            let (used, most) = self.room(port)?;
+            let choose = press(io::MORE, self.word(Word::Luggage), false, if_so(self.rules, || open(LUGGAGE, 0, at)));
+            lines.push(Line { presses: vec![choose], ..line(Pic::io(io::SHIP), self.word(Word::Luggage), format!("{used}/{most}")) });
+            // (each is a place of its own)
+            let mut seen: Vec<Item> = Vec::new();
+            for q in more {
+                if !seen.contains(&q.item) {
+                    seen.push(q.item);
+                    lines.push(self.taken(port, at, q.item, used < most));
+                }
             }
         }
         let waiting = state.waiting_kinds(dock);
@@ -373,6 +457,72 @@ impl Answers<'_> {
             lines.extend(waiting.into_iter().map(|(item, n)| line(self.pic(item), self.item_name(item), n.to_string())));
         }
         Some(lines)
+    }
+
+    /// How much an expedition takes along, and the most.
+    fn room(&self, port: Id) -> Option<(u32, u32)> {
+        let state = self.a.state;
+        let ship = state.tribe(state.owner(port)).ship;
+        Some((state.as_building(port)?.queues.iter().map(|q| q.size).sum(), state.data.ships[ship.index()].capacity))
+    }
+
+    /// Something that goes with an expedition besides what it always takes, or could.
+    fn taken(&self, port: Id, at: Point, item: Item, room: bool) -> Line {
+        let state = self.a.state;
+        let Some(b) = state.as_building(port) else { return Line::default() };
+        let all = b.queues.iter().skip(state.expedition_basics(port)).filter(|q| q.item == item);
+        let (there, filled) = all.fold((0, 0), |sum, q| (sum.0 + q.size, sum.1 + q.filled()));
+        let set = |add: bool| orders::act(orders::LUGGAGE, at, orders::code(item), i32::from(add));
+        let stock = b.warehouse().map_or(0, |w| w.stock(item));
+        Line {
+            tone: if filled < there { Tone::Middle } else { Tone::Usual },
+            count: Some((format!("{filled}/{there}"), if_so(self.rules && there > 0, || set(false)), if_so(self.rules && room, || set(true)))),
+            ..line(self.pic(item), self.item_name(item), stock.to_string())
+        }
+    }
+
+    /// Everything that can go with an expedition: soldiers and builders first, then the others, then the wares.
+    fn luggage(&self, player: u8, at: Point) -> Option<Page> {
+        let state = self.a.state;
+        let port = orders::house_at(state, pt(at)).filter(|id| state.owner(*id) == player)?;
+        state.dock_of(port).and_then(|d| state.as_dock(d)).filter(|d| d.collecting)?;
+        let (used, most) = self.room(port)?;
+        let tribe = state.tribe(player);
+        let first = [Item::Worker(tribe.soldier), Item::Worker(tribe.builder)];
+        let workers = tribe.workers.iter().flatten().map(|w| w.worker).filter(|w| *w != tribe.ferry).map(Item::Worker).filter(|i| !first.contains(i));
+        let wares = tribe.wares.iter().flatten().map(|w| Item::Ware(w.ware));
+        let mut lines = vec![line(Pic::io(io::SHIP), self.word(Word::Luggage), format!("{used}/{most}"))];
+        lines.extend(first.into_iter().chain(workers).chain(wares).map(|item| self.taken(port, at, item, used < most)));
+        Some(Page { title: state.warehouse_name(port).into(), lines })
+    }
+
+    /// How many there are, and how many there shall be.
+    fn target(&self, text: Line, [have, target]: [u32; 2], set: impl Fn(u32) -> Act) -> Line {
+        let endless = target >= NEVER_ENOUGH;
+        let shown = if endless { "∞".to_string() } else { target.to_string() };
+        let less = if_so(self.rules && target > 0, || set(if endless { have } else { target - 1 }));
+        let more = if_so(self.rules && !endless, || set(target + 1));
+        let turn = press(io::NEXT, self.word(Word::Endless), endless, if_so(self.rules, || set(if endless { have } else { NEVER_ENOUGH })));
+        Line { count: Some((format!("{have}/{shown}"), less, more)), presses: vec![turn], ..text }
+    }
+
+    /// How many ships the yards build, and how many ferries.
+    fn fleets(&self, player: u8) -> Vec<Line> {
+        let state = self.a.state;
+        let set = |kind: u16, of: Id| {
+            let (what, value) = orders::who(of);
+            move |n: u32| orders::act(kind, Point { x: n.min(NEVER_ENOUGH) as u16, y: 0 }, what, value)
+        };
+        let fleets = state.fleets().filter(|f| f.1.player == player && (!f.1.ports.is_empty() || !f.1.ships.is_empty()));
+        let mut lines: Vec<Line> = fleets
+            .map(|(id, f)| self.target(line(Pic::io(io::SHIP), self.word(Word::ShipsWanted), ""), [f.ships.len() as u32, f.target], set(orders::FLEET, id)))
+            .collect();
+        let ferry = Item::Worker(state.tribe(player).ferry);
+        for (id, b) in state.boats().filter(|b| b.1.player == player) {
+            let text = line(self.pic(ferry), self.item_name(ferry), self.word(Word::IdleBoats));
+            lines.push(self.target(text, [state.idle_ferries(id).len() as u32, b.target], set(orders::FERRIES, id)));
+        }
+        lines
     }
 
     /// Every ship and harbor of a player.
@@ -394,20 +544,24 @@ impl Answers<'_> {
                     press(io::GO_TO_PLACE, self.house_name(b.kind), false, Act::Game(Action::GoTo(point(at)))),
                     press(io::OBSERVE, self.house_name(b.kind), false, Act::Open(Window::House(point(at)))),
                     press(io::SHIP, self.a.texts.get("Expedition"), d.collecting, if_so(self.rules && state.seafaring, || orders::act(orders::EXPEDITION, point(at), 0, 0))),
+                    press(io::NOTE, self.word(Word::Rename), false, if_so(self.rules, || open(questions::NAME_HOUSE, 0, point(at)))),
                 ],
                 ..line(self.icon(b.kind), state.warehouse_name(port), if d.ready { "✓" } else { "" })
             });
         }
+        lines.extend(self.fleets(player));
         let ships = orders::ships(state, player);
         if !ships.is_empty() {
             lines.push(headline(self.word(Word::Ships)));
         }
-        for id in ships {
+        for &id in &ships {
             let (Some(s), Some(bob)) = (state.as_ship(id), state.as_bob(id)) else { continue };
             let (what, value) = orders::who(id);
             let order = |kind: u16, at: Point| orders::act(kind, at, what, value);
+            let (number, half) = orders::about(id);
+            let ask = |kind: u16| open(kind, number, half);
             let waits = matches!(s.phase, Phase::Waiting | Phase::Scouting | Phase::SpaceFound);
-            let mut presses = vec![press(io::GO_TO_PLACE, s.name.clone(), false, Act::Game(Action::GoTo(point(bob.at))))];
+            let mut presses = vec![press(io::GO_TO_PLACE, s.name.clone(), false, Act::Game(Action::GoTo(point(bob.at)))), press(io::NOTE, self.word(Word::Rename), false, if_so(self.rules, || ask(questions::NAME_SHIP)))];
             let (mut ways, mut around) = (Vec::new(), Vec::new());
             if waits {
                 let (rules, open) = (self.rules, state.open_water(id));
@@ -422,11 +576,11 @@ impl Answers<'_> {
                 around.push(press(io::NO, stay, s.phase == Phase::Waiting, if_so(rules, || order(orders::COURSE, Point { x: 6, y: 0 }))));
                 around.push(press(io::PREVIOUS, self.word(Word::AroundLeft), false, if_so(rules, || order(orders::AROUND, Point { x: 0, y: 0 }))));
                 around.push(press(io::NEXT, self.word(Word::AroundRight), false, if_so(rules, || order(orders::AROUND, Point { x: 1, y: 0 }))));
-                presses.push(press(io::YES, self.word(Word::Land), false, if_so(rules && s.phase == Phase::SpaceFound, || order(orders::LAND, Point::default()))));
-                presses.push(press(io::HOME, self.word(Word::Home), false, if_so(rules, || order(orders::HOME, Point::default()))));
+                around.push(press(io::YES, self.word(Word::Land), false, if_so(rules && s.phase == Phase::SpaceFound, || order(orders::LAND, Point::default()))));
+                presses.push(press(io::HOME, self.word(Word::Home), false, if_so(rules, || ask(questions::HOME))));
             }
             let sinks = !matches!(s.phase, Phase::Doomed | Phase::Sinking | Phase::Landing);
-            presses.push(press(io::DEMOLISH, self.word(Word::GiveUp), false, if_so(self.rules && sinks, || order(orders::SINK, Point::default()))));
+            presses.push(press(io::DEMOLISH, self.word(Word::GiveUp), false, if_so(self.rules && sinks, || ask(questions::SINK))));
             lines.push(Line { presses, tone: if waits { Tone::Good } else { Tone::Usual }, ..line(Pic::io(io::SHIP), s.name.clone(), format!("{}/{}", s.loads.len(), s.capacity)) });
             // (two lines: a small view has no room for all of them beside each other)
             lines.extend([ways, around].into_iter().filter(|p| !p.is_empty()).map(|presses| Line { presses, ..Line::default() }));
@@ -435,11 +589,18 @@ impl Answers<'_> {
             }
             // (only one on an expedition takes orders)
             if waits {
-                let goals = ports.iter().map(|(port, at)| (*at, state.warehouse_name(*port).to_string(), state.dock_of(*port).map(Goal::Dock)));
-                let spaces = state.players[usize::from(player)].spaces.iter().map(|p| (*p, self.a.texts.get("Port Space"), Some(Goal::Space(*p))));
-                for (at, name, goal) in goals.chain(spaces) {
-                    let on = goal.is_some() && s.goal == goal;
-                    let send = press(io::SHIP, self.word(Word::SendTo), on, if_so(self.rules, || order(orders::SAIL, point(at))));
+                let goals = ports.iter().filter_map(|(port, at)| Some((*at, state.warehouse_name(*port).to_string(), Goal::Dock(state.dock_of(*port)?), (orders::SAIL, point(*at)))));
+                let spaces = &state.players[usize::from(player)].spaces;
+                let spaces = spaces.iter().map(|p| (*p, self.a.texts.get("Port Space"), Goal::Space(*p), (orders::SAIL, point(*p))));
+                let others = ships.iter().enumerate().filter(|o| *o.1 != id).filter_map(|(n, o)| {
+                    let to = (orders::FOLLOW, Point { x: n as u16, y: 0 });
+                    Some((state.as_bob(*o)?.at, state.as_ship(*o)?.name.clone(), Goal::Ship(*o), to))
+                });
+                for (at, name, goal, (kind, to)) in goals.chain(spaces).chain(others) {
+                    // (once more: nowhere)
+                    let on = s.goal == Some(goal);
+                    let (word, act) = if on { (Word::NotThere, order(orders::NOT_THERE, Point::default())) } else { (Word::SendTo, order(kind, to)) };
+                    let send = press(io::SHIP, self.word(word), on, if_so(self.rules, || act));
                     let goto = press(io::GO_TO_PLACE, name.clone(), false, Act::Game(Action::GoTo(point(at))));
                     lines.push(Line { presses: vec![goto, send], ..line(Pic::io(io::MAP), format!("{}: {name}", self.word(Word::SendTo)), "") });
                 }

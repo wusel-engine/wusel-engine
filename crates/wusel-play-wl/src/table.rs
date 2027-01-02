@@ -494,10 +494,10 @@ impl Table {
     }
 
     /// Asks whether to load the game saved last: the question, what it is about, and the keys for
-    /// the answer. Yes is [`Out::LoadNow`]. `false`: the windows here have no such question, and it
-    /// is loaded at once.
-    pub fn ask_to_load(&mut self, words: [String; 3]) -> bool {
-        if self.second.is_some() {
+    /// the answer. Yes is [`Out::LoadNow`]. `kept`: the running match writes itself down, so that it
+    /// is not lost. `false`: the windows of Settlers II do not ask then, and it is loaded at once.
+    pub fn ask_to_load(&mut self, words: [String; 3], kept: bool) -> bool {
+        if kept && self.second.is_some() {
             return false;
         }
         self.question = Some(words);
@@ -710,6 +710,9 @@ impl Table {
         if self.second.is_some() {
             for i in 0..self.places.len() {
                 let a = around!(self, state, self.places[i].viewer);
+                if let Some(words) = self.question.take() {
+                    self.places[i].with_second(a, |panel, place, h| panel.ask_to_load(place, h, words));
+                }
                 self.places[i].with_second(a, |panel, place, h| panel.frame(place, h, can_warp));
                 self.take_pointer(i, can_warp);
             }
