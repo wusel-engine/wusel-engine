@@ -1547,5 +1547,6 @@
  "Settlers IV: with \"Wusel\", too, you are asked before any building of yours is destroyed, also before \"Tear down and build again\" and when your last towers are among several chosen buildings. The settings of the game say when, and Shift+Delete switches it during a match.": "The Settlers IV：使用“Wusel”时，摧毁自己的任何建筑前也会询问；“拆除并重建”之前，以及选中的多座建筑中包含你最后的塔楼时同样会询问。何时询问可在游戏设置中选择，对局中按 Shift+Delete 切换。",
  "The menu of one game no longer tells you to remove a filter when nothing of this game is saved yet.": "某一款游戏还没有任何存档时，它的菜单不再提示你去掉筛选条件。",
  "In a small window all buttons of a recording's bar are on the bar, and its labels are no longer cut off.": "在小窗口中，录像控制条的所有按钮都在控制条之内，文字也不再被截断。",
- "Long names of players above the table of the statistics are no longer cut.": "统计表格上方较长的玩家名称不再被截断。"
+ "Long names of players above the table of the statistics are no longer cut.": "统计表格上方较长的玩家名称不再被截断。",
+ "Settlers IV: Ways and dusty or stony ground of a map stay for ever. Dust under a building wears off some time after it was pulled down, and stone ways that carriers have trodden become dust again when nobody uses them.": "工人物语4：地图上的道路以及尘土或石质地面永久保留。建筑拆除后，其下的尘土过一段时间会消失；搬运工踩出的石路在无人使用时会重新变成尘土。"
 }
