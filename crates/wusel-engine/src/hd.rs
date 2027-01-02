@@ -4,8 +4,14 @@
 //! [`Hd::get`] answers for one picture: with the HD one if it is on the card,
 //! else with nothing, and then the original is drawn as ever. What was asked
 //! for and is missing is loaded by worker threads, whole animations at a time,
-//! and put on the card a few at a time ([`Hd::update`], once per frame). The
-//! main thread never waits.
+//! and put on the card a few at a time ([`Hd::update`], once per frame).
+//!
+//! In a match nobody is to see a picture come, or change its kind. So whatever it can show is
+//! loaded in its small size from the beginning ([`Hd::expect`]), and what is around the view in the
+//! full one ([`Hd::look_ahead`]), both only while there is room and nothing else to do. Where
+//! something is missing all the same, the picture of the whole screen waits for it, for a short time
+//! that [`Wait`] gives; only then the original is drawn. A full picture that comes after its small
+//! one takes its place little by little ([`SHARPER`]). `WUSEL_LATE=1` counts all of that ([`Late`]).
 //!
 //! What is one thing for the eye is drawn from one kind of pictures: a house
 //! with everything that moves on it, somebody in all directions ([`Families`]).
@@ -32,7 +38,7 @@ use wusel_formats::gfx::{GfxFile, is_player_colored, player_color};
 use wusel_formats_hd::folder::{HdFolder, Size};
 use wusel_formats_hd::place::{Original, Placement, partner};
 use wusel_formats_hd::sprites::{Sprite, Sprites};
-use wusel_gpu::fine::{CELL, Fine, FineStore, Finer, Form, InFiles, LEVELS, Maker, PAGE, Picture};
+use wusel_gpu::fine::{CELL, Fine, FineStore, Finer, Form, InFiles, LEVELS, Maker, PAGE, Picture, Spot};
 use wusel_gpu::sprite::{NO_PAGE, SpriteRef};
 use wusel_looks::s4::pictures::large;
 use wusel_match::{GameId, files};
@@ -40,6 +46,15 @@ use wusel_ui::text::Quickly;
 
 /// Bytes put on the card in one frame.
 const UPLOAD: usize = 4 << 20;
+/// The same while the picture waits for them: nothing moves meanwhile.
+const UPLOAD_WAITING: usize = 32 << 20;
+/// So long a full picture takes to become as sharp as it is, after its small one was seen.
+const SHARPER: Duration = Duration::from_millis(300);
+/// What was drawn this recently was in the picture before this one, too.
+const JUST_NOW: Duration = Duration::from_millis(250);
+/// So many animations at most are handed to the threads, and wait for the card, before anybody needs them.
+const LATER: usize = 8;
+const EARLY: usize = 16;
 /// How long not to ask again for something there was no room for.
 const PAUSE: Duration = Duration::from_secs(2);
 /// What was drawn this recently still counts as being in the view.
@@ -251,6 +266,134 @@ struct Key {
 struct Job {
     key: Key,
     count: u32,
+    why: Why,
+}
+
+/// Who wants a picture.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Why {
+    /// It is in the view.
+    Seen,
+    /// It is beside it.
+    Near,
+    /// The match can show it.
+    Later,
+}
+
+/// How long the picture of the whole screen waits for HD graphics that are missing in it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Wait {
+    /// Not at all.
+    Not,
+    /// The view is nearly the one of the last picture, so what is missing is little.
+    Little,
+    /// It is quite another one.
+    Jump,
+    /// It is the first one of a match.
+    First,
+}
+
+/// Who waits, and for how long.
+struct Patience {
+    /// So much there is for the next times. It comes back with the time that passes.
+    spare: Duration,
+    /// Until then the picture that is being made waits.
+    until: Option<Instant>,
+    /// It waits for the full ones, too, where the small ones are there.
+    sharp: bool,
+}
+
+impl Patience {
+    const LITTLE: Duration = Duration::from_millis(40);
+    const JUMP: Duration = Duration::from_millis(400);
+    const FIRST: Duration = Duration::from_secs(3);
+    /// Of all the time at most one part of so many is spent with waiting.
+    const SHARE: u32 = 4;
+
+    /// So much time has passed since the last picture.
+    fn rest(&mut self, passed: Duration) {
+        self.spare = (self.spare + passed / Self::SHARE).min(Self::JUMP);
+    }
+
+    fn begin(&mut self, wait: Wait, now: Instant) {
+        let most = match wait {
+            Wait::Not => Duration::ZERO,
+            Wait::Little => Self::LITTLE.min(self.spare),
+            Wait::Jump => self.spare,
+            Wait::First => Self::FIRST,
+        };
+        self.until = (!most.is_zero()).then(|| now + most);
+        self.sharp = matches!(wait, Wait::Jump | Wait::First);
+    }
+
+    fn spend(&mut self, took: Duration) {
+        self.spare = self.spare.saturating_sub(took);
+    }
+}
+
+/// What the player could have noticed, with `WUSEL_LATE=1`: a line in the log every ten seconds.
+struct Late {
+    since: Instant,
+    last: Option<Instant>,
+    frames: u32,
+    /// Pictures of the screen that took longer than 20 and 33 ms, and the longest one.
+    slow: [u32; 2],
+    longest: Duration,
+    /// Things drawn as the originals, and from the small ones, because others were still to come (each counts
+    /// in every picture), and things whose original was replaced before the eye.
+    originals: u32,
+    small: u32,
+    changed: u32,
+    /// How often and how long a picture waited, and the longest time.
+    waits: u32,
+    waited: Duration,
+    longest_wait: Duration,
+    /// Bytes handed to the card, and the most in one picture.
+    bytes: usize,
+    most_bytes: usize,
+}
+
+impl Late {
+    const EVERY: Duration = Duration::from_secs(10);
+
+    fn wanted() -> Option<Self> {
+        std::env::var_os("WUSEL_LATE").is_some_and(|v| v != "0").then(|| Self::new(Instant::now()))
+    }
+
+    fn new(now: Instant) -> Self {
+        let none = Duration::ZERO;
+        Self { since: now, last: None, frames: 0, slow: [0; 2], longest: none, originals: 0, small: 0, changed: 0, waits: 0, waited: none, longest_wait: none, bytes: 0, most_bytes: 0 }
+    }
+
+    /// Another picture begins; what to write down, if it is time.
+    fn frame(&mut self, now: Instant) -> Option<String> {
+        if let Some(took) = self.last.replace(now).map(|last| now.duration_since(last)) {
+            self.frames += 1;
+            for (slow, ms) in self.slow.iter_mut().zip([20, 33]) {
+                *slow += u32::from(took > Duration::from_millis(ms));
+            }
+            self.longest = self.longest.max(took);
+        }
+        if now.duration_since(self.since) < Self::EVERY {
+            return None;
+        }
+        let Self { frames, slow: [over_20, over_33], longest, originals, small, changed, waits, waited, longest_wait, .. } = *self;
+        let (mb, most) = (self.bytes >> 20, self.most_bytes >> 10);
+        *self = Self { last: self.last, ..Self::new(now) };
+        Some(format!(
+            "late pictures: {frames} frames, {over_20} over 20 ms, {over_33} over 33 ms, longest {} ms; {originals} times an original, \
+             {small} times a small one, {changed} changed before the eye; {waits} waits, {} ms, longest {} ms; {mb} MB to the card, most {most} KB in a frame",
+            longest.as_millis(), waited.as_millis(), longest_wait.as_millis()
+        ))
+    }
+
+    fn wait(&mut self, took: Duration) {
+        (self.waits, self.waited, self.longest_wait) = (self.waits + 1, self.waited + took, self.longest_wait.max(took));
+    }
+
+    fn sent(&mut self, bytes: usize) {
+        (self.bytes, self.most_bytes) = (self.bytes + bytes, self.most_bytes.max(bytes));
+    }
 }
 
 /// A loaded picture on its way to the card.
@@ -264,7 +407,18 @@ struct Loaded {
 
 struct Done {
     key: Key,
+    why: Why,
     pictures: Vec<Option<Loaded>>,
+}
+
+/// An animation that has its places on the card, but not all of its pictures yet.
+struct Going {
+    key: Key,
+    pictures: Vec<Loaded>,
+    spots: Vec<Spot>,
+    /// So many are there.
+    sent: usize,
+    ready: Ready,
 }
 
 /// A picture on the card.
@@ -308,6 +462,8 @@ enum State {
 struct Queue {
     /// Taken from the end.
     jobs: Vec<Job>,
+    /// What nobody needs yet, from the beginning on.
+    later: VecDeque<Job>,
     stop: bool,
 }
 
@@ -465,6 +621,13 @@ struct Thing {
     /// In which frame it was looked at last, and what it is drawn from in that one.
     frame: u64,
     show: Show,
+    /// Something better is on its way.
+    comes: bool,
+    /// What it was drawn from in the last frame that was shown, and whether that was just before this one.
+    last: Option<Show>,
+    just_now: bool,
+    /// Since when the full pictures stand in the place of the small ones.
+    sharper: Option<Instant>,
     seen: Instant,
     pixels: u64,
     kind: usize,
@@ -527,6 +690,20 @@ impl Grades {
     }
 }
 
+/// What the match can show, in the order in which it is loaded while there is room.
+#[derive(Default)]
+struct Plan {
+    /// (set, picture), then whole sets.
+    images: VecDeque<(u32, u32)>,
+    sets: VecDeque<u32>,
+    jobs: VecDeque<Job>,
+    /// The store is to have all of its memory before the match begins.
+    grow: bool,
+}
+
+/// Empty until a thread has read it; `None`: there is no such set.
+type Lists = Arc<OnceLock<Option<Known>>>;
+
 pub struct Hd {
     shared: Arc<Shared>,
     results: Receiver<Done>,
@@ -539,9 +716,30 @@ pub struct Hd {
     /// Taken by them, up to being on the card.
     taken: HashSet<Key>,
     arrived: VecDeque<Done>,
-    families: HashMap<u32, Arc<Families>, Quickly>,
     /// By set and family.
     things: HashMap<(u32, u32), Thing, Quickly>,
+    /// What has to be known of each set, read by threads.
+    sets: HashMap<u32, Lists>,
+    /// What has arrived before anybody needed it.
+    early: VecDeque<Done>,
+    going: Option<Going>,
+    plan: Plan,
+    /// What is beside the view, if somebody has looked, and when there was no room for it.
+    near: Option<Vec<Job>>,
+    crowded: Option<Instant>,
+    /// Only to be loaded, not drawn ([`Self::look_ahead`]).
+    ahead: bool,
+    patience: Patience,
+    /// What is missing in this frame is left out, and the frame made again when it is there.
+    scouting: bool,
+    /// The last picture asked for is missing and on its way.
+    comes: bool,
+    /// Some were missing in this frame, or there only as small ones.
+    lacks: bool,
+    blurred: bool,
+    /// What the frame waits for.
+    urgent: HashSet<Key>,
+    late: Option<Late>,
     grades: Grades,
     /// The same for the small pictures of all others: what has no room for these either stays as it was.
     small: Grades,
@@ -568,11 +766,13 @@ impl Hd {
         });
         let (send, results) = channel();
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(2).clamp(1, 4));
-        for _ in 0..threads {
+        for n in 0..threads {
+            // (one half of them is always there for what somebody sees)
+            let helps = n < threads.div_ceil(2);
             let (shared, send) = (shared.clone(), send.clone());
             std::thread::Builder::new()
                 .name("hd-graphics".into())
-                .spawn(move || shared.work(folder, &send))
+                .spawn(move || shared.work(folder, &send, helps))
                 .map_err(|e| log::warn!("HD graphics: {e}"))
                 .ok()?;
         }
@@ -585,8 +785,21 @@ impl Hd {
             offered: HashSet::new(),
             taken: HashSet::new(),
             arrived: VecDeque::new(),
-            families: HashMap::default(),
             things: HashMap::default(),
+            sets: HashMap::new(),
+            early: VecDeque::new(),
+            going: None,
+            plan: Plan::default(),
+            near: None,
+            crowded: None,
+            ahead: false,
+            patience: Patience { spare: Duration::ZERO, until: None, sharp: false },
+            scouting: false,
+            comes: false,
+            lacks: false,
+            blurred: false,
+            urgent: HashSet::new(),
+            late: Late::wanted(),
             grades: Grades::default(),
             small: Grades::default(),
             frame: 0,
@@ -599,13 +812,25 @@ impl Hd {
     /// The HD picture to draw for an original one, `None` to draw that.
     /// `player` counts from 0.
     pub fn get(&mut self, store: &mut FineStore, gfx: &GfxFile, image: usize, player: u8) -> Option<SpriteRef> {
+        self.comes = false;
         if self.full.is_none() || !may_be_finer(gfx.number, image) {
             return None;
         }
-        let most = most_at_once(self.shared.form);
-        let families = self.families.entry(gfx.number).or_insert_with(|| Arc::new(Families::read(gfx, most))).clone();
-        let (first, family) = families.find(image as u32)?;
+        let known = self.known(gfx.number);
+        let Some(known) = known.get() else {
+            (self.comes, self.lacks) = (true, true);
+            return None;
+        };
+        let (first, family) = known.as_ref()?.families.find(image as u32)?;
+        if self.ahead {
+            self.soon(store, gfx.number, &family);
+            return None;
+        }
         let Shown { mut fine, coloured } = self.shown(store, gfx.number, image as u32, first, &family)?;
+        let sharper = self.things.get(&(gfx.number, family.id)).and_then(|t| t.sharper);
+        if let Some(since) = sharper {
+            fine = fine.softer(1.0 - self.now.saturating_duration_since(since).as_secs_f32() / SHARPER.as_secs_f32());
+        }
         if coloured && is_player_colored(gfx.number) {
             let [r, g, b] = player_color(player as usize);
             fine.team = [r, g, b, 255];
@@ -619,6 +844,165 @@ impl Hd {
             offset: [-o.left as f32 * k, -o.top as f32 * k],
             fine: Some(fine),
         })
+    }
+
+    /// What has to be known of a set to draw its HD pictures; a thread reads it if nobody has asked before.
+    fn known(&mut self, set: u32) -> Lists {
+        if let Some(known) = self.sets.get(&set) {
+            return known.clone();
+        }
+        let known = Lists::default();
+        self.sets.insert(set, known.clone());
+        self.read(vec![(set, known.clone())]);
+        known
+    }
+
+    fn read(&self, sets: Vec<(u32, Lists)>) {
+        let (gfx, most, all) = (self.shared.gfx.clone(), most_at_once(self.shared.form), sets.clone());
+        let read = move || sets.into_iter().for_each(|(set, known)| _ = known.get_or_init(|| Known::read(&gfx, set, most)));
+        if let Err(e) = std::thread::Builder::new().name("hd-set".into()).spawn(read) {
+            log::warn!("HD graphics: {e}");
+            all.iter().for_each(|(_, known)| _ = known.set(None));
+        }
+    }
+
+    /// A match begins that can show these pictures (set, number) and whole sets, the most important ones first. They
+    /// are loaded in their small size while there is room and nothing else to do.
+    pub fn expect(&mut self, images: Vec<(u32, u32)>, sets: Vec<u32>) {
+        let all: Vec<u32> = images.first().map(|i| i.0).into_iter().chain(sets.iter().copied()).filter(|s| !self.sets.contains_key(s)).collect();
+        let new: Vec<(u32, Lists)> = all.into_iter().map(|set| (set, self.sets.entry(set).or_default().clone())).collect();
+        if !new.is_empty() {
+            self.read(new);
+        }
+        let sets = sets.into_iter().filter(|&s| drawn_in_hd(s)).collect();
+        self.plan = Plan { images: images.into(), sets, jobs: VecDeque::new(), grow: true };
+    }
+
+    /// From now on what is asked for is only beside the view: it is loaded in the size it would have there, if there is
+    /// room, and [`Self::get`] gives nothing. `again`: it is another look around.
+    pub fn look_ahead(&mut self, on: bool, again: bool) {
+        self.ahead = on && self.full.is_some();
+        if self.ahead && (again || self.near.is_none()) {
+            self.near = Some(Vec::new());
+        }
+    }
+
+    /// What was asked for last is not to be drawn in any way in this frame.
+    pub fn is_left_out(&self) -> bool {
+        self.ahead || self.scouting && self.comes
+    }
+
+    /// A thing beside the view.
+    fn soon(&mut self, store: &FineStore, set: u32, family: &Family) {
+        let full = self.may_be_full() && self.grades.full[kind(set)];
+        if !full && !self.small.full[kind(set)] || self.there(store, set, family, full) != There::Missing {
+            return;
+        }
+        let keys = family.parts.iter().map(|&(first, count)| (Key { set, first, full }, count));
+        let missing: Vec<(Key, u32)> = keys.filter(|k| !self.has(store, k.0)).collect();
+        let near = self.near.get_or_insert_default();
+        for (key, count) in missing {
+            if !near.iter().any(|j| j.key == key) {
+                near.push(Job { key, count, why: Why::Near });
+            }
+        }
+    }
+
+    /// The player wants the full ones where they can be seen, and this card can have them.
+    fn may_be_full(&self) -> bool {
+        crate::options::value("hd_graphics") == 2 && self.shared.form == Form::Blocks && self.shared.sizes.first() == Some(&Size::Full)
+    }
+
+    /// Nothing has to be loaded for it.
+    fn has(&self, store: &FineStore, key: Key) -> bool {
+        match self.states.get(&key) {
+            Some(State::Ready(r)) => r.is_there(store),
+            Some(State::Absent) => true,
+            _ => false,
+        }
+    }
+
+    /// The next one of the plan that is not there.
+    fn planned(&mut self, store: &FineStore) -> Option<Job> {
+        loop {
+            if let Some(job) = self.plan.jobs.pop_front() {
+                if self.has(store, job.key) {
+                    continue;
+                }
+                return Some(job);
+            }
+            let (set, image) = match self.plan.images.front() {
+                Some(&(set, image)) => (set, Some(image)),
+                None => (*self.plan.sets.front()?, None),
+            };
+            let known = self.known(set);
+            // (it is being read)
+            let known = known.get()?;
+            match image {
+                Some(_) => drop(self.plan.images.pop_front()),
+                None => drop(self.plan.sets.pop_front()),
+            }
+            let Some(known) = known else { continue };
+            let small = |&(first, count): &(u32, u32)| Job { key: Key { set, first, full: false }, count, why: Why::Later };
+            match image {
+                Some(image) => self.plan.jobs.extend(known.families.find(image).iter().flat_map(|f| f.1.parts.iter().map(small))),
+                None => self.plan.jobs.extend(known.families.families.iter().flat_map(|f| f.parts.iter().map(small))),
+            }
+        }
+    }
+
+    /// A view is gathered now, which waits so long for what is missing.
+    pub fn begin_view(&mut self, wait: Wait) {
+        self.patience.begin(wait, Instant::now());
+        self.scouting = self.patience.until.is_some() && self.full.is_some() && !self.memory.little;
+        self.start_view();
+    }
+
+    fn start_view(&mut self) {
+        (self.lacks, self.blurred) = (false, false);
+        self.urgent.clear();
+    }
+
+    /// The view is gathered. `true`: something is missing in it. It has come meanwhile, or the time is up, and
+    /// everything has to be gathered again.
+    pub fn wait(&mut self, store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
+        let scouting = std::mem::take(&mut self.scouting);
+        let Some(until) = self.patience.until.filter(|_| scouting) else { return false };
+        if !self.lacks && !(self.patience.sharp && self.blurred) {
+            return false;
+        }
+        let begun = Instant::now();
+        if begun >= until {
+            // (what was left out is drawn from the originals then)
+            self.frame += 1;
+            return std::mem::take(&mut self.lacks);
+        }
+        self.hand_on(store, true);
+        loop {
+            let left = until.saturating_duration_since(Instant::now()).min(Duration::from_millis(2));
+            if let Ok(done) = self.results.recv_timeout(left) {
+                self.arrive(done);
+            }
+            let new: Vec<Done> = self.results.try_iter().collect();
+            new.into_iter().for_each(|done| self.arrive(done));
+            self.now = Instant::now();
+            self.put_on(store, device, queue, UPLOAD_WAITING);
+            let settled = |k: &Key| self.has(store, *k) || matches!(self.states.get(k), Some(State::Later(_)));
+            if self.now >= until || self.urgent.iter().all(settled) && self.sets.values().all(|s| s.get().is_some()) {
+                break;
+            }
+        }
+        let took = begun.elapsed();
+        self.patience.spend(took);
+        if let Some(late) = &mut self.late {
+            late.wait(took);
+        }
+        // the same frame begins anew
+        self.frame += 1;
+        self.asked.clear();
+        self.scouting = true;
+        self.start_view();
+        true
     }
 
     /// The HD picture, if it is there; `first`: the first one of its animation.
@@ -637,13 +1021,28 @@ impl Hd {
 
     /// What a thing is drawn from in this frame. Keeps its pictures on the card, and asks for those that are missing.
     fn show(&mut self, store: &mut FineStore, set: u32, family: &Family, wanted: bool) -> Show {
-        if let Some(t) = self.things.get(&(set, family.id)).filter(|t| t.frame == self.frame) {
-            return t.show;
+        let before = self.things.get(&(set, family.id));
+        if let Some((show, comes)) = before.filter(|t| t.frame == self.frame).map(|t| (t.show, t.comes)) {
+            self.note(show, comes);
+            return show;
         }
+        let (last, since, just_now) = match before {
+            Some(t) => (t.last, t.sharper, t.just_now && t.frame + 1 == self.frame || self.now.saturating_duration_since(t.seen) < JUST_NOW),
+            None => (None, None, false),
+        };
         let (show, ask) = match wanted || self.small.full[kind(set)] {
             true => choose(wanted, self.there(store, set, family, true), self.there(store, set, family, false)),
             false => (Show::Original, None),
         };
+        let comes = ask.is_some() && show != Show::Full && !self.memory.little;
+        let sharper = match (last, show) {
+            (Some(Show::Half), Show::Full) => Some(since.unwrap_or(self.now)),
+            (Some(Show::Full), Show::Full) => since.filter(|s| self.now.saturating_duration_since(*s) < SHARPER),
+            _ => None,
+        };
+        // (the full one of something that is there in small makes only those wait who have gone elsewhere)
+        let urgent = comes && self.scouting && (show == Show::Original || self.patience.sharp);
+        self.note(show, comes);
         for full in [true, false] {
             let kept = ask == Some(full) || show == if full { Show::Full } else { Show::Half };
             for &(first, count) in family.parts.iter().filter(|_| kept) {
@@ -657,16 +1056,27 @@ impl Hd {
                     }
                     Some(State::Absent) => {}
                     _ => {
+                        if urgent && ask == Some(full) {
+                            self.urgent.insert(key);
+                        }
                         if self.asked.insert(key) {
-                            self.missing.push(Job { key, count });
+                            self.missing.push(Job { key, count, why: Why::Seen });
                         }
                     }
                 }
             }
         }
-        let thing = Thing { frame: self.frame, show, seen: self.now, pixels: family.pixels, kind: kind(set) };
+        let thing = Thing { frame: self.frame, show, comes, last, just_now, sharper, seen: self.now, pixels: family.pixels, kind: kind(set) };
         self.things.insert((set, family.id), thing);
         show
+    }
+
+    fn note(&mut self, show: Show, comes: bool) {
+        match show {
+            Show::Original if comes => (self.comes, self.lacks) = (true, true),
+            Show::Half if comes => self.blurred = true,
+            _ => {}
+        }
     }
 
     fn there(&self, store: &FineStore, set: u32, family: &Family, full: bool) -> There {
@@ -715,7 +1125,21 @@ impl Hd {
     /// screen pixels per game pixel of the nearest view.
     pub fn update(&mut self, store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue, scale: f32) {
         store.begin_frame();
-        (self.now, self.frame) = (Instant::now(), self.frame + 1);
+        // what the last frame has shown
+        for t in self.things.values_mut().filter(|t| t.frame == self.frame) {
+            if let Some(late) = &mut self.late {
+                late.originals += u32::from(t.show == Show::Original && t.comes);
+                late.small += u32::from(t.show == Show::Half && t.comes);
+                late.changed += u32::from(t.just_now && t.last == Some(Show::Original) && t.show != Show::Original);
+            }
+            (t.last, t.just_now) = (Some(t.show), true);
+        }
+        let passed = self.now.elapsed();
+        (self.now, self.frame, self.scouting) = (Instant::now(), self.frame + 1, false);
+        self.patience.rest(passed);
+        if let Some(line) = self.late.as_mut().and_then(|l| l.frame(self.now)) {
+            log::info!("{line}");
+        }
         if self.memory.look(Instant::now(), wusel_map::memory::free) {
             log::warn!("HD graphics: less than {TOO_LITTLE} MB of memory are free, so the original pictures are drawn");
             self.give_back(store, device);
@@ -725,9 +1149,14 @@ impl Hd {
         }
         self.full = match crate::options::value("hd_graphics") {
             0 => None,
-            2 => Some(scale > NEAR && self.shared.form == Form::Blocks && self.shared.sizes.first() == Some(&Size::Full)),
-            _ => Some(false),
+            _ => Some(scale > NEAR && self.may_be_full()),
         };
+        if self.full.is_some() && std::mem::take(&mut self.plan.grow) {
+            let needs = u32::try_from(store.most_bytes() >> 20).unwrap_or(u32::MAX).saturating_add(LITTLE);
+            if wusel_map::memory::free().is_none_or(|mb| mb > needs) {
+                store.grow_whole(device, queue);
+            }
+        }
         let now = self.now;
         self.things.retain(|_, t| now.duration_since(t.seen) < RECENT);
         let mut need = [0; 3];
@@ -741,43 +1170,14 @@ impl Hd {
         let taken: u64 = need.iter().zip(sharp).filter(|n| n.1).map(|n| n.0).sum();
         let rest = std::array::from_fn(|k| if sharp[k] { 0 } else { need[k] / 3 });
         self.small.look((store.pixels() / 10 * 7).saturating_sub(taken), rest);
-        self.arrived.extend(self.results.try_iter());
-        let mut left = UPLOAD;
-        let mut refused = [false; 2];
-        while let Some(done) = self.arrived.front() {
-            let bytes: usize = done.pictures.iter().flatten().map(|l| l.picture.bytes()).sum();
-            if bytes > left && left < UPLOAD {
-                break;
-            }
-            left = left.saturating_sub(bytes);
-            let Some(done) = self.arrived.pop_front() else { break };
-            self.offered.remove(&done.key);
-            self.taken.remove(&done.key);
-            let state = put(store, device, queue, &done.pictures, done.key.full, now);
-            refused[usize::from(done.key.full)] |= matches!(state, State::Later(_));
-            self.states.insert(done.key, state);
+        let new: Vec<Done> = self.results.try_iter().collect();
+        new.into_iter().for_each(|done| self.arrive(done));
+        // (somebody needs them by now)
+        for done in std::mem::take(&mut self.early) {
+            if self.asked.contains(&done.key) { self.arrived.push_back(done) } else { self.early.push_back(done) }
         }
-        for full in [true, false] {
-            if refused[usize::from(full)] {
-                self.no_room(store, full);
-            }
-        }
-        // Only what was asked for in the last frame: things that have left
-        // the view need not be loaded any more.
-        let mut q = self.shared.queue.lock().unwrap_or_else(|e| e.into_inner());
-        for job in q.jobs.drain(..) {
-            self.offered.remove(&job.key);
-        }
-        self.taken.extend(self.offered.drain());
-        // first the small ones: they stand in where there is no room
-        self.missing.sort_by_key(|j| j.key.full);
-        if self.memory.little {
-            self.missing.clear();
-            self.shared.page.store(usize::MAX, Relaxed);
-        }
-        q.jobs.extend(self.missing.drain(..).rev().filter(|j| !self.taken.contains(&j.key)));
-        self.offered.extend(q.jobs.iter().map(|j| j.key));
-        drop(q);
+        self.put_on(store, device, queue, UPLOAD);
+        self.hand_on(store, false);
         if !(self.asked.is_empty() && self.arrived.is_empty()) {
             let small = self.asked.iter().filter(|k| !k.full).count();
             let (asked, busy, arrived) = (self.asked.len(), self.taken.len(), self.arrived.len());
@@ -787,12 +1187,135 @@ impl Hd {
             );
         }
         self.asked.clear();
-        self.shared.wake.notify_all();
+    }
+
+    /// The threads have loaded something.
+    fn arrive(&mut self, done: Done) {
+        match done.why {
+            Why::Seen => self.arrived.push_back(done),
+            _ if self.asked.contains(&done.key) => self.arrived.push_back(done),
+            _ => self.early.push_back(done),
+        }
+    }
+
+    /// Puts on the card what has arrived, up to about so many bytes: first what is in the view.
+    fn put_on(&mut self, store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue, most: usize) {
+        let (mut sent, mut refused) = (0, [false; 2]);
+        'all: loop {
+            if let Some(mut going) = self.going.take() {
+                // (its places are not to be given to others meanwhile)
+                let kept = going.ready.on.iter().fold(true, |kept, o| store.alive(o.layer, o.age) && kept);
+                while kept && let (Some(p), Some(&spot)) = (going.pictures.get(going.sent), going.spots.get(going.sent)) {
+                    let bytes = p.picture.bytes();
+                    if sent > 0 && sent + bytes > most {
+                        self.going = Some(going);
+                        break 'all;
+                    }
+                    store.write(queue, &p.picture, spot);
+                    (sent, going.sent) = (sent + bytes, going.sent + 1);
+                }
+                self.offered.remove(&going.key);
+                self.taken.remove(&going.key);
+                if kept {
+                    self.states.insert(going.key, State::Ready(going.ready));
+                }
+            }
+            let (done, ahead) = match self.arrived.pop_front() {
+                Some(done) => (done, false),
+                None => match self.early.pop_front() {
+                    Some(done) => (done, true),
+                    None => break,
+                },
+            };
+            let key = done.key;
+            // (it was loaded for two reasons)
+            let state = match self.has(store, key) {
+                true => None,
+                false => match place_all(store, device, queue, done, ahead, self.now) {
+                    Ok(going) => {
+                        self.going = Some(going);
+                        continue;
+                    }
+                    Err(state) => Some(state),
+                },
+            };
+            self.offered.remove(&key);
+            self.taken.remove(&key);
+            match state {
+                Some(State::Later(_)) if ahead => self.crowd(key.full),
+                Some(state) => {
+                    refused[usize::from(key.full)] |= matches!(state, State::Later(_));
+                    self.states.insert(key, state);
+                }
+                None => {}
+            }
+        }
+        if let Some(late) = self.late.as_mut().filter(|_| sent > 0) {
+            late.sent(sent);
+        }
+        for full in [true, false] {
+            if refused[usize::from(full)] {
+                self.no_room(store, full);
+            }
+        }
+    }
+
+    /// There is no room for what nobody needs yet.
+    fn crowd(&mut self, full: bool) {
+        if full {
+            self.crowded = Some(self.now);
+        } else {
+            log::debug!("HD graphics: no more room for small pictures ahead, {} sets and {} animations are left out", self.plan.sets.len(), self.plan.jobs.len());
+            self.plan = Plan::default();
+        }
+    }
+
+    /// Hands to the threads what is missing. `more`: the same frame goes on. Else only what was asked for in the last
+    /// one: things that have left the view need not be loaded any more.
+    fn hand_on(&mut self, store: &FineStore, more: bool) {
+        if self.memory.little {
+            self.missing.clear();
+            self.shared.page.store(usize::MAX, Relaxed);
+            (self.plan, self.near) = (Plan::default(), None);
+        }
+        if self.crowded.is_some_and(|t| self.now.saturating_duration_since(t) < PAUSE) {
+            self.near = None;
+        }
+        // (what threads have read meanwhile is needed for the plan, which needs all of this)
+        let (shared, mut plan) = (self.shared.clone(), Vec::new());
+        let waiting = shared.queue.lock().unwrap_or_else(PoisonError::into_inner).later.len();
+        if self.full.is_some() && self.small.full[0] && self.early.len() < EARLY {
+            plan.extend((waiting..LATER).map_while(|_| self.planned(store)));
+        }
+        let mut q = shared.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        let old = std::mem::take(&mut q.jobs);
+        for job in &old {
+            self.offered.remove(&job.key);
+        }
+        self.taken.extend(self.offered.drain());
+        if more {
+            self.missing.extend(old.into_iter().filter(|j| self.asked.insert(j.key)));
+        }
+        // first the small ones: they stand in where there is no room
+        self.missing.sort_by_key(|j| j.key.full);
+        q.jobs.extend(self.missing.drain(..).rev().filter(|j| !self.taken.contains(&j.key)));
+        self.offered.extend(q.jobs.iter().map(|j| j.key));
+        if let Some(near) = self.near.take() {
+            q.later.retain(|j| j.why == Why::Later);
+            for job in near.into_iter().rev() {
+                q.later.push_front(job);
+            }
+        }
+        q.later.extend(plan);
+        q.later.retain(|j| !self.asked.contains(&j.key));
+        drop(q);
+        shared.wake.notify_all();
     }
 
     /// Something in the view just drawn is still to come.
     pub fn busy(&self) -> bool {
-        self.full.is_some() && !((self.asked.is_empty() || self.memory.little) && self.arrived.is_empty())
+        let asked = || !self.asked.is_empty() && !self.memory.little;
+        self.full.is_some() && (asked() || !self.arrived.is_empty() || self.going.is_some() || self.sets.values().any(|s| s.get().is_none()))
     }
 
     /// There is no more HD in this match.
@@ -802,6 +1325,8 @@ impl Hd {
         self.states.clear();
         self.things.clear();
         self.arrived.clear();
+        self.early.clear();
+        (self.going, self.near, self.plan) = (None, None, Plan::default());
         (self.missing, self.asked) = Default::default();
         store.give_back(device);
     }
@@ -832,8 +1357,6 @@ impl Known {
 /// its pictures by set and number.
 struct ForLooks {
     hd: Hd,
-    /// Read by threads.
-    sets: HashMap<u32, Arc<OnceLock<Option<Known>>>>,
 }
 
 impl Finer for ForLooks {
@@ -849,18 +1372,7 @@ impl Finer for ForLooks {
         if large(which).is_some() {
             return Some(self.hd.shown(store, set, number, number, &Family::alone(number))?.fine);
         }
-        let gfx = &self.hd.shared.gfx;
-        let known = self.sets.entry(set).or_insert_with(|| {
-            let known = Arc::<OnceLock<_>>::default();
-            let (cell, gfx, most) = (known.clone(), gfx.clone(), most_at_once(self.hd.shared.form));
-            let read = move || _ = cell.set(Known::read(&gfx, set, most));
-            if let Err(e) = std::thread::Builder::new().name("hd-set".into()).spawn(read) {
-                log::warn!("HD graphics: {e}");
-                _ = known.set(None);
-            }
-            known
-        });
-        let known = known.clone();
+        let known = self.hd.known(set);
         let known = known.get()?.as_ref()?;
         let (first, family) = known.families.find(number)?;
         let k = if *known.half.get(number as usize)? { 2.0 } else { 1.0 };
@@ -871,7 +1383,7 @@ impl Finer for ForLooks {
     }
 
     fn is_busy(&self) -> bool {
-        self.hd.full.is_some() && (self.hd.busy() || self.sets.values().any(|s| s.get().is_none()))
+        self.hd.busy()
     }
 }
 
@@ -887,7 +1399,7 @@ pub fn for_looks(views: usize) -> Option<Maker> {
         let budget = budget(crate::options::value("hd_memory"), device.adapter_info().device_type) / views.max(1) as u64;
         log::info!("HD graphics for the look of another game: up to {} MB on the card, {form:?}", budget >> 20);
         let hd = Hd::new(&gfx, form, true)?;
-        Some((Box::new(ForLooks { hd, sets: HashMap::new() }), budget))
+        Some((Box::new(ForLooks { hd }), budget))
     }))
 }
 
@@ -913,13 +1425,15 @@ fn animation_starts(gfx: &GfxFile) -> Vec<u32> {
     v
 }
 
-/// A whole animation, or nothing of it. `extra`: the small ones do as well, at need.
-fn put(store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue, pictures: &[Option<Loaded>], extra: bool, now: Instant) -> State {
+/// Places for a whole animation, or for nothing of it: then what is known of it from now on. Where there are small
+/// ones, too, the full ones are not given the last room. `ahead`: nobody needs it yet.
+fn place_all(store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue, done: Done, ahead: bool, now: Instant) -> Result<Going, State> {
+    let Done { key, pictures, .. } = done;
     let there: Vec<&Picture> = pictures.iter().flatten().map(|p| &p.picture).collect();
     if there.is_empty() {
-        return State::Absent;
+        return Err(State::Absent);
     }
-    let Some(spots) = store.add(device, queue, &there, extra) else { return State::Later(now + PAUSE) };
+    let Some(spots) = store.place(device, queue, &there, key.full, ahead) else { return Err(State::Later(now + PAUSE)) };
     let mut on: Vec<On> = Vec::new();
     for (p, spot) in there.iter().zip(&spots) {
         let pixels = u64::from(p.size[0]) * u64::from(p.size[1]);
@@ -928,15 +1442,16 @@ fn put(store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue, pictur
             None => on.push(On { layer: spot.layer, age: spot.age, pixels }),
         }
     }
-    let mut spots = spots.into_iter();
+    let mut places = spots.iter();
     let shown = pictures.iter().map(|p| {
-        let (p, spot) = (p.as_ref()?, spots.next()?);
+        let (p, spot) = (p.as_ref()?, places.next()?);
         Some(Shown {
             fine: Fine { layer: spot.layer, uv: spot.uv(p.inner), size: p.size, offset: p.offset, team: [0; 4] },
             coloured: p.picture.mask.is_some(),
         })
     });
-    State::Ready(Ready { pictures: shown.collect(), on, seen: now })
+    let ready = Ready { pictures: shown.collect(), on, seen: now };
+    Ok(Going { key, pictures: pictures.into_iter().flatten().collect(), spots, sent: 0, ready })
 }
 
 impl Shared {
@@ -944,13 +1459,15 @@ impl Shared {
     fn stop(&self) {
         let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
         q.jobs.clear();
+        q.later.clear();
         q.stop = true;
         drop(q);
         self.sets.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.wake.notify_all();
     }
 
-    fn work(&self, folder: &HdFolder, send: &Sender<Done>) {
+    /// `helps`: also with what nobody needs yet.
+    fn work(&self, folder: &HdFolder, send: &Sender<Done>, helps: bool) {
         loop {
             let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
             let job = loop {
@@ -962,6 +1479,9 @@ impl Shared {
                 }
                 let page = self.page.load(Relaxed);
                 if page == usize::MAX {
+                    if let Some(j) = q.later.pop_front_if(|_| helps) {
+                        break j;
+                    }
                     q = self.wake.wait(q).unwrap_or_else(|e| e.into_inner());
                     continue;
                 }
@@ -974,7 +1494,7 @@ impl Shared {
             };
             drop(q);
             let pictures = self.load(folder, &job);
-            if send.send(Done { key: job.key, pictures }).is_err() {
+            if send.send(Done { key: job.key, why: job.why, pictures }).is_err() {
                 return;
             }
         }
@@ -1176,7 +1696,7 @@ mod tests {
         let Ok(gpu) = crate::gpu::Gpu::new(None, crate::gpu::Gpu::instance(None)) else { return };
         let gfx = wusel_formats::install::resolve(&game.join("Gfx"));
         let hd = Hd::new(&gfx, Form::of(&gpu.device), false).unwrap();
-        let mut looks = ForLooks { hd, sets: HashMap::new() };
+        let mut looks = ForLooks { hd };
         let mut store = FineStore::new(&gpu.device, 64 << 20);
         let sets: Vec<GfxFile> = [10, 11, 20, 21].into_iter().map(|set| GfxFile::open(&gfx, set).unwrap()).collect();
         // (the first ones that are large enough to compare)

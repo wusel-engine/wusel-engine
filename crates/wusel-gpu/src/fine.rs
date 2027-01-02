@@ -24,6 +24,10 @@ pub const CELL: u32 = 4 << (LEVELS - 1);
 const EXTRA: usize = 3;
 /// A layer drawn this recently is never emptied (milliseconds).
 const IN_USE: u64 = 1500;
+/// What is not needed yet takes the place of something only if that was not drawn for so long.
+const FORGOTTEN: u64 = 10_000;
+/// Bits of a layer's number in [`Fine::layer`]; above them is how soft the picture is drawn.
+const LAYER_BITS: u32 = 16;
 
 /// How pictures are kept on the card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -113,6 +117,15 @@ pub struct Fine {
     pub team: [u8; 4],
 }
 
+impl Fine {
+    /// Drawn as from its next smaller size (1), as it is (0), or between the two: so the large one takes
+    /// the place of the small one without a step. Only the batch's own shader knows this.
+    pub fn softer(self, by: f32) -> Self {
+        let by = (by.clamp(0.0, 1.0) * 255.0).round() as u32;
+        Self { layer: self.layer & ((1 << LAYER_BITS) - 1) | by << LAYER_BITS, ..self }
+    }
+}
+
 /// A picture of a game's files, by its place there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct InFiles {
@@ -185,11 +198,13 @@ struct Space {
     /// The layers that are being filled: with what is needed, and with the rest.
     open: [usize; 2],
     now: u64,
+    /// What is placed now is not needed yet.
+    ahead: bool,
 }
 
 impl Space {
     fn new(most: usize) -> Self {
-        Self { layers: Vec::new(), most: most.max(1), open: [usize::MAX; 2], now: 0 }
+        Self { layers: Vec::new(), most: most.max(1), open: [usize::MAX; 2], now: 0, ahead: false }
     }
 
     /// A place of its own for a picture; `None` when everything is in use. `extra`: one can do
@@ -224,6 +239,14 @@ impl Space {
         Some(spots)
     }
 
+    /// The same for what nobody has asked for yet: nothing that is needed goes for it.
+    fn place_ahead(&mut self, sizes: impl IntoIterator<Item = [u32; 2]>, extra: bool) -> Option<Vec<Spot>> {
+        self.ahead = true;
+        let spots = self.place_all(sizes, extra);
+        self.ahead = false;
+        spots
+    }
+
     /// What was put on this layer is not there any more.
     fn clear(&mut self, layer: usize) {
         if let Some(l) = self.layers.get_mut(layer) {
@@ -247,16 +270,22 @@ impl Space {
     fn empty_layer(&mut self, extra: bool) -> Option<usize> {
         let extras = self.layers.iter().filter(|l| l.extra).count();
         let enough = extra && extras >= self.most_extra();
+        // (small ones that are not needed yet take half of the layers at most, and nothing goes for them)
+        if self.ahead && !extra && (self.layers.len() - extras >= (self.most / 2).max(1) || self.layers.len() >= self.most) {
+            return None;
+        }
         if !enough && self.layers.len() < self.most {
             self.layers.push(Layer { extra, ..Default::default() });
             return Some(self.layers.len() - 1);
         }
-        let all = (0..self.layers.len()).filter(|&i| !enough || self.layers[i].extra);
-        let oldest = all.min_by_key(|&i| self.layers[i].used)?;
+        let quiet = if self.ahead { FORGOTTEN } else { IN_USE };
+        let all = (0..self.layers.len()).filter(|&i| {
+            let l = &self.layers[i];
+            (l.extra || !enough && !self.ahead) && l.used + quiet <= self.now
+        });
+        // (the large ones go first: for them there are small ones)
+        let oldest = all.min_by_key(|&i| (!self.layers[i].extra, self.layers[i].used))?;
         let l = &mut self.layers[oldest];
-        if l.used + IN_USE > self.now {
-            return None;
-        }
         *l = Layer { age: l.age.wrapping_add(1), extra, ..Default::default() };
         Some(oldest)
     }
@@ -413,6 +442,16 @@ impl FineStore {
     /// Store pictures that are of use only together. `None`: there is no room for all of them now, and nothing has
     /// changed. `extra`: one can do without them, and they leave some room for the others.
     pub fn add(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pictures: &[&Picture], extra: bool) -> Option<Vec<Spot>> {
+        let spots = self.place(device, queue, pictures, extra, false)?;
+        for (p, spot) in pictures.iter().zip(&spots) {
+            self.write(queue, p, *spot);
+        }
+        Some(spots)
+    }
+
+    /// The same without the pictures themselves: each has to follow by [`Self::write`] before it is drawn.
+    /// `ahead`: nobody has asked for them yet, so nothing that is needed goes for them.
+    pub fn place(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, pictures: &[&Picture], extra: bool, ahead: bool) -> Option<Vec<Spot>> {
         let fits = |p: &Picture, mask: bool, levels: &[Vec<u8>]| {
             let size = |level: usize| self.form.rows(mask, p.size[0] >> level, p.size[1] >> level);
             let whole = levels.len() >= LEVELS as usize && p.size.iter().all(|s| s % CELL == 0);
@@ -422,17 +461,28 @@ impl FineStore {
             log::warn!("finer pictures with too much or too little in them");
             return None;
         }
-        let spots = self.space.place_all(pictures.iter().map(|p| p.size), extra)?;
+        let sizes = pictures.iter().map(|p| p.size);
+        let spots = if ahead { self.space.place_ahead(sizes, extra) } else { self.space.place_all(sizes, extra) }?;
         while spots.iter().any(|s| s.layer >= self.arrays.layers) {
-            self.grow(device, queue);
-        }
-        for (p, spot) in pictures.iter().zip(&spots) {
-            self.write(queue, p, *spot);
+            self.grow(device, queue, self.arrays.layers * 2);
         }
         Some(spots)
     }
 
-    fn write(&self, queue: &wgpu::Queue, p: &Picture, spot: Spot) {
+    /// Bytes the textures may take on the card.
+    pub fn most_bytes(&self) -> u64 {
+        self.space.most as u64 * self.form.layer_bytes()
+    }
+
+    /// All the memory it may have, now: to grow in a match would hold up a picture.
+    pub fn grow_whole(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        if (self.arrays.layers as usize) < self.space.most {
+            self.grow(device, queue, self.space.most as u32);
+        }
+    }
+
+    /// A picture to where it was placed.
+    pub fn write(&self, queue: &wgpu::Queue, p: &Picture, spot: Spot) {
         for (mask, levels) in [(false, Some(&p.levels)), (true, p.mask.as_ref())] {
             for (level, data) in levels.into_iter().flatten().enumerate().take(LEVELS as usize) {
                 let (w, h) = (p.size[0] >> level, p.size[1] >> level);
@@ -458,10 +508,10 @@ impl FineStore {
         self.arrays = Self::arrays(device, self.form, &self.layout, &self.sampler, 1);
     }
 
-    /// Twice as many layers, with what is there.
-    fn grow(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+    /// More layers, with what is there.
+    fn grow(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, layers: u32) {
         let old = self.arrays.layers;
-        let layers = (old * 2).min(self.space.most as u32).max(old + 1);
+        let layers = layers.min(self.space.most as u32).max(old + 1);
         let new = Self::arrays(device, self.form, &self.layout, &self.sampler, layers);
         let mut enc = device.create_command_encoder(&Default::default());
         for (from, to) in self.arrays.textures.iter().zip(&new.textures) {
@@ -552,6 +602,34 @@ mod tests {
         }
         space.layers[3].used = 5000;
         assert!(space.place(PAGE, PAGE, false).is_none() && space.place(16, 16, true).is_none());
+    }
+
+    #[test]
+    fn what_is_not_needed_yet_takes_nothing_away() {
+        let mut space = Space::new(4);
+        let whole = || [[PAGE, PAGE]];
+        // small ones: half of the layers
+        assert!(space.place_ahead(whole(), false).is_some() && space.place_ahead(whole(), false).is_some());
+        assert!(space.place_ahead(whole(), false).is_none());
+        // large ones: what is free, then the place of large ones that nobody has seen for long
+        assert!(space.place_ahead(whole(), true).is_some() && space.place_ahead(whole(), true).is_some());
+        space.now = IN_USE * 2;
+        assert!(space.place_ahead(whole(), true).is_none());
+        // (what is needed gets a large one's place at once)
+        assert_eq!(space.place(PAGE, PAGE, false).map(|s| (s.layer, s.age)), Some((2, 1)));
+        space.now = FORGOTTEN * 2;
+        assert_eq!(space.place_ahead(whole(), true).map(|s| (s[0].layer, s[0].age)), Some((3, 1)));
+        assert!(space.place_ahead(whole(), true).is_none() && space.place_ahead(whole(), false).is_none());
+        assert!(!space.ahead);
+    }
+
+    #[test]
+    fn a_picture_gets_sharp_little_by_little() {
+        let fine = Fine { layer: 2047, uv: [0.0; 4], size: [8.0; 2], offset: [0.0; 2], team: [0; 4] };
+        assert_eq!(fine.softer(0.0), fine);
+        assert_eq!(fine.softer(1.0).layer, 255 << 16 | 2047);
+        assert_eq!(fine.softer(1.0).softer(0.0), fine);
+        assert!(fine.softer(9.0).layer < u32::MAX - 2, "the numbers above are for ordinary pictures");
     }
 
     #[test]
