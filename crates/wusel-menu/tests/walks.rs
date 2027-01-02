@@ -4102,8 +4102,11 @@ fn the_menu_of_an_original_game() {
     let mut d = desk(sample::full());
     d.show("games");
     // Settlers I is not installed: its tile does nothing, the ways to it are buttons of their own
-    d.click("look:s1");
-    assert_eq!((d.menu.page(), d.asked(|o| matches!(o, Out::Original(_)))), ("games", 0));
+    // (they stand in its middle, so it is pressed above them)
+    let tile = d.ui.rect("look:s1".into()).expect("its tile");
+    d.click_at((tile.center().0, tile.y + 12.0), 0.0);
+    d.wait(0.4);
+    assert_eq!((d.menu.page(), d.asked(|o| matches!(o, Out::Original(_) | Out::ChooseFolder(_)))), ("games", 0));
     d.click("where:s1");
     assert_eq!(d.asked(|o| *o == Out::ChooseFolder("s1".into())), 1);
     // that page looks the same whatever the menu looks like, and no other page does
