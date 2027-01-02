@@ -53,7 +53,7 @@ wusel-portraits = { path = "../wusel-portraits" }
 wusel-s2 = { path = "../wusel-s2" }
 wusel-s3 = { path = "../wusel-s3" }
 wusel-skin-glass = { path = "../wusel-skin-glass" }
-wusel-skin-village = { path = "../wusel-skin-village" }
+wusel-skin-village = { path = "../wusel-skin-village", default-features = false }
 wusel-setup = { path = "../wusel-setup" }
 wusel-patch = { path = "../wusel-patch" }
 wusel-sound = { path = "../wusel-sound" }

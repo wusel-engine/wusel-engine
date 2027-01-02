@@ -10,6 +10,11 @@ autotests = false
 name = "all"
 path = "tests/all.rs"
 
+[features]
+default = ["places"]
+# The pictures of all pages and not only of what comes before the menu: 8.5 MB that the program does without.
+places = []
+
 [dependencies]
 wusel-input = { path = "../wusel-input", default-features = false }
 wusel-ui = { path = "../wusel-ui", default-features = false }

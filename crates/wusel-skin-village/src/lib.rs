@@ -58,6 +58,9 @@ fn builds(page: &Page) -> bool {
     page.id == id("update")
 }
 
+/// Every page has its place. The program only has the pages before the menu in this look, and goes without the others.
+const PLACES: bool = cfg!(feature = "places");
+
 pub struct Village {
     theme: Theme,
     rooms: Vec<Rc<Scene>>,
@@ -87,7 +90,8 @@ impl Village {
                 eprintln!("village.theme, {e}");
             }
         }
-        Village { theme, rooms: rooms::scenes(), village: village().map(Rc::new), touched: Cell::new(false) }
+        let (rooms, village) = if PLACES { (rooms::scenes(), village()) } else { Default::default() };
+        Village { theme, rooms, village: village.map(Rc::new), touched: Cell::new(false) }
     }
 
     fn start(&self) -> &Rc<Scene> {
@@ -179,7 +183,7 @@ impl Skin for Village {
         }
         // (every page but the first stands as in the menus of the games, in this look; and so does the
         // first one where somebody wants it plain: the village is only what one looks at then)
-        if &*page.kind != "start" || page.is_plain() {
+        if !PLACES || &*page.kind != "start" || page.is_plain() {
             return None;
         }
         self.touched.set(room.finger > 44.0);
@@ -187,7 +191,7 @@ impl Skin for Village {
     }
 
     fn below(&self, page: &Page, room: &Room) -> Option<Node> {
-        if &*page.kind != "start" || !page.is_plain() { None } else { start::easel(self.start(), room) }
+        if !PLACES || &*page.kind != "start" || !page.is_plain() { None } else { start::easel(self.start(), room) }
     }
 
     fn builds(&self, page: &Page) -> bool {
@@ -198,6 +202,7 @@ impl Skin for Village {
         match &*page.kind {
             _ if builds(page) => Backdrop::Picture(setup::GROUND.into()),
             "land" | "choosing" => Backdrop::Live,
+            _ if !PLACES => Backdrop::Picture(setup::GROUND.into()),
             "start" => Backdrop::Scene(self.start().clone()),
             kind => self.rooms.get(rooms::of(kind)).map_or(Backdrop::Live, |s| Backdrop::Scene(s.clone())),
         }
@@ -208,7 +213,7 @@ impl Skin for Village {
             return setup::first(page);
         }
         // who walks behind the houses, and where those are
-        let scene = if &*page.kind == "start" { self.start() } else { return Vec::new() };
+        let scene = if PLACES && &*page.kind == "start" { self.start() } else { return Vec::new() };
         let near = scene.choose(room).map(|n| scene.layouts[n].near.clone());
         near.into_iter().filter(|n| !n.is_empty()).chain(["village.walker".to_string()]).collect()
     }
@@ -239,7 +244,7 @@ impl Skin for Village {
     }
 
     fn files(&self) -> Vec<(String, Bytes)> {
-        pictures::LARGE.iter().map(|(name, file)| (format!("village.{name}"), Cow::Borrowed(*file))).collect()
+        pictures::LARGE.iter().chain(pictures::PLACES).map(|(name, file)| (format!("village.{name}"), Cow::Borrowed(*file))).collect()
     }
 }
 

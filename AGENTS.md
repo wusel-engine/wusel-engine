@@ -61,7 +61,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-menu` | All pages outside a match, without a window, a file or a network: the client puts what there is into a `World` and carries out the `Out`s it gets back |
 | `wusel-ui` | Widgets, layout, focus and themes. A look of the menus is a `Skin` |
 | `wusel-skin-glass` | Our menu for each game: one dark look in the colour of the game, with the name and the pointer from the player's own files, read at run time (nothing of them is in here) |
-| `wusel-skin-village` | The pages before that menu: the setup and the update when the program starts |
+| `wusel-skin-village` | The pages before that menu: the setup and the update when the program starts. The places of all other pages are behind its feature `places`, which the program goes without |
 | `wusel-skin-storybook`, `-living`, `-toybox`, `-oak`, `-stone` | Painted looks that nobody can choose any more. The program does not contain them; the tests of `wusel-menu` and `wusel-map-ui` draw every page in them, with the same sizes (`wusel-ui/src/measures.theme`; `wusel-skin-glass/tests/same.rs` compares them) |
 | `wusel-options` | The table of all options, presets and their files |
 | `wusel-share` | Presets, map recipes and computer players as a line of text |
