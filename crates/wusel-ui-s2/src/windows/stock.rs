@@ -140,10 +140,16 @@ pub fn cells(
     let (mut row, mut col) = (0, 0);
     let mut group = Group::default();
     let per_row = cx.small.map_or(0, |s| (s.0 - 20) / 42);
+    // Every row of a small view is a group of its own: what is too much for one page, as the
+    // many goods of other games are, goes on to the next.
+    let full = 42 * per_row.min(items.len() as i32) - 2;
     let row_of = 4 + wider(cx) / 28;
     for (i, k) in items.iter().enumerate() {
         let (x, y) = if small {
-            (i as i32 % per_row * 42, i as i32 / per_row * 46)
+            if i > 0 && i as i32 % per_row == 0 {
+                l.groups.push(std::mem::take(&mut group));
+            }
+            (i as i32 % per_row * 42, 0)
         } else {
             if col == row_of + row % 2 {
                 (row, col) = (row + 1, 0);
@@ -182,7 +188,8 @@ pub fn cells(
         let count = if n < 10_000 { n.to_string() } else { format!("{}k", n / 1000) };
         let room = if small { rect(cell.x, below.y, cell.w - 2, 13) } else { rect(at.x - 3, below.y, 28, 13) };
         group.add(text(room, count, if small { Font::Medium } else { font }).right().ink(ink(color)));
-        group.at = group.at.around(rect(x, y, cell.w.max(26), if small { 43 } else { 39 }));
+        let all = if small { rect(0, 0, full, 43) } else { rect(x, y, cell.w.max(26), 39) };
+        group.at = group.at.around(all);
     }
     // The rows begin at the group's own corner.
     let (dx, dy) = (group.at.x, group.at.y);

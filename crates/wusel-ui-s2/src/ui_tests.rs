@@ -876,6 +876,13 @@ fn texts_of_the_game_fit() {
 
 #[test]
 fn pictures_of_the_game() {
+    // (what only another game has comes with that game's pictures)
+    let of_others = |pic: Pic| match pic {
+        Pic::Good(g) => g.other().is_some(),
+        Pic::Job(j) | Pic::Person { job: j, .. } => j.other().is_some(),
+        Pic::Icon(_, b) | Pic::House(_, b) | Pic::HouseShadow(_, b) => b.other().is_some(),
+        _ => false,
+    };
     with_files(|art, _, look| {
         for (mut game, nation) in games().into_iter().flat_map(|g| Nation::ALL.map(|n| (g.clone(), n))) {
             game.nation = nation;
@@ -886,6 +893,9 @@ fn pictures_of_the_game() {
                 ui.open(&game, window);
                 for d in ui.paint(&game) {
                     if let Draw::Quad { pic, part, .. } = d {
+                        if of_others(pic) {
+                            continue;
+                        }
                         let image = art.image(pic, false).unwrap_or_else(|| panic!("{name}: no {pic:?}"));
                         let whole = rect(0, 0, image.width as i32, image.height as i32);
                         assert!(pic == Pic::White || whole.holds(part), "{name}: {part:?} of {pic:?}");
