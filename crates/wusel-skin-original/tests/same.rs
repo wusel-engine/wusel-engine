@@ -19,6 +19,7 @@ use wusel_ui::{
     geom::{Rect, Sides},
     node::id,
     packed::Picture,
+    page::Body,
     screen::Screen,
     skin::Skin,
     ui::What,
@@ -105,6 +106,46 @@ fn nothing_is_cut_or_covered_on_our_pages() {
                     d.show("free");
                     told(&d, "lobby");
                 }
+            }
+        }
+        out
+    });
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(200).cloned().collect::<Vec<_>>().join("\n"));
+}
+
+/// The same of all other pages of our own menus: campaigns, what others have made, settings, people and reports.
+#[test]
+fn nothing_is_cut_or_covered_beside_a_match() {
+    const PAGES: [&str; 17] = [
+        "campaigns", "campaign", "briefing", "online", "ranked", "profile", "people", "options", "controls", "map-sources", "library", "report", "my-reports", "duel", "honours", "minds", "credits",
+    ];
+    let wrong = every_one(windows(), |size, screen| {
+        let mut out = Vec::new();
+        for game in [GameId::S4, GameId::S3, GameId::S2, GameId::S1] {
+            let (look, sizes) = ours(game);
+            for language in LANGUAGES {
+                let begin = || Desk::wearing(worn(look.clone(), sizes.clone()), language, screen, sample::drawn(sample::original(game), true));
+                let mut told = |d: &Desk, what: &str| out.extend(wrong_with(d).into_iter().map(|p| format!("{game:?} {what} {size} {language}: {p}")));
+                let mut d = begin();
+                for kind in PAGES {
+                    d.show(kind);
+                    told(&d, kind);
+                }
+                d.show("profile");
+                for tab in 1..3 {
+                    d.say("profile-tab", What::Choose(tab));
+                    told(&d, &format!("profile {tab}"));
+                }
+                d.show("options");
+                let places = if let Some(Body::Pick(k)) = d.menu.shown().part("tabs") { k.names.len() } else { 0 };
+                for tab in 0..places {
+                    d.say("category", What::Choose(tab));
+                    told(&d, &format!("options {tab}"));
+                }
+                // (nothing was reported yet)
+                d.menu.world.report.mine.clear();
+                d.show("my-reports");
+                told(&d, "no reports");
             }
         }
         out
