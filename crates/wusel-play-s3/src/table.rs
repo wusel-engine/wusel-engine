@@ -301,11 +301,6 @@ impl Table {
         Some((pace.part(), pace.last))
     }
 
-    /// Where something grows or lies that is missing in 3D because nobody has a model of it.
-    pub fn solid_gaps(&self) -> Vec<(u16, u16)> {
-        self.places.iter().filter_map(|p| self.shared.solid(p.me.viewer)).flat_map(|played| played.realm.gaps()).collect()
-    }
-
     /// Waits until it can be shown in 3D, if it shall be: for pictures and tests.
     pub fn finish_solid(&mut self, gpu: &Gpu, state: &State) {
         self.solid_goes_on(gpu, state, true);

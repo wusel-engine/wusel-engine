@@ -59,7 +59,7 @@ impl Ground {
             looked: state.now,
             changed: Changed::default(),
         };
-        (0..land.height as i32).for_each(|y| ground.border(land, y));
+        (0..land.height as i32).for_each(|y| ground.stand(land, y));
         ground.objects = ground.things(state);
         ground.changed = Changed::default();
         ground
@@ -139,12 +139,13 @@ impl Ground {
         // (whether a post stands somewhere goes by the rows above and below as well)
         for y in 0..high {
             if owners[y.saturating_sub(1)..(y + 2).min(high)].contains(&true) {
-                self.border(land, y as i32);
+                self.stand(land, y as i32);
             }
         }
     }
 
-    fn border(&mut self, land: &Land, y: i32) {
+    /// Puts up the posts of a row, and takes them away.
+    fn stand(&mut self, land: &Land, y: i32) {
         for x in 0..land.width as i32 {
             let owner = land.owner(x, y);
             let has = self.posts.get(usize::from(owner)).is_some_and(|posts| *posts) && land.is_border(x, y);
