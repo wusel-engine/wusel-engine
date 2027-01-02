@@ -857,6 +857,7 @@ impl Menu {
             Then::OddMaps => self.out(Out::AskReport),
             Then::Wrong(text) => self.report_wrong(ui, &text),
             Then::Source(id) => self.show_source(ui, &id),
+            Then::Graphics(source, step) => self.load_graphics(ui, source, step),
             Then::Update => self.take_update(ui),
             Then::Offer => self.offer_answered(ui, answer),
             Then::Experiments(wanted) => self.show_experiments(ui, wanted),

@@ -201,6 +201,8 @@ pub(crate) enum Then {
     Buy(String, Vec<&'static str>),
     /// Each answer but the first leads to one of these pages.
     Shop(Vec<&'static str>),
+    /// The finer pictures of Settlers IV are not here: load them from this source, and then this step of them.
+    Graphics(String, usize),
     /// The last answer is "yes": do this.
     Do(Vec<Out>),
     /// Whether there shall be an icon on the desktop: "no" is an answer, too.

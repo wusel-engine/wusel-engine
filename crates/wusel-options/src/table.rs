@@ -1180,6 +1180,7 @@ impl Group {
 
 pub const GENERAL: &str = "general";
 pub const SCREEN: &str = "screen";
+pub const SOUND: &str = "sound";
 pub const STEERING: &str = "steering";
 pub const MATCH: &str = "match";
 
@@ -1192,13 +1193,14 @@ const fn of(name: &'static str, first: &'static [(&'static str, &'static [&'stat
 /// what is about all of them.
 pub const GROUPS: &[Group] = &[
     of(GENERAL, &[("", &["language", "auto_updates", "test_versions", "widelands"])]),
-    of(SCREEN, &[("", &["fullscreen", "menu_size", "panel_size", "menu", "front_page", "relation_colours", "music_volume", "fx_volume"])]),
-    of(STEERING, &[("", &["keys", "wasd_scroll", "pointer_size"])]),
-    of("s1", &[("", &["look_s1", "menu", "panel_size", "relation_colours", "view_3d", "view_3d_detail"])]),
-    of("s2", &[("", &["look", "menu", "panel_size", "graphics_packs", "relation_colours", "cd_music", "view_3d", "view_3d_detail"])]),
-    of("s3", &[("", &["look_s3", "menu", "panel_size", "graphics_packs", "relation_colours"])]),
-    of("s4", &[("", &["overview", "menu", "panel_size", "ground_set", "hd_graphics", "relation_colours", "view_3d", "view_3d_detail"])]),
-    of("widelands", &[("", &["look_widelands", "menu", "panel_size", "smooth_pixels", "relation_colours"])]),
+    of(SCREEN, &[("", &["fullscreen", "menu_size", "panel_size", "menu", "front_page", "relation_colours"])]),
+    of(SOUND, &[("", &["music_volume", "fx_volume"])]),
+    of(STEERING, &[("", &["keys", "zoom_to_pointer", "wasd_scroll", "pointer_size"])]),
+    of("s1", &[("", &["menu", "panel_size", "relation_colours", "view_3d", "view_3d_detail"])]),
+    of("s2", &[("", &["menu", "panel_size", "graphics_packs", "relation_colours", "cd_music", "view_3d", "view_3d_detail"])]),
+    of("s3", &[("", &["menu", "panel_size", "graphics_packs", "relation_colours"])]),
+    of("s4", &[("", &["overview", "menu", "panel_size", "ground_set", "hd_graphics", "relation_colours", "unit_pictures", "view_3d", "view_3d_detail"])]),
+    of("widelands", &[("", &["menu", "panel_size", "smooth_pixels", "relation_colours"])]),
     Group {
         name: MATCH,
         first: &[

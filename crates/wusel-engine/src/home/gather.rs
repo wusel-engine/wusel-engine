@@ -197,10 +197,9 @@ pub fn library_folders() -> wusel_library::store::Folders {
 // ---- options and presets ----
 
 /// Numbers of the options as the pages show them: an amount shows itself where
-/// the table has 0 for "the original", volumes are percent.
+/// the table has 0 for "the original".
 pub(super) fn shown(o: &options::Opt, v: i32) -> i32 {
     match o.kind {
-        Kind::Volume => v * 10,
         Kind::Amount(a) if v == 0 => a.original,
         // (a preset of somebody who has more here)
         Kind::Choice(_) => options::there(o, v),
@@ -211,7 +210,6 @@ pub(super) fn shown(o: &options::Opt, v: i32) -> i32 {
 /// And back.
 pub fn meant(o: &options::Opt, v: i32) -> i32 {
     match o.kind {
-        Kind::Volume => (v + 5) / 10,
         Kind::Amount(a) if v == a.original => 0,
         _ => v,
     }
@@ -271,7 +269,7 @@ pub fn options() -> Vec<Opt> {
             Kind::Choice(words) => OptKind::Choice(words[..options::choices(o)].iter().map(|w| Named::key(w.0, w.1)).collect()),
             Kind::Listed if o.key == "sound_output" => OptKind::Choice(crate::outputs::names().iter().map(|n| Named::is(n, n)).collect()),
             Kind::Listed => OptKind::Choice(settings::LANGUAGES.iter().map(|l| Named::is(l.1, l.1)).collect()),
-            Kind::Volume => OptKind::Amount { from: 0, to: 100, step: 10, unit: "%".into() },
+            Kind::Volume => OptKind::Amount { from: 0, to: 100, step: 5, unit: "%".into() },
             Kind::Amount(a) => OptKind::Amount {
                 from: a.min.min(a.original),
                 to: a.max.max(a.original),

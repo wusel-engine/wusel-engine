@@ -242,6 +242,18 @@ impl<'a> Blocks<'a> {
                 kids.push(row(vec![space().height(Len::Fit).wide(), skin::control_of(e)]).width(set));
                 Node { holds: true, ..row(kids) }
             }
+            // (it is turned off beside it: each of the two is gone to by itself)
+            Value::Slider { v, from, .. } if e.mute.is_some() => {
+                let high = Len::Units(self.high.min(56.0).max(self.room.finger));
+                let says = if v <= from { Sign::Mute } else { Sign::Loud };
+                let off = e.mute.as_ref().map(|(id, help)| {
+                    let inside = row(vec![sign(says, 26.0)]).align(Align::Center, Align::Center);
+                    press(*id, inside).plate(Plate::Quiet).width(Len::Units(52.0)).height(high).help(help)
+                });
+                let all = off.into_iter().chain([skin::control_of(e).height(high).wide()]).collect();
+                kids.push(row(all).gap(8.0).width(set));
+                row(kids)
+            }
             _ => {
                 kids.push(skin::control_of(e).width(set).height(Len::Units(self.high.min(56.0).max(self.room.finger))));
                 Node { holds: true, ..row(kids) }

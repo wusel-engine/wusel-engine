@@ -139,7 +139,7 @@ pub fn label(o: &Opt, v: i32) -> String {
         Kind::Choice(_) if o.key == "graphics" && v == 0 => crate::interface::by_itself(),
         Kind::Choice(_) if o.key == "drawing" && v == 0 => crate::simple::by_itself(),
         Kind::Choice(words) => tr!(words[v as usize].1),
-        Kind::Volume => format!("{} %", v * 10),
+        Kind::Volume => format!("{v} %"),
         Kind::Listed if o.key == "sound_output" => crate::outputs::names().into_iter().nth(v as usize).unwrap_or_else(|| tr!("opt-sound-output-system")),
         Kind::Listed => language(v).1.to_string(),
         Kind::Amount(a) if v == 0 => tr!("opt-amount-original", n = amount(&a, a.original).as_str()),
@@ -987,9 +987,9 @@ pub fn global_value(o: &Opt, s: &crate::settings::Settings) -> i32 {
         "keep_pointer" => s.keep_pointer as i32,
         "menu_size" => s.menu_size.into(),
         "colour_filter" => s.colour_filter.into(),
-        "fx_volume" => (a.fx as i32 + 5) / 10,
-        "music_volume" => (a.music as i32 + 5) / 10,
-        "work_volume" => (a.work as i32 + 5) / 10,
+        "fx_volume" => a.fx.into(),
+        "music_volume" => a.music.into(),
+        "work_volume" => a.work.into(),
         "own_music" => a.user_mp3 as i32,
         "sound_output" => crate::outputs::value(s),
         "graphics" => crate::interface::value(s),
@@ -1019,9 +1019,9 @@ fn set_global(o: &Opt, v: i32, s: &mut crate::settings::Settings) {
         "keep_pointer" => s.keep_pointer = on,
         "menu_size" => s.menu_size = o.clean(v) as u8,
         "colour_filter" => s.colour_filter = o.clean(v) as u8,
-        "fx_volume" => s.fx = Some((v * 10) as u8),
-        "music_volume" => s.music = Some((v * 10) as u8),
-        "work_volume" => s.work = Some((v * 10) as u8),
+        "fx_volume" => s.fx = Some(o.clean(v) as u8),
+        "music_volume" => s.music = Some(o.clean(v) as u8),
+        "work_volume" => s.work = Some(o.clean(v) as u8),
         "own_music" => s.user_mp3 = Some(on),
         "sound_output" => crate::outputs::choose(v, s),
         "graphics" => crate::interface::choose(v, s),
@@ -1290,7 +1290,7 @@ mod tests {
     #[test]
     fn labels() {
         let shown = |key: &str, v| label(find(key).unwrap(), v);
-        assert_eq!([shown("fire_duration", 150), shown("fx_volume", 7), shown("woodcutter_range", 9)], ["150 %", "70 %", "9"]);
+        assert_eq!([shown("fire_duration", 150), shown("fx_volume", 70), shown("woodcutter_range", 9)], ["150 %", "70 %", "9"]);
         assert!(shown("fire_duration", 0).contains("100 %"), "{}", shown("fire_duration", 0));
         for o in OPTIONS {
             for v in [o.clean(0), o.clean(1), o.clean(1000)] {

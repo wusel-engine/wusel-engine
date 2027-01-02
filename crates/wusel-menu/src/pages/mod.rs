@@ -23,6 +23,7 @@ mod games;
 mod which_ground;
 pub(crate) mod free;
 mod generator;
+mod graphics;
 mod go_online;
 mod handicap;
 mod help;
