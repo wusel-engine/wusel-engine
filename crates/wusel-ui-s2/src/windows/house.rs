@@ -314,7 +314,7 @@ fn soldiers(cx: &Ctx, h: &House, name: &str, garrison: &Garrison) -> Layout {
         row(&mut l, Pic::good(Good::Armor), tip, 113, 87, 22, armor.stored, armor.room, None);
     }
     // Nine in a row: the houses of The Settlers II have no more.
-    let (rows, w) = ((garrison.room as i32).div_ceil(9).max(1), 22 * garrison.room.min(9) as i32);
+    let (rows, w) = (i32::from(garrison.room.div_ceil(9).max(1)), 22 * garrison.room.min(9) as i32);
     let health = if cx.opt.soldier_health { 13 } else { 0 };
     let g = l.group(113 - w / 2, 91 + more, w, rows * (24 + health));
     g.under = true;
