@@ -170,6 +170,9 @@ pub(crate) fn decoded(gfx: &GfxFile, image: usize, player: u8) -> Option<wusel_f
             }
         }
     }
+    if crate::foam::is(gfx.number, image) {
+        crate::foam::soften(&mut img.rgba, img.width as usize, 1.0);
+    }
     Some(img)
 }
 
@@ -426,7 +429,7 @@ pub fn deco_sprites(
 }
 
 /// Object jobs of the wave slots 0–8.
-const WAVE_JOBS: [usize; 9] = [525, 524, 529, 528, 527, 526, 530, 531, 532];
+pub(crate) const WAVE_JOBS: [usize; 9] = [525, 524, 529, 528, 527, 526, 530, 531, 532];
 
 /// First `rand` value after `srand(seed)` of the original's C runtime.
 fn crt_rand(seed: u32) -> u32 {
@@ -493,7 +496,9 @@ fn wave_at(
     // the routine's shifts are (−W, −H) and (−3W, −H) from its cell
     // position; measured against the original, with this port's object
     // anchor (the vertex) that lands at (0, −2) and (−2W, −2)
-    Some((w, [(shift + 1.0) * TILE_W, -2.0]))
+    let shift = [(shift + 1.0) * TILE_W, -2.0];
+    // (the original draws some of it beyond the edge of the map)
+    crate::foam::within(w, (x, y), shift, [width, height]).then_some((w, shift))
 }
 
 /// The wave at a cell of a map without fog: its job and anchor shift.
