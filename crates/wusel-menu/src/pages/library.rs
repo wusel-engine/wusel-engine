@@ -166,7 +166,7 @@ impl Menu {
         });
         items.sorted = by == 0;
         let names = ["maps-name", "map-source-by", "filter-sort-1", "filter-sort-2"];
-        let head = |(n, name): (usize, &str)| Head { id: self.id(SORTS[n]), short: n == 1, sorts: by == n, falls: by == n && falls, ..self.head(name) };
+        let head = |(n, name): (usize, &str)| Head { id: self.id(SORTS[n]), short: n == 1, sorts: by == n, falls: by == n && falls, ..self.titled(name) };
         items.titled(names.into_iter().enumerate().map(head))
     }
 

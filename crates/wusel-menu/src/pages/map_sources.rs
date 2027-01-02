@@ -94,11 +94,11 @@ impl Menu {
             };
             self.world.sources.iter().filter(fits).map(|s| self.map_source_row(s)).collect()
         });
-        items.titled(["map-sources-name", "map-source-by", "map-source-load"].map(|name| Head { short: name == "map-source-by", ..self.head(name) }))
+        items.titled(["map-sources-name", "map-source-by", "map-source-load"].map(|name| Head { short: name == "map-source-by", ..self.titled(name) }))
     }
 
     /// The name over a column by which nothing is sorted.
-    pub(crate) fn head(&self, name: &str) -> Head {
+    pub(crate) fn titled(&self, name: &str) -> Head {
         Head { id: self.id(&format!("head:{name}")), name: self.t(name).into(), wide: 0.0, short: false, sorts: false, falls: false }
     }
 

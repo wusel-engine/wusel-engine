@@ -32,7 +32,7 @@ impl Menu {
             };
             self.world.report.mine.iter().map(row).collect()
         });
-        items.titled(["my-reports-name", "my-reports-day", "my-reports-state"].map(|name| self.head(name)))
+        items.titled(["my-reports-name", "my-reports-day", "my-reports-state"].map(|name| self.titled(name)))
     }
 
     fn my_report_named(&self, name: &str) -> Option<&MyReport> {
