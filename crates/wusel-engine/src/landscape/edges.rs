@@ -218,12 +218,12 @@ fn own_ground(t: u8, dark: bool, pts: [(u32, u32); 3], wedge: usize) -> (u16, [[
     }
 }
 
-/// One map triangle, see [`triangles`]: nothing if it looks the same without.
-fn triangle(land: &Landscape, near: &Pieces, (x, y): (u32, u32), which: usize, out: &mut Vec<Edge>) {
+/// One map triangle, see [`triangles`]: nothing if it looks the same without. `soft`: the ground is, see [`soft::rows`].
+fn triangle(land: &Landscape, near: &Pieces, (x, y): (u32, u32), which: usize, soft: bool, out: &mut Vec<Edge>) {
     let here = (x as i32, y as i32, which);
     let (Some(me), Some(number)) = (near.at(here), near.number(here)) else { return };
     let (pts, uvs, wedge) = (me.pts, me.uvs, triangles(x, y)[which].1);
-    if !pts.iter().any(|&p| near.is_rough(p)) {
+    if !pts.iter().any(|&p| near.is_rough(p)) || soft && !pts.iter().any(|&p| soft::has_pictures(land, p)) {
         return;
     }
     let types = paths(pts.map(|(x, y)| ground_shown(land.tile(x, y))));
@@ -251,14 +251,15 @@ fn triangle(land: &Landscape, near: &Pieces, (x, y): (u32, u32), which: usize, o
     }
 }
 
-/// Those of some rows of a chunk, and behind which of them each row ends.
-pub(super) fn rows(land: &Landscape, cx: u32, cy: u32, (first, end): (u32, u32)) -> (Vec<Edge>, Vec<u32>) {
+/// Those of some rows of a chunk, and behind which of them each row ends. `soft`: below [`soft::rows`], only where the
+/// game's pictures are seen.
+pub(super) fn rows(land: &Landscape, cx: u32, cy: u32, (first, end): (u32, u32), soft: bool) -> (Vec<Edge>, Vec<u32>) {
     let (mut all, mut ends) = (Vec::new(), Vec::new());
     let near = Pieces::new(land, [cx * CHUNK, cy * CHUNK + first], [(cx + 1) * CHUNK, cy * CHUNK + end]);
     for y in cy * CHUNK + first..cy * CHUNK + end {
         if y + 1 < land.h {
             for x in cx * CHUNK..((cx + 1) * CHUNK).min(land.w - 1) {
-                (0..2).for_each(|which| triangle(land, &near, (x, y), which, &mut all));
+                (0..2).for_each(|which| triangle(land, &near, (x, y), which, soft, &mut all));
             }
         }
         ends.push(all.len() as u32);
@@ -266,15 +267,15 @@ pub(super) fn rows(land: &Landscape, cx: u32, cy: u32, (first, end): (u32, u32))
     (all, ends)
 }
 
-/// Those of a chunk on the card.
+/// Triangles over those of a chunk, on the card.
 pub(super) struct Edges {
     buffer: Option<wgpu::Buffer>,
     ends: Vec<u32>,
 }
 
 impl Edges {
-    pub(super) fn new(device: &wgpu::Device, land: &Landscape, cx: u32, cy: u32) -> Self {
-        let (all, ends) = rows(land, cx, cy, (0, CHUNK));
+    /// The corners of all of them, and behind which of these each row ends.
+    pub(super) fn new<V: Pod>(device: &wgpu::Device, (all, ends): (Vec<V>, Vec<u32>)) -> Self {
         let buffer = (!all.is_empty()).then(|| {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("landscape edges"),
@@ -286,12 +287,12 @@ impl Edges {
     }
 
     /// Takes over new rows if they have as many triangles as before: mostly only the light has changed.
-    pub(super) fn take(&self, queue: &wgpu::Queue, runs: &[Run]) -> bool {
+    pub(super) fn take<V: Pod>(&self, queue: &wgpu::Queue, runs: &[Run<V>]) -> bool {
         let end = |n: u32| if n == 0 { 0 } else { self.ends[n as usize - 1] };
         let fits = runs.iter().all(|(first, _, ends)| ends.iter().zip(*first..).all(|(e, n)| e + end(*first) == end(n + 1)));
         if let Some(buffer) = self.buffer.as_ref().filter(|_| fits) {
             for (first, verts, _) in runs.iter().filter(|r| !r.1.is_empty()) {
-                queue.write_buffer(buffer, u64::from(end(*first)) * size_of::<Edge>() as u64, bytemuck::cast_slice(verts));
+                queue.write_buffer(buffer, u64::from(end(*first)) * size_of::<V>() as u64, bytemuck::cast_slice(verts));
             }
         }
         fits
@@ -306,7 +307,7 @@ impl Edges {
 }
 
 /// The first of some rows, their corners, and behind which of these each row ends.
-pub(super) type Run = (u32, Vec<Edge>, Vec<u32>);
+pub(super) type Run<V> = (u32, Vec<V>, Vec<u32>);
 
 #[cfg(test)]
 mod tests {
@@ -320,15 +321,15 @@ mod tests {
     #[test]
     fn only_where_grounds_meet() {
         for one in [GRASS, 48, 7, 32] {
-            assert!(rows(&land(12, 12, |_, _| one), 0, 0, (0, CHUNK)).0.is_empty(), "{one}");
+            assert!(rows(&land(12, 12, |_, _| one), 0, 0, (0, CHUNK), false).0.is_empty(), "{one}");
         }
         // a beach in the grass: the quads with both, and those beside them at whose corners there is a cut
-        let (all, ends) = rows(&land(12, 12, |x, _| if x < 6 { GRASS } else { 48 }), 0, 0, (0, CHUNK));
+        let (all, ends) = rows(&land(12, 12, |x, _| if x < 6 { GRASS } else { 48 }), 0, 0, (0, CHUNK), false);
         assert_eq!(ends.len(), CHUNK as usize);
         assert!(!all.is_empty() && all.iter().all(|e| (4..=7).contains(&e.at[0])));
         assert!(all.iter().any(|e| e.pages[..3].iter().any(|p| p & CUT != 0)));
         // (the same rows alone are the same)
-        let some = |run| bytemuck::cast_slice::<_, u8>(&rows(&land(12, 12, |x, _| if x < 6 { GRASS } else { 48 }), 0, 0, run).0).to_vec();
+        let some = |run| bytemuck::cast_slice::<_, u8>(&rows(&land(12, 12, |x, _| if x < 6 { GRASS } else { 48 }), 0, 0, run, false).0).to_vec();
         assert_eq!([some((0, 4)), some((4, 64))].concat(), some((0, 64)));
     }
 
@@ -391,7 +392,7 @@ mod tests {
         let (w, h) = (CHUNK + 20, CHUNK + 20);
         let mut now = land(w, h, |x, y| [GRASS, 48, 0, 32, 7][(x / 5 + y / 7) as usize % 5]);
         let all = |land: &Landscape| -> Vec<Vec<Vec<u8>>> {
-            let chunk = |c: u32| (0..CHUNK).map(|y| bytemuck::cast_slice(&rows(land, c % 2, c / 2, (y, y + 1)).0).to_vec()).collect();
+            let chunk = |c: u32| (0..CHUNK).map(|y| bytemuck::cast_slice(&rows(land, c % 2, c / 2, (y, y + 1), false).0).to_vec()).collect();
             (0..4).map(chunk).collect()
         };
         let mut before = all(&now);
