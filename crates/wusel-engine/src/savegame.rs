@@ -469,14 +469,14 @@ pub(crate) fn say(notice: Option<String>) {
 
 /// What to say about it for a while, or about the match that was loaded.
 pub fn trouble() -> Option<String> {
-    let recent = |t: &std::time::Instant| t.elapsed().as_secs() < 12;
+    let recent = |t: &std::time::Instant, seconds: u64| t.elapsed().as_secs() < seconds;
     let t = TROUBLE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(t) = t.as_ref().filter(|t| recent(&t.0)) {
+    if let Some(t) = t.as_ref().filter(|t| recent(&t.0, 12)) {
         return Some(t.1.clone());
     }
     let mut n = NOTICE.lock().unwrap_or_else(|e| e.into_inner());
     // (its time begins when somebody can see it: what comes before the first picture may take long)
-    n.take_if(|n| !recent(n.0.get_or_insert_with(std::time::Instant::now)));
+    n.take_if(|n| !recent(n.0.get_or_insert_with(std::time::Instant::now), 6));
     n.as_ref().map(|n| n.1.clone())
 }
 

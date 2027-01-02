@@ -592,12 +592,13 @@ pub(crate) fn games(page: &Page, room: &Room) -> Node {
             size.put(&mut stage, tile((at, i), size.px(w), size.px(h)), from + at as f32 * step, y, w, h);
         }
         // (a long name gets more room if the others leave it)
-        let needs = |i: &Item| ((wide(&i.name, Role::Label, theme()) * 0.95 * size.t + 32.0) / size.k).clamp(225.0, 340.0);
+        let needs = |i: &Item, most: f32| ((wide(&i.name, Role::Label, theme()) * 0.95 * size.t + 32.0) / size.k).clamp(225.0, most);
         let beside = news.iter().map(|i| (said(i) + 14.0) / size.k).sum::<f32>();
-        let roomy = more.iter().map(|i| needs(i) + 10.0).sum::<f32>() + beside <= 1198.0;
+        let fits = |most: &f32| more.iter().map(|i| needs(i, *most) + 10.0).sum::<f32>() + beside <= 1198.0;
+        let most = [520.0, 340.0].into_iter().find(fits).unwrap_or(225.0);
         let mut taken = 41.0;
         for i in more {
-            let w = if roomy { needs(i) } else { 225.0 };
+            let w = needs(i, most);
             size.put(&mut stage, size.button(i, size.px(w)), taken, 640.0, w, 48.0);
             taken += w + 10.0;
         }

@@ -125,16 +125,19 @@ fn sheet(d: &mut Desk, which: &str) {
     let (page, what) = match which {
         "seat" => ("free", "who:4"),
         "tribe" => ("free", "tribe:1"),
-        "rename" => ("saves", "rename"),
         "behind" => ("free", "behind:rules"),
         "support" => ("start", "behind:support"),
-        _ => ("saves", "delete"),
+        // (the others of a savegame, "rename" and "delete")
+        _ => ("saves", "behind:save-rest"),
     };
     d.show(page);
     d.ui.focus(0, what, 0);
-    d.wait(0.4);
-    if let Some(at) = d.at(what) {
-        d.click_at(at);
+    let then = (what == "behind:save-rest").then_some(if which == "rename" { "rename" } else { "delete" });
+    for what in std::iter::once(what).chain(then) {
+        d.wait(0.4);
+        if let Some(at) = d.at(what) {
+            d.click_at(at);
+        }
     }
     d.wait(0.6);
 }

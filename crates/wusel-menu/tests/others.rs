@@ -431,10 +431,36 @@ fn loading_in_our_menus() {
         let page = d.menu.shown();
         assert!(page.part("tabs").is_none() && page.part("folders").is_none(), "{game:?}");
         assert!(page.part("list").is_some() && page.item("replays".into()).is_some(), "{game:?}");
-        d.say("replays", What::Press);
+        d.menu.world.options.iter_mut().filter(|o| o.key == "save_folders").for_each(|o| o.value = 0);
+        let own = d.menu.world.saves.iter().find(|s| s.games.contains(&game) && s.build.is_none() && !s.elsewhere);
+        let row = format!("save:{}", own.expect("a savegame").id);
+        d.say(&row, What::Press);
+        seldom_needed(&mut d, "save-rest");
+        d.show("replays");
+        d.wait(0.3);
         assert_eq!(d.menu.page(), "replays");
         assert!(d.menu.shown().part("tabs").is_none(), "{game:?}");
+        seldom_needed(&mut d, "replay-rest");
     }
+}
+
+/// Beside the button of the page there is only the way to all the others; nothing there is locked without a word, and deleting asks.
+fn seldom_needed(d: &mut Desk, rest: &str) {
+    let behind = format!("behind:{rest}");
+    d.wait(0.3);
+    let count = |p: &wusel_ui::page::Page| if let Some(Body::Items(l)) = p.part("act") { l.items.len() } else { 0 };
+    assert_eq!(count(&d.menu.shown()), 2, "{rest}: {:?}", d.texts());
+    assert!(d.at(&*behind).is_some() && d.at("delete").is_none(), "{rest}: {:?}", d.texts());
+    d.click(&behind);
+    d.wait(0.3);
+    for name in ["rename", "delete"] {
+        assert!(d.at(name).is_some(), "{rest} {name}: {:?}", d.texts());
+    }
+    d.click("delete");
+    d.wait(0.3);
+    assert!(d.at("rename").is_none() && d.at("answer:0").is_some(), "{rest}: {:?}", d.texts());
+    d.say_on("message", "", What::Back);
+    d.wait(0.3);
 }
 
 /// The list of maps shows those with a sea, those without, or those with a star, and only what lies in our own folder (or was
