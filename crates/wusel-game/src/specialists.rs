@@ -575,6 +575,9 @@ impl Game {
         // room between signs his first one stands just where he is sent to)
         let here = stype != GEOLOGIST || self.tweaks.sign_room != 0;
         let mut found = (here && sp.done == 0 && sp.from == 0 && looks.iter().any(|ok| ok(self, id, sp.order))).then_some(sp.order);
+        if found.is_none() && stype == GARDENER && sp.from == 0 {
+            found = self.dark_wall_cell(id, pos, sp.order);
+        }
         let far = Spiral::get().up_to(radius.clamp(1, crate::grid::SPIRAL_MAX_RING) as usize);
         let from = sp.from as usize;
         if found.is_none() {
@@ -929,13 +932,18 @@ impl Game {
     }
 
     /// Dark land, also the open ground around the walls of a building.
-    fn gardener_cell_ok(&self, id: Id, c: Pos) -> bool {
+    pub(crate) fn gardener_cell_ok(&self, id: Id, c: Pos) -> bool {
         let owner = self.entities.get(id).map_or(0, |e| e.owner);
         self.free_for(id, c) && self.world.flags[self.world.idx(c)] & flag::DARK != 0 && self.may_heal(owner, c)
     }
 
-    /// In peace the Dark Tribe keeps its land and what it has built on it.
+    /// In peace the Dark Tribe keeps its land and what it has built on it, and a player who plays it keeps
+    /// what is his from his allies.
     fn may_heal(&self, owner: u8, c: Pos) -> bool {
+        let whose = self.world.owner_at(c);
+        if self.dark_full(whose) && !self.enemies(owner, whose) {
+            return false;
+        }
         let hostile = |&b: &Id| self.entities.get(b).is_some_and(|e| self.enemies(owner, e.owner));
         let near = || self.dark_buildings_near(c, 12);
         !self.peace() || !self.spared(owner, c) && !near().iter().any(hostile)

@@ -38,6 +38,8 @@ pub const LOAD: u32 = 5;
 const FULL_FARM: u32 = 60;
 /// Ticks between two looks at a farm.
 const FARM_UPDATE: u32 = 14;
+/// A gardener of another tribe who is sent this near to a house is sent to the house.
+const AT_HOUSE: i32 = 12;
 /// How far around the start the temple looks for its place.
 const START_RING: usize = 40;
 
@@ -208,6 +210,21 @@ impl Game {
         }
         self.apply_owner_changes(&won, &[]);
         self.check_collapse(&won, player);
+    }
+
+    /// The next cell right at the walls of an enemy's house for a gardener of another tribe who was sent to it:
+    /// when the last of them is green, the house falls.
+    pub(crate) fn dark_wall_cell(&self, gardener: Id, pos: Pos, sent: Pos) -> Option<Pos> {
+        if !self.any_dark_full() {
+            return None;
+        }
+        let player = self.entities.get(gardener)?.owner;
+        let theirs = |&h: &Id| self.entities.get(h).is_some_and(|e| self.dark_full(e.owner) && self.enemies(player, e.owner));
+        let houses = self.dark_buildings_near(sent, AT_HOUSE).into_iter().filter(theirs);
+        let house = houses.min_by_key(|&h| (self.entity_pos(h).dist(sent), h))?;
+        let land = self.tiling().sector(&self.world, pos);
+        let cells = self.ground_around(house).into_iter().filter(|&c| self.tiling().sector(&self.world, c) == land && self.gardener_cell_ok(gardener, c));
+        cells.min_by_key(|c| (c.dist(pos), c.y, c.x))
     }
 
     /// Dark land that holds the houses of `owner`: of one who plays the tribe only his own.

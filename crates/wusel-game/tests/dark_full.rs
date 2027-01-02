@@ -483,3 +483,73 @@ fn a_hall_has_one_manakopter() {
     assert!(until(&mut g, 14 * 30, |g| !g.kopters_of(DARK).is_empty()));
     assert!(g.players[0].mana < 200);
 }
+
+/// The whole way to beat it: gardeners bring its farm down, temple and fortress have no fire any more, and
+/// gardeners make the land at the temple green. Soldiers alone cannot do it.
+#[test]
+fn the_others_win_with_gardeners() {
+    let Some(rules) = rules() else { return };
+    let Some(mut g) = free_game(rules, &[3, 0], 1, true) else { return };
+    // (nobody defends it)
+    for id in [dark::SWORDSMAN, dark::BOWMAN, dark::DARK_GARDENER].into_iter().flat_map(|t| people(&g, DARK, t)).collect::<Vec<Id>>() {
+        g.kill(id);
+    }
+    let (seat, farm) = (temple(&g), houses(&g, DARK, bt::MUSHROOM_FARM)[0]);
+    let uid = |g: &Game, id| g.entities.get(id).unwrap().uid;
+    let stands = |id: Id, uid: u32| move |g: &Game| g.entities.get(id).is_some_and(|e| e.alive && e.uid == uid);
+    let (seat_stands, farm_stands) = (stands(seat, uid(&g, seat)), stands(farm, uid(&g, farm)));
+    run(&mut g, 14 * 30);
+    assert_eq!((g.slaves_at(farm), g.dark_farms_near(DARK, pos(&g, seat))), (play::FARM_SLAVES, 1));
+    let soldier = |g: &mut Game| {
+        let at = cells_around(g, g.free_cell_near(pos(g, seat).offset(0, 9)).unwrap(), 0, 6);
+        let at = at.into_iter().find(|&c| g.is_dark(c)).unwrap();
+        let id = g.spawn_settler(ROMANS, 29, at).unwrap();
+        g.make_unit(id);
+        id
+    };
+    let hurt = |g: &Game, id: Id| !g.entities.get(id).is_some_and(|e| e.alive) || g.settler_hp(id).is_some_and(|(hp, full)| hp < full);
+    let one = soldier(&mut g);
+    assert!(until(&mut g, 14 * 120, |g| hurt(g, one)), "no flames");
+    // he can do nothing to the temple, whatever he is told
+    g.step(&[(ROMANS, Command::MoveUnits { player: ROMANS, ids: vec![one], to: pos(&g, seat), flags: 0 })]);
+    run(&mut g, 14 * 20);
+    assert!(seat_stands(&g));
+
+    let gardeners = |g: &mut Game, at: Pos| -> Vec<Id> {
+        let door = g.free_cell_near(at.offset(0, 8)).unwrap();
+        let cells: Vec<Pos> = cells_around(g, door, 0, 4).into_iter().take(6).collect();
+        cells.iter().filter_map(|&c| g.spawn_settler(ROMANS, dark::GARDENER, c)).collect()
+    };
+    let at = pos(&g, farm);
+    let ids = gardeners(&mut g, at);
+    g.step(&[(ROMANS, Command::MoveSpecialists { player: ROMANS, ids, to: at })]);
+    assert!(until(&mut g, 14 * 240, |g| !farm_stands(g)), "the farm stands, {:?} are dark", g.ground_around(farm).into_iter().filter(|&c| g.is_dark(c)).count());
+    assert!(g.servants_freed(ROMANS) > 0 && g.farms_destroyed(ROMANS) == 1);
+    assert_eq!(g.dark_farms_near(DARK, pos(&g, seat)), 0);
+    run(&mut g, 60);
+    let other = soldier(&mut g);
+    run(&mut g, 14 * 60);
+    assert!(!hurt(&g, other), "flames without a farm");
+
+    let at = pos(&g, seat);
+    let ids = gardeners(&mut g, at);
+    g.step(&[(ROMANS, Command::MoveSpecialists { player: ROMANS, ids, to: at })]);
+    assert!(until(&mut g, 14 * 400, |g| !seat_stands(g)), "the temple stands, {:?} are dark", g.ground_around(seat).into_iter().filter(|&c| g.is_dark(c)).count());
+    run(&mut g, 60);
+    assert!(g.defeated(DARK) && !g.defeated(ROMANS));
+}
+
+/// An ally's gardeners leave its land as it is.
+#[test]
+fn allies_do_not_make_its_land_green() {
+    let Some(rules) = rules() else { return };
+    let Some(mut g) = free_game(rules, &[3, 0], 1, true) else { return };
+    let at = g.ground_around(temple(&g)).into_iter().find(|&c| g.is_dark(c)).unwrap();
+    let (enemy, team) = (g.mil.players[1].alliance, g.mil.players[0].alliance);
+    g.mil.players[1].alliance = team;
+    g.gardener_heals(at, ROMANS);
+    assert!(g.is_dark(at));
+    g.mil.players[1].alliance = enemy;
+    g.gardener_heals(at, ROMANS);
+    assert!(!g.is_dark(at));
+}
