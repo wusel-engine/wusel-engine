@@ -114,6 +114,7 @@ fn shared_or_personal() {
         "houses_heal",
         "united_scripts",
         "archers_alike",
+        "quarter_strength",
         "first_fog",
         "more_tribes",
         "handicap",

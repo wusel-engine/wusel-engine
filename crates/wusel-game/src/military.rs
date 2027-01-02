@@ -779,6 +779,13 @@ impl Game {
     /// Everybody begins with this, of 256. (For more players than the original has: as for its
     /// eight.)
     fn strength_at_first(&self) -> i64 {
+        match self.tweaks.quarter_strength && self.strength_as_for().is_none() {
+            true => 64,
+            false => self.strength_by_players(),
+        }
+    }
+
+    fn strength_by_players(&self) -> i64 {
         768 / (self.strength_as_for().unwrap_or(self.players.len().min(8)) as i64 + 4)
     }
 
@@ -866,7 +873,8 @@ impl Game {
                 t = t.min(384);
                 let o = self.mil.players[p - 1].strength_override;
                 if o > 0 {
-                    t = (o as i64 * 256 / 100).clamp(base, 384);
+                    // (a map was made for the limits of the original)
+                    t = (o as i64 * 256 / 100).clamp(self.strength_by_players(), 384);
                 }
             }
             if ignore {

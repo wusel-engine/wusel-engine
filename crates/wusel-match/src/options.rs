@@ -416,6 +416,7 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         script_decides: false,
         united_scripts: v("united_scripts") != 0,
         archers_alike: v("archers_alike") != 0,
+        quarter_strength: v("quarter_strength") != 0,
         agreed: Agreed {
             peace: peace_of(values),
             axis: v("peace_axis") != 0,
@@ -492,6 +493,7 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("houses_heal", t.houses_heal.into()),
         ("united_scripts", t.united_scripts.into()),
         ("archers_alike", t.archers_alike.into()),
+        ("quarter_strength", t.quarter_strength.into()),
         ("peaceful", (t.agreed.peace == u16::MAX).into()),
         ("peace_time", choice_of(&PEACE, t.agreed.peace)),
         ("peace_axis", t.agreed.axis.into()),

@@ -577,6 +577,9 @@ pub struct Tweaks {
     /// Archers of all tribes shoot equally fast. (In the original a shot lasts as long as the
     /// pictures of it, and some tribes have one more or less.)
     pub archers_alike: bool,
+    /// Everybody begins with a fighting strength of 25 %, however many players there are. Off in
+    /// missions; what a map says itself counts in any case.
+    pub quarter_strength: bool,
     /// What the players have agreed on (`agreed.rs`).
     pub agreed: crate::agreed::Agreed,
 }

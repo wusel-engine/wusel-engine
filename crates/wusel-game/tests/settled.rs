@@ -56,3 +56,31 @@ fn archers_of_all_tribes_shoot_equally_fast() {
     };
     assert_eq!(sword(true), sword(false));
 }
+
+#[test]
+fn everybody_begins_with_a_quarter_of_the_strength() {
+    let begin = |quarter: bool, players: usize| match_of(&vec![0; players], Tweaks { quarter_strength: quarter, ..Tweaks::default() });
+    let first = |g: &Game| g.strength_parts(1).unwrap()[0];
+    for players in 2..=8 {
+        let Some(g) = begin(true, players) else { return };
+        assert_eq!(first(&g), 64, "{players} players");
+        let Some(g) = begin(false, players) else { return };
+        assert_eq!(first(&g), 768 / (players as i32 + 4), "{players} players, as before");
+    }
+    // What is built counts on top of it, and soldiers fight with it.
+    let (Some(mut new), Some(mut old)) = (begin(true, 2), begin(false, 2)) else { return };
+    for g in [&mut new, &mut old] {
+        g.step(&[]);
+    }
+    assert!(new.offence(1) < old.offence(1), "{} and {}", new.offence(1), old.offence(1));
+    let made_of: i32 = new.strength_parts(1).unwrap().iter().sum();
+    assert!((new.offence(1) - made_of).abs() <= 2, "{} is {made_of}", new.offence(1));
+    // A map that says itself how strong somebody is means the same as before.
+    for percent in [10, 40, 100, 150] {
+        for g in [&mut new, &mut old] {
+            g.mil.players[0].strength_override = percent;
+            g.recompute_strength();
+        }
+        assert_eq!((new.offence(1), new.defence(1)), (old.offence(1), old.defence(1)), "{percent} %");
+    }
+}
