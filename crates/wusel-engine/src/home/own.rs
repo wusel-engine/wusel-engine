@@ -20,6 +20,7 @@ use crate::{genuine, hd, paths, remembered, settings};
 use serde_json::json;
 use std::io::{ErrorKind, Result};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -98,6 +99,28 @@ pub(super) fn to_confirm() -> Vec<GameId> {
         return Vec::new();
     }
     COPIED.into_iter().filter(|g| files::folder(*g).is_some() && !is_named(*g) && !is_confirmed(*g)).collect()
+}
+
+/// Somebody was asked about them since the program was started.
+static PUT_OFF: AtomicBool = AtomicBool::new(false);
+/// Tells a program that we start in our place that it was so.
+pub(crate) const ASKED: &str = "WUSEL_PUT_OFF";
+
+/// They are asked again when they start the program the next time, and not before: each match ends in a new menu.
+pub(super) fn put_off() {
+    PUT_OFF.store(true, Ordering::Relaxed);
+}
+
+pub(super) fn is_put_off() -> bool {
+    PUT_OFF.load(Ordering::Relaxed) || std::env::var_os(ASKED).is_some()
+}
+
+/// For whoever plays it is still the same program that `next` begins.
+pub(crate) fn goes_on(next: &mut Command) -> &mut Command {
+    if is_put_off() {
+        next.env(ASKED, "1");
+    }
+    next
 }
 
 /// Whoever starts the program has named the folder of this game: nobody is asked about it, and nothing is made of it.
@@ -1032,6 +1055,21 @@ mod tests {
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, f).unwrap();
         }
+    }
+
+    /// Whoever puts off what they are asked about their games is not asked after the next match, nor by the program that
+    /// comes in the place of this one.
+    #[test]
+    fn nobody_is_asked_twice() {
+        let told = || {
+            let mut next = Command::new("next");
+            goes_on(&mut next);
+            let told = next.get_envs().any(|(name, value)| name == ASKED && value.is_some());
+            told
+        };
+        assert_eq!((is_put_off(), told()), (false, false));
+        put_off();
+        assert_eq!((is_put_off(), told()), (true, true));
     }
 
     /// The copy may be on a stick, and the note in it names a folder of another computer.

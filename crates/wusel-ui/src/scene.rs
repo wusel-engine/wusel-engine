@@ -830,7 +830,7 @@ mod tests {
     use super::*;
 
     fn room(w: f32, h: f32) -> Room {
-        Room { w, h, touch: false, finger: 0.0, fine: 1.0, screen: Rect::new(0.0, 0.0, w, h), named: None }
+        Room { w, h, touch: false, finger: 0.0, fine: 1.0, least: 0.0, screen: Rect::new(0.0, 0.0, w, h), named: None }
     }
 
     /// The one in the middle has to give way to the right and pushes the left one on.

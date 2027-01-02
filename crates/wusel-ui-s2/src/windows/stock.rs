@@ -140,10 +140,16 @@ pub fn cells(
     let (mut row, mut col) = (0, 0);
     let mut group = Group::default();
     let per_row = cx.small.map_or(0, |s| (s.0 - 20) / 42);
+    // Every row of a small view is a group of its own: what is too much for one page, as the
+    // many goods of other games are, goes on to the next.
+    let full = 42 * per_row.min(items.len() as i32) - 2;
     let row_of = 4 + wider(cx) / 28;
     for (i, k) in items.iter().enumerate() {
         let (x, y) = if small {
-            (i as i32 % per_row * 42, i as i32 / per_row * 46)
+            if i > 0 && i as i32 % per_row == 0 {
+                l.groups.push(std::mem::take(&mut group));
+            }
+            (i as i32 % per_row * 42, 0)
         } else {
             if col == row_of + row % 2 {
                 (row, col) = (row + 1, 0);
@@ -182,7 +188,8 @@ pub fn cells(
         let count = if n < 10_000 { n.to_string() } else { format!("{}k", n / 1000) };
         let room = if small { rect(cell.x, below.y, cell.w - 2, 13) } else { rect(at.x - 3, below.y, 28, 13) };
         group.add(text(room, count, if small { Font::Medium } else { font }).right().ink(ink(color)));
-        group.at = group.at.around(rect(x, y, cell.w.max(26), if small { 43 } else { 39 }));
+        let all = if small { rect(0, 0, full, 43) } else { rect(x, y, cell.w.max(26), 39) };
+        group.at = group.at.around(all);
     }
     // The rows begin at the group's own corner.
     let (dx, dy) = (group.at.x, group.at.y);
@@ -269,11 +276,16 @@ pub fn buildings(cx: &Ctx) -> Layout {
     let all = own.unwrap_or(&BUILDINGS).iter().enumerate().map(|(i, b)| (place(i), *b)).collect();
     let pages: [Vec<(usize, Building)>; 2] = [all, extra.into_iter().enumerate().collect()];
     for (n, page) in pages.into_iter().enumerate().filter(|(_, p)| !p.is_empty()) {
-        let g = l.group(14, 21, 0, 0);
+        // (every row of a small view is a group: what is too much for one page goes on to the next)
+        let full = if small { cols.min(page.len() as i32) * w } else { 0 };
+        let mut g = l.group(14, 21, full, 0);
         g.page = small && n > 0;
         for (i, b) in page {
             let i = i as i32;
-            let (x, y) = (i % cols * w, i / cols * h);
+            if small && i > 0 && i % cols == 0 {
+                g = l.group(14, 21, full, 0);
+            }
+            let (x, y) = (i % cols * w, if small { 0 } else { i / cols * h });
             let (built, sites) = cx.game.buildings(b);
             let at = rect(x + (w - 32) / 2, if small { y } else { y - 1 }, 32, 32);
             let act = find(cx, b);

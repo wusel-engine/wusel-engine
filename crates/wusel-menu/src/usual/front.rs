@@ -310,7 +310,7 @@ fn arrange_at(page: &Page, other: Option<&Page>, block: Option<Block>, (room, th
         let w = (all.iter().map(|x| x.1 + 14.0).sum::<f32>()).min(room.w - 2.0 * edge);
         let mut kids: Vec<Node> = all.into_iter().map(|x| x.0).collect();
         kids.insert(if slim { kids.len() } else { 0 }, space().wide());
-        stage.put(row(kids).gap(14.0).align(Align::Start, Align::Center), if slim { edge } else { room.w - edge - w }, news_at, w, news_loud);
+        stage.put(row(kids).gap(14.0).align(Align::Center, Align::Start), if slim { edge } else { room.w - edge - w }, news_at, w, news_loud);
     }
     (stage.done(), Block { broad, high, y, tall: needed, few: few_at, small_name })
 }

@@ -61,6 +61,23 @@ const SET: f32 = 488.0;
 /// The place of a map is so much as high as it is wide, on every page.
 const LAND: f32 = 203.0 / 352.0;
 
+/// Between the lines of two buttons.
+const ACTS: f32 = 10.0;
+/// What the sign of a button takes of its width, and the picture of the key that presses it.
+const SIGNED: f32 = 44.0;
+const KEYED: f32 = 46.0;
+
+/// How small buttons stand in the column at the right.
+#[derive(Clone, Copy, PartialEq)]
+enum Halves {
+    /// Two in a line.
+    Signs,
+    /// The same without their signs, which would leave too little room for the names.
+    Names,
+    /// Each in a line of its own.
+    None,
+}
+
 /// The pieces, for a page with so much room inside its frame.
 pub(crate) struct Blocks<'a> {
     pub(super) page: &'a Page,
@@ -140,7 +157,7 @@ impl<'a> Blocks<'a> {
         let mut kids = Vec::new();
         if !small.is_empty() {
             let deletes = |i: &Item| ["remove", "delete", "report-drop"].iter().any(|n| i.id == id(n));
-            kids.push(self.pairs(small.into_iter().map(|i| if deletes(i) { self.warning(i) } else { self.button(i) }.wide()).collect()));
+            kids.push(self.pairs(&small, |i| if deletes(i) { self.warning(i) } else { self.button(i) }));
         }
         let mut last: Vec<Node> = main.into_iter().map(|i| self.button(i).width(Len::Fill(1.0))).collect();
         // (several of a kind stand below each other)
@@ -151,31 +168,89 @@ impl<'a> Blocks<'a> {
         if !last.is_empty() {
             kids.push(row(last).gap(BESIDE_IT).wide());
         }
-        column(kids).gap(10.0).wide()
+        column(kids).gap(ACTS).wide()
     }
 
     /// How high [`Self::acts`] are.
     fn acts_high(&self, l: &Items) -> f32 {
-        let main = l.items.iter().filter(|i| i.rank == Rank::Main).count();
-        let more = l.items.iter().filter(|i| i.name.ends_with('…') && i.rank == Rank::Small).count();
-        let small = (l.items.len() - main - more).div_ceil(2);
-        (small + main.max(more.min(1))) as f32 * (self.high + 10.0)
+        let (more, rest): (Vec<&Item>, Vec<&Item>) = l.items.iter().partition(|i| i.name.ends_with('…') && i.rank == Rank::Small);
+        let (main, small): (Vec<&Item>, Vec<&Item>) = rest.into_iter().partition(|i| i.rank == Rank::Main);
+        let beside = if more.is_empty() { 0.0 } else { 135.0 + BESIDE_IT };
+        let last = main.len().saturating_sub(1);
+        let mut high: f32 = main.iter().enumerate().map(|(n, i)| self.button_high(i, self.side - if n == last { beside } else { 0.0 }, true) + ACTS).sum();
+        if main.is_empty() && !more.is_empty() {
+            high += self.high + ACTS;
+        }
+        high + self.pairs_high(&small)
     }
 
     /// What is left of the height below these lines of a page.
     pub(super) fn below(&self, lines: &[Node]) -> f32 {
-        self.room.h - lines.len() as f32 * (self.high + self.gap)
+        // (a sentence below the name of the page)
+        let look = &self.theme.texts[Role::Note as usize];
+        let rows = (front::wide(&self.page.note, Role::Note, self.theme) / self.room.w).ceil().clamp(1.0, 2.0);
+        let said = lines.iter().filter(|n| skin::says_below(n)).count() as f32 * (rows * look.size * look.line + 4.0);
+        self.room.h - lines.len() as f32 * (self.high + self.gap) - said
     }
 
-    /// In two columns, the last of an odd number as wide as both.
-    pub(super) fn pairs(&self, mut all: Vec<Node>) -> Node {
-        let last = if all.len() % 2 == 1 { all.pop() } else { None };
-        let mut kids = Vec::new();
-        if !all.is_empty() {
-            kids.push(grid(180.0, 2, all).gap(10.0));
+    /// What the name of a button may take of `w`.
+    fn name_in(&self, i: &Item, w: f32, signs: bool) -> f32 {
+        let sign = if signs && (i.locked || i.sign.is_some()) { SIGNED } else { 0.0 };
+        w - 2.0 * self.theme.look(Plate::Button).pad_x - sign - if i.key.is_some() { KEYED } else { 0.0 }
+    }
+
+    /// How high a button of this width is: a long name has two lines.
+    fn button_high(&self, i: &Item, w: f32, signs: bool) -> f32 {
+        let look = &self.theme.texts[Role::Label as usize];
+        if i.name.chars().count() <= TURNS || front::wide(&i.name, Role::Label, self.theme) <= self.name_in(i, w, signs) {
+            return self.high;
         }
-        kids.extend(last.map(|n| n.wide()));
-        column(kids).gap(10.0).wide()
+        self.high.max(2.0 * (look.size * look.line + self.theme.look(Plate::Button).pad_y) + 2.0)
+    }
+
+    /// How these have room in the column at the right.
+    fn halves(&self, all: &[&Item]) -> Halves {
+        let look = &self.theme.texts[Role::Label as usize];
+        let wide = |s: &str| front::wide(s, Role::Label, self.theme) * look.min / look.size;
+        let fits = |i: &Item, signs: bool| {
+            let word = i.name.split_whitespace().map(wide).fold(0.0, f32::max);
+            // (the first of two lines is full up to the word that did not fit)
+            let name = if i.name.chars().count() > TURNS { word.max((wide(&i.name) + word) / 2.0) } else { wide(&i.name) };
+            name <= self.name_in(i, (self.side - ACTS) / 2.0, signs)
+        };
+        // (the last of an odd number has a line of its own)
+        let two = &all[..all.len() / 2 * 2];
+        match () {
+            _ if two.iter().all(|i| fits(i, true)) => Halves::Signs,
+            _ if two.iter().all(|i| fits(i, false)) => Halves::Names,
+            _ => Halves::None,
+        }
+    }
+
+    /// Small buttons in two columns, the last of an odd number as wide as both. Where the names are too long for that they
+    /// stand one below the other.
+    pub(super) fn pairs(&self, all: &[&Item], of: impl Fn(&Item) -> Node) -> Node {
+        let how = self.halves(all);
+        let mut nodes: Vec<Node> = all.iter().map(|i| of(i).wide()).collect();
+        if how == Halves::None {
+            return column(nodes).gap(ACTS).wide();
+        }
+        if how == Halves::Names {
+            nodes.iter_mut().for_each(|n| n.kids.retain(|k| !matches!(k.kind, Kind::Sign(..))));
+        }
+        let last = if nodes.len() % 2 == 1 { nodes.pop() } else { None };
+        let two = (!nodes.is_empty()).then(|| grid(180.0, 2, nodes).gap(ACTS).wide());
+        column(two.into_iter().chain(last).collect()).gap(ACTS).wide()
+    }
+
+    /// How high [`Self::pairs`] are, with what is between them and the next.
+    fn pairs_high(&self, all: &[&Item]) -> f32 {
+        let how = self.halves(all);
+        let high = |line: &[&Item]| {
+            let w = if line.len() > 1 { (self.side - ACTS) / 2.0 } else { self.side };
+            line.iter().map(|i| self.button_high(i, w, how != Halves::Names)).fold(0.0, f32::max) + ACTS
+        };
+        all.chunks(if how == Halves::None { 1 } else { 2 }).map(high).sum()
     }
 
     /// One setting: its name, and below it what is set. All of them are equally high, whatever they are.
@@ -331,44 +406,53 @@ impl<'a> Blocks<'a> {
     pub(super) fn top(&self, parts: &mut Parts, l: &mut Vec<Node>) {
         let tabs = parts.take_if(|p| matches!(&p.body, Body::Pick(k) if k.tabs));
         let tabs: Vec<&Pick> = tabs.iter().filter_map(|p| if let Body::Pick(k) = &p.body { Some(k) } else { None }).collect();
-        let wide: f32 = tabs.iter().map(|k| self.tabs_w(k) + 25.0).sum();
-        let mut first: Vec<Node> = tabs.iter().map(|k| self.tabs(k, self.room.w)).collect();
-        let (mut others, mut took) = (Vec::new(), 0.0);
+        // (each with the width it needs)
+        let mut first: Vec<(f32, Node)> = tabs.iter().map(|k| (self.tabs_w(k) + 25.0, self.tabs(k, self.room.w))).collect();
+        let mut others: Vec<(f32, Node)> = Vec::new();
         const SLOTS: [&str; 12] = ["tabs", "game", "packs", "group", "kind", "folders", "device", "filter", "search", "code", "join", "host"];
+        let button = |i: &Item| (front::wide(&i.name, Role::Label, self.theme) + 70.0 + BESIDE_IT, self.button(i));
         for p in parts.take_if(|p| SLOTS.contains(&p.slot)) {
             if let Body::Items(l) = &p.body {
-                took += l.items.iter().map(|i| front::wide(&i.name, Role::Label, self.theme) + 70.0 + BESIDE_IT).sum::<f32>();
-                others.extend(l.items.iter().map(|i| self.button(i)));
+                others.extend(l.items.iter().map(button));
                 continue;
             }
-            took += 250.0 + BESIDE_IT;
-            others.push(match &p.body {
+            let n = match &p.body {
                 Body::Pick(k) => self.drop(k).width(Len::Units(250.0)),
                 Body::Search { id, text, hint } => self.search(text, hint, *id).least(240.0, 0.0).wide(),
                 b => opens(p.slot, b).least(250.0, self.high),
-            });
+            };
+            others.push((250.0 + BESIDE_IT, n));
         }
         // (one or two buttons have room there, too: what brings more of these things)
         for p in parts.take_if(|p| p.slot == "more" && count(&p.body) < 3 && !others.is_empty()) {
             if let Body::Items(l) = &p.body {
-                took += l.items.iter().map(|i| front::wide(&i.name, Role::Label, self.theme) + 70.0 + BESIDE_IT).sum::<f32>();
-                others.extend(l.items.iter().map(|i| self.button(i)));
+                others.extend(l.items.iter().map(button));
             }
         }
-        match wide + took <= self.room.w {
-            true if !first.is_empty() && !others.is_empty() => {
-                first.push(space().width(Len::Units(13.0)).height(Len::Fit));
-                first.extend(others);
-                l.push(row(first).gap(BESIDE_IT).wide());
+        if !first.is_empty() && !others.is_empty() && first.iter().chain(&others).map(|n| n.0).sum::<f32>() <= self.room.w {
+            first.push((0.0, space().width(Len::Units(13.0)).height(Len::Fit)));
+            first.append(&mut others);
+            l.push(row(first.into_iter().map(|n| n.1).collect()).gap(BESIDE_IT).wide());
+            return;
+        }
+        self.in_lines(first, 25.0, l);
+        self.in_lines(others, BESIDE_IT, l);
+    }
+
+    /// As many of these beside each other as there is room for, and the next ones in a line below: each is a line of the page,
+    /// so that it is known how much is left ([`Self::below`]).
+    fn in_lines(&self, all: Vec<(f32, Node)>, gap: f32, l: &mut Vec<Node>) {
+        let (mut line, mut took) = (Vec::new(), 0.0);
+        for (w, n) in all {
+            if took + w > self.room.w + gap && !line.is_empty() {
+                l.push(row(std::mem::take(&mut line)).gap(gap).wide());
+                took = 0.0;
             }
-            _ => {
-                if !first.is_empty() {
-                    l.push(turning(first).gap(25.0).wide());
-                }
-                if !others.is_empty() {
-                    l.push(turning(others).gap(BESIDE_IT).wide());
-                }
-            }
+            took += w;
+            line.push(n);
+        }
+        if !line.is_empty() {
+            l.push(row(line).gap(gap).wide());
         }
     }
 
@@ -581,33 +665,35 @@ impl<'a> Blocks<'a> {
         let left = scroll(self.page.id.at(3), column(left).gap(self.gap));
         // at the right the map, and what is said
         let mut right = Vec::new();
-        let mut ways: Vec<Node> = Vec::new();
+        let mut ways: Vec<Item> = Vec::new();
+        let mut said = 1.0;
         if let Some(Body::Items(l)) = parts.take("map").map(|p| &p.body)
             && let Some(i) = l.items.first()
         {
             right.push(self.land(i.pic, false).id(l.id));
             let mut words = vec![head(&i.name).lines(1).brief()];
             if !i.note.is_empty() {
-                words.push(skin::note_of(i, 1));
+                said = (front::wide(&i.note, Role::Note, self.theme) / self.side).ceil().clamp(1.0, 3.0);
+                words.push(skin::note_of(i, said as u16));
             }
             right.push(column(words).gap(2.0).wide());
-            ways.extend(self.page.aside.iter().filter(|a| a.id == i.id).map(|a| self.button(&Item { help: i.help.clone(), ..a.clone() }).wide()));
+            ways.extend(self.page.aside.iter().filter(|a| a.id == i.id).map(|a| Item { help: i.help.clone(), ..a.clone() }));
         }
         ways.extend(presses.iter().map(|e| {
             let says = if let Value::Press(s) = &e.value { format!("{} {s}", e.help) } else { String::new() };
-            self.button(&Item { help: says.trim().into(), rank: Rank::Small, ..Item::new(e.id, &e.name) }).wide()
+            Item { help: says.trim().into(), rank: Rank::Small, ..Item::new(e.id, &e.name) }
         }));
         if let Some(Body::Items(l)) = parts.take("more").map(|p| &p.body) {
-            ways.extend(l.items.iter().map(|i| self.button(i).wide()));
+            ways.extend(l.items.iter().cloned());
         }
-        let lines = ways.len().div_ceil(2);
-        right.push(self.pairs(ways));
+        let ways: Vec<&Item> = ways.iter().collect();
+        right.push(self.pairs(&ways, |i| self.button(i)));
         let (chat, say, act) = (parts.take("chat"), parts.take("say"), parts.take("act"));
         let rest = self.rest(parts);
         // (with little room all of it moves, but for the button of the page)
-        let lines = lines + usize::from(rest.is_some()) + usize::from(say.is_some());
+        let lines = usize::from(rest.is_some()) + usize::from(say.is_some());
         let acts = if let Some(Body::Items(l)) = act.map(|p| &p.body) { self.acts_high(l) } else { 0.0 };
-        let least = self.land_size().1 + 90.0 + lines as f32 * (self.high + 10.0) + if chat.is_some() { 2.0 * self.room.finger.max(64.0) + 20.0 } else { 0.0 } + acts;
+        let least = self.land_size().1 + 60.0 + 31.0 * said + self.pairs_high(&ways) + lines as f32 * (self.high + ACTS) + if chat.is_some() { 2.0 * self.room.finger.max(64.0) + 20.0 } else { 0.0 } + acts;
         let low = self.room.h < 760.0 || least > self.below(&out);
         right.extend(rest);
         if let Some(Body::Story { text, .. }) = chat.map(|p| &p.body) {

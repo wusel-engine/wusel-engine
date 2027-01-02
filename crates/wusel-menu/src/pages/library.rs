@@ -165,10 +165,9 @@ impl Menu {
             all.into_iter().map(|i| self.library_columns_of(i)).collect()
         });
         items.sorted = by == 0;
-        let names = [("maps-name", 0.0), ("map-source-by", 150.0), ("filter-sort-1", 75.0), ("filter-sort-2", 90.0)];
-        let head = |(n, (name, wide)): (usize, (&str, f32))| Head { id: self.id(SORTS[n]), name: self.t(name).into(), wide, sorts: by == n, falls: by == n && falls };
-        items.titles = names.into_iter().enumerate().map(head).collect();
-        items
+        let names = ["maps-name", "map-source-by", "filter-sort-1", "filter-sort-2"];
+        let head = |(n, name): (usize, &str)| Head { id: self.id(SORTS[n]), short: n == 1, sorts: by == n, falls: by == n && falls, ..self.titled(name) };
+        items.titled(names.into_iter().enumerate().map(head))
     }
 
     fn library_columns_of(&self, i: &Offer) -> Item {

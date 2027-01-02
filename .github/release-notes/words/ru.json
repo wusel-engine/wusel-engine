@@ -1494,5 +1494,6 @@
  "Settlers IV: Everybody begins with a fighting strength of 25 %, however many players there are; missions and maps with a value of their own keep it.": "The Settlers IV: все начинают с боевой силой 25 %, сколько бы ни было игроков; миссии и карты с собственным значением сохраняют его.",
  "Settlers IV: Archers of all tribes shoot equally fast.": "The Settlers IV: лучники всех народов стреляют одинаково быстро.",
  "3D: a new lowest choice for the detail draws no shadows, and is chosen by itself where everything else is too slow.": "3D: новый, самый низкий уровень детализации не рисует теней и включается сам там, где всё остальное слишком медленно.",
- "3D: phones and computers with little memory begin with fewer details and smaller pictures, and far away houses take less time below the highest detail.": "3D: телефоны и компьютеры с небольшим объёмом памяти начинают с меньшей детализацией и меньшими изображениями, а далёкие дома отнимают меньше времени, если детализация не самая высокая."
+ "3D: phones and computers with little memory begin with fewer details and smaller pictures, and far away houses take less time below the highest detail.": "3D: телефоны и компьютеры с небольшим объёмом памяти начинают с меньшей детализацией и меньшими изображениями, а далёкие дома отнимают меньше времени, если детализация не самая высокая.",
+ "Whoever chooses \"Later\" when asked about their installed games is not asked again after every match.": "Если на вопрос об установленных играх выбрать «Позже», он больше не появляется после каждой партии."
 }

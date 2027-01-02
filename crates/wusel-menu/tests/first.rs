@@ -197,8 +197,9 @@ fn new_game(w: &mut World, g: GameId, grounds: bool) {
     w.getting = Getting { done: vec![t.into()], finer: Some(Fetch::Here), finer_bytes: 2_159_913_124, ..Getting::default() };
     let all = |of: &[&str]| OptKind::Choice(of.iter().map(|n| Named::is(n, n)).collect());
     let numbers = || all(&["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
+    let percent = || OptKind::Amount { from: 0, to: 100, step: 5, unit: "%".into() };
     let mut new = vec![("drag_land", OptKind::Switch, 0), ("zoom_to_pointer", OptKind::Switch, 0), ("hd_graphics", numbers(), 2), ("sharpen", numbers(), 4)];
-    new.extend([("music_volume", numbers(), 7), ("fx_volume", numbers(), 0), ("fullscreen", OptKind::Switch, 1)]);
+    new.extend([("music_volume", percent(), 70), ("fx_volume", percent(), 0), ("fullscreen", OptKind::Switch, 1)]);
     (w.ground_is_open, w.grounds) = (grounds, if grounds { Grounds::There } else { Grounds::Never });
     if grounds {
         new.push(("ground_set", all(&["map", "first", "new-world", "snow"]), 0));
@@ -426,6 +427,7 @@ fn windows() -> Vec<(&'static str, Screen)> {
     let window = |w: f32, h: f32, k: f32| Screen::new(w * k, h * k).at_desk(k);
     vec![
         ("window", window(1140.0, 760.0, 1.0)),
+        ("low window", window(1140.0, 688.0, 1.0)),
         ("window on 1024", window(962.0, 660.0, 1.0)),
         ("window 125 %", window(1140.0, 743.0, 1.25)),
         ("window 200 %", window(902.0, 464.0, 2.0)),
@@ -443,7 +445,7 @@ fn large_button(d: &Desk) -> Option<String> {
     let screen = d.ui.screen();
     let (name, id) = match (d.menu.page(), page.part("act")) {
         // (it arranges itself; the bar says how much is done)
-        ("landscape", _) if d.reads("%") => return None,
+        ("landscape", _) if d.reads(" %") => return None,
         ("landscape", _) => ("settle-ok".to_string(), Id::from("settle-ok")),
         (_, Some(Body::Items(l))) => {
             let main = l.items.iter().find(|i| i.rank == Rank::Main)?;
@@ -456,6 +458,25 @@ fn large_button(d: &Desk) -> Option<String> {
     };
     let seen = d.ui.rect(id).is_some_and(|r| r.h > 0.0 && r.y >= 0.0 && r.bottom() <= screen.h);
     (!seen).then(|| format!("no {name}"))
+}
+
+/// What is set in a line stands beside its name, both in the middle of the line.
+fn beside_its_name(d: &Desk) -> Vec<String> {
+    let mut out = Vec::new();
+    if d.ui.is_open("message") {
+        return out;
+    }
+    for part in d.menu.shown().parts {
+        let Body::Options(all) = &part.body else { continue };
+        for e in all.iter() {
+            let name = d.ui.texts().iter().find(|t| *t.text == *e.name).map(|t| t.at.center().1);
+            let (Some(r), Some(y)) = (d.ui.rect(e.id), name) else { continue };
+            if (r.center().1 - y).abs() > 4.0 {
+                out.push(format!("not in the middle: {:?} at {y}, and its value at {}", e.name, r.center().1));
+            }
+        }
+    }
+    out
 }
 
 /// Every state in every language, and once in every look: these pages are the same in all of them.
@@ -482,6 +503,7 @@ fn before_the_menu(states: &'static [State], phones: bool) {
                 // (a long folder goes on in the next line, wherever that is)
                 wrong.retain(|p| !(p.starts_with("text does not fit") && p.contains("AppData")));
                 wrong.extend(large_button(&d));
+                wrong.extend(beside_its_name(&d));
                 wrong.extend(d.ui.texts().iter().filter(|t| t.text.contains("{$")).map(|t| format!("a gap in {:?}", t.text)));
                 out.extend(wrong.into_iter().map(|p| (p, format!("{size}, {kind}, {state}, {look}, {language}"))));
             }

@@ -37,8 +37,6 @@ const ROWS: [&str; 4] = ["s1", "s2", "s3", "s4"];
 pub struct Bought {
     /// "I have bought these games."
     sure: bool,
-    /// Not now: until the program ends.
-    later: bool,
     /// Games whose copies were begun here.
     begun: Vec<String>,
     /// What was said about the finer pictures of Settlers IV.
@@ -53,7 +51,7 @@ impl Menu {
         // that was said is forgotten)
         let w = &self.world;
         let about = w.only.or(w.home).map_or(!w.to_confirm.is_empty(), |g| w.to_confirm.contains(&g));
-        about && !self.at.bought.later && w.over.is_none() && !w.starts_over
+        about && !w.put_off && w.over.is_none() && !w.starts_over
     }
 
     /// So many gigabytes, as people say it.
@@ -308,7 +306,10 @@ impl Menu {
 
     /// On to what comes next; nobody is asked twice while the program runs.
     pub(crate) fn put_off(&mut self, ui: &mut Ui) {
-        self.at.bought.later = true;
+        // (the client keeps that, for the menu after a match is another one)
+        if !std::mem::replace(&mut self.world.put_off, true) {
+            self.out(Out::PutOff);
+        }
         match self.world.first {
             true if self.world.have().is_empty() => self.open(ui, "files"),
             true => self.first_step(ui),

@@ -11,10 +11,11 @@ use wusel_ui::{draw::Pic, page::*};
 pub const KIND: &str = "games";
 
 /// Its letters.
-pub fn fonts() -> [(String, Cow<'static, [u8]>); 2] {
+pub fn fonts() -> [(String, Cow<'static, [u8]>); 3] {
     [
         ("choice-names".into(), Cow::Borrowed(include_bytes!("../../wusel-skin-village/assets/Alegreya-ExtraBold.ttf"))),
         ("choice-text".into(), Cow::Borrowed(include_bytes!("../../wusel-skin-village/assets/AlegreyaSans-Medium.ttf"))),
+        ("choice-strong".into(), Cow::Borrowed(include_bytes!("../../wusel-skin-village/assets/AlegreyaSans-Bold.ttf"))),
     ]
 }
 

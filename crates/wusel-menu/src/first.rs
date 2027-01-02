@@ -21,13 +21,15 @@ use wusel_ui::{
 pub const LETTERS: f32 = 2.55;
 /// The smallest letters of all looks, in units.
 const SMALLEST: f32 = 22.0;
+/// The pages before the main menu.
+const BEFORE: [&str; 7] = ["files", "setup", "bought", "anew", "games", "missing", "landscape"];
 
-/// The screen for a page. Nobody can choose larger letters before the first
-/// page, so on a phone it has them from the beginning; all others stay as the
-/// player likes them.
+/// The screen for a page. Nobody can choose larger letters before the main
+/// menu, so on a phone the pages there have them from the beginning; all others
+/// stay as the player likes them.
 pub fn screen(page: &str, s: Screen) -> Screen {
     let wanted = LETTERS * s.mm / SMALLEST;
-    if page != "files" || !s.touch || s.unit() >= wanted {
+    if !BEFORE.contains(&page) || !s.touch || s.unit() >= wanted {
         return s;
     }
     Screen { zoom: s.zoom * wanted / s.unit(), ..s }
@@ -151,13 +153,14 @@ pub fn arrange(page: &Page, room: &Room, skin: &dyn Skin) -> Node {
     let (first, more): (Vec<Item>, Vec<Item>) = items("act").into_iter().partition(|i| i.rank == Rank::Main);
     let mut acts: Vec<Node> = first.iter().enumerate().map(|(n, i)| big(i, n == 0, low)).collect();
     acts.extend(more.iter().chain(&below).map(|i| button(i, true)));
-    let said = scroll(page.id.at(1), column(said).gap(6.0));
+    // (both move, and where there is little room one line of each is enough)
+    let said = scroll(page.id.at(1), column(said).gap(6.0)).least(0.0, 90.0);
     // (the first of them may be a flag on a pole)
     let mut acts = column(acts).gap(10.0).pad(if open { 8.0 } else { 4.0 }, 4.0);
     if open {
         acts.pad.top = 34.0;
     }
-    let acts = scroll(page.id.at(2), acts);
+    let acts = scroll(page.id.at(2), acts).least(0.0, 90.0);
     kids.push(if room.w < 800.0 {
         column(vec![said, acts.height(Len::Fit).most(0.0, room.h * 0.4)]).gap(gap).fill()
     } else {

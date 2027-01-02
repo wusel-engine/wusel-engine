@@ -526,8 +526,10 @@ fn story(key: Id, name: &str, text: &str, pic: Option<wusel_ui::draw::Pic>, page
         return steady_story(key, (name, text, pic), page, room);
     }
     // nothing here to look at: he can as well take a nap
-    let empty = alone && pic.is_none() && text.len() < 400 && &*page.kind != "news";
-    let middle = |n: Node| if empty { n.centered() } else { n };
+    // (with the largest letters the words need his place)
+    let (few, low) = (alone && pic.is_none() && text.len() < 400 && &*page.kind != "news", room.h < 600.0);
+    let empty = few && !low;
+    let middle = |n: Node| if few { n.centered() } else { n };
     let mut kids = Vec::new();
     if let Some(p) = pic {
         // beside a list its name has to be seen as well
@@ -550,6 +552,7 @@ fn story(key: Id, name: &str, text: &str, pic: Option<wusel_ui::draw::Pic>, page
     if !alone {
         return all;
     }
+    let all = if low { all.least(0.0, 80.0) } else { all };
     column(vec![all.most(1100.0, 0.0)]).align(Align::Center, Align::Start).fill()
 }
 

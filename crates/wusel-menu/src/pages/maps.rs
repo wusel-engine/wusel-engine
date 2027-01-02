@@ -277,10 +277,10 @@ impl Menu {
         let wide = |s: &str| s.chars().map(|c| if c as u32 >= 0x2e80 { 32.0 } else { 20.0 }).sum::<f32>() + 6.0;
         let head = |(n, (key, least)): (usize, (&str, f32))| {
             let name = if n == 0 && self.one_page() { self.t("maps-name") } else { self.t(&format!("filter-sort-{n}")) };
-            Head { id: self.id(&format!("sort:{key}")), wide: wide(&name).max(least), name: name.into(), sorts: by == n, falls: by == n && falls }
+            let wide = wide(&name).max(least);
+            Head { id: self.id(&format!("sort:{key}")), wide, short: false, name: name.into(), sorts: by == n, falls: by == n && falls }
         };
-        items.titles = [("name", 0.0), ("players", 60.0), ("size", 190.0)].into_iter().enumerate().map(head).collect();
-        items
+        items.titled([("name", 0.0), ("players", 60.0), ("size", 190.0)].into_iter().enumerate().map(head))
     }
 
     fn map_row(&self, m: &MapEntry) -> Item {

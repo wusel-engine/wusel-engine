@@ -302,7 +302,7 @@ fn line(i: &Item, chosen: bool, marks: bool, pics: bool, turns: bool, columns: &
 }
 
 fn lines(l: &Items) -> Node {
-    let (items, chosen, columns) = (l.items.clone(), l.chosen, l.columns(f32::MAX).to_vec());
+    let (items, chosen, columns) = (l.items.clone(), l.chosen, l.columns(f32::MAX));
     let pics = items.iter().any(|i| i.pic.is_some());
     let mut n = rows(l.id, items.len(), 72.0, move |i| line(&items[i], chosen == Some(i), chosen.is_some(), pics, false, &columns)).gap(4.0);
     if let (true, Kind::Rows(r)) = (l.sorted, &mut n.kind) {

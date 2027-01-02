@@ -117,7 +117,11 @@ impl Part {
     /// A list has no columns where it is not wide enough for them.
     pub fn within(&self, wide: f32) -> Part {
         match &self.body {
-            Body::Items(l) if l.columns(wide).is_empty() => Part { slot: self.slot, body: Body::Items(l.bare()) },
+            Body::Items(l) => {
+                let columns = l.columns(wide);
+                let first = l.titles.first().filter(|_| !columns.is_empty());
+                Part { slot: self.slot, body: Body::Items(Items { titles: first.cloned().into_iter().chain(columns).collect(), ..l.clone() }) }
+            }
             _ => self.clone(),
         }
     }
@@ -169,10 +173,25 @@ pub struct Head {
     pub name: Rc<str>,
     /// Units. The names have what the others leave.
     pub wide: f32,
+    /// Of what does not fit only the beginning is told, because all of it stands beside the list; where
+    /// there is little room it gets narrower.
+    pub short: bool,
     /// The list is sorted by it.
     pub sorts: bool,
     /// … and the largest is at the top, or the end of the alphabet.
     pub falls: bool,
+}
+
+impl Head {
+    /// Its own name has to be read.
+    fn least(&self) -> f32 {
+        about(&self.name, LETTERS) + 16.0
+    }
+
+    /// So narrow it may get.
+    fn narrow(&self) -> f32 {
+        if self.short { self.least().max(140.0).min(self.wide) } else { self.wide }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -469,11 +488,26 @@ impl Items {
         Items { titles: Rc::from([]), ..self.clone() }
     }
 
+    /// The names over its columns: each of them gets room for its name and for what stands below it,
+    /// one that may be shortened not more than [`SHORTENED`].
+    pub fn titled(mut self, heads: impl IntoIterator<Item = Head>) -> Items {
+        let fitted = |(n, h): (usize, Head)| {
+            let Some(n) = n.checked_sub(1) else { return h };
+            let below = self.items.iter().filter_map(|i| i.cells.get(n)).map(|s| about(s, LETTERS)).fold(0.0, f32::max);
+            let below = if h.short { below.min(SHORTENED) } else { below };
+            // (in steps: a number that grows pushes nothing)
+            let need = (below.max(h.least()) / 20.0).ceil() * 20.0;
+            Head { wide: h.wide.max(need), ..h }
+        };
+        self.titles = heads.into_iter().enumerate().map(fitted).collect();
+        self
+    }
+
     /// The columns beside the names, if a list about so `wide` has room for both.
-    pub fn columns(&self, wide: f32) -> &[Head] {
+    pub fn columns(&self, wide: f32) -> Vec<Head> {
         let columns = self.titles.get(1..).unwrap_or(&[]);
         if columns.is_empty() || wide < COLUMNS {
-            return &[];
+            return Vec::new();
         }
         // (most names are read as a whole; a very long one is, beside the list)
         let name = |i: &Item| i.name.chars().map(|c| if c as u32 >= 0x2e80 { 28.0 } else { 14.0 }).sum::<f32>();
@@ -481,7 +515,13 @@ impl Items {
         let there = |what: bool, w: f32| if what { w } else { 0.0 };
         let beside = there(self.sorted, 50.0) + there(self.items.iter().any(|i| !i.badge.is_empty()), 60.0) + there(self.items.iter().any(|i| i.pic.is_some()), 95.0);
         let taken = columns.iter().map(|h| h.wide + 16.0).sum::<f32>() + beside + 40.0;
-        if wide < names + taken { &[] } else { columns }
+        let missing = (names + taken - wide).max(0.0);
+        let less = columns.iter().map(|h| h.wide - h.narrow()).sum::<f32>();
+        if missing > less {
+            return Vec::new();
+        }
+        let part = if missing > 0.0 { missing / less } else { 0.0 };
+        columns.iter().map(|h| Head { wide: h.wide - (h.wide - h.narrow()) * part, ..h.clone() }).collect()
     }
 
     /// The list in parts, each with the heading above it (empty: none).
@@ -520,6 +560,25 @@ impl Person {
 
 /// In a list narrower than this the columns are a line below or beside the name.
 const COLUMNS: f32 = 720.0;
+
+/// The largest letters in the columns of a list, in units.
+const LETTERS: f32 = 28.0;
+
+/// No column that may be shortened is wider.
+const SHORTENED: f32 = 320.0;
+
+/// About how wide a text of this size is. Rather too much than too little.
+pub fn about(text: &str, size: f32) -> f32 {
+    let one = |c: char| match c {
+        'i' | 'j' | 'l' | 't' | 'f' | 'r' | 'I' | ' ' | '.' | ',' | ':' | '\'' => 0.32,
+        'm' | 'w' | 'M' | 'W' => 0.88,
+        '\u{2e80}'.. => 1.0,
+        '\u{400}'..='\u{4ff}' => 0.62,
+        c if c.is_uppercase() => 0.68,
+        _ => 0.56,
+    };
+    text.chars().map(one).sum::<f32>() * size
+}
 
 impl Value {
     /// The name of what is chosen.

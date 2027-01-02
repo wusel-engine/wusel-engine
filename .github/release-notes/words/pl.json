@@ -768,5 +768,6 @@
  "Settlers IV: Everybody begins with a fighting strength of 25 %, however many players there are; missions and maps with a value of their own keep it.": "The Settlers IV: wszyscy zaczynają z siłą bojową 25%, niezależnie od liczby graczy; misje i mapy z własną wartością ją zachowują.",
  "Settlers IV: Archers of all tribes shoot equally fast.": "The Settlers IV: łucznicy wszystkich ludów strzelają tak samo szybko.",
  "3D: a new lowest choice for the detail draws no shadows, and is chosen by itself where everything else is too slow.": "3D: nowy, najniższy poziom szczegółów nie rysuje cieni i wybiera się sam tam, gdzie wszystko inne działa za wolno.",
- "3D: phones and computers with little memory begin with fewer details and smaller pictures, and far away houses take less time below the highest detail.": "3D: telefony i komputery z małą ilością pamięci zaczynają z mniejszą liczbą szczegółów i mniejszymi obrazami, a odległe domy zajmują mniej czasu poniżej najwyższego poziomu szczegółów."
+ "3D: phones and computers with little memory begin with fewer details and smaller pictures, and far away houses take less time below the highest detail.": "3D: telefony i komputery z małą ilością pamięci zaczynają z mniejszą liczbą szczegółów i mniejszymi obrazami, a odległe domy zajmują mniej czasu poniżej najwyższego poziomu szczegółów.",
+ "Whoever chooses \"Later\" when asked about their installed games is not asked again after every match.": "Kto przy pytaniu o zainstalowane gry wybierze „Później”, nie jest już pytany ponownie po każdej grze."
 }

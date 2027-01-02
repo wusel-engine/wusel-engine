@@ -77,7 +77,8 @@ fn campaigns_have_files_and_texts() {
                     continue;
                 }
                 assert!(c.ready(), "{}: {:?} are missing", c.id, c.missing);
-                let own_words = game == GameId::S1 || !has_texts(game, &folder);
+                // (the lessons of Settlers II are this program's: the game has none)
+                let own_words = game == GameId::S1 || !has_texts(game, &folder) || c.id == "s2:tutorial";
                 assert!(own_words || matches!(c.title, Text::Game(_)) || c.id.starts_with("s4:"), "{}", c.id);
                 if !matches!(c.kind, Kind::Tutorial) && has_texts(game, &folder) {
                     let story = c.story.as_ref().map(|s| s.show(language)).unwrap_or_default();

@@ -36,7 +36,7 @@ pub(crate) mod look;
 pub(crate) mod lookup;
 mod matching;
 pub(crate) mod over;
-mod own;
+pub(crate) mod own;
 mod patched;
 mod pictures;
 mod places;
@@ -671,6 +671,7 @@ impl Home {
                 ground_is_open: options::ground_is_open(),
                 unsettled: settling::unsettled(),
                 to_confirm: own::to_confirm(),
+                put_off: own::is_put_off(),
                 first_day: first_day::offered(),
                 campaigns: gather::campaigns(language),
                 progress: progress(),
@@ -881,7 +882,7 @@ impl Home {
             _ if w.installing.is_some() => "setup",
             // nothing else makes sense without them, and whoever comes for the first
             // time hears why one of them cannot be played
-            _ if w.own_copies.is_some() && (w.have().is_empty() || w.first) => "bought",
+            _ if w.own_copies.is_some() && (w.have().is_empty() || w.first && !w.put_off) => "bought",
             _ if w.have().is_empty() || w.first && w.games.iter().any(|g| g.problem.is_some()) => "files",
             _ if w.first => return self.menu.first_step(&mut self.ui),
             _ => self.menu.opening(),
