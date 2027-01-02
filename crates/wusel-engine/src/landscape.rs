@@ -609,10 +609,13 @@ fn take_changes(
                     far[n] = true;
                 }
             }
-            // (an edge looks at the triangles beside those that meet at its corners)
+            // (an edge looks at the triangles beside those that meet at its corners, and the soft ground from far away
+            // nearly as far)
             for row in (y.saturating_sub(3)..=(y + 2).min(land.h - 1)).filter(|_| other) {
                 for cx in [x.saturating_sub(3) / CHUNK, (x + 2).min(w - 1) / CHUNK] {
-                    dirty[(row / CHUNK * per_row + cx) as usize].edges |= 1 << (row % CHUNK);
+                    let n = (row / CHUNK * per_row + cx) as usize;
+                    dirty[n].edges |= 1 << (row % CHUNK);
+                    far[n] = true;
                 }
             }
         }

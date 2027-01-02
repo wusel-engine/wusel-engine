@@ -390,18 +390,28 @@ mod tests {
             let chunk = |c: u32| (0..CHUNK).map(|y| bytemuck::cast_slice(&rows(land, c % 2, c / 2, (y, y + 1)).0).to_vec()).collect();
             (0..4).map(chunk).collect()
         };
-        let mut before = all(&now);
+        let page = |n: usize| [n as u8 * 5, 100, 200, 255].repeat(64 * 64);
+        let means = Means::of(64, &(0..landtex::PAGES).map(page).collect::<Vec<_>>());
+        let from_afar = |land: &Landscape| -> Vec<_> {
+            let mut ground = Ground::new(land, &means, true);
+            (0..w * h).map(|i| ground.cell(i % w, i / w)).collect()
+        };
+        let (mut before, mut far_before) = (all(&now), from_afar(&now));
         for (x, y, terrain) in [(63, 63, GRASS), (64, 64, DUSTY), (66, 65, 0), (30, 30, 48), (61, 62, 32), (1, 1, 7), (83, 83, 0)] {
-            let mut dirty = [Old::default(); 4];
+            let (mut dirty, mut far) = ([Old::default(); 4], [false; 4]);
             let at = (y * w + x) as usize;
-            take_changes(&mut now, 2, [at].into_iter(), &mut |_| Tile { terrain, sub: 8, ..Tile::default() }, &mut dirty, &mut [false; 4]);
-            let after = all(&now);
+            take_changes(&mut now, 2, [at].into_iter(), &mut |_| Tile { terrain, sub: 8, ..Tile::default() }, &mut dirty, &mut far);
+            let (after, far_after) = (all(&now), from_afar(&now));
             for c in 0..4 {
                 for row in 0..CHUNK as usize {
                     assert!(before[c][row] == after[c][row] || dirty[c].edges >> row & 1 == 1, "{x} {y}: chunk {c}, row {row}");
                 }
             }
-            before = after;
+            for (i, _) in far_before.iter().zip(&far_after).enumerate().filter(|(_, (a, b))| a != b) {
+                let at = (i as u32 % w, i as u32 / w);
+                assert!(far[(at.1 / CHUNK * 2 + at.0 / CHUNK) as usize], "{x} {y}: from far away at {at:?}");
+            }
+            (before, far_before) = (after, far_after);
         }
     }
 
