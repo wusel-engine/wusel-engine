@@ -4,8 +4,9 @@
 //! achieved, and the ways to everything else about them.
 
 use super::named;
-use crate::{menu::Menu, words::plain, world::*};
+use crate::{menu::Menu, out::Out, words::plain, world::*};
 use wusel_ui::{
+    node,
     page::*,
     ui::{Event, Ui, What},
 };
@@ -15,7 +16,50 @@ const LAST: usize = 6;
 const NEWEST: usize = 3;
 
 impl Menu {
+    /// In our own menus the friends and the account are tabs of this page: which there are.
+    fn profile_tabs(&self) -> Vec<usize> {
+        if !self.is_ours() || !self.has_profile() {
+            return Vec::new();
+        }
+        let friends = self.world.can.friends && !matches!(self.world.online.service, Service::New { .. });
+        [Some(0), friends.then_some(1), Some(2)].into_iter().flatten().collect()
+    }
+
     pub(crate) fn profile(&self) -> Page {
+        let faces = self.profile_tabs();
+        if faces.is_empty() {
+            return self.profile_alone();
+        }
+        let face = if faces.contains(&self.at.online.face) { self.at.online.face } else { 0 };
+        let mut p = match face {
+            1 => self.online(),
+            2 => self.account(),
+            _ => self.profile_alone(),
+        };
+        // (what has a tab of its own needs no button, and what is about matches is not here)
+        let gone = match face {
+            1 => ["host", "ranked", "offer", "discord"],
+            _ => ["account", "friends", "add-friend", "copy-friend"],
+        };
+        p.parts.retain(|x| match face {
+            0 => !["friends", "code"].contains(&x.slot),
+            _ => !["tabs", "account"].contains(&x.slot),
+        });
+        for x in p.parts.iter_mut().filter(|x| x.slot == "more") {
+            if let Body::Items(l) = &mut x.body {
+                l.items = l.items.iter().filter(|i| !gone.iter().any(|g| i.id == node::id(g))).cloned().collect();
+            }
+        }
+        p.parts.retain(|x| !matches!(&x.body, Body::Items(l) if x.slot == "more" && l.items.is_empty()));
+        let name = |f: &usize| self.t(["profile", "friends", "account"][*f]);
+        let at = faces.iter().position(|f| *f == face).unwrap_or(0);
+        let tabs = Pick { tabs: true, ..self.pick("profile-tab", "", faces.iter().map(name).collect(), at) };
+        (p.id, p.kind, p.title) = (self.id("profile"), "profile".into(), self.t("profile").into());
+        p.with("tabs", Body::Pick(tabs))
+    }
+
+    /// Without what stands in tabs beside it.
+    fn profile_alone(&self) -> Page {
         let (w, net) = (&self.world, &self.world.online);
         let account = net.account.as_ref();
         let name = account.and_then(|a| a.names.get(a.at)).cloned().or_else(|| w.people.first().map(|p| p.name.clone())).unwrap_or_default();
@@ -92,7 +136,16 @@ impl Menu {
     }
 
     pub(crate) fn on_profile(&mut self, ui: &mut Ui, e: &Event, name: &str) {
+        let faces = self.profile_tabs();
         match (&e.what, name) {
+            (What::Choose(n), "profile-tab") => {
+                self.at.online.face = faces.get(*n).copied().unwrap_or(0);
+                if self.at.online.face == 2 {
+                    self.out(Out::LookAccount);
+                }
+            }
+            _ if self.at.online.face == 1 && faces.contains(&1) => self.on_online(ui, e, name),
+            _ if self.at.online.face == 2 && !faces.is_empty() => self.on_account(ui, e, name),
             (What::Press, _) if name.starts_with("last:") => {
                 self.to_film(ui, &name[5..]);
             }

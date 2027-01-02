@@ -272,8 +272,7 @@ impl Menu {
         match s.waits.filter(|_| s.busy.is_none()) {
             Some(Waits::ForFile) => parts.push(format!("{}\n{}", self.t("waits"), self.t("waits-text"))),
             Some(Waits::ForRoom { needs, free }) => {
-                let (needs, free) = (self.gigabytes_up(needs), self.gigabytes(free));
-                parts.push(format!("{}\n{}", self.t("no-room"), self.tw("no-room-text", &[("needs", &needs), ("free", &free)])));
+                parts.push(self.no_room_text(needs, free));
             }
             None => {}
         }
@@ -397,7 +396,7 @@ impl Menu {
 
     /// The same with a button that leads straight to the file; the page is the
     /// second way then.
-    fn browser_and_back(&self, s: &Source, bytes: u64) -> Vec<Item> {
+    pub(super) fn browser_and_back(&self, s: &Source, bytes: u64) -> Vec<Item> {
         if s.waits.is_some() {
             let label = self.tw("in-browser", &[("size", &self.gigabytes(bytes))]);
             let mut all = vec![self.main("file", "waits-file", Some(Sign::Search))];
@@ -421,8 +420,13 @@ impl Menu {
     }
 
     /// The size of a large download, in the thousands that browsers count in.
-    fn gigabytes(&self, bytes: u64) -> String {
+    pub(super) fn gigabytes(&self, bytes: u64) -> String {
         self.decimal(&format!("{:.1}", bytes as f64 / 1e9))
+    }
+
+    pub(super) fn no_room_text(&self, needs: u64, free: u64) -> String {
+        let (needs, free) = (self.gigabytes_up(needs), self.gigabytes(free));
+        format!("{}\n{}", self.t("no-room"), self.tw("no-room-text", &[("needs", &needs), ("free", &free)]))
     }
 
     /// (so much has to be there: never less than it says)
@@ -586,6 +590,7 @@ impl Menu {
         match self.page() {
             "sources" => {}
             "library" => return self.offer_from(),
+            "map-sources" => return self.map_source_chosen().map(|s| s.id.clone()),
             _ => return None,
         }
         let items = self.source_items();
@@ -644,6 +649,8 @@ impl Menu {
                 let game = source.and_then(|r| if let Row::Source(s) | Row::Part(s, _) = r { s.games.first().cloned() } else { None });
                 return self.open_options_of(ui, &game.unwrap_or_default());
             }
+            // (not those of the source somebody was at before)
+            "library" if self.one_page() => return self.open_singles(ui, ""),
             "library" | "own-copies" | "places" => return self.open(ui, &name),
             "own-menu" => return self.choose_game(ui, GameId::Wl),
             _ => {}
@@ -690,7 +697,7 @@ impl Menu {
         }
     }
 
-    fn source_done(&mut self, ui: &mut Ui, name: &str, s: &Source, here: &[Here]) {
+    pub(super) fn source_done(&mut self, ui: &mut Ui, name: &str, s: &Source, here: &[Here]) {
         match name {
             "page" => {
                 self.at.sources.visited = s.id.clone();
@@ -705,6 +712,7 @@ impl Menu {
                 self.out(Out::StopWaiting(s.id.clone()));
             }
             "load" | "list" => {
+                self.at.library.from = if self.one_page() { s.id.clone() } else { String::new() };
                 self.at.library.group.clear();
                 self.at.library.filter = Default::default();
                 let list = &mut self.at.library.list;

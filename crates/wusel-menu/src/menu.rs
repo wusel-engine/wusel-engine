@@ -77,10 +77,10 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 64] = [
-    "start", "extras", "games", "campaigns", "campaign", "briefing", "free", "match-rules", "starts", "repeat", "modes", "maps", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "saving", "replays",
+pub const KINDS: [&str; 66] = [
+    "start", "extras", "games", "campaigns", "campaign", "briefing", "free", "match-rules", "starts", "repeat", "modes", "maps", "map-sources", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "saving", "replays",
     "options", "topic", "first-day", "places", "cleanup", "preset", "presets", "numbers", "compare", "balance", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
-    "news", "welcome", "loading", "result", "minds", "mind", "duel", "help", "plans", "my-starts", "sources", "own-copies", "edition", "setup", "players", "report", "book", "update",
+    "news", "welcome", "loading", "result", "minds", "mind", "duel", "help", "plans", "my-starts", "sources", "own-copies", "edition", "setup", "players", "report", "my-reports", "book", "update",
     "landscape", "account", "profile", "bought", "commands", "vote", "anew",
 ];
 
@@ -172,7 +172,6 @@ pub(crate) enum Over {
     /// What can go along with a report, one part of it, and those that wait.
     ReportParts,
     ReportLook(&'static str),
-    ReportWaiting,
     /// All places at once.
     Everybody,
     Behind(String),
@@ -201,6 +200,8 @@ pub(crate) enum Then {
     Buy(String, Vec<&'static str>),
     /// Each answer but the first leads to one of these pages.
     Shop(Vec<&'static str>),
+    /// The finer pictures of Settlers IV are not here: load them from this source, and then this step of them.
+    Graphics(String, usize),
     /// The last answer is "yes": do this.
     Do(Vec<Out>),
     /// Whether there shall be an icon on the desktop: "no" is an answer, too.
@@ -486,7 +487,7 @@ impl Menu {
             "places" | "cleanup" => self.out(Out::Places(PlacesStep::Look)),
             "landscape" => self.begin_settling(),
             "online" => self.out(Out::Look(true)),
-            "library" => self.out(Out::Offers(false)),
+            "library" | "map-sources" => self.out(Out::Offers(false)),
             "briefing" if !self.at.quiet => self.read_aloud(),
             "presets" => self.first_preset(),
             "first-day" => self.start_first_day(),
@@ -510,7 +511,10 @@ impl Menu {
                     self.at.online.tab = 0;
                 }
             }
-            "profile" => self.out(Out::Look(false)),
+            "profile" => {
+                self.at.online.face = 0;
+                self.out(Out::Look(false));
+            }
             "briefing" if self.world.speaking => self.out(Out::Speak(None)),
             "people" => self.out(Out::Joining(false)),
             "duel" => {
@@ -579,14 +583,14 @@ impl Menu {
             // (out of the savegames of one map to those of all)
             "saves" if self.leave_save_folder() => return self.refresh(ui),
             // (out of the group first)
-            "library" if !self.at.library.group.is_empty() && !self.is_page_of_four() => return self.open_group(ui, ""),
+            "library" if !self.at.library.group.is_empty() && !self.one_page() => return self.open_group(ui, ""),
             // (from the campaigns of one pack to all packs)
             "campaigns" if self.at.pack.is_some() && self.is_page_of_four() => {
                 self.at.pack = None;
                 return self.refresh(ui);
             }
             // (from one's friends to the matches)
-            "online" if self.at.online.tab == 1 && self.is_page_of_four() && !self.comes_from("online", "profile") => {
+            "online" if self.at.online.tab == 1 && self.one_page() && !self.comes_from("online", "profile") => {
                 self.at.online.tab = 0;
                 return self.refresh(ui);
             }
@@ -688,6 +692,7 @@ impl Menu {
             "modes" => self.modes(),
             "maps" => self.maps(),
             "library" => self.library(),
+            "map-sources" => self.map_sources_page(),
             "sources" => self.sources(),
             "generator" => self.generator(),
             "map-key" => self.map_key(),
@@ -736,6 +741,7 @@ impl Menu {
             "commands" => self.commands(),
             "vote" => self.vote(),
             "report" => self.report(),
+            "my-reports" => self.my_reports(),
             "profile" => self.profile(),
             _ => self.insert.as_ref().map_or_else(Page::default, |i| i.page(&self.world, &self.say)),
         };
@@ -844,7 +850,7 @@ impl Menu {
             Over::Choose(..) => id("choose").at(seat.unwrap_or(0)),
             Over::Seat(_) | Over::Tricks(_) => id("seat"),
             Over::Everybody => id("everybody"),
-            Over::Behind(_) | Over::ReportParts | Over::ReportWaiting => id("behind"),
+            Over::Behind(_) | Over::ReportParts => id("behind"),
             Over::House(_) => id("house"),
             Over::ReportLook(_) => id("report-look"),
             Over::Ask(..) => id("message"),
@@ -874,7 +880,6 @@ impl Menu {
             Over::Tricks(player) => self.trick_sheet(*player)?,
             Over::ReportParts => self.report_parts_sheet(),
             Over::ReportLook(name) => self.report_look_sheet(name)?,
-            Over::ReportWaiting => self.report_waiting_sheet()?,
             Over::Everybody => self.all_sheet()?,
             Over::Ask(q, _) => self.message(q),
             Over::House(of) => self.house_sheet(of)?,
@@ -882,6 +887,8 @@ impl Menu {
             Over::Behind(slot) if slot == "land" => self.land_sheet()?,
             Over::Behind(slot) if slot == "free-rest" => self.free_rest_sheet()?,
             Over::Behind(slot) if slot == "map-rest" => self.map_rest_sheet()?,
+            Over::Behind(slot) if slot == "options-rest" => self.options_rest_sheet()?,
+            Over::Behind(slot) if slot == "campaign-rest" => self.campaign_rest_sheet()?,
             Over::Behind(slot) if slot == "library-rest" => self.library_rest_sheet()?,
             Over::Behind(slot) if slot == "plan-rest" => self.plan_rest_sheet()?,
             Over::Behind(slot) if slot == "several" => self.several_sheet()?,
@@ -1088,7 +1095,7 @@ impl Menu {
                     self.refresh(ui);
                 }
             }
-            Over::ReportParts | Over::ReportLook(_) | Over::ReportWaiting => {
+            Over::ReportParts | Over::ReportLook(_) => {
                 self.on_report_sheet(ui, e, name);
                 self.refresh(ui);
             }
@@ -1199,7 +1206,7 @@ impl Menu {
         if e.what == What::Focus {
             // with a controller there is no mark beside the one they are at: that one is chosen, too, and the
             // buttons beside the list take what is shown (somebody with a mouse passes others on the way there)
-            let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "saving" | "replays" | "library" | "editor" | "presets" | "plans") && self.pick_row(kind, name);
+            let chosen = ui.steps(seat) && matches!(kind, "maps" | "campaign" | "saves" | "saving" | "replays" | "library" | "map-sources" | "editor" | "presets" | "plans" | "my-reports") && self.pick_row(kind, name);
             let changed = match kind {
                 "chains" => self.look_by_steps("chains", ui.points(seat), &["house:", "thing:"], name),
                 "help" => self.look_by_steps("help", ui.points(seat), &["look:"], name),
@@ -1245,6 +1252,7 @@ impl Menu {
             "modes" => self.on_modes(ui, e, name),
             "maps" => self.on_maps(ui, e, name),
             "library" => self.on_library(ui, e, name),
+            "map-sources" => self.on_map_sources(ui, e, name),
             "sources" => self.on_sources(ui, e, name),
             "generator" => self.on_generator(ui, e, name),
             "map-key" => self.on_map_key(ui, e, name),
@@ -1279,6 +1287,7 @@ impl Menu {
             "commands" => self.on_commands(e, name),
             "vote" => self.on_vote(e, name),
             "report" => self.on_report(ui, e, name),
+            "my-reports" => self.on_my_reports(ui, e, name),
             "editor" | "new-map" => self.on_editor(ui, e, name),
             _ => self.on_rest(ui, e, name),
         }
@@ -1286,7 +1295,7 @@ impl Menu {
         let other = match e.what {
             What::Text(_) => name == "search",
             What::Press => name.starts_with("sort:"),
-            What::Choose(_) => ["map-from", "library-group"].contains(&&*name),
+            What::Choose(_) => ["map-from", "library-group", "library-players", "source-what"].contains(&&*name),
             _ => false,
         };
         if other {

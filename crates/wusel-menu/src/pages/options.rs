@@ -11,7 +11,7 @@ use crate::{
     world::*,
 };
 use super::{TAGS, rest::{MANNERS, OLD_MENU}, shelf::is_strict};
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 use wusel_input::action::Action;
 use wusel_match::{GameId, setup::{Setup, Tribe}};
 use wusel_options::{balances::own_changes, shared};
@@ -31,6 +31,8 @@ pub struct Options {
     pub text: String,
     /// Which of [`World::topics`](crate::world::World::topics) is open; empty: the first.
     pub topic: String,
+    /// How loud it was before it was turned off, by the key of the option.
+    pub loud: BTreeMap<String, i32>,
     /// The line about what is changed was there: it does not go before the page does, for everything below
     /// it would move under the finger of whoever turns something on and off.
     pub told_changes: Cell<bool>,
@@ -39,7 +41,7 @@ pub struct Options {
 /// The groups that are about the player in all games, and that of what is agreed for a match.
 const GENERAL: &str = "general";
 const STEERING: &str = "steering";
-const MINE: [&str; 3] = [GENERAL, "screen", STEERING];
+const MINE: [&str; 4] = [GENERAL, "screen", "sound", STEERING];
 const MATCH: &str = "match";
 /// Over a running match: what can be done with it.
 const NOW: &str = "now";
@@ -62,6 +64,16 @@ type There = (usize, String, Vec<Entry>);
 /// The key of its name. (The same option of several games has one name.)
 fn key(o: &Opt) -> String {
     format!("opt-{}", shared(&o.key).replace('_', "-"))
+}
+
+/// The looks of a match in the order of its list: the usual one first, and that of the game last. More may come between.
+fn looks(o: &Opt, game: &str) -> Vec<i32> {
+    let (own, ours): (Vec<i32>, Vec<i32>) = o.values(game).into_iter().partition(|v| *v == 0);
+    ours.into_iter().chain(own).collect()
+}
+
+fn is_volume(o: &Opt) -> bool {
+    o.key.ends_with("_volume")
 }
 
 /// The same question about another game.
@@ -88,6 +100,10 @@ fn is_quiet(o: &Opt) -> bool {
 const LOOKS: &str = "overview";
 /// Whose the main menu is.
 const MENU: &str = "menu";
+/// What the wheel of the mouse does: a line of its own only for Settlers IV. In all other games only the search finds it.
+const WHEEL: &str = "zoom_to_pointer";
+/// How loud something is again that was off when the program began.
+const LOUD: i32 = 70;
 
 impl Menu {
     // ---- one option ----
@@ -300,9 +316,9 @@ impl Menu {
                 None => Value::Switch(value != 0),
             },
             OptKind::Choice(_) if o.key == LOOKS => {
-                let all = o.values(game);
+                let all = looks(o, game);
                 let name = |v: i32| if v == 0 { self.on_trial(&self.value_name(o, v)) } else { self.value_name(o, v) };
-                Value::Few { at: all.iter().position(|v| *v == value).unwrap_or(0), names: all.into_iter().map(|v| name(v).into()).collect() }
+                Value::Choice { at: all.iter().position(|v| *v == value).unwrap_or(0), names: all.into_iter().map(|v| name(v).into()).collect() }
             }
             OptKind::Choice(_) => {
                 let all = o.values(game);
@@ -317,7 +333,9 @@ impl Menu {
         Entry {
             changed: o.presets.is_some_and(|p| o.in_game(p[base.min(2)], game) != value),
             off: o.off.is_some() || fixed,
-            shut: u16::from(self.is_shut(o, 0) && value != 0),
+            shut: if self.is_shut(o, 0) { looks(o, game).iter().position(|v| *v == 0).map_or(0, |n| 1 << n) } else { 0 },
+            mute: is_volume(o).then(|| (self.id(&format!("mute:{}", o.key)), self.t(if value > 0 { "sound-off" } else { "sound-on" }).into())),
+            fine: f32::from(u8::from(is_volume(o))),
             mark: (is_trial(o) || is_waiting(o)).then(|| (Sign::Trial, self.t("experimental").into())),
             ..Entry::new(self.id(&format!("opt:{}", o.key)), &self.option_name(o), &self.option_help(o, value), control)
         }
@@ -357,6 +375,7 @@ impl Menu {
     pub(crate) fn new_value_in(&self, o: &Opt, what: &What, game: &str) -> Option<i32> {
         let v = match what {
             What::Switch(on) => *on as i32,
+            What::Choose(n) if o.key == LOOKS && !matches!(o.kind, OptKind::Switch) => *looks(o, game).get(*n)?,
             What::Choose(n) if !o.row.is_empty() => {
                 let v = *o.values(game).get(*n)?;
                 // (as in the original here: other games keep what the preset has for them)
@@ -408,6 +427,16 @@ impl Menu {
         }
     }
 
+    /// Off, or as loud as it was.
+    fn turn_sound(&mut self, ui: &mut Ui, key: &str) {
+        let Some(now) = self.world.options.iter().find(|o| o.key == key).map(|o| self.option_value(o)) else { return };
+        if now > 0 {
+            self.at.options.loud.insert(key.into(), now);
+        }
+        let to = if now > 0 { 0 } else { self.at.options.loud.get(key).copied().unwrap_or(LOUD) };
+        self.set_option(ui, key, to);
+    }
+
     /// Somebody did something to the line of this option.
     pub(crate) fn turn_option(&mut self, ui: &mut Ui, key: &str, what: &What) {
         let value = self.world.options.iter().find(|o| o.key == key).and_then(|o| self.new_value(o, what));
@@ -435,7 +464,7 @@ impl Menu {
     // ---- the groups ----
 
     /// The one game these pages are about: that of the match below them, or of this menu. Empty: all.
-    fn only_game(&self) -> &'static str {
+    pub(super) fn only_game(&self) -> &'static str {
         self.world.over.or(self.world.alone()).map_or("", tag)
     }
 
@@ -548,8 +577,8 @@ impl Menu {
 
     /// Whoever comes back does not begin with what was looked for.
     pub(crate) fn left_options(&mut self) {
-        let group = std::mem::take(&mut self.at.options.group);
-        self.at.options = Options { group, ..Options::default() };
+        let Options { group, loud, .. } = std::mem::take(&mut self.at.options);
+        self.at.options = Options { group, loud, ..Options::default() };
     }
 
     /// What a group is called: that of the one game all of this is about is what it looks like.
@@ -725,13 +754,19 @@ impl Menu {
 
     /// The lines of an option in a list.
     fn lines_of(&self, o: &Opt) -> Vec<Entry> {
-        if self.is_menu(o) { self.menu_lines(o) } else { vec![self.line_of(o)] }
+        if self.is_menu(o) {
+            self.menu_lines(o)
+        } else if self.is_graphics(o) && !self.is_elsewhere(o) {
+            vec![self.graphics_entry(o)]
+        } else {
+            vec![self.line_of(o)]
+        }
     }
 
     /// What is chosen in the line of another option.
     fn is_elsewhere(&self, o: &Opt) -> bool {
         // (and the first one has a button of its own on the page)
-        ["experimental", "menus_drawn"].contains(&&*o.key)
+        ["experimental", "menus_drawn"].contains(&&*o.key) || self.is_graphics(o) && self.graphics_option().is_some_and(|x| x.key != o.key)
     }
 
     /// The line of an option, as it is now.
@@ -806,18 +841,18 @@ impl Menu {
         let hit = |x: &&Opt| {
             // the words people look for it with, where its name has none of them
             let words = self.maybe(&format!("{}-words", key(x))).unwrap_or_default();
-            let own = if self.is_menu(x) { self.menu_lines(x).iter().flat_map(|e| self.names_in(e)).collect::<Vec<_>>().join(" ") } else { String::new() };
+            let lines = if self.is_menu(x) || self.is_graphics(x) && !self.is_elsewhere(x) { self.lines_of(x) } else { Vec::new() };
+            let own = lines.iter().flat_map(|e| self.names_in(e).into_iter().chain([e.name.to_string()])).collect::<Vec<_>>().join(" ");
             Menu::fits(text, &[&self.option_name(x), &self.theirs(&format!("{}-desc", key(x))), &words, &own, &self.theirs(&x.category)])
         };
         // (over a match also those of other games: their place says so)
         let only = self.world.alone().map_or("", tag);
         // (the button for what is experimental is on this page)
-        let mut hits: Vec<&Opt> = self.world.options.iter().filter(|x| self.fits_game(x, only) && x.key != "experimental").filter(hit).collect();
-        if let Some(n) = hits.iter().position(|o| self.is_elsewhere(o)) {
-            hits.remove(n);
-            if !hits.iter().any(|o| self.is_menu(o)) {
-                hits.extend(self.world.options.iter().find(|o| self.is_menu(o)));
-            }
+        let all = self.world.options.iter().filter(|x| self.fits_game(x, only) && x.key != "experimental").filter(hit);
+        let (elsewhere, mut hits): (Vec<&Opt>, Vec<&Opt>) = all.partition(|o| self.is_elsewhere(o));
+        for o in elsewhere {
+            let line = if self.is_graphics(o) { self.graphics_option() } else { self.world.options.iter().find(|o| self.is_menu(o)) };
+            hits.extend(line.filter(|x| !hits.iter().any(|h| h.key == x.key)));
         }
         let mut all: Vec<(bool, usize, Entry)> = Vec::new();
         // (also by what is chosen: "Landscape: like the map")
@@ -935,7 +970,8 @@ impl Menu {
         }
         let Some(g) = self.world.groups.iter().find(|g| g.name == name) else { return Vec::new() };
         let mut all = Vec::new();
-        let here = |o: &&Opt| self.is_of_use(o) && !self.left_out(o) && !is_quiet(o) && self.holds(g, o);
+        let wheel = matches!(self.only_game(), "" | "s4");
+        let here = |o: &&Opt| (wheel || o.key != WHEEL) && self.is_of_use(o) && !self.left_out(o) && !is_quiet(o) && self.holds(g, o);
         for (part, keys) in &g.first {
             let mut of = Vec::new();
             for key in keys {
@@ -954,7 +990,7 @@ impl Menu {
         }
         match name {
             GENERAL => {
-                all.extend(self.news_entry().into_iter().chain(self.kept_reports()));
+                all.extend(self.news_entry().into_iter().chain(self.my_reports_entry()));
                 let told = &self.at.options.told_changes;
                 if let Some(p) = self.world.presets.get(self.world.preset).filter(|_| told.get() || self.preset_changes()) {
                     told.set(true);
@@ -1020,11 +1056,10 @@ impl Menu {
             .first(first)
     }
 
-    /// Reports that are not sent yet: somebody may think better of it.
-    fn kept_reports(&self) -> Option<Entry> {
-        let n = self.world.report.waiting.len();
-        let title = Menu::line(&[&self.t("report-waiting"), &n.to_string()]);
-        (n > 0).then(|| Entry::new(self.id("report-waiting"), &title, &self.t("report-waiting-help"), Value::Press(self.t("players-open").into())))
+    /// What became of their reports, if there are any.
+    fn my_reports_entry(&self) -> Option<Entry> {
+        let any = !self.world.report.mine.is_empty();
+        any.then(|| Entry::new(self.id("my-reports"), &self.t("my-reports"), &self.t("my-reports-help"), Value::Press(self.t("players-open").into())))
     }
 
     pub(crate) fn options(&self) -> Page {
@@ -1046,11 +1081,26 @@ impl Menu {
         let heads = places.iter().enumerate().filter_map(|(n, p)| Some((n, p.2.as_deref()?.into()))).collect();
         let p = p.with("tabs", Body::Pick(Pick { tabs: true, heads, ..self.pick("category", "options-category", names, at) })).opening("category");
         let mut more: Vec<Item> = self.to_help().into_iter().chain([self.small("sources", "sources", None)]).collect();
-        if !self.world.presets.is_empty() {
-            more.push(self.small("presets", "presets", None));
+        let rest = self.options_rest();
+        if self.is_drawn() && self.has_profile() {
+            more.push(self.small("profile", "profile-and-friends", None));
+            more.extend((!rest.is_empty()).then(|| self.small("behind:options-rest", "presets-other", None)));
+        } else {
+            more.extend(rest);
         }
-        more.extend(self.to_minds());
         p.with("more", self.small_items("options-more", more))
+    }
+
+    /// What is seldom needed beside the settings.
+    fn options_rest(&self) -> Vec<Item> {
+        let presets = (!self.world.presets.is_empty()).then(|| self.small("presets", "presets", None));
+        presets.into_iter().chain(self.to_minds()).collect()
+    }
+
+    pub(crate) fn options_rest_sheet(&self) -> Option<Page> {
+        let rest = self.options_rest();
+        let first = rest.first()?.id;
+        Some(Page::new("behind", "behind", &self.t("options")).with("act", self.small_items("options-rest", rest)).first(first))
     }
 
     /// A few options that belong together.
@@ -1082,7 +1132,8 @@ impl Menu {
             (What::Choose(n), "category") => {
                 // (whoever is at what was found stays there)
                 if let Some(group) = self.option_places().into_iter().nth(*n).map(|p| p.0) {
-                    self.at.options = Options { group, ..Options::default() };
+                    let loud = std::mem::take(&mut self.at.options.loud);
+                    self.at.options = Options { group, loud, ..Options::default() };
                 }
             }
             (What::Press, "category") => self.over(ui, Some(e.seat), Place::At(e.id), Over::Choose(name.into(), e.seat)),
@@ -1099,7 +1150,7 @@ impl Menu {
             (What::Press, "install") => self.out(Out::Install),
             (What::Press, "places") => self.open(ui, "places"),
             (What::Press, "report") => self.out(Out::AskReport),
-            (What::Press, "report-waiting") => self.over(ui, None, Place::Center, Over::ReportWaiting),
+            (What::Press, "my-reports") => self.open(ui, "my-reports"),
             (What::Press, "to-replay") => {
                 let q = self.question("to-replay", "ask-to-replay", &["no", "to-replay"]);
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::ToReplay])));
@@ -1120,6 +1171,8 @@ impl Menu {
                 }
             }
             (What::Choose(n), "opt:menu") if self.world.options.iter().any(|o| self.is_menu(o)) => self.choose_menu(ui, *n),
+            (What::Choose(n), super::graphics::LINE) => self.choose_graphics(ui, *n),
+            (What::Press, _) if name.starts_with("mute:") => self.turn_sound(ui, &name[5..]),
             (What::Choose(n), "menu-look") => self.set_option(ui, "menu", *n as i32 + 1),
             (What::More, _) if name.starts_with("opt:") => self.explain_option(ui, &name[4..]),
             (What::Press, _) if name.starts_with("undo:") => self.reset_option(&name[5..]),
@@ -1208,7 +1261,9 @@ impl Menu {
                 names.push(self.t("options-found"));
             }
             let at = if finding { groups.len() } else { at };
-            p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("group", "", names, at) })).opening("group");
+            // (our own menus choose both from a list: the group, and beside it for what)
+            let drawn = self.is_drawn();
+            p = p.with(if drawn { "group" } else { "tabs" }, Body::Pick(Pick { tabs: !drawn, ..self.pick("group", "", names, at) })).opening("group");
         }
         let names = vec![self.t("keyboard"), self.t("controller")];
         let mut act = vec![self.small("reset", "reset-keys", None)];
