@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use wusel_input::draw::Image;
-use wusel_match::{GameId, files};
+use wusel_match::GameId;
 
 /// Another number when maps are drawn in another way.
 const FORM: u32 = 2;
@@ -62,7 +62,9 @@ pub fn name_ahead(game: GameId, folder: &Path) {
 /// Those of all games that are here, once, in the background.
 pub fn names_ahead() {
     static BEGUN: AtomicBool = AtomicBool::new(false);
-    let work = || GameId::ALL.into_iter().filter(|g| *g != GameId::Wl).filter_map(|g| Some((g, files::folder(g)?))).for_each(|(g, f)| name_ahead(g, &f));
+    let language = wusel_skin_original::language_of(&crate::tr::language());
+    let named = move |g| Some((g, super::look::with_name(g, language)?));
+    let work = move || GameId::ALL.into_iter().filter(|g| *g != GameId::Wl).filter_map(named).for_each(|(g, f)| name_ahead(g, &f));
     if !BEGUN.swap(true, Ordering::Relaxed)
         && let Err(e) = std::thread::Builder::new().name("names of the games".into()).spawn(work)
     {

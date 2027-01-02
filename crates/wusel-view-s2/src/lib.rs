@@ -109,3 +109,5 @@ pub mod s2look;
 pub mod scene;
 mod sprites;
 pub mod view;
+
+pub use ground::save_memory;

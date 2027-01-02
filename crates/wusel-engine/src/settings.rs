@@ -297,11 +297,11 @@ fn language_for(loc: &str) -> u32 {
 }
 
 fn path() -> PathBuf {
-    crate::paths::user_dir().join("settings.cfg")
+    crate::paths::set_in(crate::paths::user_dir()).join("settings.cfg")
 }
 
 fn account_path() -> PathBuf {
-    crate::platform::get().save_dir().join("options.cfg")
+    crate::paths::set_in(crate::platform::get().save_dir()).join("options.cfg")
 }
 
 /// After so many minutes of a match it is saved by itself, in every game.

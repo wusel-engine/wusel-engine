@@ -72,6 +72,8 @@ use wusel_view_s2::view;
 #[derive(Clone, Debug)]
 pub struct Files {
     pub s2: PathBuf,
+    /// Other copies of Settlers II: what the texts in `s2` lack is read there.
+    pub more: Vec<PathBuf>,
     /// For [`crate::options::Style::SettlersThree`], and for peoples of its among others.
     pub s3: Option<PathBuf>,
     /// For [`crate::options::Style::SettlersFour`].
@@ -257,18 +259,24 @@ impl Table {
         wardrobe.open(&options.looks(first.is_some()));
         let (art, look): (Box<dyn Pictures>, _) = match first {
             Some(first) => {
-                let names = wusel_ui_s2::art::texts(&files.s2, options.language);
+                let mut names = wusel_ui_s2::art::texts(&files.s2, options.language);
+                files.more.iter().for_each(|f| wusel_ui_s2::art::fill(&mut names, f));
                 let look = first.art.look(first.texts, names, options.language);
                 (Box::new(first.art), look)
             }
             None => {
                 let art = Art::open(&files.s2, landscape, &nations).context("interface of Settlers II")?;
-                let mut look = art.look(&files.s2, options.language);
+                let look_in = |language| {
+                    let mut look = art.look(&files.s2, language);
+                    files.more.iter().for_each(|f| wusel_ui_s2::art::fill(&mut look.texts, f));
+                    look
+                };
+                let mut look = look_in(options.language);
                 // An edition with other languages only: its own are better than none.
                 for language in [Language::English, Language::German, Language::French] {
                     if look.texts.game.is_empty() {
                         options.language = language;
-                        look = art.look(&files.s2, language);
+                        look = look_in(language);
                     }
                 }
                 (Box::new(art), look)
@@ -654,6 +662,11 @@ impl Table {
     /// Saved games, volumes, pieces of music, the text of a map.
     pub fn client(&mut self) -> &mut ClientInfo {
         &mut self.shared.client
+    }
+
+    /// The names on its buttons and in its windows are there.
+    pub fn has_texts(&self) -> bool {
+        !self.shared.look.texts.game.is_empty()
     }
 
     /// Something to read for everybody here, such as chat.
@@ -1851,6 +1864,7 @@ impl Table {
         let drags = place.drags_map().is_some();
         place.ui.show_pointer = !place.touch && !place.waiting && !(drags && a.shared.options.hide_dragging);
         place.ui.scrolls = drags;
+        place.ui.corner = overlay::corner(place, a).map_or(0, |(at, _)| at.bottom());
         let place = &self.places[i];
         let mut below = Painter::new(&a.shared.look);
         let seen = Seen::new(place, a.shared);

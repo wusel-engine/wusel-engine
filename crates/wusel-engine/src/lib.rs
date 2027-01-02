@@ -3846,6 +3846,7 @@ fn without_window(args: Args) -> Result<()> {
 
 /// Open the game window and run until it closes.
 pub fn run_window(el: EventLoop<()>, args: Args) -> Result<()> {
+    wusel_view_s2::save_memory(memory::is_little());
     let session = if args.explicit {
         match make_session(&args) {
             Ok(s) => Some(s),
