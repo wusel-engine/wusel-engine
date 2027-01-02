@@ -325,7 +325,8 @@ fn water(p: vec3f, depth: f32, river: f32, across: vec2f, sunny: f32, haze: f32)
 
     // Foam at the shore: a line that comes and goes, and what the last wave left; and a little on waves that break
     var foam = 0.0;
-    if depth < 1.3 {
+    // (deeper than the line gets there are only waves that break)
+    if depth < 0.34 || (depth < 1.3 && beach > 0.0) {
         let mess = hills_of(q * 2.1 + rise * 2.0, own + 1.1).x * 0.6 + hills_of(q * 5.3 - seconds * 0.1, own + 2.4).x * 0.4;
         let reach = 0.08 + 0.17 * back_again;
         let line = smoothstep(0.09, 0.0, abs(depth - reach)) + 0.7 * smoothstep(reach, 0.0, depth);
