@@ -60,7 +60,7 @@ fn there_and_gone_again() {
     assert_eq!(all(&folder), beside);
     assert!(std::os::unix::fs::PermissionsExt::mode(&program.metadata().unwrap().permissions()) & 0o100 != 0);
     let share = |rest: String| format!(".local/share/{rest}");
-    let symbols = ["16", "24", "32", "48", "64", "128", "256"].iter().flat_map(|n| ["save", "replay", "map"].map(|kind| format!("icons/hicolor/{n}x{n}/mimetypes/io.github.wusel_engine.{kind}.png")));
+    let symbols = ["16", "24", "32", "48", "64", "128", "256"].iter().flat_map(|n| ["save", "replay", "map", "match"].map(|kind| format!("icons/hicolor/{n}x{n}/mimetypes/io.github.wusel_engine.{kind}.png")));
     let others = ["applications/io.github.wusel_engine.desktop", "icons/hicolor/256x256/apps/io.github.wusel_engine.png", "mime/packages/io.github.wusel_engine.xml"];
     let mut entries: Vec<String> = others.map(String::from).into_iter().chain(symbols).map(share).collect();
     entries.sort();

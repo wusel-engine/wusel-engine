@@ -127,6 +127,12 @@ A match is shown **once**, among the savegames: the file that was written last, 
 buttons. Files of the same match that are older are among the replays. The program writes ordinary savegames by itself, too (`autosave…`,
 `unsaved-…`); those that a match has written beside its own file are not listed as long as that file can be read.
 
+## On the desktop
+
+The system knows the ending as "Wusel Engine match" (on Linux `application/x-wusel-match`), with a flag as its symbol
+(`art/brand/files.py`). A double click opens the menu, which says which match it is and asks whether it goes on or is watched
+(`home/opened.rs`).
+
 ## How long a match stays
 
 `replay/space.rs`. The options `match_days` (7, 30, 90 days or never) and `match_room` (5, 10, 20 or 50 GB **for the matches of each

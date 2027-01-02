@@ -22,10 +22,11 @@ macro_rules! symbols {
         [$($(($kind, $size, include_bytes!(concat!("../../../packaging/files/", $kind, "-", $size, ".png")).as_slice()),)*)*]
     };
 }
-const SYMBOLS: [(&str, &str, &[u8]); 21] = symbols! {
+const SYMBOLS: [(&str, &str, &[u8]); 28] = symbols! {
     "save": "16" "24" "32" "48" "64" "128" "256";
     "replay": "16" "24" "32" "48" "64" "128" "256";
     "map": "16" "24" "32" "48" "64" "128" "256";
+    "match": "16" "24" "32" "48" "64" "128" "256";
 };
 
 fn home() -> PathBuf {

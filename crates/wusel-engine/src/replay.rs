@@ -178,7 +178,7 @@ impl Header {
     }
 
     /// Those people for the lists. `debug`: who had the debug view.
-    fn people(&self, debug: &[u8]) -> Vec<String> {
+    pub(crate) fn people(&self, debug: &[u8]) -> Vec<String> {
         let known = |p: u8, name: &str| if debug.contains(&p) { wusel_match::cheats::marked(name) } else { name.to_owned() };
         self.seats.iter().filter_map(|s| Some(known(s.0, s.1.as_ref()?))).collect()
     }

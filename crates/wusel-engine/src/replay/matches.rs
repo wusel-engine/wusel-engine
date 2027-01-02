@@ -757,9 +757,10 @@ pub fn is_network(path: &Path) -> bool {
     first().unwrap_or_default()
 }
 
-/// What a match is called: the end of its file's name.
+/// What a match is called: the end of its file's name, or all of it if somebody has called the file otherwise.
 pub fn name_of(path: &Path) -> Option<String> {
-    super::parse_name(path).map(|n| n.3).filter(|n| !n.is_empty())
+    let name = super::parse_name(path).map_or_else(|| path.file_stem().unwrap_or_default().to_string_lossy().into_owned(), |n| n.3);
+    Some(name).filter(|n| !n.is_empty())
 }
 
 /// A file of a match, for the lists.
@@ -1031,7 +1032,7 @@ pub(crate) mod tests {
         // one that somebody has called otherwise, and a name that is taken
         let own = folder.0.join("holiday.wuselmatch");
         std::fs::copy(&new, &own).unwrap();
-        assert_eq!(name_of(&own), None);
+        assert_eq!(name_of(&own).as_deref(), Some("holiday"));
         rename(&own, "Holiday").unwrap();
         let (own, _) = list_in(&folder.0).into_iter().map(|l| (l.path, l.name)).find(|l| l.1 == "Holiday").unwrap();
         assert!(load(&own).is_ok());
