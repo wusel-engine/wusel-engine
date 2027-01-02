@@ -9,7 +9,7 @@ use crate::keys::Own as Mine;
 use crate::layout::Area;
 use crate::marks::SiteMarks;
 use crate::names;
-use crate::options::{Drag, PadStyle};
+use crate::options::{Drag, Options, PadStyle};
 use crate::out::Out;
 use crate::selection::{Class, GROUPS, Selection, middle, near};
 use crate::shared::Shared;
@@ -457,9 +457,9 @@ impl Place {
         }
     }
 
-    /// The land `by` times as large, or so large, around the pointer.
+    /// The land `by` times as large, or so large, around what stays where it is.
     fn zoom(&mut self, shared: &Shared, by: f32) {
-        let at = self.local();
+        let at = self.kept(&shared.options);
         let zoom = self.me.eye.allowed(&shared.options, self.me.eye.zoom * by);
         let scale = self.me.eye.enlargement() / self.me.eye.zoom;
         let solid = self.posed(shared, |pose, site| {
@@ -973,6 +973,12 @@ impl Place {
         } else {
             self.me.selection.clear();
         }
+    }
+
+    /// The place of the view that stays where it is while it zooms.
+    fn kept(&self, options: &Options) -> [f32; 2] {
+        // (two fingers hold what is between them)
+        if self.touch || options.zoom_to_pointer { self.local() } else { self.me.eye.centre() }
     }
 
     fn wheel(&mut self, a: Around, input: Input, way: f32, list: bool) {

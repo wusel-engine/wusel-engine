@@ -197,9 +197,15 @@ impl Menu {
         ["games", "play", "rules", "hands", "more", "help", "report"].map(point).join("\n")
     }
 
-    /// What these versions brought, by game.
+    /// What these versions brought, by game, and there what is new, what was put right and the rest.
     pub(super) fn brought(&self, news: &[&News]) -> String {
-        crate::telling::told(news, self.world.only, |g| self.world.offers(tag(g)), |g| self.t(&g.map_or("name".into(), |g| format!("game-{}", tag(g)))))
+        use crate::telling::{Part, told};
+        let name = |p| match p {
+            Part::All => self.t("name"),
+            Part::Game(g) => self.t(&format!("game-{}", tag(g))),
+            Part::Deep => "3D".into(),
+        };
+        told(news, self.world.only, |g| self.world.offers(tag(g)), |p, k| format!("{} · {}", name(p), self.t(&format!("news-kind-{}", k.tag()))))
     }
 
     pub(crate) fn news_seen(&mut self) {

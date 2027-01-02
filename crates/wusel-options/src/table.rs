@@ -307,7 +307,7 @@ pub const OPTIONS: &[Opt] = &[
         [0, 0, 0],
     ),
     // what the player has handed over: other ground for II, winter for III
-    local("graphics_packs", C::Display, &[S2, S3], Kind::Switch, [0, 0, 1]),
+    local("graphics_packs", C::Display, &[S2, S3], Kind::Switch, [0, 1, 1]),
     // (each game has its own, see `APART`)
     local("look_buildings", C::Display, &[S2], LOOK, [0, 0, 0]),
     local("look_settlers", C::Display, &[S2], LOOK, [0, 0, 0]),
@@ -356,15 +356,16 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 0],
     ),
-    local("national_catapults", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
+    local("national_catapults", C::Display, &[S2], Kind::Switch, [0, 1, 1]),
     local("smooth_pixels", C::Display, &[S1, S2, S3, Widelands], Kind::Switch, [0, 0, 0]),
     local("soft_pictures", C::Display, &[S4], Kind::Switch, [0, 0, 1]),
     // (those of Romans and Vikings show five pictures in a second in the original)
     local("even_sails", C::Display, &[S4], Kind::Switch, [0, 0, 1]),
     local(
+        // (of IV alone: the pictures of the others are never sharpened, whatever somebody has chosen before)
         "sharpen",
         C::Display,
-        ALL,
+        &[S4],
         Kind::Choice(&[
             ("off", "opt-sharpen-off"),
             ("light", "opt-sharpen-light"),
@@ -373,14 +374,13 @@ pub const OPTIONS: &[Opt] = &[
             ("hd", "opt-sharpen-hd"),
             ("hd-strong", "opt-sharpen-hd-strong"),
         ]),
-        // (strong is too much for the small pictures of the older games)
         [0, 3, 4],
     ),
-    local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
+    local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 1, 1]),
     local("stones_in_fog", C::Display, &[S4], Kind::Switch, [0, 0, 0]),
     local("free_zoom", C::Display, ALL, Kind::Switch, [0, 1, 1]),
-    // (those of the other games know nothing else)
-    local("zoom_to_pointer", C::Display, &[S4], Kind::Switch, [0, 1, 1]),
+    // (from the middle of the picture, unless somebody wants it otherwise)
+    local("zoom_to_pointer", C::Display, ALL, Kind::Switch, [0, 0, 0]),
     local("match_settings", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("chains_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("match_statistics", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
@@ -653,6 +653,8 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 2, 1],
     ),
+    // (off everywhere: only the original's order of transports has a limit that could grow)
+    rule("transport_limit_grows", C::Gameplay, &[S4], Kind::Switch, [0, 0, 0]),
     // (where the original's memory ended; nobody has met such an end in the others)
     rule(
         "settler_limit",

@@ -153,6 +153,11 @@ impl Eye {
         }
     }
 
+    /// The middle of what the panel leaves free, in pixels of the view.
+    pub fn centre(&self) -> [f32; 2] {
+        [(self.size.0 + self.covered) as f32 / 2.0, self.size.1 as f32 / 2.0]
+    }
+
     /// Zooms so that the point `at` (pixels of the view) stays where it is.
     pub fn zoom_to(&mut self, zoom: f32, at: [f32; 2]) {
         let before = self.to_land(at);
@@ -280,5 +285,10 @@ mod tests {
         let at = eye.to_view(to_land(100.0, 128.0, 0.0));
         assert!((at[0] - 500.0).abs() < 0.01 && (at[1] - 300.0).abs() < 0.01, "{at:?}");
         assert_eq!(eye.middle(), (100, 128));
+        // from there it zooms without moving the land
+        assert_eq!(eye.centre(), [500.0, 300.0]);
+        let center = eye.center;
+        eye.zoom_to(1.7, eye.centre());
+        assert!((0..2).all(|i| (eye.center[i] - center[i]).abs() < 0.01), "{center:?} {:?}", eye.center);
     }
 }

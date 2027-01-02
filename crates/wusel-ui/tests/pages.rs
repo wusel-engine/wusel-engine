@@ -1116,8 +1116,8 @@ fn a_mouse_reads_a_chart() {
     }
 }
 
-/// What everybody had then stands beside that moment: over it nobody sees which one it is, and at the other end nobody
-/// looks for it.
+/// What everybody had then stands to the right of that moment, and only where it has no room there to the left: over it
+/// nobody sees which one it is, and at the other end nobody looks for it.
 #[test]
 fn numbers_stand_beside_the_moment() {
     use wusel_ui::{node::{Chart, Kind, Node, stack}, page::{Body, Page}, theme::Plate};
@@ -1134,7 +1134,7 @@ fn numbers_stand_beside_the_moment() {
             let (chart, says) = (d.ui.rect(id("land")).unwrap(), d.ui.rect(id("says")).unwrap());
             // (the field begins a little to the right, after the numbers of the lines)
             let moment = chart.x + chart.w * x;
-            let off = if x < 0.5 { says.x - moment } else { moment - says.right() };
+            let off = if x < 0.9 { says.x - moment } else { moment - says.right() };
             assert!((-chart.w * 0.03..chart.w * 0.08).contains(&off), "{x}: {says:?} in {chart:?}");
             assert!(chart.holds(&says, 1.0), "{x}: {says:?} in {chart:?}");
         }
@@ -1178,7 +1178,7 @@ fn no_text_of_a_chart_looks_out_from_below_the_numbers() {
                 let d = of(first, screen, lines);
                 assert_eq!(d.ui.problems(), Vec::<String>::new(), "{first} {lines}");
                 let reads = |t: &str| d.ui.texts().iter().any(|x| &*x.text == t);
-                // (the box stands to the left of that moment: nothing is at the other side of it)
+                // (the box stands to the right of that moment and ends before all of these)
                 assert!(reads("60 min") && reads("Decided") && reads(&format!("{first}")), "{first} {lines}");
                 let small: Vec<_> = d.ui.texts().iter().filter(|t| t.size + 0.5 < screen.least()).collect();
                 assert!(small.is_empty(), "{first}: {small:?}");

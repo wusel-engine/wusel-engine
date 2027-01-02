@@ -26,7 +26,7 @@ use wusel_catalog::MissionTexts;
 use wusel_drawings::pointers::Sign;
 use wusel_formats::gfx::player_color;
 use wusel_match::cheats::Trick;
-use wusel_match::{GameId, Match, Order, Why, files};
+use wusel_match::{GameId, Match, Order, Why, files, lends};
 use wusel_play_s2::eyes::Among;
 use wusel_gpu::{Other, WorldView};
 use wusel_looks::guise::{self as looks, Guise};
@@ -102,7 +102,9 @@ pub(crate) fn open(
         (own, _) => own.context("the files of Settlers II are missing")?,
     };
     let options = options(state, game(m));
-    let files = Files { s2: own, s3: files::folder(GameId::S3), s4: files::folder(GameId::S4), s1: files::folder(GameId::S1) };
+    // (an incomplete copy has no texts, or not in this language)
+    let others = lends::copies_of(GameId::S2).into_iter().filter(|c| *c != own).collect();
+    let files = Files { s2: own, more: others, s3: files::folder(GameId::S3), s4: files::folder(GameId::S4), s1: files::folder(GameId::S1) };
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
     let landscape = m.scenery().landscape();
     let terrain = match m.scenery().triangles(state.world.size().count()) {
@@ -157,6 +159,13 @@ impl Screen {
             // another edition may have the texts in the player's language
             let mut texts = MissionTexts::new(files::folders(GameId::S2), catalog_language());
             table.mission_texts(state, Box::new(move |id| texts.get(&id.file(), id.number)));
+        }
+        // (without them most buttons and windows are empty)
+        if game == GameId::S2
+            && !table.has_texts()
+            && let Some(what) = crate::home::gather::incomplete(game)
+        {
+            table.message(&what);
         }
         let mut screen = Self {
             table,
@@ -457,6 +466,10 @@ impl Table for Screen {
 
     fn before(&mut self, all: Vec<&'static [wusel_input::action::Context]>) {
         self.table.set_before(all);
+    }
+
+    fn menu_signs(&self, seat: usize) -> Option<wusel_input::input::MenuSigns> {
+        self.table.menu_signs(seat)
     }
 
     fn look_at(&mut self, seat: usize, camera: wusel_gpu::Camera) {
@@ -843,11 +856,11 @@ fn options(state: &wusel_s2::State, game: GameId) -> s2::Options {
         national_catapults: on("national_catapults"),
         smooth: on("smooth_pixels"),
         solid: shows_solid(&[game]),
-        sharpen: crate::options::sharpen(false),
         soft_fog: on("soft_fog"),
         panel_size: crate::panel_size::percent(),
         zoom: if on("free_zoom") { (0.25, 4.0) } else { (1.0, 2.0) },
         free_zoom: on("free_zoom"),
+        zoom_to_pointer: on("zoom_to_pointer"),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
         hide_dragging: crate::options::dragging() == crate::options::Dragging::Hidden,
         edge_scroll: on("edge_scroll"),

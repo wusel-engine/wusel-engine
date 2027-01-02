@@ -24,17 +24,11 @@ pub(crate) enum Who {
     Scene,
 }
 
-/// Which ones they want.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum What {
-    Next,
-    This(Look),
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Asked {
     pub who: Who,
-    pub what: What,
+    /// The graphics they want.
+    pub look: Look,
 }
 
 #[derive(Default)]
@@ -142,18 +136,10 @@ pub(crate) fn over(r: &mut Running, frame: &eyes::Frame) {
 
 /// The picture is at the screen: now is the time to switch.
 pub(crate) fn switch(r: &mut Running) {
-    let Step::Kept(asked @ Asked { who, what }) = r.fade.step else { return };
+    let Step::Kept(asked @ Asked { who, look }) = r.fade.step else { return };
     r.fade.seen = looks(r, who).0;
     r.fade.step = Step::Nothing;
     let Some(all) = pictures::of(r, who) else { return };
-    let look = match what {
-        What::This(look) => Some(look),
-        What::Next => all.next(),
-    };
-    let Some(look) = look else {
-        // (there is nothing else)
-        return all.alone.iter().for_each(|why| say(r, who, why));
-    };
     if all.all.get(all.now).is_some_and(|l| l.0 == look) {
         return;
     }
@@ -181,7 +167,7 @@ mod tests {
     #[test]
     fn the_old_picture_goes_away() {
         let frame = 1.0 / 60.0;
-        let mut step = Step::Asked(Asked { who: Who::Table, what: What::Next });
+        let mut step = Step::Asked(Asked { who: Who::Table, look: Look::Solid });
         let mut next = |changing| {
             let (share, keeps, then) = step.after(frame, changing);
             step = if let Step::Kept(who) = then { Step::Changing(who) } else { then };

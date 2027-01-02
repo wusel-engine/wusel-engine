@@ -21,7 +21,8 @@ pub type Keep = fn(&str, &dyn Fn() -> Image) -> Image;
 
 /// The name of this game in our menu. German has its own, all others the English one.
 pub fn of(game: GameId, folder: &Path, language: &str, keep: Keep) -> Result<Image, String> {
-    let german = language == "de";
+    // (not every copy of the second game has its German name)
+    let german = language == "de" && (game != GameId::S2 || ii::name_in(folder, "de") == Some(ii::NAMES[0]));
     let own = if german { "de" } else { "en" };
     let raw = match game {
         GameId::S1 => i::raw_name(folder, own)?,

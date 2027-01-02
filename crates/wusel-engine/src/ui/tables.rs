@@ -18,8 +18,6 @@ pub const WINDOW_RECT: [u32; 4] = [16, 50, 174, 190];
 /// Buttons of that panel: choose what it shows; and how large.
 pub const CROSSHAIR: u16 = 642;
 pub const WINDOW_ZOOMS: [(u16, f32); 3] = [(643, 10.0 / 24.0), (644, 1.0), (645, 2.0)];
-/// A fourth one of ours (option `view_farther`): half as large as the smallest.
-pub const WINDOW_FARTHER: (u16, f32) = (5643, 5.0 / 24.0);
 
 /// Whether a building type is one of these.
 pub fn is_ornament(btype: u16) -> bool {

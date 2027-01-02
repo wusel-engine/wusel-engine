@@ -4,8 +4,9 @@
 use std::sync::{Arc, OnceLock};
 use wusel_formats::{install, map::MapFile};
 use wusel_game::entity::{Activity, Id, Kind, PileRole};
-use wusel_game::game::{Command, Game, PriorityMove, Tweaks};
+use wusel_game::game::{Command, Game, LIMIT_GROWS, PriorityMove, Tweaks};
 use wusel_game::grid::{Pos, Spiral};
+use wusel_game::haul::JAM;
 use wusel_game::rng::Rand16;
 
 fn rules() -> Arc<wusel_game::rules::Rules> {
@@ -82,12 +83,10 @@ fn coal_sent(g: &Game, smelters: &[Id]) -> u32 {
         .sum()
 }
 
-/// Coal for twelve smelters after the first transport passes: the original
-/// starts two transports of coal per pass, Transport+ one per request.
-/// Also how many carriers could have gone when the coal came, and at the end.
-fn coal_after(tweaks: Tweaks) -> Option<(u32, usize, usize)> {
+/// So many smelters, somebody at work in each of them, and a crowd of carriers.
+fn smelters(tweaks: Tweaks, n: usize) -> Option<(Game, Vec<Id>)> {
     let mut g = game("Map/Campaign/roman01.map", tweaks)?;
-    let smelters: Vec<Id> = (0..12).map(|_| place(&mut g, "SMELTIRON")).collect();
+    let smelters: Vec<Id> = (0..n).map(|_| place(&mut g, "SMELTIRON")).collect();
     let start = g.players[0].start;
     // One carrier for every piece, and a bed for each: whoever has none goes on strike, and then
     // the few others have to go several times, which says more about the crowd than about the rule.
@@ -100,6 +99,14 @@ fn coal_after(tweaks: Tweaks) -> Option<(u32, usize, usize)> {
     for _ in 0..500 {
         g.step(&[]);
     }
+    Some((g, smelters))
+}
+
+/// Coal for twelve smelters after the first transport passes: the original
+/// starts two transports of coal per pass, Transport+ one per request.
+/// Also how many carriers could have gone when the coal came, and at the end.
+fn coal_after(tweaks: Tweaks) -> Option<(u32, usize, usize)> {
+    let (mut g, smelters) = smelters(tweaks, 12)?;
     let free = |g: &Game| g.entities.iter().filter(|e| matches!(&e.kind, Kind::Settler(s) if e.owner == 1 && e.alive && s.stype == 1 && s.home == 0 && s.is_idle() && !s.strike)).count();
     let before = free(&g);
     give(&mut g, gd("COAL"), 96);
@@ -120,6 +127,59 @@ fn transport_plus_clears_the_coal_jam() {
     // (there are 96 pieces, both have them all on their way)
     assert!(plus.0 >= vanilla.0 * 3 / 2, "Transport+ moves more coal: {plus:?} vs {vanilla:?}");
     assert!(balanced.0 >= vanilla.0 * 3 / 2, "so does the balanced order: {balanced:?} vs {vanilla:?}");
+}
+
+/// Pieces of coal that began their way in each pass, and how many were wanted and lay ready before it:
+/// twelve smelters, 96 pieces. On the way the match is saved and loaded.
+fn coal_by_pass(transport_order: u8) -> Option<Vec<(u32, u32)>> {
+    let (mut g, smelters) = smelters(Tweaks { transport_order, ..Tweaks::default() }, 12)?;
+    give(&mut g, gd("COAL"), 96);
+    let mut passes = Vec::new();
+    for n in 0..40 {
+        if n == 5 {
+            let bytes = bincode::serialize(&g).unwrap();
+            g = bincode::deserialize(&bytes).unwrap();
+            g.rebuild_derived(rules());
+        }
+        // (what was sent is there or comes: without ore hardly anybody burns any)
+        let before = coal_sent(&g, &smelters);
+        for _ in 0..16 {
+            g.step(&[]);
+        }
+        passes.push((coal_sent(&g, &smelters).saturating_sub(before), 96 - before));
+    }
+    Some(passes)
+}
+
+/// More than thirty open transports of a good: twice as many begin, and so on. A savegame from before
+/// that rule (nothing said about it) keeps the two pieces of coal in a pass.
+#[test]
+fn the_limit_grows_with_the_jam() {
+    let Some(original) = coal_by_pass(0) else { return };
+    let grows = coal_by_pass(LIMIT_GROWS).unwrap();
+    println!("coal sent in each pass of those that were open: original {original:?}, growing {grows:?}");
+    assert!(original.iter().all(|(sent, _)| *sent <= 2), "{original:?}");
+    assert!(grows.iter().all(|(sent, open)| *sent <= 2 * open.div_ceil(JAM).max(1)), "{grows:?}");
+    assert!(grows.iter().any(|(sent, _)| *sent > 2), "{grows:?}");
+    let soon = |passes: &[(u32, u32)]| passes[..15].iter().map(|p| p.0).sum::<u32>();
+    assert!(soon(&grows) >= soon(&original) * 3 / 2, "{original:?} {grows:?}");
+}
+
+/// Where nothing is jammed the match is the original's to the last bit.
+#[test]
+fn without_a_jam_the_limit_is_the_original_one() {
+    let run = |transport_order| {
+        let (mut g, _) = smelters(Tweaks { transport_order, ..Tweaks::default() }, 3)?;
+        give(&mut g, gd("COAL"), 24);
+        give(&mut g, gd("IRONORE"), 24);
+        for _ in 0..1500 {
+            g.step(&[]);
+        }
+        g.tweaks.transport_order = 0;
+        Some(g.state_hash())
+    };
+    let Some(original) = run(0) else { return };
+    assert_eq!(Some(original), run(LIMIT_GROWS));
 }
 
 #[test]
@@ -203,7 +263,7 @@ fn what_the_player_moves_up_is_carried_more() {
 
 #[test]
 fn balanced_transports_are_deterministic_and_saved() {
-    let new = || {
+    same_twice_and_loaded(|| {
         let mut g = game("Map/Campaign/roman01.map", Tweaks { transport_order: 1, ..Tweaks::default() })?;
         for _ in 0..4 {
             place(&mut g, "SMELTIRON");
@@ -211,7 +271,20 @@ fn balanced_transports_are_deterministic_and_saved() {
         give(&mut g, gd("COAL"), 32);
         give(&mut g, gd("IRONORE"), 32);
         Some(g)
-    };
+    });
+}
+
+#[test]
+fn a_limit_that_grows_is_deterministic_and_saved() {
+    same_twice_and_loaded(|| {
+        let (mut g, _) = smelters(Tweaks { transport_order: LIMIT_GROWS, ..Tweaks::default() }, 6)?;
+        give(&mut g, gd("COAL"), 48);
+        give(&mut g, gd("IRONORE"), 48);
+        Some(g)
+    });
+}
+
+fn same_twice_and_loaded(new: impl Fn() -> Option<Game>) {
     let Some(mut a) = new() else { return };
     let mut b = new().unwrap();
     for t in 0..1500 {

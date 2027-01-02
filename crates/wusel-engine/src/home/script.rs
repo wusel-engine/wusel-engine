@@ -769,7 +769,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     On::Scene(s) => crate::pictures::of_four(&s.scene.session.running().games()),
                 };
                 let all = all.context("the key for it is off")?;
-                let look = all.next().with_context(|| all.alone.clone().unwrap_or_default())?;
+                let look = all.after(all.now).map(|n| all.all[n].0).with_context(|| all.alone.clone().unwrap_or_default())?;
                 crate::pictures::show(look);
                 let text = tr!("look-now-other", game = all.name(look));
                 match &mut p.on {

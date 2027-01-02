@@ -499,7 +499,7 @@ impl Game {
     }
 
     /// Does trade building `b` work? A port needs its worker.
-    fn trade_open(&self, b: Id) -> bool {
+    pub(crate) fn trade_open(&self, b: Id) -> bool {
         let b = self.entities.building(b);
         b.is_some_and(|x| x.working && (x.worker_inside || !is_port(x.btype)))
     }

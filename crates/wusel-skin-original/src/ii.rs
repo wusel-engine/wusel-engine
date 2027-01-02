@@ -82,8 +82,8 @@ pub fn fonts(folder: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
         ("ii-medium", content::resource::FONT_MEDIUM, 0),
         ("ii-small", content::resource::FONT_SMALL, 0),
     ] {
-        let f = all.font_named(file).ok_or_else(|| format!("no font {file}"))?;
-        out.push((name.into(), letters::font(&letters_of(f, step), (u32::from(f.height) - 2, 2))));
+        let f = all.font_like(file).ok_or_else(|| format!("no font {file}"))?;
+        out.push((name.into(), letters::font(&letters_of(f, step), (u32::from(f.height).saturating_sub(2), 2))));
     }
     Ok(out)
 }
@@ -279,13 +279,22 @@ fn window(of: &dyn Fn(&str) -> Result<Image, String>) -> Result<Image, String> {
     Ok(out)
 }
 
+/// The pictures with its name: in German, and for all others.
+pub const NAMES: [&str; 2] = ["GFX/PICS/SETUP900.LBM", "GFX/PICS/SETUP901.LBM"];
+
+/// The picture with its name that this copy has for a language: not every edition has the German one.
+pub fn name_in(folder: &Path, language: &str) -> Option<&'static str> {
+    let from = usize::from(language != "de");
+    NAMES[from..].iter().copied().find(|f| resolve(folder, f).is_file())
+}
+
 /// Its name. (The English and the French first page have none, but another picture has it.)
 pub fn logo(folder: &Path, language: &str) -> Result<Image, String> {
-    let file = if language == "de" { "GFX/PICS/SETUP900.LBM" } else { "GFX/PICS/SETUP901.LBM" };
+    let file = name_in(folder, language).ok_or("no picture with the name")?;
     let l = Lbm::open(&resolve(folder, file)).map_err(|e| e.to_string())?;
     let all = image(&l.picture, &l.palette);
     // (what stands below the name is not part of it)
-    let name = art::crop(&all, Cut(0, 0, all.w, all.h * if language == "de" { 53 } else { 65 } / 100));
+    let name = art::crop(&all, Cut(0, 0, all.w, all.h * if file == NAMES[0] { 53 } else { 65 } / 100));
     Ok(art::twice(&art::trimmed(&name)))
 }
 

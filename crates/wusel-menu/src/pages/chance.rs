@@ -7,7 +7,11 @@ use super::key::{Clip, game_of};
 use crate::{menu::Menu, out::Out, words::plain, world::*};
 use serde::{Deserialize, Serialize};
 use wusel_mapkeys::{Key, MapKey, Mirror};
-use wusel_match::{GameId, options::peace_time, setup::Setup};
+use wusel_match::{
+    GameId,
+    options::peace_time,
+    setup::{GOODS, Setup, known_goods},
+};
 use wusel_ui::{
     node::Sign,
     page::*,
@@ -17,7 +21,7 @@ use wusel_ui::{
 /// What a match on the next random map begins with: its key says nothing of that.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Wish {
-    /// As in a setup: 1 few, 2 medium, 3 many.
+    /// As in a setup, one of [`GOODS`].
     pub goods: u8,
     /// Values of the options of these names.
     pub peace_time: i32,
@@ -127,7 +131,8 @@ impl Menu {
     }
 
     fn goods_wished(&self) -> Entry {
-        self.few_named("goods", &["goods-few", "goods-medium", "goods-many"], usize::from(self.at.keyed.wish.goods.clamp(1, 3)) - 1)
+        let now = known_goods(self.at.keyed.wish.goods);
+        self.few_named("goods", &super::free::GOODS_NAMES, GOODS.iter().position(|g| *g == now).unwrap_or(0))
     }
 
     fn preview_line(&self) -> Entry {
@@ -348,7 +353,7 @@ impl Menu {
     fn on_wish(&mut self, e: &Event, name: &str) -> bool {
         match (&e.what, name) {
             (What::Choose(_), "key-generator") => {}
-            (What::Choose(n), "key-goods") => self.at.keyed.wish.goods = (*n).min(2) as u8 + 1,
+            (What::Choose(n), "key-goods") => self.at.keyed.wish.goods = GOODS[(*n).min(GOODS.len() - 1)],
             (What::Choose(_), "key-goal" | "key-peace_time") => {
                 let o = self.world.options.iter().find(|o| o.key == name[4..]);
                 let v = o.and_then(|o| self.new_value_in(o, &e.what, tag(GameId::S4)).map(|v| o.in_game(v, tag(GameId::S4))));

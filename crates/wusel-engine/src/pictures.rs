@@ -80,11 +80,10 @@ pub struct Looks {
 }
 
 impl Looks {
-    /// The next one, and after the last the first. What still has to be loaded or switched on is passed over.
-    pub fn next(&self) -> Option<Look> {
+    /// The one after this one, and after the last the first. What still has to be loaded or switched on is passed over.
+    pub fn after(&self, from: usize) -> Option<usize> {
         let n = self.all.len();
-        let at = |by: usize| self.all[(self.now + by) % n].0;
-        (1..n).map(at).find(|look| *look != Look::Solid || self.ready)
+        (1..n).map(|by| (from + by) % n).find(|&at| self.all[at].0 != Look::Solid || self.ready)
     }
 
     pub fn name(&self, look: Look) -> &str {
@@ -206,13 +205,13 @@ mod tests {
     fn the_key_goes_round_and_passes_over_what_is_not_ready() {
         let land = |v| Look::Land(if v == 0 { Shown::Originals } else { Shown::Game(v) });
         let all = [land(0), Look::Solid, land(2), land(1)];
-        let from = |now: usize, solid: bool| Looks { all: all.map(|l| (l, String::new())).into(), now, ready: solid, alone: None }.next();
-        assert_eq!([0, 1, 2, 3].map(|n| from(n, true)), [Some(Look::Solid), Some(land(2)), Some(land(1)), Some(land(0))]);
-        assert_eq!([from(0, false), from(3, false)], [Some(land(2)), Some(land(0))]);
+        let from = |at: usize, solid: bool| Looks { all: all.map(|l| (l, String::new())).into(), now: 0, ready: solid, alone: None }.after(at);
+        assert_eq!([0, 1, 2, 3].map(|n| from(n, true)), [Some(1), Some(2), Some(3), Some(0)]);
+        assert_eq!([from(0, false), from(3, false)], [Some(2), Some(0)]);
         // nothing else is there, or nothing that is ready
         let one = Looks { all: vec![(land(0), String::new())], ..Looks::default() };
         let two = Looks { all: vec![(land(0), String::new()), (Look::Solid, String::new())], ..Looks::default() };
         let ready = Looks { ready: true, ..two.clone() };
-        assert_eq!([one.next(), two.next(), ready.next()], [None, None, Some(Look::Solid)]);
+        assert_eq!([one.after(0), two.after(0), ready.after(0)], [None, None, Some(1)]);
     }
 }

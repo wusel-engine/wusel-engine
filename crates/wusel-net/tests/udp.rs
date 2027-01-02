@@ -36,8 +36,8 @@ pub(crate) fn sleep_ms(ms: u64) {
     std::thread::sleep(Duration::from_millis(ms));
 }
 
-/// A UDP relay between a guest and the host that can lose packets or cut
-/// the link altogether.
+/// A UDP relay between a guest and the host that can lose packets, keep them for
+/// a while or cut the link altogether.
 pub(crate) struct Proxy {
     front: UdpSocket,
     back: UdpSocket,
@@ -45,6 +45,10 @@ pub(crate) struct Proxy {
     client: Option<SocketAddr>,
     pub(crate) cut: bool,
     loss: u64,
+    /// A packet takes so many milliseconds, and up to so many more: then some overtake others.
+    pub(crate) takes: (u64, u64),
+    /// When it is due, whether it goes to the host, and what is in it.
+    held: Vec<(Instant, bool, Vec<u8>)>,
     rng: u64,
 }
 
@@ -61,6 +65,8 @@ impl Proxy {
             client: None,
             cut: false,
             loss,
+            takes: (0, 0),
+            held: Vec::new(),
             rng: 0x9e37_79b9_7f4a_7c15,
         }
     }
@@ -76,19 +82,29 @@ impl Proxy {
         self.cut || self.rng % 100 < self.loss
     }
 
+    fn hold(&mut self, to_host: bool, packet: &[u8]) {
+        if !self.lose() {
+            let ms = self.takes.0 + self.rng % (self.takes.1 + 1);
+            self.held.push((Instant::now() + Duration::from_millis(ms), to_host, packet.to_vec()));
+        }
+    }
+
     pub(crate) fn pump(&mut self) {
         let mut buf = [0u8; 2048];
         while let Ok((n, from)) = self.front.recv_from(&mut buf) {
             self.client = Some(from);
-            if !self.lose() {
-                let _ = self.back.send_to(&buf[..n], self.host);
-            }
+            self.hold(true, &buf[..n]);
         }
         while let Ok((n, _)) = self.back.recv_from(&mut buf) {
-            if let Some(c) = self.client
-                && !self.lose()
-            {
-                let _ = self.front.send_to(&buf[..n], c);
+            self.hold(false, &buf[..n]);
+        }
+        let now = Instant::now();
+        while let Some(i) = self.held.iter().position(|(due, ..)| *due <= now) {
+            let (_, to_host, packet) = self.held.remove(i);
+            if to_host {
+                let _ = self.back.send_to(&packet, self.host);
+            } else if let Some(c) = self.client {
+                let _ = self.front.send_to(&packet, c);
             }
         }
     }

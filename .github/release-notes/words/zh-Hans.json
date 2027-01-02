@@ -445,6 +445,11 @@
  "Settlers IV: the settings during a match fit into their frame in every language, with the frame rate and the names of buildings among them.": "工人物语4：对局中的设置在每种语言下都能完整放进边框，其中也包括帧率和建筑名称。",
  "The setting for the main menu has the three names of the first page: one interface for all games (with its styles), in the style of the game, as in the original": "主菜单的设置沿用首页的三个名称：“统一界面”（含多种风格）、“游戏自己的风格”、“和原版一样”",
  "Whoever plays as in the original finds and opens public matches as well; only friends, accounts and the ladder are missing there": "按原版方式游玩时，也能找到并创建公开对局；那里只是没有好友、账号和天梯",
+ "In the curves of the statistics the box with the numbers always stands to the right of the pointer, and to the left only at the right edge, so that it never hides the line": "在统计曲线中，数字框始终位于指针右侧，只有在右边缘时才移到左侧，因此不会遮住曲线",
+ "The mouse wheel zooms from the middle of the picture in all games; with the option \"Zoom to the pointer\" it goes to where the pointer is": "在所有游戏中，鼠标滚轮都以画面中心缩放；开启选项“以指针为中心缩放”后，则以指针所在位置缩放",
+ "F9 opens the choice of graphics and only marks: the graphics change when you press the button there or Enter, and Escape leaves them as they are.": "F9 打开画面选择，并且只做标记：按下其中的按钮或 Enter 键才会切换画面，按 Esc 则保持不变。",
+ "Settlers IV: every building says in one line what it makes in a minute and how much of the best that is; the barracks say what they wait for, the big temple when the next priest comes.": "工人物语4：每座建筑都用一行文字显示每分钟的产量，以及达到最佳产量的百分之几；兵营会显示在等什么，大神庙会显示下一位祭司何时到来。",
+ "Settlers IV: the \"?\" in the title of a building is gone; Shift+F1 still opens its chain of goods beside it.": "工人物语4：建筑标题中的“?”已去掉；Shift+F1 仍会在旁边打开它的生产链。",
  "Settlers III: when several houses are ordered at once, carriers take shovels for all of them, as in the original.": "工人物语3：一次下令建造多座房屋时，搬运工会为所有工地拿铲子，与原版一样。",
  "Computer players of Settlers III with a large army no longer wait for hours when their enemy is just as strong.": "工人物语3中拥有大军的电脑玩家，在敌人实力相当时不再等上几个小时。",
  "On maps shared by Settlers III and IV, computer players see attackers of the other game coming and send help to their towers.": "在工人物语3和4共用的地图上，电脑玩家能看到另一款游戏的进攻者靠近，并派兵支援自己的塔楼。",
@@ -1333,5 +1338,15 @@
  "The signs over buildings are half as large again": "建筑上方的标志放大了一半",
  "The houses of Settlers I no longer hang in the air on a slope in the 3D view": "在 3D 视图中，工人物语 I 的房屋建在山坡上时不再悬空",
  "Report a bug: circle the place in the picture, and the match goes on as soon as you have sent it": "报告错误：在截图上圈出位置，发送后对局立即继续",
- "The Settlers IV: no more straight cuts where two kinds of ground meet, for example snow and rock": "The Settlers IV：两种地面相接处（例如雪地与岩石）不再有笔直的切边"
+ "The Settlers IV: no more straight cuts where two kinds of ground meet, for example snow and rock": "The Settlers IV：两种地面相接处（例如雪地与岩石）不再有笔直的切边",
+ "\"News\" has one tidy list: by game, and there what is new, what was fixed and the rest": "“新内容”现在是一份清晰的列表：按游戏分类，再分为新增、修复和其他",
+ "The Settlers I and II no longer carry the word \"Experimental\" in the menu: all four games are fully included": "《工人物语1》和《工人物语2》在菜单中不再标有“实验性”：四款游戏均已完整收录",
+ "Settlers IV: a new option lets more transports of a good begin when more than 30 pieces of it are waiting for a carrier (only with the transports \"Original\", off at first)": "《工人物语4》：新增选项：当某种货物有超过 30 件在等待搬运工时，会开始更多该货物的运输（仅在运输方式为“原版”时有效，默认关闭）",
+ "The Settlers IV: no more straight cuts where two kinds of ground meet, for example snow and rock.": "《工人物语4》：两种地面相接处（例如雪地与岩石）不再有笔直的切边。",
+ "Settlers IV with HD graphics: no more smeared strips where two kinds of ground meet": "《工人物语4》高清画面：两种地面相接处不再有模糊的条纹",
+ "Settlers III: the sea gets deeper with the distance from the shore as in the original, no more repeating spots in shallow water": "《工人物语3》：海水像原版一样离岸越远越深，浅水中不再有重复的斑块",
+ "Settlers III: no more thin turquoise lines in the ground, and the mouths of rivers look as in the original": "《工人物语3》：地面上不再有细细的青绿色线条，河口的样子与原版一致",
+ "The Settlers IV: in the overview a click on soldiers, squad leaders or priests selects all of them, and a right click one after the other": "The Settlers IV：在概览中点击士兵、队长或祭司即可全部选中，右键点击则依次选中其中一个",
+ "The Settlers IV: tidier windows for soldiers, specialists and vehicles, with even buttons, straight health bars and room for long numbers": "The Settlers IV：士兵、专家和车辆的窗口更整齐：按钮均匀、生命条笔直，长数字也放得下",
+ "The Settlers IV: the small second view has three magnifiers again and begins with the one that shows most, and the box of the soldiers is called “Groups”": "The Settlers IV：小型第二视图恢复为三个放大镜，并从显示范围最大的开始；士兵方框改名为“编队”"
 }

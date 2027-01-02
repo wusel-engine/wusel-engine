@@ -1,0 +1,659 @@
+[
+ {
+  "version": "0.6",
+  "date": "",
+  "until": "b985a4a50837cfd79a394203209789c8e4c87f09",
+  "lines": [
+   {
+    "part": "wusel",
+    "kind": "new",
+    "text": "The Settlers I, II, III and IV in one program, for Windows, Linux, macOS and Android, with the files of your own games.",
+    "words": {
+     "de": "Die Siedler I, II, III und IV in einem Programm, für Windows, Linux, macOS und Android, mit den Dateien deiner eigenen Spiele.",
+     "es": "The Settlers I, II, III y IV en un solo programa, para Windows, Linux, macOS y Android, con los archivos de tus propios juegos.",
+     "fr": "The Settlers I, II, III et IV dans un seul programme, pour Windows, Linux, macOS et Android, avec les fichiers de tes propres jeux.",
+     "pl": "The Settlers I, II, III i IV w jednym programie, na Windows, Linux, macOS i Androida, z plikami twoich własnych gier.",
+     "ru": "The Settlers I, II, III и IV в одной программе для Windows, Linux, macOS и Android, с файлами твоих собственных игр.",
+     "zh-Hans": "《工人物语》1、2、3、4 代合于一个程序，支持 Windows、Linux、macOS 和 Android，使用你自己拥有的游戏文件。"
+    }
+   },
+   {
+    "part": "wusel",
+    "kind": "new",
+    "text": "Play by the rules of the original or with the improvements of Wusel. Every single one can be switched on or off.",
+    "words": {
+     "de": "Spiele nach den Regeln des Originals oder mit den Verbesserungen von Wusel. Jede einzelne lässt sich an- und ausschalten.",
+     "es": "Juega con las reglas del original o con las mejoras de Wusel. Cada una se puede activar o desactivar.",
+     "fr": "Joue avec les règles de l’original ou avec les améliorations de Wusel. Chacune peut être activée ou désactivée.",
+     "pl": "Graj według zasad oryginału albo z ulepszeniami Wusel. Każde z nich można włączyć lub wyłączyć.",
+     "ru": "Играй по правилам оригинала или с улучшениями Wusel. Каждое из них можно включить или выключить.",
+     "zh-Hans": "可以按原版规则玩，也可以使用 Wusel 的改进。每一项都能单独开启或关闭。"
+    }
+   },
+   {
+    "part": "wusel",
+    "kind": "new",
+    "text": "One menu for all games, in seven languages, for mouse, touch and controller.",
+    "words": {
+     "de": "Ein Menü für alle Spiele, in sieben Sprachen, für Maus, Touch und Controller.",
+     "es": "Un solo menú para todos los juegos, en siete idiomas, para ratón, pantalla táctil y mando.",
+     "fr": "Un seul menu pour tous les jeux, en sept langues, à la souris, au doigt ou à la manette.",
+     "pl": "Jedno menu do wszystkich gier, w siedmiu językach, na mysz, dotyk i kontroler.",
+     "ru": "Одно меню для всех игр, на семи языках, для мыши, сенсорного экрана и геймпада.",
+     "zh-Hans": "所有游戏共用一个菜单，支持七种语言，可用鼠标、触屏和手柄操作。"
+    }
+   },
+   {
+    "part": "wusel",
+    "kind": "new",
+    "text": "Play with others at home, over the internet or together on one screen.",
+    "words": {
+     "de": "Spiele mit anderen zu Hause, über das Internet oder gemeinsam an einem Bildschirm.",
+     "es": "Juega con otros en casa, por internet o juntos en una misma pantalla.",
+     "fr": "Joue avec d’autres à la maison, par internet ou ensemble sur un même écran.",
+     "pl": "Graj z innymi w domu, przez internet albo razem na jednym ekranie.",
+     "ru": "Играй с другими дома, через интернет или вместе на одном экране.",
+     "zh-Hans": "与他人一起玩：在家里联网、通过互联网，或同屏游戏。"
+    }
+   },
+   {
+    "part": "wusel",
+    "kind": "new",
+    "text": "Whoever drops out of a match can come back. If the host leaves, somebody else takes over.",
+    "words": {
+     "de": "Wer aus einer Partie herausfällt, kann zurückkommen. Geht der Gastgeber, übernimmt jemand anderes.",
+     "es": "Quien se cae de una partida puede volver. Si el anfitrión se va, otro ocupa su lugar.",
+     "fr": "Qui est coupé d’une partie peut y revenir. Si l’hôte s’en va, quelqu’un d’autre prend sa place.",
+     "pl": "Kto wypadnie z rozgrywki, może do niej wrócić. Gdy gospodarz odejdzie, zastąpi go ktoś inny.",
+     "ru": "Кто выпал из партии, может вернуться. Если хозяин уходит, его место занимает другой.",
+     "zh-Hans": "掉线的玩家可以重新回到对局。房主离开时，由其他人接替。"
+    }
+   },
+   {
+    "part": "wusel",
+    "kind": "new",
+    "text": "Every match is recorded: go back to any moment, watch it, or play on from there.",
+    "words": {
+     "de": "Jede Partie wird aufgezeichnet: Geh zu jedem Augenblick zurück, sieh zu oder spiel von dort weiter.",
+     "es": "Cada partida queda grabada: vuelve a cualquier momento, míralo o sigue jugando desde ahí.",
+     "fr": "Chaque partie est enregistrée : reviens à n’importe quel moment, regarde ou reprends le jeu à partir de là.",
+     "pl": "Każda rozgrywka jest nagrywana: wróć do dowolnej chwili, oglądaj albo graj od niej dalej.",
+     "ru": "Каждая партия записывается: вернись к любому моменту, смотри или играй оттуда дальше.",
+     "zh-Hans": "每场对局都会被记录：可以回到任意时刻观看，或从那里继续玩。"
+    }
+   },
+   {
+    "part": "wusel",
+    "kind": "new",
+    "text": "A map editor and random maps for every game.",
+    "words": {
+     "de": "Ein Karteneditor und Zufallskarten für jedes Spiel.",
+     "es": "Un editor de mapas y mapas aleatorios para cada juego.",
+     "fr": "Un éditeur de cartes et des cartes aléatoires pour chaque jeu.",
+     "pl": "Edytor map i mapy losowe do każdej gry.",
+     "ru": "Редактор карт и случайные карты для каждой игры.",
+     "zh-Hans": "每款游戏都有地图编辑器和随机地图。"
+    }
+   },
+   {
+    "part": "wusel",
+    "kind": "new",
+    "text": "\"Games and add-ons\" brings maps, campaigns and graphics made by players into the program.",
+    "words": {
+     "de": "„Spiele und Zusätze“ holt Karten, Kampagnen und Grafiken von Spielern ins Programm.",
+     "es": "«Juegos y extras» trae al programa mapas, campañas y gráficos hechos por jugadores.",
+     "fr": "« Jeux et ajouts » apporte au programme des cartes, des campagnes et des graphismes de joueurs.",
+     "pl": "„Gry i dodatki” sprowadza do programu mapy, kampanie i grafikę stworzone przez graczy.",
+     "ru": "«Игры и карты» загружает в программу карты, кампании и графику, сделанные игроками.",
+     "zh-Hans": "“游戏与附加内容”可将玩家制作的地图、战役和图像带入程序。"
+    }
+   },
+   {
+    "part": "wusel",
+    "kind": "new",
+    "text": "Change the graphics in the middle of a match, also to those of another game you own.",
+    "words": {
+     "de": "Wechsle die Grafik mitten in der Partie, auch zu der eines anderen Spiels, das du besitzt.",
+     "es": "Cambia los gráficos en plena partida, también por los de otro juego que tengas.",
+     "fr": "Change les graphismes en pleine partie, même pour ceux d’un autre jeu que tu possèdes.",
+     "pl": "Zmieniaj grafikę w trakcie rozgrywki, także na grafikę innej gry, którą posiadasz.",
+     "ru": "Меняй графику прямо во время партии, в том числе на графику другой твоей игры.",
+     "zh-Hans": "对局中可随时切换图像，也可换成你拥有的另一款游戏的图像。"
+    }
+   },
+   {
+    "part": "wusel",
+    "kind": "new",
+    "text": "Tribes of The Settlers II, III and IV on one map. The balance between the games is still being tried out.",
+    "words": {
+     "de": "Völker aus Die Siedler II, III und IV auf einer Karte. Das Gleichgewicht zwischen den Spielen wird noch erprobt.",
+     "es": "Pueblos de The Settlers II, III y IV en un mismo mapa. El equilibrio entre los juegos aún está en pruebas.",
+     "fr": "Des peuples de The Settlers II, III et IV sur une même carte. L’équilibre entre les jeux est encore à l’essai.",
+     "pl": "Plemiona z The Settlers II, III i IV na jednej mapie. Równowaga między grami jest jeszcze sprawdzana.",
+     "ru": "Народы из The Settlers II, III и IV на одной карте. Баланс между играми ещё проверяется.",
+     "zh-Hans": "《工人物语》2、3、4 代的部族可同处一张地图。各游戏之间的平衡仍在测试中。"
+    }
+   },
+   {
+    "part": "wusel",
+    "kind": "new",
+    "text": "Computer players in several strengths for every game, and an editor for your own ones.",
+    "words": {
+     "de": "Computerspieler in mehreren Stärken für jedes Spiel und ein Editor für eigene.",
+     "es": "Jugadores del ordenador de varios niveles para cada juego, y un editor para crear los tuyos.",
+     "fr": "Des joueurs ordinateur de plusieurs niveaux pour chaque jeu, et un éditeur pour créer les tiens.",
+     "pl": "Gracze komputerowi o różnej sile do każdej gry oraz edytor własnych.",
+     "ru": "Компьютерные игроки разной силы для каждой игры и редактор для своих собственных.",
+     "zh-Hans": "每款游戏都有多种强度的电脑玩家，还可用编辑器制作自己的电脑玩家。"
+    }
+   },
+   {
+    "part": "wusel",
+    "kind": "new",
+    "text": "Help with every building and good, and with the production chains they belong to.",
+    "words": {
+     "de": "Eine Hilfe zu jedem Gebäude und jeder Ware und zu den Warenketten, zu denen sie gehören.",
+     "es": "Ayuda sobre cada edificio y cada mercancía, y sobre sus cadenas de producción.",
+     "fr": "Une aide sur chaque bâtiment et chaque marchandise, et sur leurs chaînes de production.",
+     "pl": "Pomoc do każdego budynku i towaru oraz do łańcuchów produkcji, do których należą.",
+     "ru": "Справка о каждом здании и товаре и об их производственных цепочках.",
+     "zh-Hans": "提供每种建筑和货物的帮助，以及它们所属的生产链。"
+    }
+   },
+   {
+    "part": "wusel",
+    "kind": "new",
+    "text": "Widelands, a free game, can be switched on as an add-on. It is still being tried out.",
+    "words": {
+     "de": "Widelands, ein freies Spiel, lässt sich als Zusatz einschalten. Es wird noch erprobt.",
+     "es": "Widelands, un juego libre, se puede activar como extra. Aún está en pruebas.",
+     "fr": "Widelands, un jeu libre, peut être activé comme ajout. Il est encore à l’essai.",
+     "pl": "Widelands, wolną grę, można włączyć jako dodatek. Jest jeszcze sprawdzana.",
+     "ru": "Widelands, свободную игру, можно включить как дополнение. Она ещё проверяется.",
+     "zh-Hans": "可以开启自由游戏 Widelands 作为附加内容。它仍在测试中。"
+    }
+   },
+   {
+    "part": "wusel",
+    "kind": "fixed",
+    "text": "The old games run on today's systems, at any size of the window and with large maps.",
+    "words": {
+     "de": "Die alten Spiele laufen auf heutigen Systemen, in jeder Fenstergröße und mit großen Karten.",
+     "es": "Los juegos antiguos funcionan en los sistemas de hoy, con ventanas de cualquier tamaño y mapas grandes.",
+     "fr": "Les anciens jeux tournent sur les systèmes d’aujourd’hui, à toute taille de fenêtre et avec de grandes cartes.",
+     "pl": "Stare gry działają na dzisiejszych systemach, w oknie dowolnej wielkości i z dużymi mapami.",
+     "ru": "Старые игры работают на современных системах, при любом размере окна и с большими картами.",
+     "zh-Hans": "老游戏可以在如今的系统上运行，支持任意窗口大小和大型地图。"
+    }
+   },
+   {
+    "part": "wusel",
+    "kind": "other",
+    "text": "You need a copy of each game you play. Wusel finds it and can make a copy of its files for itself.",
+    "words": {
+     "de": "Du brauchst jedes Spiel, das du spielst. Wusel findet es und kann die Dateien für sich kopieren.",
+     "es": "Necesitas tener cada juego al que juegues. Wusel lo encuentra y puede hacerse una copia de sus archivos.",
+     "fr": "Il te faut chaque jeu auquel tu joues. Wusel le trouve et peut faire une copie de ses fichiers pour lui-même.",
+     "pl": "Potrzebujesz każdej gry, w którą grasz. Wusel ją znajdzie i może skopiować jej pliki dla siebie.",
+     "ru": "Нужна каждая игра, в которую ты играешь. Wusel находит её и может сделать для себя копию файлов.",
+     "zh-Hans": "你需要拥有所玩的每款游戏。Wusel 会找到它，并可为自己复制一份文件。"
+    }
+   },
+   {
+    "part": "wusel",
+    "kind": "other",
+    "text": "Savegames of all older versions still load.",
+    "words": {
+     "de": "Spielstände aller älteren Versionen lassen sich weiterhin laden.",
+     "es": "Las partidas guardadas de todas las versiones anteriores se siguen cargando.",
+     "fr": "Les sauvegardes de toutes les anciennes versions se chargent toujours.",
+     "pl": "Zapisy gry ze wszystkich starszych wersji nadal się wczytują.",
+     "ru": "Сохранения всех прежних версий по-прежнему загружаются.",
+     "zh-Hans": "所有旧版本的存档仍可载入。"
+    }
+   },
+   {
+    "part": "wusel",
+    "kind": "other",
+    "text": "New versions come by themselves. A mistake can be reported from inside the program.",
+    "words": {
+     "de": "Neue Versionen kommen von selbst. Ein Fehler lässt sich direkt aus dem Programm melden.",
+     "es": "Las versiones nuevas llegan solas. Los errores se pueden comunicar desde el propio programa.",
+     "fr": "Les nouvelles versions arrivent toutes seules. Une erreur peut être signalée depuis le programme.",
+     "pl": "Nowe wersje przychodzą same. Błąd można zgłosić z wnętrza programu.",
+     "ru": "Новые версии приходят сами. Об ошибке можно сообщить прямо из программы.",
+     "zh-Hans": "新版本会自动到来。可以直接在程序内报告错误。"
+    }
+   },
+   {
+    "part": "wusel",
+    "kind": "other",
+    "text": "Nothing goes to Warpzone, the service for playing online, before you have said yes.",
+    "words": {
+     "de": "An Warpzone, den Dienst für das Spielen im Internet, geht nichts, bevor du Ja gesagt hast.",
+     "es": "Nada se envía a Warpzone, el servicio para jugar en línea, hasta que digas que sí.",
+     "fr": "Rien n’est envoyé à Warpzone, le service pour jouer en ligne, avant que tu aies dit oui.",
+     "pl": "Nic nie trafia do Warpzone, usługi do gry online, zanim się nie zgodzisz.",
+     "ru": "Ничего не отправляется в Warpzone, службу для игры по сети, пока ты не согласишься.",
+     "zh-Hans": "在你同意之前，不会向联机服务 Warpzone 发送任何内容。"
+    }
+   },
+   {
+    "part": "s1",
+    "kind": "new",
+    "text": "Every world by its number, the 30 missions and the training games, with the original interface.",
+    "words": {
+     "de": "Jede Welt nach ihrer Nummer, die 30 Missionen und die Übungsspiele, mit der originalen Oberfläche.",
+     "es": "Todos los mundos por su número, las 30 misiones y las partidas de práctica, con la interfaz original.",
+     "fr": "Chaque monde par son numéro, les 30 missions et les parties d’entraînement, avec l’interface d’origine.",
+     "pl": "Każdy świat według numeru, 30 misji i gry treningowe, z oryginalnym interfejsem.",
+     "ru": "Каждый мир по его номеру, 30 миссий и учебные игры, с оригинальным интерфейсом.",
+     "zh-Hans": "可按编号进入每个世界，包含 30 个任务和训练局，并保留原版界面。"
+    }
+   },
+   {
+    "part": "s1",
+    "kind": "new",
+    "text": "Matches with computer players and with others over the network.",
+    "words": {
+     "de": "Partien mit Computerspielern und mit anderen über das Netzwerk.",
+     "es": "Partidas con jugadores del ordenador y con otras personas por la red.",
+     "fr": "Des parties avec des joueurs ordinateur et avec d’autres par le réseau.",
+     "pl": "Rozgrywki z graczami komputerowymi i z innymi przez sieć.",
+     "ru": "Партии с компьютерными игроками и с другими людьми по сети.",
+     "zh-Hans": "可与电脑玩家对局，也可通过网络与他人对局。"
+    }
+   },
+   {
+    "part": "s1",
+    "kind": "new",
+    "text": "Play it with the graphics of The Settlers II, III or IV if you like.",
+    "words": {
+     "de": "Auf Wunsch mit der Grafik von Die Siedler II, III oder IV.",
+     "es": "Si quieres, con los gráficos de The Settlers II, III o IV.",
+     "fr": "Si tu veux, avec les graphismes de The Settlers II, III ou IV.",
+     "pl": "Jeśli chcesz, z grafiką The Settlers II, III lub IV.",
+     "ru": "При желании с графикой The Settlers II, III или IV.",
+     "zh-Hans": "如果喜欢，可使用《工人物语》2、3 或 4 代的图像。"
+    }
+   },
+   {
+    "part": "s1",
+    "kind": "fixed",
+    "text": "Trees, corn, mines, roads and knights follow the rules of the original.",
+    "words": {
+     "de": "Bäume, Korn, Bergwerke, Straßen und Ritter folgen den Regeln des Originals.",
+     "es": "Árboles, trigo, minas, caminos y caballeros siguen las reglas del original.",
+     "fr": "Arbres, blé, mines, routes et chevaliers suivent les règles de l’original.",
+     "pl": "Drzewa, zboże, kopalnie, drogi i rycerze działają według zasad oryginału.",
+     "ru": "Деревья, зерно, шахты, дороги и рыцари следуют правилам оригинала.",
+     "zh-Hans": "树木、谷物、矿井、道路和骑士都遵循原版规则。"
+    }
+   },
+   {
+    "part": "s1",
+    "kind": "other",
+    "text": "The music can be played by recorded instruments or with a SoundFont of your own.",
+    "words": {
+     "de": "Die Musik kann von aufgenommenen Instrumenten oder mit einem eigenen SoundFont gespielt werden.",
+     "es": "La música puede sonar con instrumentos grabados o con tu propio SoundFont.",
+     "fr": "La musique peut être jouée par des instruments enregistrés ou avec ton propre SoundFont.",
+     "pl": "Muzykę mogą grać nagrane instrumenty albo twój własny SoundFont.",
+     "ru": "Музыку могут играть записанные инструменты или твой собственный SoundFont.",
+     "zh-Hans": "音乐可以用录制的乐器演奏，也可以使用你自己的 SoundFont。"
+    }
+   },
+   {
+    "part": "s2",
+    "kind": "new",
+    "text": "Free games and all campaigns, with war, ships, expeditions and trade.",
+    "words": {
+     "de": "Freie Spiele und alle Kampagnen, mit Krieg, Schiffen, Expeditionen und Handel.",
+     "es": "Partidas libres y todas las campañas, con guerra, barcos, expediciones y comercio.",
+     "fr": "Des parties libres et toutes les campagnes, avec guerre, navires, expéditions et commerce.",
+     "pl": "Wolne gry i wszystkie kampanie, z wojną, statkami, ekspedycjami i handlem.",
+     "ru": "Свободные игры и все кампании, с войной, кораблями, экспедициями и торговлей.",
+     "zh-Hans": "自由游戏和全部战役，包含战争、船只、远征和贸易。"
+    }
+   },
+   {
+    "part": "s2",
+    "kind": "new",
+    "text": "Computer players, and further buildings and jobs as options.",
+    "words": {
+     "de": "Computerspieler sowie weitere Gebäude und Berufe als Optionen.",
+     "es": "Jugadores del ordenador, y más edificios y oficios como opciones.",
+     "fr": "Des joueurs ordinateur, et d’autres bâtiments et métiers en option.",
+     "pl": "Gracze komputerowi oraz dodatkowe budynki i zawody jako opcje.",
+     "ru": "Компьютерные игроки, а также дополнительные здания и профессии в виде настроек.",
+     "zh-Hans": "电脑玩家，以及可选的更多建筑和职业。"
+    }
+   },
+   {
+    "part": "s2",
+    "kind": "new",
+    "text": "Play it with the graphics of The Settlers III or IV if you like.",
+    "words": {
+     "de": "Auf Wunsch mit der Grafik von Die Siedler III oder IV.",
+     "es": "Si quieres, con los gráficos de The Settlers III o IV.",
+     "fr": "Si tu veux, avec les graphismes de The Settlers III ou IV.",
+     "pl": "Jeśli chcesz, z grafiką The Settlers III lub IV.",
+     "ru": "При желании с графикой The Settlers III или IV.",
+     "zh-Hans": "如果喜欢，可使用《工人物语》3 或 4 代的图像。"
+    }
+   },
+   {
+    "part": "s2",
+    "kind": "fixed",
+    "text": "Settlers walk, work and fight at the pace of the original.",
+    "words": {
+     "de": "Siedler laufen, arbeiten und kämpfen im Tempo des Originals.",
+     "es": "Los colonos andan, trabajan y luchan al ritmo del original.",
+     "fr": "Les colons marchent, travaillent et combattent au rythme de l’original.",
+     "pl": "Osadnicy chodzą, pracują i walczą w tempie oryginału.",
+     "ru": "Поселенцы ходят, работают и сражаются в темпе оригинала.",
+     "zh-Hans": "工人的行走、工作和战斗速度与原版一致。"
+    }
+   },
+   {
+    "part": "s2",
+    "kind": "fixed",
+    "text": "Smooth shores, without lines between the pieces of land.",
+    "words": {
+     "de": "Glatte Küsten, ohne Linien zwischen den Landstücken.",
+     "es": "Costas limpias, sin líneas entre los trozos de terreno.",
+     "fr": "Des côtes nettes, sans lignes entre les morceaux de terrain.",
+     "pl": "Gładkie brzegi, bez linii między kawałkami lądu.",
+     "ru": "Ровные берега, без линий между участками земли.",
+     "zh-Hans": "海岸平滑，地块之间没有线条。"
+    }
+   },
+   {
+    "part": "s2",
+    "kind": "other",
+    "text": "Your own recordings of the music from the CD can be used.",
+    "words": {
+     "de": "Eigene Aufnahmen der Musik von der CD lassen sich verwenden.",
+     "es": "Puedes usar tus propias grabaciones de la música del CD.",
+     "fr": "Tu peux utiliser tes propres enregistrements de la musique du CD.",
+     "pl": "Możesz używać własnych nagrań muzyki z płyty CD.",
+     "ru": "Можно использовать свои записи музыки с компакт-диска.",
+     "zh-Hans": "可以使用你自己录制的 CD 音乐。"
+    }
+   },
+   {
+    "part": "s3",
+    "kind": "new",
+    "text": "Free games and missions, all four tribes, magic, ships and war machines.",
+    "words": {
+     "de": "Freie Spiele und Missionen, alle vier Völker, Magie, Schiffe und Kriegsmaschinen.",
+     "es": "Partidas libres y misiones, los cuatro pueblos, magia, barcos y máquinas de guerra.",
+     "fr": "Des parties libres et des missions, les quatre peuples, la magie, les navires et les machines de guerre.",
+     "pl": "Wolne gry i misje, wszystkie cztery plemiona, magia, statki i machiny wojenne.",
+     "ru": "Свободные игры и миссии, все четыре народа, магия, корабли и военные машины.",
+     "zh-Hans": "自由游戏和任务，全部四个部族，以及魔法、船只和战争机械。"
+    }
+   },
+   {
+    "part": "s3",
+    "kind": "new",
+    "text": "Computer players to choose from, and tribes of The Settlers IV as guests.",
+    "words": {
+     "de": "Computerspieler zur Auswahl und Völker aus Die Siedler IV als Gäste.",
+     "es": "Jugadores del ordenador a elegir, y pueblos de The Settlers IV como invitados.",
+     "fr": "Des joueurs ordinateur au choix, et des peuples de The Settlers IV en invités.",
+     "pl": "Gracze komputerowi do wyboru oraz plemiona z The Settlers IV jako goście.",
+     "ru": "Компьютерные игроки на выбор и народы из The Settlers IV в гостях.",
+     "zh-Hans": "可选择不同的电脑玩家，《工人物语》4 代的部族也可作客登场。"
+    }
+   },
+   {
+    "part": "s3",
+    "kind": "fixed",
+    "text": "Walking, fights, spells, prices and borders follow the original.",
+    "words": {
+     "de": "Laufen, Kämpfe, Zauber, Preise und Grenzen folgen dem Original.",
+     "es": "La marcha, los combates, los hechizos, los precios y las fronteras siguen el original.",
+     "fr": "Marche, combats, sorts, prix et frontières suivent l’original.",
+     "pl": "Chodzenie, walki, czary, ceny i granice są jak w oryginale.",
+     "ru": "Ходьба, бои, заклинания, цены и границы следуют оригиналу.",
+     "zh-Hans": "行走、战斗、法术、价格和边界都遵循原版。"
+    }
+   },
+   {
+    "part": "s3",
+    "kind": "fixed",
+    "text": "Equal armies have equal chances, no matter who stands where.",
+    "words": {
+     "de": "Gleich starke Armeen haben gleiche Chancen, egal wer wo steht.",
+     "es": "Los ejércitos iguales tienen las mismas posibilidades, estén donde estén.",
+     "fr": "À forces égales, les armées ont les mêmes chances, où qu’elles se trouvent.",
+     "pl": "Równe armie mają równe szanse, bez względu na to, kto gdzie stoi.",
+     "ru": "У равных армий равные шансы, кто бы где ни стоял.",
+     "zh-Hans": "实力相同的军队机会均等，与所处位置无关。"
+    }
+   },
+   {
+    "part": "s3",
+    "kind": "fixed",
+    "text": "Sharp pictures at every zoom, without lines in the land.",
+    "words": {
+     "de": "Scharfe Bilder in jeder Zoomstufe, ohne Linien in der Landschaft.",
+     "es": "Imágenes nítidas con cualquier zoom, sin líneas en el terreno.",
+     "fr": "Des images nettes à tout niveau de zoom, sans lignes dans le paysage.",
+     "pl": "Ostry obraz przy każdym powiększeniu, bez linii w krajobrazie.",
+     "ru": "Чёткая картинка при любом масштабе, без линий на местности.",
+     "zh-Hans": "任意缩放下画面都清晰，地面没有线条。"
+    }
+   },
+   {
+    "part": "s3",
+    "kind": "other",
+    "text": "Some details still differ from the original. If you find one, tell us.",
+    "words": {
+     "de": "Einige Einzelheiten weichen noch vom Original ab. Wenn dir eine auffällt, sag uns Bescheid.",
+     "es": "Algunos detalles todavía difieren del original. Si encuentras uno, avísanos.",
+     "fr": "Certains détails diffèrent encore de l’original. Si tu en trouves un, dis-le-nous.",
+     "pl": "Niektóre szczegóły wciąż różnią się od oryginału. Jeśli jakiś znajdziesz, daj nam znać.",
+     "ru": "Некоторые детали ещё отличаются от оригинала. Если найдёшь такую, сообщи нам.",
+     "zh-Hans": "部分细节仍与原版不同。如果你发现了，请告诉我们。"
+    }
+   },
+   {
+    "part": "s4",
+    "kind": "new",
+    "text": "All tribes, campaigns and add-ons, map scripts, and network games with everybody on any system.",
+    "words": {
+     "de": "Alle Völker, Kampagnen und Erweiterungen, Kartenskripte und Netzwerkspiele über alle Systeme hinweg.",
+     "es": "Todos los pueblos, campañas y expansiones, guiones de mapas y partidas en red entre todos los sistemas.",
+     "fr": "Tous les peuples, campagnes et extensions, les scripts de cartes et les parties en réseau entre tous les systèmes.",
+     "pl": "Wszystkie plemiona, kampanie i rozszerzenia, skrypty map oraz gry sieciowe między wszystkimi systemami.",
+     "ru": "Все народы, кампании и дополнения, сценарии карт и сетевые игры между всеми системами.",
+     "zh-Hans": "全部部族、战役和资料片，地图脚本，以及跨系统的联网游戏。"
+    }
+   },
+   {
+    "part": "s4",
+    "kind": "new",
+    "text": "The Dark Tribe can be played, and tribes of The Settlers III come as guests.",
+    "words": {
+     "de": "Das Dunkle Volk ist spielbar, und Völker aus Die Siedler III kommen als Gäste.",
+     "es": "Se puede jugar con el Pueblo Oscuro, y pueblos de The Settlers III vienen como invitados.",
+     "fr": "Le Peuple des Ténèbres est jouable, et des peuples de The Settlers III viennent en invités.",
+     "pl": "Można grać Mrocznym Plemieniem, a plemiona z The Settlers III przybywają jako goście.",
+     "ru": "Можно играть за Тёмный народ, а народы из The Settlers III приходят в гости.",
+     "zh-Hans": "可以操控黑暗部族，《工人物语》3 代的部族也可作客登场。"
+    }
+   },
+   {
+    "part": "s4",
+    "kind": "new",
+    "text": "The HD graphics made by the community.",
+    "words": {
+     "de": "Die HD-Grafik der Community.",
+     "es": "Los gráficos HD de la comunidad.",
+     "fr": "Les graphismes HD de la communauté.",
+     "pl": "Grafika HD stworzona przez społeczność.",
+     "ru": "HD-графика от сообщества.",
+     "zh-Hans": "社区制作的高清图像。"
+    }
+   },
+   {
+    "part": "s4",
+    "kind": "new",
+    "text": "A new side panel, if you like it: overview, stocks and squads at one glance.",
+    "words": {
+     "de": "Auf Wunsch eine neue Seitenleiste: Übersicht, Lagerbestände und Trupps auf einen Blick.",
+     "es": "Si quieres, un nuevo panel lateral: resumen, existencias y escuadrones de un vistazo.",
+     "fr": "Si tu veux, un nouveau panneau latéral : vue d’ensemble, stocks et troupes en un coup d’œil.",
+     "pl": "Na życzenie nowy panel boczny: przegląd, zapasy i oddziały na jeden rzut oka.",
+     "ru": "При желании новая боковая панель: обзор, запасы и отряды с одного взгляда.",
+     "zh-Hans": "可选的新侧边栏：概览、库存和小队一目了然。"
+    }
+   },
+   {
+    "part": "s4",
+    "kind": "new",
+    "text": "Give orders to several buildings at once, take back the last order, and send signals to allies.",
+    "words": {
+     "de": "Gib mehreren Gebäuden zugleich Befehle, nimm den letzten Befehl zurück und sende Verbündeten Signale.",
+     "es": "Da órdenes a varios edificios a la vez, deshaz la última orden y envía señales a tus aliados.",
+     "fr": "Donne des ordres à plusieurs bâtiments à la fois, annule le dernier ordre et envoie des signaux à tes alliés.",
+     "pl": "Wydawaj rozkazy kilku budynkom naraz, cofaj ostatni rozkaz i wysyłaj sygnały sojusznikom.",
+     "ru": "Отдавай приказы сразу нескольким зданиям, отменяй последний приказ и подавай сигналы союзникам.",
+     "zh-Hans": "可同时向多个建筑下令、撤销上一条命令，并向盟友发送信号。"
+    }
+   },
+   {
+    "part": "s4",
+    "kind": "new",
+    "text": "\"Wusel (Preseason)\": the balancing that Settlers United is trying out, as a choice.",
+    "words": {
+     "de": "„Wusel (Preseason)“: das Balancing, das Settlers United gerade erprobt, zur Auswahl.",
+     "es": "«Wusel (Preseason)»: el equilibrio que está probando Settlers United, a elegir.",
+     "fr": "« Wusel (Preseason) » : l’équilibrage qu’essaie Settlers United, au choix.",
+     "pl": "„Wusel (Preseason)”: balans, który wypróbowuje Settlers United, do wyboru.",
+     "ru": "«Wusel (Preseason)»: баланс, который испытывает Settlers United, на выбор.",
+     "zh-Hans": "“Wusel (Preseason)”：Settlers United 正在测试的平衡方案，可供选择。"
+    }
+   },
+   {
+    "part": "s4",
+    "kind": "fixed",
+    "text": "Missions that could not be finished because of a mistake in them can be won.",
+    "words": {
+     "de": "Missionen, die wegen eines Fehlers nicht zu schaffen waren, lassen sich gewinnen.",
+     "es": "Se pueden ganar las misiones que por un error no se podían terminar.",
+     "fr": "Les missions qu’une erreur empêchait de terminer peuvent être gagnées.",
+     "pl": "Misje, których przez błąd nie dało się ukończyć, można wygrać.",
+     "ru": "Миссии, которые нельзя было пройти из-за ошибки, теперь можно выиграть.",
+     "zh-Hans": "因自身错误而无法完成的任务，现在可以获胜。"
+    }
+   },
+   {
+    "part": "s4",
+    "kind": "fixed",
+    "text": "Soft edges between different grounds, and equal armies have equal chances.",
+    "words": {
+     "de": "Weiche Übergänge zwischen verschiedenen Böden, und gleich starke Armeen haben gleiche Chancen.",
+     "es": "Bordes suaves entre terrenos distintos, y los ejércitos iguales tienen las mismas posibilidades.",
+     "fr": "Des transitions douces entre les sols, et à forces égales les armées ont les mêmes chances.",
+     "pl": "Łagodne przejścia między rodzajami terenu, a równe armie mają równe szanse.",
+     "ru": "Мягкие переходы между разными почвами, а у равных армий равные шансы.",
+     "zh-Hans": "不同地面之间过渡柔和，实力相同的军队机会均等。"
+    }
+   },
+   {
+    "part": "s4",
+    "kind": "fixed",
+    "text": "Carriers share their work better, so that goods arrive sooner.",
+    "words": {
+     "de": "Träger teilen sich die Arbeit besser auf, sodass Waren früher ankommen.",
+     "es": "Los porteadores se reparten mejor el trabajo, así que las mercancías llegan antes.",
+     "fr": "Les porteurs se partagent mieux le travail : les marchandises arrivent plus tôt.",
+     "pl": "Tragarze lepiej dzielą się pracą, więc towary docierają szybciej.",
+     "ru": "Носильщики лучше делят работу, поэтому товары приходят раньше.",
+     "zh-Hans": "搬运工分工更合理，货物更快送达。"
+    }
+   },
+   {
+    "part": "s4",
+    "kind": "other",
+    "text": "The hard computer player only plays the Romans so far.",
+    "words": {
+     "de": "Der schwere Computerspieler spielt bisher nur die Römer.",
+     "es": "El jugador del ordenador difícil solo juega con los romanos por ahora.",
+     "fr": "Le joueur ordinateur difficile ne joue que les Romains pour l’instant.",
+     "pl": "Trudny gracz komputerowy gra na razie tylko Rzymianami.",
+     "ru": "Сильный компьютерный игрок пока играет только за римлян.",
+     "zh-Hans": "困难电脑玩家目前只会使用罗马人。"
+    }
+   },
+   {
+    "part": "3d",
+    "kind": "new",
+    "text": "See The Settlers I, II and IV from every side, down to walking through your own village.",
+    "words": {
+     "de": "Sieh Die Siedler I, II und IV von allen Seiten, bis zum Spaziergang durch dein eigenes Dorf.",
+     "es": "Mira The Settlers I, II y IV desde todos los lados, hasta pasear por tu propia aldea.",
+     "fr": "Regarde The Settlers I, II et IV de tous les côtés, jusqu’à te promener dans ton propre village.",
+     "pl": "Oglądaj The Settlers I, II i IV z każdej strony, a nawet spaceruj po własnej wiosce.",
+     "ru": "Смотри на The Settlers I, II и IV со всех сторон, вплоть до прогулки по своей деревне.",
+     "zh-Hans": "可以从各个角度观看《工人物语》1、2、4 代，甚至在自己的村庄里漫步。"
+    }
+   },
+   {
+    "part": "3d",
+    "kind": "new",
+    "text": "The detail fits itself to your graphics card.",
+    "words": {
+     "de": "Die Detailstufe passt sich deiner Grafikkarte an.",
+     "es": "El nivel de detalle se adapta a tu tarjeta gráfica.",
+     "fr": "Le niveau de détail s’adapte à ta carte graphique.",
+     "pl": "Poziom szczegółów dopasowuje się do twojej karty graficznej.",
+     "ru": "Детализация подстраивается под твою видеокарту.",
+     "zh-Hans": "细节程度会根据你的显卡自动调整。"
+    }
+   },
+   {
+    "part": "3d",
+    "kind": "fixed",
+    "text": "Houses stand firmly on slopes instead of hanging over them.",
+    "words": {
+     "de": "Häuser stehen am Hang fest auf dem Boden, statt in der Luft zu hängen.",
+     "es": "Las casas se asientan en las laderas en vez de quedar suspendidas.",
+     "fr": "Les maisons reposent sur les pentes au lieu de flotter au-dessus.",
+     "pl": "Domy stoją mocno na zboczach, zamiast nad nimi wisieć.",
+     "ru": "Дома прочно стоят на склонах, а не висят над ними.",
+     "zh-Hans": "房屋稳稳立在斜坡上，不会悬空。"
+    }
+   },
+   {
+    "part": "3d",
+    "kind": "other",
+    "text": "You need The Settlers II: 10th Anniversary and The Settlers IV for it.",
+    "words": {
+     "de": "Dafür brauchst du „Die Siedler II: Die nächste Generation“ und Die Siedler IV.",
+     "es": "Para ello necesitas The Settlers II: 10th Anniversary y The Settlers IV.",
+     "fr": "Il te faut pour cela The Settlers II: 10th Anniversary et The Settlers IV.",
+     "pl": "Potrzebujesz do tego The Settlers II: 10th Anniversary i The Settlers IV.",
+     "ru": "Для этого нужны The Settlers II: 10th Anniversary и The Settlers IV.",
+     "zh-Hans": "需要拥有《The Settlers II: 10th Anniversary》和《工人物语4》。"
+    }
+   },
+   {
+    "part": "3d",
+    "kind": "other",
+    "text": "3D is still being tried out. The Settlers III cannot be seen in 3D yet.",
+    "words": {
+     "de": "3D wird noch erprobt. Die Siedler III gibt es noch nicht in 3D.",
+     "es": "El 3D aún está en pruebas. The Settlers III todavía no se puede ver en 3D.",
+     "fr": "La 3D est encore à l’essai. The Settlers III n’est pas encore visible en 3D.",
+     "pl": "3D jest jeszcze sprawdzane. The Settlers III nie ma jeszcze w 3D.",
+     "ru": "3D ещё проверяется. The Settlers III пока нельзя увидеть в 3D.",
+     "zh-Hans": "3D 仍在测试中。《工人物语3》目前还不能以 3D 显示。"
+    }
+   }
+  ]
+ }
+]

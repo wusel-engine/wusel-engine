@@ -30,6 +30,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 use wusel_drawings::pointers::Sign;
 use wusel_input::action::Context;
+use wusel_input::input::MenuSigns;
 use wusel_input::mapper::Act;
 use wusel_input::speed::{Pace, RANGE};
 use wusel_match::ai::Thought;
@@ -133,6 +134,8 @@ pub enum Out {
     Draw(usize, Option<[u16; 2]>),
     /// Somebody uses the bar of a replay with a controller ([`Table::before`]).
     Bar(usize, Act),
+    /// … or the choice of graphics or sizes, while it is open ([`Play::chooses`]).
+    Choose(Act),
     Say(String),
     /// … that is for some only, from this player (counted from 1).
     Tell(u8, Hearers, String),
@@ -377,6 +380,10 @@ pub trait Table {
     fn watch(&mut self, _gpu: &Gpu, _m: &Match, _players: &[Option<u8>], _open: bool) {}
     /// For each person: what the buttons of a controller mean before anything else ([`Out::Bar`]).
     fn before(&mut self, _all: Vec<&'static [Context]>) {}
+    /// What confirms and goes back in menus, for a person who uses a controller now.
+    fn menu_signs(&self, _seat: usize) -> Option<MenuSigns> {
+        None
+    }
     /// Moves the view of a seat; the camera as in [`Table::views`].
     fn look_at(&mut self, _seat: usize, _camera: Camera) {}
     /// Somebody writes.
@@ -516,6 +523,12 @@ pub struct Play {
     /// The bar of somebody who watches a replay or somebody else's match, or who goes back in
     /// their own.
     pub(crate) playback: Option<Playback>,
+    /// What the bar has the controllers mean, for each person.
+    of_bar: Vec<&'static [Context]>,
+    /// The choice of graphics or sizes is open ([`crate::look_choice`]): controllers are for that.
+    pub(crate) chooses: bool,
+    /// Who uses one meanwhile.
+    choosers: Vec<bool>,
     /// Pages lie over the match.
     pub(crate) covered: bool,
     /// What the table shows: a player instead of the own ones, or those that the people here follow
@@ -618,6 +631,9 @@ impl Play {
             mode: None,
             options,
             playback: None,
+            of_bar: Vec::new(),
+            chooses: false,
+            choosers: Vec::new(),
             covered: false,
             view: (vec![0], false),
             looked: None,
@@ -1060,10 +1076,12 @@ impl Play {
         let Some(mut time) = self.session.timeline(&mut self.paused) else {
             // (the option is off again)
             self.playback = None;
+            self.of_bar.clear();
             return self.table.before(Vec::new());
         };
         p.frame(&mut *time, dt, size);
-        self.table.before((0..self.seats.len()).map(|i| p.contexts(&*time, i)).collect());
+        self.of_bar = (0..self.seats.len()).map(|i| p.contexts(&*time, i)).collect();
+        self.table.before(self.of_bar.clone());
         let puts = p.take_puts();
         drop(time);
         for seat in puts {
@@ -1074,6 +1092,23 @@ impl Play {
         }
         self.tell_mode();
         self.look_along(dt);
+    }
+
+    /// While the choice of graphics is open the controllers of the people here are for that.
+    fn lend_controllers(&mut self) {
+        let choosers: Vec<bool> = (0..self.seats.len()).map(|i| self.chooses && self.table.menu_signs(i).is_some()).collect();
+        if choosers.contains(&true) || self.choosers.contains(&true) {
+            let menu: &'static [Context] = &[Context::Menu];
+            let of_bar = |i: usize| self.of_bar.get(i).copied().unwrap_or_default();
+            let all = choosers.iter().enumerate().map(|(i, chooses)| if *chooses { menu } else { of_bar(i) }).collect();
+            self.table.before(all);
+        }
+        self.choosers = choosers;
+    }
+
+    /// What confirms and goes back for whoever uses a controller here.
+    pub(crate) fn menu_signs(&self) -> Option<MenuSigns> {
+        (0..self.seats.len()).find_map(|i| self.table.menu_signs(i))
     }
 
     /// Everybody's view goes to the others who watch, and some see what one of those sees.
@@ -1325,6 +1360,8 @@ impl Play {
         pulse.time = pulse.time.filter(|_| !self.playback.as_ref().is_some_and(Playback::tells_time));
         self.table.pulse(pulse);
         self.table.keep_below(self.playback.as_ref().map_or(0.0, Playback::lower));
+        self.lend_controllers();
+        let m = self.session.running();
         let wishes = self.table.frame(m, dt, part, size);
         self.draw_with_fingers();
         self.look_for_signals(dt);
@@ -1334,6 +1371,7 @@ impl Play {
                 Out::Point(seat, signal, at) => self.point(seat, signal, at),
                 Out::Draw(seat, Some(at)) => self.draw_to(seat, at),
                 Out::Draw(seat, None) => self.lift_pencil(seat, true),
+                Out::Bar(seat, act) if self.choosers.get(seat) == Some(&true) => left.push(Out::Choose(act)),
                 Out::Bar(seat, act) => {
                     if let (Some(p), Some(mut time)) = (&mut self.playback, self.session.timeline(&mut self.paused)) {
                         p.pad(&mut *time, seat, &act);

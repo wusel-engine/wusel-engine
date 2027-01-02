@@ -24,7 +24,8 @@ struct Frame {
     // 1: the target converts to sRGB by itself.
     srgb: u32,
     // 0: `colors` is the picture; 1: `indexes`, `lit` has a row for each brightness;
-    // 2: `indexes`, with light by multiplying.
+    // 2: `indexes`, with light by multiplying; 3: `colors` with a layer for each brightness, and
+    // for that of level land one for each step behind them.
     indexed: u32,
     road_scale: f32,
     // 1: nothing beyond the edges, and those to the left and right lean.
@@ -76,11 +77,12 @@ struct Tables {
 // lifted, in 16ths of a land pixel.
 @group(0) @binding(2) var nodes: texture_2d<u32>;
 // The texture picture: palette numbers, each with those to the right, below, and right below, so
-// that four need one look; or colours with a layer per step.
+// that four need one look; or colours with a layer per step or brightness.
 @group(0) @binding(3) var indexes: texture_2d<u32>;
 @group(0) @binding(4) var colors: texture_2d_array<f32>;
 // The colour of each number (0: none). Row: brightness, layer: step.
 @group(0) @binding(5) var lit_colors: texture_2d_array<f32>;
+@group(0) @binding(6) var between: sampler;
 
 struct Out {
     @builtin(position) position: vec4<f32>,
@@ -350,6 +352,15 @@ override REPEATS: bool = true;
 override SMALLER: bool = false;
 // As `frame.srgb`.
 override SRGB: bool = false;
+// Width and height of `colors`, and the brightnesses it has, for `INDEXED` 3.
+override WIDTH: f32 = 256.0;
+override HEIGHT: f32 = 256.0;
+const BRIGHTNESSES: i32 = 129;
+
+// The layer of `colors` for a brightness: only that of level land has colours that move.
+fn layer_of(light: i32) -> i32 {
+    return select(min(light, BRIGHTNESSES - 1), BRIGHTNESSES + frame.step, light == i32(LEVEL_LIGHT));
+}
 
 // The colour of a palette number.
 fn shown(index: u32, light: i32, factor: f32) -> vec4<f32> {
@@ -367,6 +378,9 @@ fn pick(at: vec2<f32>, in: Out, light: i32, factor: f32) -> vec4<f32> {
         p = in.bounds.xy + (p - floor(p / in.area.zw) * in.area.zw);
     }
     let texel = vec2<i32>(clamp(p, in.bounds.xy, in.bounds.zw));
+    if INDEXED == 3u {
+        return textureLoad(colors, texel, layer_of(light), 0);
+    }
     if INDEXED == 0u {
         let c = textureLoad(colors, texel, frame.step, 0);
         return vec4(min(c.rgb * factor, vec3(1.0)) * c.a, c.a);
@@ -376,7 +390,12 @@ fn pick(at: vec2<f32>, in: Out, light: i32, factor: f32) -> vec4<f32> {
 
 // Four neighbours from `at` on, blended by `w`, as four times `pick`.
 fn blend(at: vec2<f32>, w: vec2<f32>, in: Out, light: i32, factor: f32) -> vec4<f32> {
-    if INDEXED == 0u || REPEATS {
+    if INDEXED == 3u && !REPEATS {
+        // (the card blends them by itself)
+        let to = clamp(at + w, in.bounds.xy + 0.5, in.bounds.zw + 0.5);
+        return textureSampleLevel(colors, between, to / vec2(WIDTH, HEIGHT), layer_of(light), 0.0);
+    }
+    if INDEXED == 0u || INDEXED == 3u || REPEATS {
         return mix(
             mix(pick(at, in, light, factor), pick(at + vec2(1.0, 0.0), in, light, factor), w.x),
             mix(pick(at + vec2(0.0, 1.0), in, light, factor), pick(at + 1.0, in, light, factor), w.x),
@@ -395,8 +414,10 @@ fn blend(at: vec2<f32>, w: vec2<f32>, in: Out, light: i32, factor: f32) -> vec4<
     );
 }
 
+// From the values of pictures to light. As the usual formula: no value of a picture comes out as
+// another one. (`pow` takes a tablet longer than all the rest of a pixel.)
 fn to_linear(c: vec3<f32>) -> vec3<f32> {
-    return select(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, c <= vec3(0.04045));
+    return c * (0.071287565 + c * (0.03982481 + c * (3.0246589 + c * (-5.5085583 + c * (5.2700582 - c * 1.899747)))));
 }
 
 @fragment

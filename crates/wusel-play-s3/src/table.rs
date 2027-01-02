@@ -160,7 +160,6 @@ pub struct Table {
     places: Vec<Place>,
     pub input: Input,
     renderer: Renderer,
-    sharpen: wusel_gpu::sharpen::Sharpen,
     /// To draw the picture of a seat again when something under its pointer is
     /// looked for.
     gpu: Gpu,
@@ -229,7 +228,6 @@ impl Table {
             places: Vec::new(),
             input,
             renderer,
-            sharpen: Default::default(),
             gpu: gpu.clone(),
             banner: None,
             below: 0.0,
@@ -945,6 +943,11 @@ impl Table {
         self.covers[seat].lay(at.map(|[x, y, w, h]| Rect::new(x, y, w, h)));
     }
 
+    /// What confirms and goes back in the menus of the client, for a seat that uses a controller now.
+    pub fn menu_signs(&self, seat: usize) -> Option<input::MenuSigns> {
+        self.input.menu_signs(seat)
+    }
+
     /// Something of the client goes before what the devices of each seat do here, such as the bar
     /// of a replay: [`Out::Before`]. (Not while somebody writes.)
     pub fn set_before(&mut self, all: Vec<&'static [Context]>) {
@@ -1491,15 +1494,12 @@ impl Table {
         let mut waiting: Vec<usize> = (0..self.places.len()).collect();
         // (what is around the own part belongs to others)
         let mut load = if self.area.is_some() { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color::BLACK) };
-        let first = load;
-        // (that is for enlarged pictures, and there are none in 3D)
         let solids = self.places.iter().filter(|p| self.shared.solid(p.me.viewer).is_some()).count();
-        let land = self.sharpen.land(gpu, target, if solids == 0 { self.shared.options.sharpen } else { 0 });
         while !waiting.is_empty() {
             let mut busy = vec![false; self.shared.viewers.len()];
             let (round, later): (Vec<_>, Vec<_>) =
                 waiting.into_iter().partition(|&i| !std::mem::replace(&mut busy[self.places[i].me.viewer], true));
-            let goes_on = later.is_empty() && !self.shared.bare && !self.sharpen.is_on();
+            let goes_on = later.is_empty() && !self.shared.bare;
             // (then the size of the land in 3D goes by all that is drawn, the interface as well)
             let alone = round.first().filter(|_| goes_on && round.len() == 1).map(|&i| self.places[i].me.viewer);
             for &i in &round {
@@ -1516,14 +1516,14 @@ impl Table {
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             {
                 let watch = alone.and_then(|v| self.shared.solid(v)?.show.renderer.last());
-                let mut pass = watched(&mut encoder, &land, load, watch);
+                let mut pass = watched(&mut encoder, target, load, watch);
                 for &i in round.iter().filter(|_| !self.shared.blind) {
                     let place = &self.places[i];
                     let (view, solid) = (&self.shared.viewers[place.me.viewer].view, self.shared.solid(place.me.viewer));
                     paint(&mut pass, view, solid, place.area, self.size, others.get(i).copied());
                 }
                 if goes_on {
-                    whole(&mut pass, &land);
+                    whole(&mut pass, target);
                     self.renderer.draw(&mut pass);
                 }
             }
@@ -1543,9 +1543,6 @@ impl Table {
             load = wgpu::LoadOp::Load;
             waiting = later;
         }
-        let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
-        let zoom = self.places.iter().map(|p| p.me.eye.zoom).fold(1.0, f32::max);
-        self.sharpen.put(gpu, target, first, parts, zoom);
         false
     }
 
