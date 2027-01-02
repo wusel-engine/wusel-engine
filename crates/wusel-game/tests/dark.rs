@@ -549,8 +549,9 @@ fn manakopter_transports_and_bowmen_shoot_it() {
     assert!(hit, "bowmen did not hit the manakopter");
 }
 
-/// With the rule `seats_count` only as many go to a manakopter as it has room for, and the same ones
-/// when they are sent again. In matches from before everybody goes.
+/// With the rule `seats_count` only as many go to a manakopter as it has room for, the same ones
+/// when they are sent again, and all of them get in, also those who found others in their way. In matches
+/// from before everybody goes, and whoever had to stop in the crowd stays outside.
 #[test]
 fn a_manakopter_calls_as_many_as_it_has_seats() {
     let Some(mut g) = game("Map/Campaign/dark03.map") else {
@@ -570,7 +571,7 @@ fn a_manakopter_calls_as_many_as_it_has_seats() {
         .collect();
     let board = Command::DarkBoard { player: 2, kopter: k, ids: crew.clone() };
     let sent = |g: &Game| crew.iter().copied().filter(|&id| g.unit(id).is_some_and(|u| u.dest.is_some() || u.inside)).collect::<Vec<Id>>();
-    let mut old = g.clone();
+    let (mut old, mut crowd) = (g.clone(), g.clone());
     old.step(&[(2, board.clone())]);
     assert_eq!(sent(&old).len(), 30, "as it was");
 
@@ -587,11 +588,32 @@ fn a_manakopter_calls_as_many_as_it_has_seats() {
     let rest: Vec<Id> = crew.iter().copied().filter(|id| !who.contains(id)).collect();
     let left = g.ride(2, k, &rest).unwrap();
     assert_eq!((left.free, left.who), (0, Vec::new()));
-    let full = (0..2000).any(|_| {
-        g.step(&[]);
-        g.kopter_passengers(k).len() == 20
-    });
-    assert!(full, "{} are in", g.kopter_passengers(k).len());
+    // somebody who gets another order is not fetched back, and his seat is free
+    let mut other = g.clone();
+    let gone = who[0];
+    let to = free_cells(&g, at, 7, 7).into_iter().max_by_key(|c| c.dist(pos(&g, gone))).unwrap();
+    other.step(&[(2, Command::MoveUnits { player: 2, ids: vec![gone], to, flags: 0 })]);
+    assert_eq!(other.ride(2, k, &rest).unwrap().free, 1);
+    let inside = |g: &Game| {
+        let mut all = g.kopter_passengers(k);
+        all.sort_by_key(|id| crew.iter().position(|c| c == id));
+        all
+    };
+    for (g, all) in [(&mut g, &who[..]), (&mut other, &who[1..])] {
+        let full = (0..2000).any(|_| {
+            g.step(&[]);
+            g.kopter_passengers(k).len() == all.len()
+        });
+        assert!(full, "{} of {} are in", g.kopter_passengers(k).len(), all.len());
+        run(g, 200);
+        assert_eq!(inside(g), all);
+    }
+    // as it was: the first ones are in the way of the others, and those stay where they had to stop
+    crowd.step(&[(2, Command::DarkBoard { player: 2, kopter: k, ids: ride.who.clone() })]);
+    run(&mut crowd, 2000);
+    let outside: Vec<Id> = who.iter().copied().filter(|&id| crowd.on_map(id)).collect();
+    let stopped = |id: &Id| crowd.unit(*id).is_some_and(|u| u.dest.is_none()) && pos(&crowd, *id).dist(at) > 2;
+    assert!(!outside.is_empty() && outside.iter().all(stopped), "{} are in", crowd.kopter_passengers(k).len());
 }
 
 #[test]
