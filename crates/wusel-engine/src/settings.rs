@@ -101,7 +101,7 @@ pub struct Settings {
     /// Whoever had a build from before there was only one has been told so, or never had one.
     pub told_one: bool,
     /// The built-in preset of all campaigns: 0 Vanilla (exactly the
-    /// original), 1 Classic, 2 Wusel.
+    /// original), 1 Original, 2 Wusel.
     pub campaign_preset: u8,
     /// The map of the last free game.
     pub last_map: Option<PathBuf>,

@@ -525,15 +525,15 @@ fn search_and_filter() {
             assert!(keys(search(word, &[Game::S4], |k| text(&texts, k))).contains(&"ask_crush"), "{lang}: {word}");
         }
     }
-    // (the interface "Classic" was called "Original" before)
+    // (the interface "Classic" was called "Original" before, and the option "Wusel interface")
     for (lang, words) in [
-        ("en", ["Original", "Classic"]),
-        ("de", ["Original", "Klassisch"]),
-        ("fr", ["Original", "Classique"]),
-        ("es", ["Original", "Clásica"]),
-        ("pl", ["Oryginał", "Klasyczny"]),
-        ("ru", ["Оригинал", "Классический"]),
-        ("zh-Hans", ["原版", "经典"]),
+        ("en", ["Original", "Classic", "Wusel interface"]),
+        ("de", ["Original", "Klassisch", "Wusel-Oberfläche"]),
+        ("fr", ["Original", "Classique", "Interface Wusel"]),
+        ("es", ["Original", "Clásica", "Interfaz Wusel"]),
+        ("pl", ["Oryginał", "Klasyczny", "Interfejs Wusel"]),
+        ("ru", ["Оригинал", "Классический", "Интерфейс Wusel"]),
+        ("zh-Hans", ["原版", "经典", "Wusel 界面"]),
     ] {
         let texts = catalog(lang);
         for word in words {

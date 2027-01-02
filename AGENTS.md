@@ -145,7 +145,7 @@ missing. Widelands is free, but it has to be installed all the same.
 This holds for Settlers I to IV.
 
 **This is the goal, the code is not there yet:** the table of options still has the three columns
-Vanilla, Classic and Wusel, some graphics are off in the first two, and some old mistakes come back
+Vanilla, Original and Wusel, some graphics are off in the first two, and some old mistakes come back
 with Vanilla. Build new things after the goal. What exists is changed step by step; savegames,
 recordings and matches in the network keep the rules they began with.
 
@@ -161,8 +161,8 @@ convenience, a new control, a new mode) must be:
    language the engine has (`crates/wusel-engine/i18n/*.ftl`);
 3. **in every built-in preset** with a deliberate value:
    - strict *Vanilla* (`vanilla`; for players a switch among the expert options,
-     "Exactly as the original") and *Classic* (`vanilla-plus`): both are to become
-     "Original", so a new option has the same value in both: off, or on for obvious
+     "Exactly as the original") and *Original* (`vanilla-plus`): both are to become
+     one, so a new option has the same value in both: off, or on for obvious
      conveniences (any resolution …) with which the game still feels the same;
    - *Wusel* (`recommended`): on for non-obtrusive improvements, but no significant
      change of the gameplay. A new installation
@@ -189,7 +189,7 @@ What the History Edition of Settlers IV repaired or changed, and what we do abou
 ### Adding an option
 
 1. A line in `crates/wusel-options/src/table.rs`: key, category, kind, the
-   games it does something in, its values in Vanilla, Classic and Wusel.
+   games it does something in, its values in Vanilla, Original and Wusel.
    **The value 0 is what the original does.** If another game has the same idea already,
    add your game to that option instead of making a second one.
 2. Its texts in every language: `opt-<key>`, `opt-<key>-desc` and a name for

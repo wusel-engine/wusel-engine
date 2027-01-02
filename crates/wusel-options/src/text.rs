@@ -134,7 +134,7 @@ fn join(values: &mut Map<String, Value>, base: Option<usize>) {
         let Some(on) = values.remove(*switch) else { continue };
         let on = on.as_bool().unwrap_or_else(|| on.as_i64().is_some_and(|n| n != 0));
         let Some(o) = find_in(OPTIONS, choice) else { continue };
-        // (what it was in the presets while the switch was there: that of Classic has it now)
+        // (what it was in the presets while the switch was there: that of Original has it now)
         let usual = |b: usize| Some(o.presets[b]).filter(|v| v != value).unwrap_or(0);
         let now = match values.get(*choice) {
             Some(v) => understand(o, v).map(|v| v.0),
