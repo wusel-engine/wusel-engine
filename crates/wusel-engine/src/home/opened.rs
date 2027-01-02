@@ -22,7 +22,7 @@ pub fn what(file: &Path) -> Option<Ours> {
     let ends = |all: &[&str]| file.extension().is_some_and(|e| all.iter().any(|a| e.eq_ignore_ascii_case(a)));
     if savegame::is_named(file) {
         Some(Ours::Save)
-    } else if ends(&[replay::EXTENSION, replay::EARLIER]) || replay::is_plain(file) || crate::platform::get().replay_reader(file).is_some() {
+    } else if ends(&[replay::EXTENSION, replay::EARLIER]) || replay::is_one(file) {
         Some(Ours::Replay)
     } else if ends(&[wusel_map::file::EXTENSION]) {
         Some(Ours::Map)

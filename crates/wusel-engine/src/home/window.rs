@@ -368,9 +368,9 @@ fn load(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
 
 /// A savegame goes on, with the people who played it.
 pub(super) fn saved(saved: savegame::Loaded, path: &Path) -> Begin {
-    let (seats, texture_set) = (table::seats_of(&saved), saved.texture_set);
+    let (seats, texture_set, title) = (table::seats_of(&saved), saved.texture_set, saved.title(path));
     let session = Session::loaded(saved, seats[0].player.unwrap_or(1));
-    Begin { session, texture_set, title: savegame::display_name(path), map: None, seats, mission: None, trial: false }
+    Begin { session, texture_set, title, map: None, seats, mission: None, trial: false }
 }
 
 /// A match the platform wants, of Settlers IV.

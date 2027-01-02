@@ -39,6 +39,7 @@ use crate::moments::Moments;
 use wusel_net::show::{Ask, Clock, Film, ROW, Screen, Shelf, USUAL, Who, times};
 
 pub mod behind;
+pub(crate) mod onward;
 
 use behind::{Behind, Pack, Tick};
 
@@ -569,6 +570,11 @@ fn parse_name(path: &Path) -> Option<(i64, bool, u32, String)> {
 pub fn is_plain(path: &Path) -> bool {
     let mut first = [0; MAGIC.len()];
     std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut first)).is_ok() && first == *MAGIC
+}
+
+/// Whether a file is a recording, whoever's format it has.
+pub(crate) fn is_one(path: &Path) -> bool {
+    is_plain(path) || crate::platform::get().replay_reader(path).is_some()
 }
 
 impl FileStore {

@@ -893,7 +893,7 @@ fn title_of(args: &Args) -> String {
 fn other_match(args: &Args) -> Result<Option<(session::Session, u32)>> {
     use wusel_match::setup::{Device, MapData, Setup, Wish};
     if let Some(path) = &args.load {
-        return match savegame::is_match(path) {
+        return match savegame::is_match(path) || (savegame::kind_of(path).is_none() && replay::is_one(path)) {
             true => {
                 let saved = savegame::load(path, online::rulebook(false)?)?;
                 let (me, texture_set) = (saved.people()[0].0, saved.texture_set);

@@ -986,6 +986,14 @@ pub struct Replay {
     pub cheated: bool,
 }
 
+impl Replay {
+    /// The match itself can go on from it, whichever release made it. (With others it does so from its
+    /// savegame.)
+    pub fn goes_on(&self) -> bool {
+        !self.network && self.still == Still::Over
+    }
+}
+
 /// A replay shows what the match hides from its players.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Still {

@@ -379,6 +379,9 @@ impl Menu {
                     Item { locked: r.still == Still::Here, help: help.into(), ..watch }
                 }
             }];
+            if self.world.replays.iter().any(Replay::goes_on) {
+                act.push(self.small_if(r.goes_on(), "go-on", "replay-go-on", Some(Sign::Flag)));
+            }
             if self.door_names().len() > 1 {
                 act.push(self.small_if(r.needs.is_none() && r.still != Still::Here, "together", "watch-together", Some(Sign::Person)));
             }
@@ -478,6 +481,7 @@ impl Menu {
                 }
                 self.out(Out::KeepReplay { id: r.id, keep: !r.kept });
             }
+            "go-on" if r.goes_on() => self.out_alone(ui, Out::Load(r.id)),
             "rename" => self.rename(ui, "replay", &r.id, &r.name),
             "delete" => self.ask_delete(ui, &r.name, Then::Do(vec![Out::DeleteReplay(r.id)])),
             _ => {}

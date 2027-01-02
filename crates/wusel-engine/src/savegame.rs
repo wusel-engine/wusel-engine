@@ -241,6 +241,8 @@ pub struct Loaded {
     pub texture_set: u32,
     /// What the screen of the match remembered.
     pub desk: Desk,
+    /// What the players have to know of it, said once: [`say`].
+    pub notice: Option<String>,
 }
 
 impl Loaded {
@@ -254,6 +256,12 @@ impl Loaded {
         }
         let first = (1..=self.game.players()).filter(free).min_by_key(|p| self.game.defeated(*p));
         vec![(first.unwrap_or(1), String::new())]
+    }
+
+    /// What its window is called: as the file at `path`, where a player has chosen that name.
+    pub fn title(&self, path: &Path) -> String {
+        let of_file = kind_of(path).is_some() || self.desk.map.is_empty();
+        if of_file { display_name(path) } else { self.desk.map.clone() }
     }
 }
 
@@ -312,7 +320,7 @@ pub struct Head {
 
 /// The match goes on by the table of soldiers that belongs to it (`wusel_match::options::values_alone`), whichever the
 /// rules it was read with have. (What is saved says all that is needed for it, also in those of older versions.)
-fn right_table(m: &mut Match, mission: bool) -> Result<()> {
+pub(crate) fn right_table(m: &mut Match, mission: bool) -> Result<()> {
     let values = wusel_match::options::of(m);
     let Some(g) = m.s4_mut() else { return Ok(()) };
     let network = !wusel_match::options::values_alone(&values, mission || g.script.setup.campaign || g.script.setup.tutorial);
@@ -428,10 +436,25 @@ pub fn autosaved(path: &Path, done: &Result<()>) {
     };
 }
 
-/// What to say about it for a while.
+/// What there is to say about the match that has just been loaded, and since when it is shown.
+static NOTICE: std::sync::Mutex<Option<(Option<std::time::Instant>, String)>> = std::sync::Mutex::new(None);
+
+/// A match was loaded: this is said about it for a while, and nothing any more about the one before.
+pub(crate) fn say(notice: Option<String>) {
+    *NOTICE.lock().unwrap_or_else(|e| e.into_inner()) = notice.map(|n| (None, n));
+}
+
+/// What to say about it for a while, or about the match that was loaded.
 pub fn trouble() -> Option<String> {
+    let recent = |t: &std::time::Instant| t.elapsed().as_secs() < 12;
     let t = TROUBLE.lock().unwrap_or_else(|e| e.into_inner());
-    t.as_ref().filter(|t| t.0.elapsed().as_secs() < 12).map(|t| t.1.clone())
+    if let Some(t) = t.as_ref().filter(|t| recent(&t.0)) {
+        return Some(t.1.clone());
+    }
+    let mut n = NOTICE.lock().unwrap_or_else(|e| e.into_inner());
+    // (its time begins when somebody can see it: what comes before the first picture may take long)
+    n.take_if(|n| !recent(n.0.get_or_insert_with(std::time::Instant::now)));
+    n.as_ref().map(|n| n.1.clone())
 }
 
 /// At the end of a savegame: this, and the checksum of all before it. Saves without it are
@@ -482,8 +505,12 @@ fn bytes_of(m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<Vec
     }
 }
 
-/// The savegame of any game. Those of Settlers IV need its rules.
+/// The savegame of any game. Those of Settlers IV need its rules. A recording goes on, too, from its
+/// last whole state ([`crate::replay::onward`]).
 pub fn load(path: &Path, book: impl Into<Rulebook>) -> Result<Loaded> {
+    if kind_of(path).is_none() && crate::replay::is_one(path) {
+        return crate::replay::onward::load(path).with_context(|| path.display().to_string());
+    }
     let d = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     load_bytes(&d, path, &book.into())
 }
@@ -657,7 +684,7 @@ fn load_match(d: &[u8], book: &Rulebook) -> Result<Loaded> {
         .map_err(|e| anyhow::anyhow!("{e} (written by version {version})"))?;
     right_table(&mut game, head.mission.is_some())?;
     let desk = Desk { map: head.map, words: head.words, people: head.people, memory, mission: head.mission, again: head.again, curves };
-    Ok(Loaded { game, crew: Crew::from_bytes(&crew), texture_set: head.texture_set, desk })
+    Ok(Loaded { game, crew: Crew::from_bytes(&crew), texture_set: head.texture_set, desk, notice: None })
 }
 
 /// What a savegame of any kind says about itself, without reading the rest.
@@ -842,7 +869,7 @@ fn load_s4(d: &[u8], path: &Path, rules: Arc<Rules>) -> Result<Loaded> {
     if game.s4().is_some_and(|g| g.rules().hash != hash) {
         log::warn!("savegame was made with different game data (rules hash differs)");
     }
-    Ok(Loaded { game, crew, texture_set, desk })
+    Ok(Loaded { game, crew, texture_set, desk, notice: None })
 }
 
 const NET_MAGIC: &[u8; 8] = b"S4MPSV01";
