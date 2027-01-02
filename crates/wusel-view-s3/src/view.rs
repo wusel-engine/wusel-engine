@@ -9,7 +9,7 @@ use crate::{
     look::{Lent, Looks, Parts},
     scene::SceneData,
     sprites::{Ready, Sprites, Wanted, ready},
-    things::{Collector, Thing},
+    things::{Collector, Pin, Thing},
 };
 use anyhow::{Context, Result};
 use std::ops::Range;
@@ -57,6 +57,13 @@ enum NextGround {
     /// A thread makes it.
     Coming(Receiver<Result<(usize, GroundRenderer)>>),
     There(usize, GroundRenderer),
+}
+
+/// The four sides of the rectangle between two corners.
+fn outline(a: [f32; 2], b: [f32; 2], line: f32) -> [[f32; 4]; 4] {
+    let (x, y) = (a[0].min(b[0]), a[1].min(b[1]));
+    let (w, h) = ((a[0] - b[0]).abs(), (a[1] - b[1]).abs());
+    [[x, y, w + line, line], [x, y + h, w + line, line], [x, y, line, h], [x + w, y, line, h]]
 }
 
 /// Draws a match. Every frame: [`View::prepare`], then [`View::draw`] in a
@@ -250,22 +257,69 @@ impl View {
         }
         if let Some([a, b]) = scene.marks.selection {
             let [a, b] = [self.to_land(a), self.to_land(b)];
-            let line = 1.0 / zoom;
-            let (x, y) = (a[0].min(b[0]), a[1].min(b[1]));
-            let (w, h) = ((a[0] - b[0]).abs(), (a[1] - b[1]).abs());
-            let lines = [
-                [x, y, w + line, line],
-                [x, y + h, w + line, line],
-                [x, y, line, h],
-                [x + w, y, line, h],
-            ];
-            for rectangle in lines {
+            for rectangle in outline(a, b, 1.0 / zoom) {
                 self.sprites.rectangle(device, queue, rectangle, [255; 4]);
             }
         }
         self.sprites.finish(&mut self.batch);
         self.pipeline.seen_at(zoom);
         self.pipeline.prepare(device, queue, &self.batch, matrix);
+        self.prepare_next(device, queue, scene, &changes, area);
+    }
+
+    /// Instead of [`Self::prepare`] where the land is shown in 3D: only marks, for [`Self::draw_top`]. What
+    /// the camera of the flat picture sees is made ready for other looks. `frame`: a rectangle
+    /// drawn with the pointer, two corners in pixels of the picture.
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare_marks(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        scene: &SceneData,
+        camera: Camera,
+        size: (u32, u32),
+        pins: impl IntoIterator<Item = Pin>,
+        frame: Option<[[f32; 2]; 2]>,
+    ) {
+        self.camera = on_pixel(camera, size);
+        self.size = size;
+        let (w, h) = (size.0 as f32, size.1 as f32);
+        self.sprites.begin([0.0, 0.0, w, h], 1.0);
+        let pixels = if self.soft { Pixels::Soft } else { Pixels::Hard };
+        if self.sprites.begin_finer(device, queue) || self.pipeline.pixels() != pixels {
+            self.pipeline = SpritePipeline::with(device, self.format, self.sprites.atlas(), pixels);
+        }
+        Collector {
+            device,
+            queue,
+            looks: &self.looks,
+            scene,
+            land: &self.land,
+            sprites: &mut self.sprites,
+            among: self.among,
+            visible: around([0.0; 4], 0.0, scene.land.rows),
+            parts: Parts::default(),
+            lent: None,
+        }
+        .pins(pins);
+        for rectangle in frame.iter().flat_map(|&[a, b]| outline(a, b, 1.0)) {
+            self.sprites.rectangle(device, queue, rectangle, [255; 4]);
+        }
+        self.sprites.finish(&mut self.batch);
+        self.pipeline.seen_at(1.0);
+        let whole = Camera { center: [w / 2.0, h / 2.0], zoom: 1.0 };
+        self.pipeline.prepare(device, queue, &self.batch, whole.matrix(size.0, size.1));
+        if self.rehearsal.is_none() {
+            // (the next flat picture finds out what has changed)
+            return;
+        }
+        let changes = self.land.update(&scene.land);
+        if changes != Changes::default() {
+            self.ground.1.forget();
+            self.stays = None;
+        }
+        let area = area(&self.camera, size);
+        self.sprites.begin(area, self.camera.zoom);
         self.prepare_next(device, queue, scene, &changes, area);
     }
 

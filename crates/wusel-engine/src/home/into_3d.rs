@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Somebody has chosen 3D among the graphics for Settlers I, II and IV ([`crate::look_choice`]), and it is not switched
+//! Somebody has chosen 3D among the graphics for Settlers I to IV ([`crate::look_choice`]), and it is not switched
 //! on yet: they are asked whether they want it. What it still needs is loaded while the match goes on, and then the
 //! land is in 3D by itself. Whoever plays in 3D and has trees and stones from an older version, which lack what this
 //! match needs, is asked the same as soon as it begins.
@@ -58,7 +58,7 @@ impl Needs {
 /// Matches with these games can be seen in 3D.
 fn is_able(games: &[GameId]) -> bool {
     let all = |of: &[GameId]| !games.is_empty() && games.iter().all(|g| of.contains(g));
-    all(&[GameId::S1, GameId::S2]) || all(&[GameId::S4])
+    all(&[GameId::S1, GameId::S2]) || all(&[GameId::S3]) || all(&[GameId::S4])
 }
 
 /// The land of a match with these games can be seen in 3D on this computer, or could be with what is missing.
@@ -214,6 +214,14 @@ pub(super) fn look(r: &mut Running) {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    /// Settlers I and II are one kind of land; whatever else is mixed stays flat.
+    #[test]
+    fn which_matches() {
+        use GameId::*;
+        assert!([&[S1][..], &[S2], &[S1, S2], &[S3], &[S4]].into_iter().all(is_able));
+        assert!(![&[][..], &[Wl], &[S3, S4], &[S2, S3], &[S2, S4], &[S4, Wl]].into_iter().any(is_able));
+    }
 
     /// The question says how much it is, and the library knows it by this name.
     #[test]
