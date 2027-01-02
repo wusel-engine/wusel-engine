@@ -11,7 +11,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 use windows::Win32::Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IPersistFile};
-use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Downloads, FOLDERID_LocalAppData, FOLDERID_Programs, IShellLinkW, KF_FLAG_CREATE, SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, ShellLink, SHGetKnownFolderPath};
+use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_LocalAppData, FOLDERID_Programs, IShellLinkW, KF_FLAG_CREATE, SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, ShellLink, SHGetKnownFolderPath};
 use windows::core::{GUID, HSTRING, Interface};
 use winreg::{RegKey, enums::{HKEY_CURRENT_USER, KEY_ALL_ACCESS}};
 
@@ -27,6 +27,11 @@ pub fn usual_folder() -> PathBuf {
 /// Where browsers put what they load, also when somebody has moved it.
 pub fn downloads() -> Option<PathBuf> {
     known(&FOLDERID_Downloads)
+}
+
+/// Where many games keep what belongs to the player.
+pub fn documents() -> Option<PathBuf> {
+    known(&FOLDERID_Documents)
 }
 
 /// (people move their desktop to another disk, or into a cloud's folder)

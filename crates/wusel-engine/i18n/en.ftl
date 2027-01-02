@@ -1336,6 +1336,8 @@ own-spell-no-arrows = Destroy arrows: enemy bowmen cannot shoot for a while
 own-spell-call-help = Call for help: own soldiers from the target come to the priest
 players-back = The eight players before
 players-next = The next eight players
+task-back = The page before
+task-next = The next page
 
 # Settlers II: pictures and interface
 opt-look = Look
@@ -2091,6 +2093,7 @@ screenshot-saved = Picture saved: { $file }
 screenshot-failed = The picture could not be saved: { $error }
 text-saved = Saved as a file: { $file }
 progress-taken = Progress loaded. Missions won that were not won here: { $n }
+progress-original = Progress of the original loaded. Missions won that were not won here: { $n }. Its campaigns of the base game (Romans, Vikings, Mayans, Dark Tribe) and of The New World cannot be read.
 
 # Random maps
 gen-group-map = Map
@@ -2223,6 +2226,7 @@ hand-game = { $game } is here and can be played.
 hand-closed = Archives in it that stayed closed: { $n }. Add them one by one, or make a copy of the folder.
 hand-more = … and { $n } more
 hand-files-title = Choose maps or archives
+hand-progress-title = Choose progress: from Wusel, or { $file } of the original Settlers IV
 hand-folder-title = Choose a folder with maps, graphics, music or a game
 hand-no-window = This system has no window to choose files. Drop them on the window of the game, or add their folder.
 lib-program = This is a program. The game never starts it. If it only unpacks itself, unpack it on your computer and add the folder.

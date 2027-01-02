@@ -84,7 +84,7 @@ pub use language::Language;
 pub use maps::{Description, Land, MapEntry, RandomMaps, What, describe, plain, random_maps};
 pub use messages::Text;
 pub use picture::{Picture, preview, whole};
-pub use progress::{CampaignProgress, Damage, Progress, Win};
+pub use progress::{CampaignProgress, Damage, ORIGINAL_FILE, Progress, Win};
 pub use scan::{MapList, Request, Stats};
 pub use search::{Filter, SizeClass, SortBy, find, fold};
 pub use texts::MissionTexts;

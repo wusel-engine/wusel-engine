@@ -128,10 +128,10 @@ impl Ui {
 
     /// The wheel over a page: over the chart of the statistics it makes the curves higher or
     /// lower as their two buttons do, over the players it turns to the others, over pictures of
-    /// chosen units it takes some out and in again, `steps` times.
+    /// chosen units it takes some out and in again, `steps` times. A long task has leaves, too.
     /// False if it does nothing there (see [`Self::wheel_is_for_land`]).
     pub fn wheel(&mut self, (x, y): (f32, f32), up: bool, steps: u32) -> bool {
-        if self.news_wheel((x, y), up, steps) || self.wheel_units((x, y), up, steps) {
+        if self.news_wheel((x, y), up, steps) || self.wheel_units((x, y), up, steps) || self.task_wheel((x, y), up, steps) {
             return true;
         }
         for page in [28, 75, 76] {
@@ -166,7 +166,7 @@ fn within([x, y, w, h]: [f32; 4], at: (f32, f32)) -> bool {
     at.0 >= x && at.1 >= y && at.0 < x + w && at.1 < y + h
 }
 
-fn inside(c: &Container, [x, y, w, h]: [u16; 4], at: (f32, f32)) -> bool {
+pub(super) fn inside(c: &Container, [x, y, w, h]: [u16; 4], at: (f32, f32)) -> bool {
     within([f32::from(c.x) + f32::from(x), f32::from(c.y) + f32::from(y), w.into(), h.into()], at)
 }
 

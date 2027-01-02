@@ -73,6 +73,16 @@ pub(crate) struct Finder {
     left: Vec<Id>,
 }
 
+impl Finder {
+    /// Nobody comes back from the dead, and the others still do: also when it was one of those who
+    /// stayed chosen, for nobody has chosen anybody else.
+    fn drop_gone(&mut self, g: &Game, player: u8) {
+        let there = |id: &Id| crate::mil_view::selectable(g, player, *id);
+        self.out.retain(|o| there(&o.1));
+        self.left.retain(there);
+    }
+}
+
 pub(crate) fn on() -> bool {
     crate::options::on("vehicle_details")
 }
@@ -191,8 +201,7 @@ impl Ui {
         if !on() && !chooses() {
             return;
         }
-        // (nobody comes back from the dead, and the others still do)
-        self.finder.out.retain(|o| crate::mil_view::selectable(g, self.player, o.1));
+        self.finder.drop_gone(g, self.player);
         let share = |id: &Id| {
             let (hp, max) = match g.entities.get(*id) {
                 Some(e) if matches!(e.kind, Kind::Settler(_)) => g.settler_hp(*id).unwrap_or((1, 1)),
@@ -321,6 +330,7 @@ impl Ui {
     /// Whoever is dead or in a house by now is not chosen any more, and the wheel does not bring him back.
     pub(crate) fn drop_gone(&mut self, g: &Game, player: u8) {
         self.units.retain(|id| crate::mil_view::selectable(g, player, *id));
+        self.finder.drop_gone(g, player);
     }
 
     /// The right button on a picture of units leads to them, one after the other.
@@ -483,6 +493,18 @@ pub(super) mod tests {
         let dead = *soldiers.iter().find(|id| **id != weak && !ui.units.contains(id)).expect("the second one");
         g.entities.get_mut(dead).unwrap().alive = false;
         assert_eq!(turn(&mut ui, &g, true, 9), 3);
+        g.entities.get_mut(dead).unwrap().alive = true;
+        // one of those who stayed dies: the others come back all the same
+        ui.units = soldiers.clone();
+        ui.update(&g, 1, &crate::audio::Settings::default());
+        assert_eq!(turn(&mut ui, &g, false, 2), 2);
+        let dead = ui.units[0];
+        g.entities.get_mut(dead).unwrap().alive = false;
+        ui.drop_gone(&g, 1);
+        ui.update(&g, 1, &crate::audio::Settings::default());
+        assert_eq!(ui.units.len(), 1);
+        assert_eq!(turn(&mut ui, &g, true, 9), 3);
+        assert!(!ui.units.contains(&dead));
         g.entities.get_mut(dead).unwrap().alive = true;
         ui.units = soldiers.clone();
         ui.update(&g, 1, &crate::audio::Settings::default());

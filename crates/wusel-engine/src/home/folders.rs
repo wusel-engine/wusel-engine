@@ -158,17 +158,23 @@ impl Asked {
     }
 }
 
+/// Finds the folder in which that window opens; on its thread, as this may take a while.
+#[cfg(not(target_os = "android"))]
+type Start = Box<dyn FnOnce() -> Option<PathBuf> + Send>;
+
 /// The system's window for folders, or for files, on a thread of its own: the
 /// pages go on behind it.
 #[cfg(not(target_os = "android"))]
-fn dialog(window: &winit::window::Window, title: String, start: Option<PathBuf>, files: bool) -> Option<Receiver<Option<Vec<PathBuf>>>> {
+fn dialog(window: &winit::window::Window, title: String, start: Start, files: bool) -> Option<Receiver<Option<Vec<PathBuf>>>> {
     #[cfg(any(windows, target_os = "linux"))]
     let ask = {
         let mut d = rfd::FileDialog::new().set_title(title).set_parent(window);
-        if let Some(start) = start {
-            d = d.set_directory(start);
+        move || {
+            if let Some(start) = start() {
+                d = d.set_directory(start);
+            }
+            if files { d.pick_files() } else { d.pick_folder().map(|f| vec![f]) }
         }
-        move || if files { d.pick_files() } else { d.pick_folder().map(|f| vec![f]) }
     };
     #[cfg(target_os = "macos")]
     let ask = {
@@ -257,6 +263,7 @@ impl Home {
         };
         #[cfg(not(target_os = "android"))]
         let from = {
+            let mut start: Option<Start> = None;
             let (title, near) = match &what {
                 Wanted::Game(tag) => {
                     let game = gather::game_of(tag);
@@ -264,12 +271,18 @@ impl Home {
                     let near = game.and_then(files::folder).or_else(|| files::installed().first().and_then(|g| files::folder(*g)));
                     (game.map_or_else(|| tr!("folder-title"), name), near.and_then(|f| Some(f.parent()?.to_path_buf())))
                 }
+                // (what somebody has won in the campaigns)
+                Wanted::Files(None) if self.menu.page().starts_with("campaign") => {
+                    start = Some(Box::new(super::sources::original_progress));
+                    (tr!("hand-progress-title", file = wusel_catalog::ORIGINAL_FILE), None)
+                }
                 Wanted::Files(_) => (tr!("hand-files-title"), None),
                 Wanted::Shelf(_) => (tr!("hand-folder-title"), None),
                 Wanted::Place => (tr!("setup-folder-title"), None),
                 Wanted::Edition => (tr!("edition-folder-title"), None),
             };
-            dialog(window, title, near, matches!(what, Wanted::Files(_))).map(Some)
+            let start = start.unwrap_or_else(|| Box::new(move || near));
+            dialog(window, title, start, matches!(what, Wanted::Files(_))).map(Some)
         };
         match from {
             Some(from) => self.asked = Some(Asked { what, since: Instant::now(), from }),
