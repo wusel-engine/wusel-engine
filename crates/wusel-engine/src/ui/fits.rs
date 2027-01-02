@@ -216,8 +216,20 @@ fn everything(g: &mut Game) -> (Vec<u32>, Vec<Vec<u32>>) {
     if g.dark_full(1) {
         // gardeners, one of them in his circle, a manakopter with somebody aboard and others around it, and orders
         let gardeners: Vec<u32> = (0..3).filter_map(|_| man(g, 52, false)).collect();
-        let crew: Vec<u32> = [29, 29, 32, 52, 55, 55].into_iter().filter_map(|t| man(g, t, t < 50)).collect();
-        let kopter = g.create_kopter(1, start.offset(3, 3), 0).expect("a manakopter");
+        // (only who has a cell to himself can get in)
+        let mut free = wusel_game::grid::Spiral::get().up_to(40).iter().map(|s| start.offset(s.dx.into(), s.dy.into()));
+        let crew: Vec<u32> = [29, 29, 32, 52, 55, 55]
+            .into_iter()
+            .filter_map(|t| {
+                let at = free.find(|&c| g.world.inside(c) && g.world.free(c))?;
+                let id = g.spawn_settler(1, t, at)?;
+                if t < 50 {
+                    g.make_unit(id);
+                }
+                Some(id)
+            })
+            .collect();
+        let kopter = g.create_kopter(1, g.entities.get(crew[0]).expect("somebody").pos, 0).expect("a manakopter");
         let order = |slot: u8, count: u8| (1, Command::DarkTempleOrder { player: 1, slot, count });
         g.players[0].mana = 5000;
         g.step(&[
