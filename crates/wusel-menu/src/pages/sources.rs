@@ -649,6 +649,8 @@ impl Menu {
                 let game = source.and_then(|r| if let Row::Source(s) | Row::Part(s, _) = r { s.games.first().cloned() } else { None });
                 return self.open_options_of(ui, &game.unwrap_or_default());
             }
+            // (not those of the source somebody was at before)
+            "library" if self.one_page() => return self.open_singles(ui, ""),
             "library" | "own-copies" | "places" => return self.open(ui, &name),
             "own-menu" => return self.choose_game(ui, GameId::Wl),
             _ => {}

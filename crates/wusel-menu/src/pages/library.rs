@@ -555,6 +555,31 @@ impl Menu {
             .hint(Action::Search, &self.t("search"))
     }
 
+    /// All of a pack that the list shows, as its button says how much that is: not before somebody has said yes.
+    fn ask_for_group(&mut self, ui: &mut Ui) {
+        let items = self.library_items();
+        let shown = items.items.iter().filter_map(|i| self.library_named(&self.name_of(i.id))).filter(|i| to_load(i));
+        let (mut bytes, mut all) = (0, Vec::new());
+        for i in shown {
+            bytes += i.bytes;
+            all.push(Out::Download(i.id.clone()));
+        }
+        if all.is_empty() {
+            return;
+        }
+        let l = &self.at.library;
+        let mut lines = Vec::new();
+        if let Some(s) = self.world.sources.iter().find(|s| s.id == l.from) {
+            let who = if s.people.is_empty() { self.t("map-source-many") } else { s.people.join(", ") };
+            lines.push(self.tw("map-source-made", &[("name", &who)]));
+            lines.extend(s.page.as_ref().map(|p| self.tw("map-source-from", &[("site", p)])));
+        }
+        lines.extend([self.tw("maps-count", &[("n", &all.len().to_string())]), self.tw("map-source-bytes", &[("size", &self.megabytes(bytes))]), self.t("map-source-any-time")]);
+        let mut q = self.question("", "", &["download-not", "download"]);
+        (q.title, q.text) = (self.tw("download-ask", &[("name", &l.group)]), lines.join("\n"));
+        self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(all)));
+    }
+
     /// Loads all maps of the group that is chosen or open, or stops that.
     fn load_group(&mut self, start: bool) {
         let row = self.chosen_row(&self.library_items(), &self.at.library.list).unwrap_or_default();
@@ -644,6 +669,7 @@ impl Menu {
                 let now = &mut self.at.library.sort;
                 *now = if *now % SORTS.len() == by { (*now + SORTS.len()) % (2 * SORTS.len()) } else { by };
             }
+            (What::Press, "download-all") if self.one_page() => self.ask_for_group(ui),
             (What::Press, "download-all") => self.load_group(true),
             (What::Press, "stop-all") => self.load_group(false),
             (What::Press, "all-groups") => self.open_group(ui, ""),

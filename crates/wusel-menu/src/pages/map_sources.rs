@@ -37,11 +37,13 @@ struct Stock {
     bytes: u64,
     /// What we have loaded, to remove it again.
     ours: Vec<String>,
+    /// Why one of them could not be loaded.
+    failed: Option<String>,
 }
 
 impl Menu {
     fn stock(&self, s: &Source) -> Stock {
-        let mut out = Stock { all: 0, here: 0, loading: 0, to_load: Vec::new(), bytes: 0, ours: Vec::new() };
+        let mut out = Stock { all: 0, here: 0, loading: 0, to_load: Vec::new(), bytes: 0, ours: Vec::new(), failed: None };
         for i in self.world.library.iter().filter(|i| i.press && i.from.as_ref() == Some(&s.id)) {
             out.all += 1;
             let load = match &i.state {
@@ -55,6 +57,10 @@ impl Menu {
                 OfferState::Loading(_) => {
                     out.loading += 1;
                     false
+                }
+                OfferState::Failed(why) => {
+                    out.failed.get_or_insert_with(|| why.clone());
+                    true
                 }
                 _ => true,
             };
@@ -132,9 +138,10 @@ impl Menu {
     pub(crate) fn map_sources_page(&self) -> Page {
         let at = &self.at.map_sources;
         let items = self.map_source_items();
+        let count = || self.tw("map-sources-count", &[("n", &items.items.len().to_string())]);
         let whats = (0..3).map(|n| self.t(&format!("filter-what-{n}"))).collect();
         let p = Page::new("map-sources", "map-sources", &self.t("maps-load"))
-            .note(&self.tw("map-sources-count", &[("n", &items.items.len().to_string())]))
+            .note(&self.state(&self.world.library_state, "library-reading").unwrap_or_else(count))
             .with("filter", Body::Pick(self.pick("source-what", "", whats, at.what)))
             .with("search", self.search("search", &at.list.text, "search"));
         let named = |n: Option<std::rc::Rc<str>>| n.and_then(|n| self.map_source_named(&n));
@@ -163,6 +170,9 @@ impl Menu {
         let mut parts = vec![s.about.clone(), made, site.into(), s.note.clone()];
         if let Some(why) = &self.world.handing_failed {
             parts.insert(0, why.clone());
+        }
+        if let Some(why) = self.stock(s).failed {
+            parts.insert(0, self.tw("download-failed", &[("why", &why)]));
         }
         match s.waits.filter(|_| s.busy.is_none()) {
             Some(Waits::ForFile) => parts.push(self.t("waits")),

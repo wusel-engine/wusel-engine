@@ -103,6 +103,11 @@ fn the_pictures_of_settlers_iv_in_one_line() {
         d.say("graphic-steps", What::Choose(step));
         assert_eq!((all(&d), at(&line(&d, "graphic-steps"))), (values, step));
     }
+    // (an older version may have left the old pictures sharper: to choose the first step again ends that)
+    d.say("opt:sharpen", What::Choose(2));
+    assert_eq!((all(&d), at(&line(&d, "graphic-steps"))), ([0, 0, 2, 0], 0));
+    d.say("graphic-steps", What::Choose(0));
+    assert_eq!(all(&d), [0, 0, 0, 0]);
     d.say("search", What::Text("opt-sharpen".into()));
     assert_eq!(names(&d), ["head:count", "graphic-steps"]);
 }
@@ -250,6 +255,39 @@ fn single_maps_of_a_place() {
     d.wait(0.3);
     d.click("answer:1");
     assert_eq!(d.asked(|o| *o == Out::Remove("many/bay".into())), 1);
+}
+
+/// All of a pack is loaded only after a question: what the list shows of it, and no more.
+#[test]
+fn a_pack_of_a_place() {
+    let mut w = places_with_maps();
+    for (n, pack) in ["Spring", "Spring", "Winter"].into_iter().enumerate() {
+        w.library[n].group = pack.into();
+    }
+    let mut d = desk(w);
+    d.show("map-sources");
+    d.say("list", What::Press);
+    d.wait(0.3);
+    d.say("library-group", What::Choose(1));
+    assert_eq!(rows(&d), ["Bay", "Hill"]);
+    let loads = |d: &Desk| d.asked(|o| matches!(o, Out::Download(_)));
+    d.say("download-all", What::Press);
+    d.wait(0.3);
+    assert!(loads(&d) == 0 && d.reads("2.0 MB"), "{:?}", d.texts());
+    d.click("answer:1");
+    assert_eq!(loads(&d), 2);
+}
+
+/// Why something could not be loaded stands at its source.
+#[test]
+fn a_place_says_what_went_wrong() {
+    let mut w = places_with_maps();
+    w.library[1].state = OfferState::Failed("There is no room.".into());
+    let mut d = desk(w);
+    d.show("map-sources");
+    let page = d.menu.shown();
+    let Some(Body::Story { text, .. }) = page.part("story") else { panic!("no story") };
+    assert!(text.contains("There is no room."), "{text}");
 }
 
 /// What somebody has reported is listed with what became of it, and what waits can be taken back.
