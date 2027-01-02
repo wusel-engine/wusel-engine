@@ -177,6 +177,7 @@ fn shared_or_personal() {
         "hd_graphics",
         "hd_ground",
         "ground_set",
+        "ground_edges",
         "hd_memory",
         "graphics_packs",
         "soft_fog",

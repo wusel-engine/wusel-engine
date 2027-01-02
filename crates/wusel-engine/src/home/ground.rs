@@ -243,7 +243,7 @@ impl Canvas for S4 {
             }
             mesh => {
                 let tiles = (0..doc.cells()).map(|i| tile(doc, i)).collect();
-                *mesh = Some(LandscapeMesh::new(&self.device, Landscape { w: w.into(), h: h.into(), tiles }));
+                *mesh = Some(LandscapeMesh::new(&self.device, Landscape { w: w.into(), h: h.into(), tiles }, self.pipe.soft()));
                 self.highest = (0..doc.cells()).map(height).max().unwrap_or(0);
                 self.jobs.clear();
             }
@@ -269,6 +269,7 @@ impl Canvas for S4 {
             self.pipe.update(&gpu.device, &gpu.queue);
         }
         if let Some(mesh) = &mut self.mesh {
+            mesh.soften(self.pipe.soft());
             mesh.rebuild(gpu, seen);
         }
         self.sprites.begin_frame(&gpu.device, &gpu.queue, camera.zoom);
