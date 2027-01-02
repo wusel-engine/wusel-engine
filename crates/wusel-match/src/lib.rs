@@ -31,6 +31,7 @@ pub mod live;
 pub mod load;
 pub mod mixed;
 pub mod modes;
+mod one_dark;
 pub mod options;
 pub mod plans;
 pub mod race;

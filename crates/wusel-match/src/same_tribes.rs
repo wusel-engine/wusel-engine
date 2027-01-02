@@ -57,7 +57,7 @@ impl Setup {
         turns.into_iter().filter(|t| t.len() > 1).collect()
     }
 
-    fn alike_with(&self, player: u8) -> Vec<u8> {
+    pub(crate) fn alike_with(&self, player: u8) -> Vec<u8> {
         self.alike().into_iter().find(|g| g.contains(&player)).unwrap_or_default()
     }
 
@@ -69,7 +69,7 @@ impl Setup {
             self.place_mut(player).into_iter().for_each(|p| p.given |= took && tribe.is_some());
             return took;
         }
-        if tribe.is_some_and(|t| !self.offered().contains(&t)) {
+        if tribe.is_some_and(|t| !self.offered().contains(&t) || !self.may_have(player, t)) {
             return false;
         }
         if let Some(p) = self.place_mut(player) {
@@ -81,14 +81,17 @@ impl Setup {
     /// Everybody who has to play the same tribe as others does. It is that of `chooser`, who has
     /// just taken one, or that of the first who has any.
     pub fn share_tribes(&mut self, chooser: Option<u8>) {
+        self.one_in_each_team();
         if self.how_tribes() == MIRRORED {
             return self.mirror_tribes(chooser);
         }
         self.forget_given();
         self.spread_tribes(chooser);
         for group in self.alike() {
-            let first = || group.iter().copied().find(|n| self.place(*n).is_some_and(|p| p.tribe.is_some()));
-            let Some(from) = chooser.filter(|c| group.contains(c)).or_else(first) else { continue };
+            // (a tribe that a team can only have once is nobody's example)
+            let serves = |n: &u8| self.tribe_of(*n).is_none_or(|t| self.may_have(*n, t));
+            let first = || group.iter().copied().find(|n| self.tribe_of(*n).is_some() && serves(n));
+            let Some(from) = chooser.filter(|c| group.contains(c) && serves(c)).or_else(first) else { continue };
             let Some((tribe, guise)) = self.place(from).map(|p| (p.tribe, p.guise)) else { continue };
             for &n in group.iter().filter(|n| **n != from) {
                 let same = self.place(n).is_some_and(|p| (p.tribe, p.guise) == (tribe, guise));
@@ -152,7 +155,7 @@ impl Setup {
     /// Before a tribe is drawn for `player`: somebody he has to be like has one already.
     pub(crate) fn takes_from_others(&mut self, player: u8) -> bool {
         let others = self.alike_with(player);
-        let theirs = others.iter().find_map(|n| self.place(*n).and_then(|p| p.tribe));
+        let theirs = others.iter().filter_map(|n| self.tribe_of(*n)).find(|t| self.may_have(player, *t));
         theirs.is_some() && self.takes(player, theirs)
     }
 
@@ -183,11 +186,11 @@ impl Setup {
         groups.into_iter().filter(|(team, g)| *team > 0 && g.len() > 1).map(|(_, g)| g).collect()
     }
 
-    fn tribe_of(&self, player: u8) -> Option<Tribe> {
+    pub(crate) fn tribe_of(&self, player: u8) -> Option<Tribe> {
         self.place(player).and_then(|p| p.tribe)
     }
 
-    fn has_people(&self, player: u8) -> bool {
+    pub(crate) fn has_people(&self, player: u8) -> bool {
         self.at(player).next().is_some()
     }
 

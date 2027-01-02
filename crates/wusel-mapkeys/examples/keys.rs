@@ -6,7 +6,7 @@
 //! `OUT/KEY.ppm` (the map as it leans in the game) and for Settlers IV
 //! `OUT/KEY-preview.ppm` and the map itself, `OUT/KEY.map`, to lay beside what the game's own
 //! editor makes of the key. With `--check N` it makes the maps of N keys of
-//! Settlers IV of all kinds instead, with `--check-larger N` those larger than the original's, with
+//! Settlers IV of all kinds (and all our equal parts) instead, with `--check-larger N` those larger than the original's, with
 //! `--check-3 N` those of Settlers III.
 
 use std::path::Path;
@@ -115,9 +115,10 @@ fn many(n: u32, sizes: &Sizes, larger: bool) -> Result<(), Box<dyn std::error::E
                         size: if larger { Key::LARGER[i as usize % 4] } else { 256 + 64 * (i % 13) as u16 },
                         land: 10 + 10 * (i / 13 % 9) as u8,
                         minerals: 5 + 5 * (i % 3) as u8,
-                        mirror: Mirror::ALL[(i / 7 % 4) as usize],
+                        mirror: Mirror::EVERY[(i / 7) as usize % Mirror::EVERY.len()],
                         players: 1 + (i / 3 % 8) as u8,
-                    };
+                    }
+                    .seated();
                     let begin = std::time::Instant::now();
                     let map = s4::generate(&key, sizes);
                     let count = |f: &dyn Fn(usize) -> bool| (0..map.ground.len()).filter(|i| f(*i)).count();

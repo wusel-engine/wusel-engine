@@ -91,7 +91,7 @@ fn shared_or_personal() {
         "computer_pioneers",
         "computer_provoked",
         "paths_planted",
-        "dark_tribe",
+        "tribes",
         "archers_retreat",
         "leader_for_all",
         "signs_stay",
@@ -120,6 +120,7 @@ fn shared_or_personal() {
         "level_first",
         "seats_count",
         "unload_there",
+        "dark_full",
         "first_fog",
         "more_tribes",
         "handicap",
@@ -250,6 +251,7 @@ fn shared_or_personal() {
         "look_mayans_s4",
         "look_trojans_s4",
         "look_switch",
+        "keep_look",
         "view_3d",
         "view_3d_detail",
         "view_3d_days",
@@ -525,6 +527,22 @@ fn search_and_filter() {
             assert!(keys(search(word, &[Game::S4], |k| text(&texts, k))).contains(&"ask_crush"), "{lang}: {word}");
         }
     }
+    // (the interface "Classic" was called "Original" before, and the option "Wusel interface")
+    for (lang, words) in [
+        ("en", ["Original", "Classic", "Wusel interface"]),
+        ("de", ["Original", "Klassisch", "Wusel-Oberfläche"]),
+        ("fr", ["Original", "Classique", "Interface Wusel"]),
+        ("es", ["Original", "Clásica", "Interfaz Wusel"]),
+        ("pl", ["Oryginał", "Klasyczny", "Interfejs Wusel"]),
+        ("ru", ["Оригинал", "Классический", "Интерфейс Wusel"]),
+        ("zh-Hans", ["原版", "经典", "Wusel 界面"]),
+    ] {
+        let texts = catalog(lang);
+        for word in words {
+            assert!(keys(search(word, &[Game::S4], |k| text(&texts, k))).contains(&"overview"), "{lang}: {word}");
+        }
+        assert_eq!(texts["opt-overview-classic"], words[1], "{lang}");
+    }
     // by game
     assert!(keys(search("woodcutter", &[Game::S2], |k| text(&en, k))).contains(&"woodcutter_range"));
     assert!(!keys(search("woodcutter", &[Game::S4], |k| text(&en, k))).contains(&"woodcutter_range"));
@@ -708,7 +726,7 @@ fn what_is_decided_in_a_game() {
             assert_eq!(o.presets, [0; 3], "{key}");
         }
     }
-    assert!(is_decided("trade_first", Game::S4) && !is_decided("transport_order", Game::S4) && !is_decided("dark_tribe", Game::S4));
+    assert!(is_decided("trade_first", Game::S4) && !is_decided("transport_order", Game::S4) && !is_decided("tribes", Game::S4));
     // the other games have what they had
     assert!(OPTIONS.iter().all(|o| !is_decided(o.key, Game::S3) && !is_sought(o.key, Game::S3)));
 }

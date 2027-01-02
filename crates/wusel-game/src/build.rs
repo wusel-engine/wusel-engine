@@ -128,7 +128,7 @@ impl Game {
         if tribe == crate::military::DARK_TRIBE && !dark {
             return self.check_build_dark(player, btype, at);
         }
-        if dark && crate::dark::set::house(btype).is_none() {
+        if dark && !self.dark_may_build(player, btype) {
             return None;
         }
         if self.is_forbidden_house(player, btype) || self.world.near_edge(at, 16) {

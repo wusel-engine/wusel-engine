@@ -5,6 +5,7 @@
 use super::blob::{Waiting, near};
 use super::finish::BLOCKED;
 use super::layout::{Cell, DESERT, LAND, Layout, MOUNTAIN, RIVER, SEA};
+use super::parts::Orbits;
 use super::{Map, WAYS, ground};
 use crate::chance::Chance;
 use crate::key::Mirror;
@@ -53,6 +54,16 @@ const GAP: usize = 6;
 /// The rivers of the original end two or three points before the sea. On a finished map this leads each of
 /// them that comes close to it there, by the shortest way; all else stays.
 pub fn to_the_sea(map: &mut Map) {
+    if let Some(orbits) = Orbits::of(&map.key) {
+        let before = map.clone();
+        lead_to_the_sea(map);
+        orbits.changes(map, &before);
+    } else {
+        lead_to_the_sea(map);
+    }
+}
+
+fn lead_to_the_sea(map: &mut Map) {
     let is_river = |g: u8| (ground::RIVER..=ground::MOUTH).contains(&g);
     let w = map.size;
     let mut seen = vec![false; map.ground.len()];
@@ -115,7 +126,7 @@ fn way_to_the_sea(map: &Map, river: &[usize], part: &[usize]) -> Option<Vec<usiz
 }
 
 /// The nearest shallow water, over everything.
-fn shore(map: &Map, from: Cell) -> Option<Cell> {
+pub fn shore(map: &Map, from: Cell) -> Option<Cell> {
     let w = map.size;
     let from = map.index(from)?;
     let mut seen = vec![false; map.ground.len()];
@@ -136,7 +147,8 @@ fn shore(map: &Map, from: Cell) -> Option<Cell> {
     None
 }
 
-fn river(map: &mut Map, from: Cell, end: Cell, chance: &mut Chance) {
+/// Draws one.
+pub fn river(map: &mut Map, from: Cell, end: Cell, chance: &mut Chance) {
     let way = |(ax, ay): Cell, (bx, by): Cell| i64::from(ax - bx).pow(2) + i64::from(ay - by).pow(2);
     let long = way(from, end).isqrt();
     let minerals = i32::from(map.key.minerals);

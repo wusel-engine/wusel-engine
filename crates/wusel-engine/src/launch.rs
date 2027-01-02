@@ -35,9 +35,10 @@ pub fn open_map(path: &Path) -> anyhow::Result<MapFile> {
     }
 }
 
-/// The tribes of a quick match: the game's own, and with "More tribes" those of other games.
+/// The tribes to choose from for a quick match: the game's own, and with "More tribes" those of Settlers III, if that is
+/// installed. Chance gives only the game's own.
 pub fn quick_tribes() -> Vec<u8> {
-    let more = crate::options::on("more_tribes");
+    let more = crate::options::on("more_tribes") && wusel_match::files::folder(GameId::S3).is_some();
     GameId::S4.all_tribes().filter(|t| more || GameId::S4.tribes().contains(t)).collect()
 }
 
@@ -212,7 +213,8 @@ pub fn random_free_game(game_dir: &Path) -> Option<Launch> {
             _ => Slot { team: 0, kind: 0 },
         })
         .collect();
-    let all = quick_tribes();
+    // (chance gives nobody a tribe of another game)
+    let all = GameId::S4.tribes();
     let tribes = (0..n).map(|i| all[(seed / 7 + i * 3) % all.len()]).collect();
     Some(Launch {
         map: map.path.clone(),

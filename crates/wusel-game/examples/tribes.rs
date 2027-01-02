@@ -1,6 +1,7 @@
 //! How tribes fare against each other: `tribes <map|RD_key> <tribes, e.g. 3,0> [minutes] [level]
-//! [goods 1-3] [every]` lets computer players of these tribes (0 Romans, 1 Vikings, 2 Maya, 3 Dark
-//! Tribe, 4 Trojans) play each other and prints what they have every few minutes, and who has won.
+//! [goods 1-3] [every] [0: the Dark Tribe with towers]` lets computer players of these tribes (0
+//! Romans, 1 Vikings, 2 Maya, 3 Dark Tribe, 4 Trojans) play each other and prints what they have
+//! every few minutes, and who has won.
 use wusel_game::entity::Kind;
 use wusel_game::game::Game;
 use wusel_game::script::{GameSetup, Slot};
@@ -15,6 +16,7 @@ fn main() -> anyhow::Result<()> {
     let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&data, false)?);
     let mut setup = GameSetup::from_map(&map);
     setup.start_resources = number(5, 2) as u8;
+    setup.dark_full = number(7, 1) != 0;
     for (n, s) in setup.slots.iter_mut().enumerate() {
         let kind = level.min(2) + 1;
         *s = if n < tribes.len() { Slot { team: n as u8 + 1, kind } } else { Slot { team: 0, kind: 0 } };
@@ -78,7 +80,7 @@ fn show(g: &Game, p: u8) {
         let n = |t: u16| b.get(&t).copied().unwrap_or_default();
         print!(
             " | mana {} of {}, dark {}, farms {:?} camps {:?} forts {:?} slaves {} gardeners {} shamans {} spheres {}",
-            ps.mana, ps.mana_total, d.land, n(49), n(41), n(47),
+            ps.mana, ps.mana_total, d.land, n(49), n(41), n(if g.dark_full(p) { 51 } else { 47 }),
             s.get(&55).unwrap_or(&0), s.get(&52).unwrap_or(&0), s.get(&54).unwrap_or(&0), d.mana_spheres
         );
     }

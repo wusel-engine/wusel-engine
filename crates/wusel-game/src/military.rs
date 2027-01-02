@@ -660,7 +660,7 @@ impl Game {
 
     /// The same for somebody of this player.
     pub fn full_hp(&self, owner: u8, tribe: u8, stype: u16) -> i32 {
-        let usual = self.max_hp(tribe, stype);
+        let usual = self.dark_grown(owner, stype, self.max_hp(tribe, stype), |s| s.health);
         if stype == DOOR_TYPE || !is_unit(stype) { usual } else { self.handicap(owner).health(usual, 1) }
     }
 
@@ -1117,7 +1117,7 @@ impl Game {
         };
         let (owner, tribe, pos) = (e.owner, e.tribe, e.pos);
         let stype = self.entities.settler(id).map_or(0, |s| s.stype);
-        let mut d = self.base_damage(tribe, stype);
+        let mut d = self.dark_grown(owner, stype, self.base_damage(tribe, stype), |s| s.damage);
         if building && class_of(stype) == Some(Class::A) {
             let siege = self.numbers().siege[level(stype).clamp(1, 3) as usize - 1];
             d = if siege < 0 { d } else { siege };

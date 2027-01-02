@@ -158,7 +158,7 @@ impl Menu {
         entries.push(self.played_line(&all.to_string()));
         let mut lines: Vec<String> = k.wrong.iter().map(|_| self.t("key-wrong")).collect();
         lines.extend(self.state(&w.state, "generating"));
-        lines.extend(super::key::is_larger(&all).then(|| self.t("key-larger")));
+        lines.extend(super::key::only_ours(&all).map(|[why, _]| self.t(why)));
         let pic = (w.picture > 0 && !k.wish.covered).then(|| self.pic(Picture::Generated(w.picture))).flatten();
         let mode = usize::from(k.wish.goods).checked_sub(1).and_then(|goods| mode(ores_of(&key), goods));
         let mut take = self.main("take", "maps-take", Some(Sign::Check));
@@ -167,7 +167,7 @@ impl Menu {
         }
         let mut act = vec![take];
         act.extend(self.maps_beside(&k.seen));
-        let copied = if super::key::is_larger(&all) { "key-copy-help-larger" } else { "key-copy-help" };
+        let copied = if super::key::only_ours(&all).is_some() { "key-copy-help-larger" } else { "key-copy-help" };
         let copy = Item { help: self.t(copied).into(), ..self.small("copy", "key-copy", None) };
         p.with("main", Body::Options(entries.into()))
             .with("story", Body::Story { title: mode.unwrap_or_default().into(), text: plain(&lines.join("\n")).into(), pic })

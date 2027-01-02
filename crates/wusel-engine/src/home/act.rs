@@ -14,7 +14,7 @@ use crate::{launch, outside, platform, remembered, replay, savegame, settings, u
 use anyhow::{Context, Result};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, mpsc::channel};
+use std::sync::{Mutex, mpsc::{Receiver, TryRecvError, channel}};
 use wusel_catalog::campaigns::Difficulty;
 use wusel_input::seat::SeatEvent;
 use wusel_match::cheats::is_marked;
@@ -25,6 +25,14 @@ use wusel_menu::Out;
 use wusel_menu::world::{Door, Loading, Lobby, Net, Picture};
 use wusel_ui::node::Id;
 use wusel_ui::ui::{Event, What};
+
+/// Where the temple of the Dark Tribe has no room on a map (its checksum): the players of those places, and who is still
+/// looking for them.
+pub(super) struct Temples {
+    map: u64,
+    without: Vec<u8>,
+    looking: Option<Receiver<Result<Vec<u8>, String>>>,
+}
 
 /// Frames until the page "loading" can be seen.
 pub(super) const SHOWN: u8 = 3;
@@ -538,6 +546,38 @@ impl Home {
         match std::thread::Builder::new().name("survey".into()).spawn(move || _ = tx.send(look())) {
             Ok(_) => self.surveying = Some(rx),
             Err(e) => log::warn!("no thread for the land: {e}"),
+        }
+    }
+
+    /// The Dark Tribe can be chosen on the open map: somebody looks once where its temple has no room, and the match knows
+    /// it from then on. (Until then whoever cannot begin with it there gets another tribe.)
+    pub(super) fn look_temples(&mut self) {
+        let world = &self.menu.world;
+        let arranged = world.setup.as_ref().filter(|_| world.machine == 0).zip(self.map.as_ref());
+        let Some((s, map)) = arranged.filter(|(s, m)| s.map.checksum == m.checksum && s.asks_for_temples()) else { return };
+        let Some(t) = self.temples.as_mut().filter(|t| t.map == map.checksum) else {
+            let (tx, rx) = channel();
+            let (setup, data) = (s.clone(), map.data.clone());
+            let look = move || setup.look_for_temples(&data, &online::rulebook(true).map_err(|e| format!("{e:#}"))?);
+            let thread = std::thread::Builder::new().name("temples".into()).spawn(move || _ = tx.send(look()));
+            self.temples = Some(Temples { map: map.checksum, without: Vec::new(), looking: thread.is_ok().then_some(rx) });
+            return;
+        };
+        match t.looking.as_ref().map(|r| r.try_recv()) {
+            Some(Ok(found)) => {
+                t.looking = None;
+                t.without = found.unwrap_or_else(|e| {
+                    log::warn!("is there room for the temple? {e}");
+                    Vec::new()
+                });
+            }
+            Some(Err(TryRecvError::Empty)) => return,
+            _ => t.looking = None,
+        }
+        // (also after the map was opened again)
+        if !s.knows_temples(&t.without) {
+            let without = t.without.clone();
+            self.menu.temples_known(&mut self.ui, &without);
         }
     }
 

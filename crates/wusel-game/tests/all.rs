@@ -11,6 +11,7 @@ mod campaign_maps;
 mod campaign_play;
 mod civil;
 mod dark;
+mod dark_full;
 mod dark_play;
 mod determinism;
 mod economy;

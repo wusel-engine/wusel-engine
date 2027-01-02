@@ -55,10 +55,13 @@ fn vehicle_item(id: u8) -> Item {
     Item::Unit(word(defines::VEHICLE_TYPES, &[], id.into()))
 }
 
-/// All about the houses of a tribe. `None`: the files have none for it.
-pub fn economy(rules: &Rules, tribe: u8) -> Option<Economy> {
+/// All about the houses of a tribe. `full`: the Dark Tribe is one of its own, with a temple and a fortress. `None`: the files
+/// have none for it.
+pub fn economy(rules: &Rules, tribe: u8, full: bool) -> Option<Economy> {
     let table = rules.data.buildings.get(usize::from(tribe)).filter(|t| !t.is_empty())?;
-    let houses: Vec<House> = if tribe == DARK_TRIBE {
+    let houses: Vec<House> = if tribe == DARK_TRIBE && full {
+        full_house_list(rules)
+    } else if tribe == DARK_TRIBE {
         set::HOUSES.iter().map(|h| dark_house(h).tidy()).collect()
     } else {
         // (ports and shipyards have a type for every direction to the sea)
@@ -407,7 +410,38 @@ fn garrison(tops: impl Iterator<Item = bool>) -> Fact {
     Fact::Garrison { all, bowmen }
 }
 
-/// The Dark Tribe pays with mana, which its farms bring in.
+/// The houses of the Dark Tribe with a temple: farms and halls are built, both seats make all five kinds of people.
+fn full_house_list(rules: &Rules) -> Vec<House> {
+    let n = &rules.numbers.dark;
+    let mana = |n: i32| Need::of(Item::Mana, n.max(0) as u32);
+    let house = |id: u16, price: i32| House { name: building_name(id), facts: vec![Fact::PriceInMana(price.max(0) as u32)], ..House::default() };
+    let of = |id: u16, needs: Vec<Need>, ticks: u32| {
+        Recipe { needs, makes: vec![Yield::of(settler_item(id), 1)], time: BEAT.ms(ticks) as u32, ..Recipe::default() }
+    };
+    let farm = House {
+        recipes: vec![Recipe {
+            makes: vec![Yield::of(Item::Mana, n.farm_minute.max(0) as u32)],
+            how: How::Fields,
+            time: 60_000,
+            ..Recipe::default()
+        }],
+        crew: vec![Worker { name: settler_name(dark::SLAVE), count: play::FARM_SLAVES as u32, tools: Vec::new() }],
+        ..house(dark::bt::MUSHROOM_FARM, n.farm)
+    };
+    let hall = House { recipes: vec![of(dark::MANAKOPTER, vec![mana(n.kopter)], 0)], ..house(dark::bt::KOPTER_HALL, n.hall) };
+    let seat = |mut h: House| {
+        let units = dark::full::UNITS.iter().enumerate();
+        h.recipes = units.map(|(slot, &unit)| of(unit, vec![mana(n.mana[slot])], n.time[slot].max(0) as u32)).collect();
+        h.facts.push(Fact::Shoots);
+        h
+    };
+    let fortress = seat(house(dark::bt::FORTRESS, n.fortress));
+    let mut temple = seat(house(dark::bt::DARK_TEMPLE, 0));
+    temple.facts[0] = Fact::NotBuilt;
+    [farm, hall, fortress, temple].map(House::tidy).into()
+}
+
+/// The same as it was in the matches from before. The tribe pays with mana, which its farms bring in.
 fn dark_house(h: &set::House) -> House {
     let mana = |n: u32| Need::of(Item::Mana, n);
     let made = |id: u16| Yield::of(settler_item(id), 1);

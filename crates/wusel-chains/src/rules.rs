@@ -31,7 +31,7 @@ pub fn economy(book: &Rulebook, values: &[(String, i32)], changes: &AllChanges, 
     let none = Changes::default();
     let changed = changes.get(&tribe.game).unwrap_or(&none);
     match tribe.game {
-        GameId::S4 => s4::economy(&changed_rules(book.s4.as_ref()?, changed), tribe.number),
+        GameId::S4 => s4::economy(&changed_rules(book.s4.as_ref()?, changed), tribe.number, options::s4(values).dark_full),
         GameId::S3 => {
             let mut options = Default::default();
             options::apply_s3(values, &mut options);
@@ -61,7 +61,7 @@ pub fn usual(book: &Rulebook, tribe: Tribe) -> Option<Economy> {
 /// A tribe under the rules of a running match. `None`: its game does not take part.
 pub fn in_match(m: &Match, tribe: Tribe) -> Option<Economy> {
     match tribe.game {
-        GameId::S4 => s4::economy(m.s4()?.rules.as_ref()?, tribe.number),
+        GameId::S4 => s4::economy(m.s4()?.rules.as_ref()?, tribe.number, m.s4()?.any_dark_full()),
         GameId::S3 => {
             let state = m.s3()?;
             Some(s3::economy(state.numbers(), &state.options, *S3_PEOPLES.get(usize::from(tribe.number))?))

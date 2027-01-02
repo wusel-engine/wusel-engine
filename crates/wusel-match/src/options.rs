@@ -37,7 +37,7 @@ impl From<GameId> for Game {
 
 /// Settlers IV has two tables of soldiers: one for matches with others, by which every free match goes, alone or not, and
 /// an older one for its missions. Whether a match with these options goes by the older one: only missions do, and only
-/// those that are played like Classic or as the original. With Wusel (and UBO, which is Wusel) there is one table for all.
+/// those that are played like Original or as the original. With Wusel (and UBO, which is Wusel) there is one table for all.
 pub fn values_alone(values: &[(String, i32)], mission: bool) -> bool {
     mission && wusel_options::most_like(values, Game::S4).0 != wusel_options::RECOMMENDED
 }
@@ -422,6 +422,7 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         level_first: v("level_first") != 0,
         seats_count: v("seats_count") != 0,
         unload_there: v("unload_there") != 0,
+        dark_full: v("dark_full") != 0,
         agreed: Agreed {
             peace: peace_of(values),
             axis: v("peace_axis") != 0,
@@ -504,6 +505,7 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("level_first", t.level_first.into()),
         ("seats_count", t.seats_count.into()),
         ("unload_there", t.unload_there.into()),
+        ("dark_full", t.dark_full.into()),
         ("peaceful", (t.agreed.peace == u16::MAX).into()),
         ("peace_time", choice_of(&PEACE, t.agreed.peace)),
         ("peace_axis", t.agreed.axis.into()),
@@ -548,7 +550,7 @@ mod tests {
     #[test]
     fn there_and_back() {
         // of the lobby or the client, not of the rules
-        let elsewhere = ["shared_tribes", "match_speed", "host_speed", "coop_campaign", "debug_build_key", "more_tribes", "dark_tribe", "repeat_map", "same_tribes", "goal", "goal_time", "cheats", "handicap"];
+        let elsewhere = ["shared_tribes", "match_speed", "host_speed", "coop_campaign", "debug_build_key", "more_tribes", "tribes", "repeat_map", "same_tribes", "goal", "goal_time", "cheats", "handicap"];
         let elsewhere = |key: &str| elsewhere.contains(&key) || key.starts_with("start_");
         // (the first game has the rules of the second one, and a few options for itself)
         let own = |key: &str| ["first_pace", "settler_limit"].contains(&key);

@@ -25,7 +25,7 @@ const PERIOD: u32 = 15;
 const CALLS: [i32; 3] = [20, 40, 80];
 
 impl Game {
-    fn tower_info(&self, id: Id) -> Option<(u8, Pos, wusel_formats::gamedata::BuildingInfo)> {
+    pub(crate) fn tower_info(&self, id: Id) -> Option<(u8, Pos, wusel_formats::gamedata::BuildingInfo)> {
         let e = self.entities.get(id).filter(|e| e.alive)?;
         let b = self.entities.building(id)?;
         let info = self.building_info(e.tribe, b.btype)?;
@@ -371,7 +371,7 @@ impl Game {
     }
 
     /// Detach a unit from its building order (it becomes free).
-    fn free_unit(&mut self, unit: Id) {
+    pub(crate) fn free_unit(&mut self, unit: Id) {
         if let Some(u) = self.unit_mut(unit) {
             u.building = 0;
             u.mode = Mode::Idle;
@@ -492,6 +492,9 @@ impl Game {
                 }
                 self.destroy_military(tower, true);
                 return;
+            }
+            if self.dark_full(u_owner) {
+                return self.dark_razes(unit, tower);
             }
             self.capture(tower, u_owner, kind);
         }
@@ -1168,6 +1171,10 @@ impl Game {
         let Some(b) = self.entities.building(id) else {
             return;
         };
+        // (whoever loses the temple has lost: nobody does that by a click)
+        if b.btype == crate::dark::bt::DARK_TEMPLE && self.entities.get(id).is_some_and(|e| self.dark_full(e.owner)) {
+            return;
+        }
         if bt::is_tower(b.btype) && b.site.is_none() {
             if !self.besieged(id) {
                 self.pull_down_military(id);

@@ -822,11 +822,11 @@ fn guests_read_what_the_rules_are_called() {
     assert_eq!(rules_said(&guest_of(&d, "en")), "Rules: Friday evening");
     // a built-in one, chosen while they are there
     d.say("rules-preset", What::Choose(0));
-    assert_eq!((rules_said(&d), rules_said(&guest_of(&d, "de"))), ("Rules: Classic".into(), "Regeln: Klassisch".into()));
+    assert_eq!((rules_said(&d), rules_said(&guest_of(&d, "de"))), ("Rules: Original".into(), "Regeln: Original".into()));
     // everybody knows what is different then, and can read it there
     d.say("opt:settlers", What::Slide(12000.0));
     let mut g = guest_of(&d, "en");
-    assert_eq!((rules_said(&g), rules_noted(&g)), ("Rules: Own rules".into(), "Based on Classic: 1 change".into()));
+    assert_eq!((rules_said(&g), rules_noted(&g)), ("Rules: Own rules".into(), "Based on Original: 1 change".into()));
     let before = setup(&g).clone();
     g.say("rules-preset", What::Press);
     assert_eq!((g.menu.page(), rows(&g)), ("preset", vec!["Own rules".to_string()]));
@@ -901,7 +901,7 @@ fn the_rules_of_a_match_are_only_its_rules() {
     d.say("opt:goal", What::Choose(3));
     assert_eq!((rules_said(&d), rules_noted(&d)), ("Rules: Own rules".into(), "Based on Wusel: 2 changes".into()));
     d.say("rules-preset", What::Press);
-    assert_eq!((d.menu.page(), rows(&d)), ("preset", ["Classic", "Wusel", "Own rules"].map(String::from).to_vec()));
+    assert_eq!((d.menu.page(), rows(&d)), ("preset", ["Original", "Wusel", "Own rules"].map(String::from).to_vec()));
     for line in ["Most settlers: 8000 → *12000*", "Goal of the match: Defeat all opponents → *Most goods in stock*"] {
         assert!(story(&d).contains(line), "{line} in {}", story(&d));
     }
@@ -912,7 +912,7 @@ fn the_rules_of_a_match_are_only_its_rules() {
     // to look at others with the arrows loses nothing
     let own = setup(&d).clone();
     d.say("rules-preset", What::Choose(0));
-    assert_eq!((rules_said(&d), rules_noted(&d)), ("Rules: Classic".into(), String::new()));
+    assert_eq!((rules_said(&d), rules_noted(&d)), ("Rules: Original".into(), String::new()));
     let value = |d: &Desk, key: &str| setup(d).options.iter().find(|o| o.0 == key).unwrap().1;
     assert_eq!((value(&d, "carriers"), value(&d, "settlers"), value(&d, "goal"), value(&d, "peace_time")), (1, 4000, 0, 1));
     assert_eq!(of_settings(&d), "changed-recommended", "nothing of the player's own is touched");
@@ -933,7 +933,7 @@ fn the_rules_of_a_match_are_only_its_rules() {
     d.say("preset:vanilla", What::Press);
     // (one that is not among the few is there while it counts)
     d.say("rules-preset", What::Press);
-    assert_eq!(rows(&d)[..3], ["Vanilla", "Classic", "Wusel"]);
+    assert_eq!(rows(&d)[..3], ["Vanilla", "Original", "Wusel"]);
     d.show("options");
     d.say("opt:carriers", What::Switch(false));
     d.show("free");
@@ -955,7 +955,7 @@ fn a_match_with_the_balance_of_others() {
     let name = |id: &str| format!("Wusel (Preseason) {}", balances::of(id).unwrap().0.version);
     let number = |d: &Desk| setup(d).changes.iter().find_map(|c| c.1.0.get(KEY).copied());
     d.say("rules-preset", What::Press);
-    assert_eq!(rows(&d), ["Classic".into(), "Wusel".into(), name("ubo")]);
+    assert_eq!(rows(&d), ["Original".into(), "Wusel".into(), name("ubo")]);
     d.click("preset:ubo");
     assert_eq!((d.menu.page(), rules_said(&d), rules_noted(&d)), ("free", format!("Rules: {}", name("ubo")), String::new()));
     assert_eq!(number(&d), Some(balances::of("ubo").unwrap().0.number));
@@ -1296,7 +1296,7 @@ fn an_option_belongs_to_a_preset() {
     };
     // (the last one: what was deleted)
     d.say("which", What::Choose(tabs - 1));
-    assert_eq!(rows(&d), ["Classic, changed"]);
+    assert_eq!(rows(&d), ["Original, changed"]);
     d.say("restore", What::Press);
     let w = &d.menu.world;
     assert_eq!((w.presets.len(), w.deleted.len(), w.presets[3].id.as_str()), (4, 1, "changed-vanilla-plus"));
@@ -1312,7 +1312,7 @@ fn an_option_belongs_to_a_preset() {
     d.say("opt:hd", What::Switch(false));
     let w = &d.menu.world;
     let ids: Vec<(&str, &str)> = w.presets[3..].iter().map(|p| (p.name.as_str(), if p.id.starts_with("own-") { "own" } else { p.id.as_str() })).collect();
-    assert_eq!(ids, [("Quick ones", "own"), ("Classic, changed", "changed-vanilla-plus")]);
+    assert_eq!(ids, [("Quick ones", "own"), ("Original, changed", "changed-vanilla-plus")]);
     // whoever takes the change back has the built-in one again
     let gone = w.deleted.len();
     d.say("opt:hd", What::Switch(true));
@@ -1404,11 +1404,11 @@ fn classic_modern_and_my_own() {
         rows(d)
     };
     let slots = |d: &Desk| d.menu.shown().parts.iter().map(|p| p.slot).collect::<Vec<_>>();
-    assert_eq!(open(&mut d), ["Classic", "Wusel"]);
+    assert_eq!(open(&mut d), ["Original", "Wusel"]);
     assert_eq!(slots(&d), ["list", "story", "more", "help"], "no tabs and no search");
     // a row is chosen where the page was before, with a controller as well
     d.click("all-presets");
-    assert_eq!((d.menu.page(), rows(&d)), ("preset", ["Classic", "Wusel"].map(String::from).to_vec()));
+    assert_eq!((d.menu.page(), rows(&d)), ("preset", ["Original", "Wusel"].map(String::from).to_vec()));
     assert!(slots(&d).contains(&"search"));
     d.wait(0.3);
     assert_eq!(d.ui.focused(0).map(|f| (f.id, f.index)), Some(("preset-choice".into(), 1)));
@@ -1424,16 +1424,16 @@ fn classic_modern_and_my_own() {
     assert_eq!(rows(&d), ["Vanilla"]);
     d.click("preset:vanilla");
     assert_eq!((d.menu.page(), d.menu.world.preset), ("numbers", 0));
-    assert_eq!(open(&mut d), ["Vanilla", "Classic", "Wusel"]);
+    assert_eq!(open(&mut d), ["Vanilla", "Original", "Wusel"]);
     d.click("preset:recommended");
     // what is changed appears by itself, and stays when another one counts
     d.show("options");
     tab(&mut d, "Settlers IV");
     d.say("opt:hd", What::Switch(false));
-    assert_eq!(open(&mut d), ["Classic", "Wusel", "My own"]);
+    assert_eq!(open(&mut d), ["Original", "Wusel", "My own"]);
     assert!(d.reads("Wusel with 1 change"));
     d.click("preset:vanilla-plus");
-    assert_eq!(open(&mut d), ["Classic", "Wusel", "My own"]);
+    assert_eq!(open(&mut d), ["Original", "Wusel", "My own"]);
     d.click("preset:changed-recommended");
     assert_eq!(d.menu.world.presets[d.menu.world.preset].values["hd"], 0);
     // before a match as well
@@ -1442,7 +1442,7 @@ fn classic_modern_and_my_own() {
     let Some(Body::Options(rules)) = page.part("rules") else { panic!("no rules") };
     let rule = rules.iter().find(|e| *d.menu.name_of(e.id) == *"rules-preset").expect("a preset");
     let wusel_ui::page::Value::Choice { names, at } = &rule.value else { panic!("no choice") };
-    assert_eq!((names.iter().map(|n| n.to_string()).collect::<Vec<_>>(), *at), (["Classic", "Wusel"].map(String::from).to_vec(), 1), "a look is no rule");
+    assert_eq!((names.iter().map(|n| n.to_string()).collect::<Vec<_>>(), *at), (["Original", "Wusel"].map(String::from).to_vec(), 1), "a look is no rule");
     // of all, it is found by both of its names
     d.show("numbers");
     d.say("preset", What::Press);
@@ -1451,10 +1451,13 @@ fn classic_modern_and_my_own() {
         d.say("search", What::Text(words.into()));
         assert_eq!(rows(&d), ["Wusel, changed"], "{words}");
     }
+    // (and Original by the one it had before)
+    d.say("search", What::Text("classic".into()));
+    assert_eq!(rows(&d), ["Original"]);
 }
 
 /// Exactly the original, with its mistakes and limits, is a switch that the search finds: one for
-/// everything and one for the campaigns, which otherwise are as in Classic or Wusel.
+/// everything and one for the campaigns, which otherwise are as in Original or Wusel.
 #[test]
 fn exactly_as_the_original() {
     let id = |d: &Desk| d.menu.world.presets[d.menu.world.preset].id.clone();
@@ -1490,9 +1493,9 @@ fn exactly_as_the_original() {
         let pick = page.parts.iter().find_map(|p| if let Body::Pick(p) = &p.body { Some(p).filter(|p| p.id == "preset".into()) } else { None }).expect("their preset");
         (pick.names.iter().map(|n| n.to_string()).collect::<Vec<_>>(), pick.at)
     };
-    assert_eq!(campaigns(&mut d), (["Classic", "Wusel", "Vanilla"].map(String::from).to_vec(), 2));
+    assert_eq!(campaigns(&mut d), (["Original", "Wusel", "Vanilla"].map(String::from).to_vec(), 2));
     d.say("preset", What::Choose(0));
-    assert_eq!((d.menu.world.campaign_preset, campaigns(&mut d)), (1, (["Classic", "Wusel"].map(String::from).to_vec(), 0)));
+    assert_eq!((d.menu.world.campaign_preset, campaigns(&mut d)), (1, (["Original", "Wusel"].map(String::from).to_vec(), 0)));
     d.say("preset", What::Choose(1));
     assert_eq!((d.menu.world.campaign_preset, d.asked(|o| *o == Out::CampaignPreset(2))), (2, 1));
     // a search finds both
@@ -1511,7 +1514,7 @@ fn a_preset_of_thousands() {
     let page = d.menu.shown();
     let Some(Body::Pick(few)) = page.part("preset") else { panic!("no preset") };
     assert!((8..=24).contains(&few.names.len()), "{:?}", few.names);
-    assert_eq!(few.names[..2].iter().map(|n| n.to_string()).collect::<Vec<_>>(), ["Classic", "Wusel"]);
+    assert_eq!(few.names[..2].iter().map(|n| n.to_string()).collect::<Vec<_>>(), ["Original", "Wusel"]);
     let at = |d: &Desk| d.menu.world.presets[d.menu.world.preset].name.clone();
     d.say("preset", What::Choose(5));
     let starred = at(&d);
@@ -1544,7 +1547,7 @@ fn a_preset_of_thousands() {
     d.say("preset", What::Press);
     d.click("all-presets");
     d.say("which", What::Choose(1));
-    assert_eq!(rows(&d)[..2], ["Classic", "Wusel"]);
+    assert_eq!(rows(&d)[..2], ["Original", "Wusel"]);
     // (and the balance of others)
     assert_eq!(rows(&d).len(), 3);
     d.click("preset:recommended");
@@ -1681,7 +1684,7 @@ fn a_star_and_what_is_different() {
     };
     // from what it was made from, in words
     let text = story(&d);
-    assert!(text.contains("4x") && text.contains("*6x*") && text.contains("Classic"), "{text}");
+    assert!(text.contains("4x") && text.contains("*6x*") && text.contains("Original"), "{text}");
     // from another one
     other(&mut d, COMPARE);
     assert_eq!(d.menu.page(), "preset");
@@ -2576,7 +2579,7 @@ fn help_in_its_place() {
     d.push(1, B::Up);
     d.ui.focus(0, "opt:zoom", 0);
     d.push(1, B::North);
-    assert!(d.ui.is_open("message") && d.ui.texts().iter().any(|t| t.text.contains("Classic: ")), "{:?}", d.ui.texts());
+    assert!(d.ui.is_open("message") && d.ui.texts().iter().any(|t| t.text.contains("Original: ")), "{:?}", d.ui.texts());
 }
 
 /// Everything as on the first day: only the settings are ticked, one question says what goes and what
@@ -2947,7 +2950,7 @@ fn a_balance_of_others() {
     d.show("numbers");
     d.say("preset", What::Press);
     // one press away, and nothing else of others
-    assert_eq!(rows(&d)[..3], ["Classic".into(), "Wusel".into(), name.clone()]);
+    assert_eq!(rows(&d)[..3], ["Original".into(), "Wusel".into(), name.clone()]);
     assert!(rows(&d).iter().all(|n| !n.contains("vNext")), "what was only tried out is not offered: {:?}", rows(&d));
     assert!(rows(&d).iter().all(|n| !n.contains("Community")), "{:?}", rows(&d));
     d.click("preset:ubo");
@@ -4413,6 +4416,99 @@ fn guests_from_the_other_games() {
     assert_eq!(more_tribes(&mut d), Some(0));
 }
 
+/// With the option of the client that says whom people can play in Settlers IV.
+fn with_tribes(mut world: World) -> World {
+    let like = world.options.iter().find(|o| o.rule).cloned().unwrap();
+    let kind = OptKind::Amount { from: 1, to: wusel_options::tribes::ALL, step: 1, unit: String::new() };
+    world.options.push(Opt { key: "tribes".into(), kind, games: vec![GameId::S4], presets: Some([0; 3]), value: 0, off: None, lacks: None, rule: true, lobby: true, ..like });
+    world
+}
+
+/// The host says in one sheet who can be played in a match of Settlers IV: each tribe is on or off by itself.
+#[test]
+fn tribes_of_a_match() {
+    use wusel_match::setup::{DARK_TRIBE, Machine};
+    use wusel_options::tribes::{DARK, OF_THREE, OWN, allowed};
+    let mut d = desk(with_tribes(sample::full()));
+    let m = d.menu.world.maps.iter().find(|m| m.players >= 3 && m.game == GameId::S4 && !m.single_player && m.needs.is_none()).cloned().unwrap();
+    let path = m.path().unwrap().display().to_string();
+    d.show("maps");
+    d.say(&format!("map:{path}"), What::Press);
+    d.say(&format!("map:{path}"), What::Press);
+    d.wait(0.5);
+    let own = d.menu.world.setup.as_ref().unwrap().person(0, 0).and_then(|p| p.place).expect("a place");
+    let now = |d: &Desk| allowed(&d.menu.world.setup.as_ref().unwrap().options);
+    let has = |d: &Desk| d.menu.world.setup.as_ref().unwrap().place(own).unwrap().tribe;
+    // each with its name, whether it is on, whether it is locked, and what is written on it
+    let tiles = |d: &Desk| {
+        let page = d.menu.on_top().expect("the sheet");
+        let Some(Body::Items(all)) = page.part("tiles") else { panic!("no tiles") };
+        all.items.iter().map(|i| (i.name.to_string(), i.sign == Some(Sign::Check), i.locked, i.note.to_string())).collect::<Vec<_>>()
+    };
+    let on = |d: &Desk| tiles(d).iter().map(|t| t.1).collect::<Vec<_>>();
+    let below = |d: &Desk| {
+        let page = d.menu.shown();
+        let Some(Body::People(all)) = page.part("people") else { panic!("no players") };
+        all.rows.iter().filter_map(|r| r.under.as_ref().map(|u| u.text.to_string())).collect::<Vec<_>>().join("|")
+    };
+    let maya = Tribe { game: GameId::S4, number: 2 };
+    d.menu.world.setup.as_mut().unwrap().apply(0, Wish::Tribe { local: 0, tribe: Some(maya) });
+    assert_eq!((now(&d), has(&d)), (OWN, Some(maya)));
+
+    d.say("opt:tribes", What::Press);
+    d.wait(0.3);
+    let all = tiles(&d);
+    assert_eq!(on(&d), [true, true, true, true, false, false, false, false, false], "{all:?}");
+    assert!(all.iter().all(|t| !t.2) && all[4..8].iter().all(|t| t.3 == "Experimental") && all[8].0.contains("Dark Tribe"), "{all:?}");
+    // the sheet stays open until it is done; whoever had that tribe reads why it is gone
+    d.click("allow:2");
+    d.click("allow:3");
+    d.click("allow:5");
+    assert_eq!((now(&d), has(&d)), (OWN & !(1 << 2) | DARK | 1 << 5, None));
+    assert_eq!(on(&d), [true, true, false, true, true, false, false, false, true]);
+    d.click("tribes-done");
+    d.wait(0.3);
+    assert!(d.menu.on_top().is_none() && below(&d).contains("had Mayans. The host has excluded this tribe."), "{}", below(&d));
+    let offered = d.menu.world.setup.as_ref().unwrap().offered();
+    assert!(offered.contains(&DARK_TRIBE) && !offered.contains(&maya));
+    // "only IV" gives it back
+    d.say("opt:tribes", What::Press);
+    d.wait(0.3);
+    d.click("tribes-own");
+    assert_eq!((now(&d), has(&d), d.menu.on_top().is_some()), (OWN, Some(maya), true));
+    // somebody besides the Dark Tribe stays
+    for n in ["allow:3", "allow:0", "allow:1", "allow:4"] {
+        d.click(n);
+    }
+    assert_eq!(now(&d), DARK | 1 << 2);
+    d.click("allow:2");
+    let told = d.ui.floating().iter().map(|t| t.text.replace('\n', " ")).collect::<Vec<_>>().join(" ");
+    assert!(now(&d) == DARK | 1 << 2 && told.contains("has to stay"), "{told}");
+    // none is left for chance: it says so, and nobody can begin
+    d.click("allow:6");
+    d.click("allow:2");
+    assert_eq!((now(&d), has(&d)), (DARK | 1 << 6, None));
+    d.click("tribes-done");
+    d.wait(0.3);
+    let begun = |d: &Desk| d.asked(|o| matches!(o, Out::Start(_)));
+    d.say("begin", What::Press);
+    assert_eq!(begun(&d), 0);
+
+    // who lacks Settlers III is named, and a host without it cannot switch its tribes on
+    let bruno = Machine { number: 1, name: "Bruno".into(), games: vec![GameId::S4], ..Default::default() };
+    d.menu.world.setup.as_mut().unwrap().machines.push(bruno);
+    d.say("opt:tribes", What::Press);
+    d.wait(0.3);
+    assert!(tiles(&d)[4..8].iter().all(|t| t.3 == "Bruno does not have it" && !t.2), "{:?}", tiles(&d));
+    d.say("tribes-own", What::Press);
+    d.menu.world.games.iter_mut().filter(|g| g.tag == "s3").for_each(|g| g.folder = None);
+    d.menu.refresh(&mut d.ui);
+    d.wait(0.3);
+    assert!(tiles(&d)[4..8].iter().all(|t| t.3 == "The Settlers III is missing" && t.2), "{:?}", tiles(&d));
+    d.say("allow:5", What::Press);
+    assert_eq!(now(&d) & OF_THREE, 0);
+}
+
 /// What is still being tried out is offered only to whoever asks for it, whatever the preset says.
 #[test]
 fn experimental_things() {
@@ -4420,34 +4516,36 @@ fn experimental_things() {
     let more = world.options.iter().find(|o| o.rule).cloned().unwrap();
     let of = |key: &str, games: &[GameId], presets| Opt { key: key.into(), kind: OptKind::Switch, games: games.to_vec(), presets, value: 0, off: None, lacks: None, rule: presets.is_some(), ..more.clone() };
     world.options.extend([
-        of("dark_tribe", &[GameId::S4], Some([0, 0, 1])),
-        of("more_tribes", &[GameId::S3, GameId::S4], Some([0, 0, 1])),
+        of("more_tribes", &[GameId::S3], Some([0, 0, 1])),
         of("experimental", &[], None),
     ]);
+    let mut world = with_tribes(world);
     // (they stand below the tribes of the other games)
     world.options.iter_mut().filter(|o| o.key == "guests").for_each(|o| o.value = 1);
     let mut d = desk(world);
     d.show("free");
     let rules = |d: &Desk| {
         let s = d.menu.world.setup.as_ref().expect("a match");
-        ["dark_tribe", "more_tribes"].map(|k| s.options.iter().find(|o| o.0 == k).map_or(0, |o| o.1))
+        wusel_options::tribes::allowed(&s.options)
     };
+    let own = wusel_options::tribes::OWN;
     let tribes = |d: &mut Desk| {
         d.say("tribe:1", What::Press);
         d.wait(0.3);
         assert!(d.ui.is_open(id("choose").at(0)));
         // (the last ones are further down)
         let mut all = d.texts();
-        for name in (0..12).map(|n| format!("choice:{n}")).chain(["experiments".into()]) {
+        for name in (0..16).map(|n| format!("choice:{n}")).chain(["experiments".into()]) {
             d.ui.focus(0, name.as_str(), 0);
             d.wait(0.3);
             all.extend(d.texts());
         }
         all.join("|")
     };
-    assert_eq!(rules(&d), [0, 0]);
+    // (the Dark Tribe and those of Settlers III are none of them: the host allows them or does not)
+    assert_eq!(rules(&d), own);
     let all = tribes(&mut d);
-    assert!(all.contains("Show experimental things") && !all.contains("Dark Tribe"), "{all}");
+    assert!(all.contains("Show experimental things") && !all.contains("Dark Tribe") && !all.contains("By the rules of the map"), "{all}");
     // whoever looks for it by its name finds it, on or off, with the sign that says what it is
     let shows = |value: i32| {
         let mut d = desk(sample::full());
@@ -4464,14 +4562,90 @@ fn experimental_things() {
     d.click("experiments");
     assert!(d.ui.is_open("message") && !d.ui.is_open(id("choose").at(0)));
     d.click("answer:0");
-    assert_eq!((rules(&d), d.asked(|o| matches!(o, Out::Set { .. }))), ([0, 0], 0));
+    assert_eq!((rules(&d), d.asked(|o| matches!(o, Out::Set { .. }))), (own, 0));
     tribes(&mut d);
     d.click("experiments");
     d.click("answer:1");
     assert_eq!(d.asked(|o| *o == Out::Set { key: "experimental".into(), value: 1 }), 1);
-    assert_eq!(rules(&d), [1, 1]);
+    assert_eq!(rules(&d), own);
     let all = tribes(&mut d);
-    assert!(all.contains("Dark Tribe") && all.contains("Experimental") && !all.contains("Show experimental things"), "{all}");
+    assert!(!all.contains("Dark Tribe") && !all.contains("By the rules of the map") && !all.contains("Show experimental things"), "{all}");
+    d.key(Key::Escape);
+    d.wait(0.3);
+    // once the host allows them they are there for everybody, also without the experimental things
+    d.menu.world.options.iter_mut().filter(|o| o.key == "experimental").for_each(|o| o.value = 0);
+    d.say("allow:5", What::Press);
+    assert_eq!(rules(&d), own | 1 << 5);
+    let all = tribes(&mut d);
+    assert!(!all.contains("Dark Tribe") && all.contains("By the rules of the map"), "{all}");
+}
+
+/// Once the host allows it for a match, each team can have one Dark Tribe: for the others it stands there with the reason.
+#[test]
+fn one_dark_tribe_in_each_team() {
+    use wusel_match::setup::{DARK_TRIBE, Setup};
+    let mut world = with_tribes(sample::full());
+    // (every match begins without it, whatever somebody's preset says)
+    world.presets.iter_mut().for_each(|p| _ = p.values.insert("tribes".into(), wusel_options::tribes::ALL));
+    let mut d = desk(world);
+    let m = d.menu.world.maps.iter().find(|m| m.players >= 3 && m.game == GameId::S4 && !m.single_player && m.needs.is_none()).cloned().unwrap();
+    let path = m.path().unwrap().display().to_string();
+    d.show("maps");
+    d.say(&format!("map:{path}"), What::Press);
+    d.say(&format!("map:{path}"), What::Press);
+    d.wait(0.5);
+    let own = d.menu.world.setup.as_ref().unwrap().person(0, 0).and_then(|p| p.place).expect("a place");
+    let other = if own == 1 { 2 } else { 1 };
+    let change = |d: &mut Desk, to: &dyn Fn(&mut Setup)| {
+        to(d.menu.world.setup.as_mut().unwrap());
+        d.menu.refresh(&mut d.ui);
+        d.wait(0.3);
+    };
+    // how it stands in the list of a place: whether it is taken, and why
+    let it = |d: &mut Desk, n: u8| {
+        d.click(&format!("tribe:{n}"));
+        d.wait(0.3);
+        let page = d.menu.on_top().expect("the list");
+        let Some(Body::Items(all)) = page.part("main") else { panic!("no list") };
+        let found = all.items.iter().find(|i| i.name.contains("Dark Tribe")).map(|i| (i.locked, i.help.to_string()));
+        d.key(Key::Escape);
+        d.wait(0.3);
+        found
+    };
+    assert_eq!((it(&mut d, own), it(&mut d, other)), (None, None));
+    change(&mut d, &|s| {
+        s.set_options(vec![("dark_tribe".into(), 1)]);
+        let computer = s.usual_computer(other);
+        assert!(computer.is_some() && s.set_computer(other, computer));
+        s.share_teams(1);
+        assert!(s.apply(0, Wish::Tribe { local: 0, tribe: Some(DARK_TRIBE) }));
+    });
+    assert_eq!(it(&mut d, own).map(|i| i.0), Some(false));
+    let (locked, why) = it(&mut d, other).expect("it stands there");
+    assert!(locked && why.contains("plays the Dark Tribe already"), "{why}");
+    change(&mut d, &|s| s.share_teams(0));
+    assert_eq!(it(&mut d, other).map(|i| i.0), Some(false));
+    // the map has no place for its temple there
+    change(&mut d, &|s| {
+        s.set_options(vec![("dark_tribe".into(), 1), ("dark_full".into(), 1)]);
+        s.know_size((256, 256));
+    });
+    assert!(d.menu.world.setup.as_ref().unwrap().asks_for_temples());
+    d.menu.temples_known(&mut d.ui, &[other]);
+    d.wait(0.3);
+    let (locked, why) = it(&mut d, other).expect("it stands there");
+    assert!(locked && why.contains("no room here"), "{why}");
+    let (locked, help) = it(&mut d, own).expect("it stands there");
+    assert!(!locked && help.contains("needs a lot of room"), "{help}");
+    // nor here: whoever has it already is told
+    let has = |d: &Desk| d.menu.world.setup.as_ref().unwrap().place(own).unwrap().tribe;
+    assert_eq!(has(&d), Some(DARK_TRIBE));
+    d.menu.temples_known(&mut d.ui, &[own, other]);
+    d.wait(0.3);
+    let told = d.ui.floating().iter().map(|t| t.text.replace('\n', " ")).collect::<Vec<_>>().join(" ");
+    assert!(has(&d).is_none() && told.contains("no room here"), "{:?}: {told}", has(&d));
+    change(&mut d, &|s| s.set_options(vec![("dark_tribe".into(), 0)]));
+    assert_eq!((it(&mut d, own), it(&mut d, other)), (None, None));
 }
 
 /// One button shows all that is still being tried out, at the same place in the settings and beside a match, and there it
@@ -4484,7 +4658,7 @@ fn one_button_for_what_is_experimental() {
         let rule = w.options.iter().find(|o| o.rule).cloned().unwrap();
         w.options.push(Opt { key: "experimental".into(), value: on, ..like.clone() });
         w.options.push(Opt { key: "test_versions".into(), value: 1, ..like });
-        w.options.push(Opt { key: "dark_tribe".into(), kind: OptKind::Switch, games: vec![GameId::S4], presets: Some([0, 0, 1]), value: 0, off: None, lacks: None, rule: true, lobby: true, ..rule });
+        w.options.push(Opt { key: "more_tribes".into(), kind: OptKind::Switch, games: vec![GameId::S4], presets: Some([0, 0, 1]), value: 0, off: None, lacks: None, rule: true, lobby: true, ..rule });
         w.groups[0].first[0].1.insert(0, "test_versions".into());
         w
     };
@@ -4493,7 +4667,7 @@ fn one_button_for_what_is_experimental() {
         let Some(Body::Options(all)) = page.part(slot) else { panic!("no lines") };
         all.iter().map(|e| d.menu.name_of(e.id).to_string()).collect::<Vec<_>>()
     };
-    for (kind, slot, one) in [("options", "main", "opt:test_versions"), ("free", "rules", "opt:dark_tribe")] {
+    for (kind, slot, one) in [("options", "main", "opt:test_versions"), ("free", "rules", "opt:more_tribes")] {
         let mut d = desk(world(0));
         d.show(kind);
         let place = d.at("tries").unwrap_or_else(|| panic!("{kind}: no button"));
@@ -4952,6 +5126,13 @@ fn a_map_from_a_key() {
     assert_eq!(d.client.clipboard, "LGGN5SF04");
     d.say("key-text", What::Text("LSGN5SF0".into()));
     assert_eq!(last(&d).size(), 1024);
+    // so have equal parts that the original does not know, and not every number of players fits
+    d.say("key-mirror", What::Choose(9));
+    assert_eq!((last(&d).players(), last(&d).to_string().as_str()), (6, "LSGN5SF0G"));
+    assert!(d.reads("does not have these equal parts") && !d.reads("or in The Settlers IV"));
+    d.say("key-mirror", What::Choose(5));
+    assert_eq!(last(&d).players(), 4);
+    d.say("key-text", What::Text("LSGN5SF0".into()));
     // something else can be typed, but not be played on
     d.say("key-text", What::Text("LSGN".into()));
     assert!(d.reads("no key of a map"));

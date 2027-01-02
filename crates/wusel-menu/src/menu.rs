@@ -914,6 +914,7 @@ impl Menu {
             Over::Behind(slot) if slot == "filters" => self.filter_sheet(),
             Over::Behind(slot) if slot == "land" => self.land_sheet()?,
             Over::Behind(slot) if slot == "free-rest" => self.free_rest_sheet()?,
+            Over::Behind(slot) if slot == "tribes" => self.allowed_tribes_sheet()?,
             Over::Behind(slot) if slot == "map-rest" => self.map_rest_sheet()?,
             Over::Behind(slot) if slot == "options-rest" => self.options_rest_sheet()?,
             Over::Behind(slot) if slot == "campaign-rest" => self.campaign_rest_sheet()?,
@@ -1153,7 +1154,7 @@ impl Menu {
                 if e.what == What::Focus {
                     return;
                 }
-                let stays = matches!(&*slot, "search" | "people" | "list") || name.starts_with("go:") || slot == "filters" && (name.starts_with("filter:") || name == "unfilter");
+                let stays = matches!(&*slot, "search" | "people" | "list") || name.starts_with("go:") || slot == "filters" && (name.starts_with("filter:") || name == "unfilter") || slot == "tribes" && name != "tribes-done";
                 if self.page() == "mind" {
                     // (the page has buttons that change something in it, too)
                     self.on_insert(ui, e);

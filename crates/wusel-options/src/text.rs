@@ -134,7 +134,7 @@ fn join(values: &mut Map<String, Value>, base: Option<usize>) {
         let Some(on) = values.remove(*switch) else { continue };
         let on = on.as_bool().unwrap_or_else(|| on.as_i64().is_some_and(|n| n != 0));
         let Some(o) = find_in(OPTIONS, choice) else { continue };
-        // (what it was in the presets while the switch was there: that of Classic has it now)
+        // (what it was in the presets while the switch was there: that of Original has it now)
         let usual = |b: usize| Some(o.presets[b]).filter(|v| v != value).unwrap_or(0);
         let now = match values.get(*choice) {
             Some(v) => understand(o, v).map(|v| v.0),
@@ -227,10 +227,11 @@ fn one_ground(values: &mut Map<String, Value>) {
 
 /// Options there were in earlier versions: what they chose is so for everybody now, and a text that names them is not
 /// newer than this program. Those from `menu` on were about the main menu, of which there is one now, whatever somebody had;
-/// then the arrows that the original does not have, and the mills, which always turn evenly.
-const GONE: [&str; 11] = [
+/// then the arrows that the original does not have, the mills, which always turn evenly, and the Dark Tribe, which the host
+/// of a match allows with the other tribes ([`crate::tribes`]).
+const GONE: [&str; 12] = [
     "community_maps", "debug_view", "message_list", "chat_see_through", "menu", "front_page", "menus_tidy", "menus_drawn", "menu_hour", "fifty_at_once",
-    "even_sails",
+    "even_sails", "dark_tribe",
 ];
 
 /// What a word or number of `hd_ground` from before means: whether the HD ground is on, and the word of

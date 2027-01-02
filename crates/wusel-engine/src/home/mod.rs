@@ -302,6 +302,7 @@ pub struct Home {
     /// The land of the open map, for the page on which places are set.
     surveying: Option<Receiver<Result<wusel_match::starts::Spots, String>>>,
     surveyed: u64,
+    temples: Option<act::Temples>,
     /// The page before "loading".
     before: &'static str,
     /// That page is there because the match of a room begins.
@@ -804,6 +805,7 @@ impl Home {
             door_for: None,
             surveying: None,
             surveyed: 0,
+            temples: None,
             before: "start",
             begun: false,
             acts: Vec::new(),
@@ -1530,6 +1532,7 @@ impl Home {
             let land = land.map(|spots| Land { spots: Arc::new(spots), picture });
             self.menu.land(&mut self.ui, land);
         }
+        self.look_temples();
         changed |= self.look_arena();
         self.look_drafts();
         self.look_dropped();
