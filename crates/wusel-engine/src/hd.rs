@@ -681,7 +681,11 @@ impl Shared {
         let Some(Some((sprites, from_full))) = cell.get() else { return Vec::new() };
         // the small one is the second level of the full one
         let leave_out = u32::from(!full && *from_full);
-        let load = |image: u32| match sprites.load(image as usize, LEVELS + leave_out).map(|s| s.map(|s| self.convert(s, leave_out))) {
+        let ready = |image: u32, s: Sprite| {
+            let s = if crate::foam::is(set, image as usize) { crate::foam::soft(&s, LEVELS + leave_out)? } else { s };
+            self.convert(s, leave_out)
+        };
+        let load = |image: u32| match sprites.load(image as usize, LEVELS + leave_out).map(|s| s.map(|s| ready(image, s))) {
             Ok(None) => None,
             Ok(Some(Ok(l))) => Some(l),
             Ok(Some(Err(e))) | Err(e) => {
