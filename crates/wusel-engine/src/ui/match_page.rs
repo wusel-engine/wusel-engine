@@ -46,6 +46,10 @@ const GAP: f32 = 8.0;
 /// about as high as a finger is wide. Between them there is only this.
 const ROOM: (f32, f32) = (8.0, 334.0);
 const CLOSE: f32 = 4.0;
+/// So high is the line below the list that says that the match is saved.
+const SAVED: f32 = 24.0;
+/// For fingers only below so many buttons: more of them need the room.
+const FEW: usize = 5;
 /// So high is what giving up says below itself.
 const ABOUT: f32 = 36.0;
 
@@ -220,18 +224,27 @@ impl Ui {
             (self.tries, tr!("ui-simulation"), Local::TryThings),
         ];
         let lines: Vec<_> = lines.into_iter().filter(|l| l.0).collect();
+        let saved = self.saved.filter(|_| !self.touch || lines.len() <= FEW);
         let (first, step, high) = match self.touch {
             false => LIST,
             true => {
-                let step = (ROOM.1 - ROOM.0 + CLOSE) / lines.len() as f32;
+                let room = ROOM.1 - if saved.is_some() { SAVED } else { 0.0 };
+                let step = (room - ROOM.0 + CLOSE) / lines.len() as f32;
                 (ROOM.0, step, step - CLOSE)
             }
         };
+        let end = first + lines.len() as f32 * step;
         for (i, (_, text, what)) in lines.into_iter().enumerate() {
             self.line(PAGE, [first + i as f32 * step, high], text, what);
             if what == Local::TryThings && let Some(e) = self.extras.last_mut() {
                 e.tip = Some(tr!("ui-simulation-tip"));
             }
+        }
+        // (it is so by itself, and nobody has to press anything for it)
+        let at = self.container(PAGE).map(|k| (f32::from(k.x), f32::from(k.y)));
+        if let Some(((x, top), seconds)) = at.zip(saved) {
+            let text = tr!("ui-match-saved", time = crate::replay::clock(seconds).as_str());
+            self.extras.push(Extra { center: true, ..Extra::label([x + 16.0, top + end, 176.0, SAVED - CLOSE], text) });
         }
     }
 
@@ -366,6 +379,30 @@ mod tests {
                     }
                 }
             }
+        }
+        crate::options::EVERY.set(None);
+    }
+
+    /// The list says that the match is saved, below everything that can be pressed, and with fingers only where that
+    /// leaves the buttons as large as they have to be.
+    #[test]
+    fn it_says_that_the_match_is_saved() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        let mut ui = Ui::new(&dir, 0, rules.names()).unwrap();
+        crate::options::EVERY.set(Some(1));
+        ui.ways = crate::home::saving::Ways { save: true, load: true, shared: false };
+        let top = f32::from(ui.container(PAGE).unwrap().y);
+        for (touch, tries, saved) in [(false, false, Some(3725)), (false, true, Some(3725)), (false, false, None), (true, false, Some(3725)), (true, true, Some(3725))] {
+            (ui.touch, ui.tries, ui.saved) = (touch, tries, saved);
+            ui.extras.clear();
+            ui.fill_menu();
+            let (pressed, said): (Vec<&Extra>, Vec<&Extra>) = ui.extras.iter().partition(|e| e.clickable());
+            let fits = !touch || pressed.len() <= FEW;
+            assert_eq!(said.len(), usize::from(saved.is_some() && fits), "{touch} {tries}");
+            let end = pressed.iter().map(|e| e.rect[1] + e.rect[3]).fold(0.0, f32::max);
+            assert!(said.iter().all(|e| e.text.contains("1:02:05") && e.rect[1] >= end && e.rect[1] + e.rect[3] <= top + ROOM.1 + 0.5));
+            assert!(!touch || pressed.iter().all(|e| e.rect[3] >= 50.0));
         }
         crate::options::EVERY.set(None);
     }

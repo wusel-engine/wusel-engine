@@ -217,7 +217,8 @@ pub(super) fn origins(library: &Library, maps: &[MapEntry]) -> HashMap<PathBuf, 
         let Some(h) = holding.filter(|h| !matches!(h.kind, Sort::Pictures | Sort::Sounds) && !is_game(h)) else { continue };
         let source = if known::find(&h.source).is_some() { h.source.clone() } else { own_id(&h.id) };
         let licence = Some(i.entry.licence.clone()).filter(|l| !l.is_empty() && l != "not-stated");
-        let origin = Arc::new(Origin { source, people: i.entry.authors.clone(), licence });
+        let alone = (h.maps == 1 && !h.watched).then(|| h.id.clone());
+        let origin = Arc::new(Origin { source, people: i.entry.authors.clone(), licence, alone });
         out.extend(i.maps.iter().map(|m| (i.path(m), origin.clone())));
         folders.push((i.folder.clone(), origin));
     }

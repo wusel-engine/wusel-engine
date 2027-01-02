@@ -158,9 +158,35 @@ pub(crate) fn keep(round: u32, spread: Option<u32>, work: u32, least: u32, tick:
     needs.max(most.min(least as f32) - (round / 2) as f32).min(most)
 }
 
+/// A guest with so many more ticks than it wants to keep catches up, several at once.
+const FAR: u32 = 8;
+
+/// Whether `ready` ticks are so many more than the `stay` that are kept on purpose.
+pub(crate) fn is_far(ready: u32, stay: u32) -> bool {
+    ready > stay + FAR
+}
+
+/// Whether the host may soon have to wait for a guest that has `ready` ticks left after it has run all that it
+/// could. (Many ticks alone do not say so: in a fast match, or if orders are to wait long, as many are kept on purpose.)
+pub(crate) fn is_behind(ready: u32, stay: u32) -> bool {
+    ready >= MAX_DELAY && is_far(ready, stay)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whoever keeps what it is asked to keep would be named as the one that slows the match down.
+    #[test]
+    fn a_large_store_is_no_lag() {
+        // eight times as fast, and orders wait for a second: all that is possible is kept
+        let tick = 50.0 / 8.0;
+        let stay = (keep(40, Some(3), 0, 1000, tick) / tick).ceil() as u32;
+        assert!(!is_behind(stay, stay) && !is_behind(MAX_DELAY + 4, stay), "{stay}");
+        assert!(is_behind(crate::lockstep::MAX_LEAD, stay), "the host stops before it is known");
+        // a usual match: nobody keeps that many
+        assert!(!is_behind(MAX_DELAY - 1, 1) && is_behind(MAX_DELAY, 1));
+    }
 
     /// What is waited after `seconds` with the same way.
     fn after(wait: &mut Wait, mut now: u32, seconds: u32, way: u32, least: u32, ms: u32) -> u32 {

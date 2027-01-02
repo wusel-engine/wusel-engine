@@ -1686,7 +1686,8 @@ impl Menu {
                 let names = all.iter().map(|g| self.t(if g == own { "economy-own" } else { "economy-complex" }).into()).collect();
                 let at = all.iter().position(|g| *g == s.rules()).unwrap_or(0);
                 let mark = Some((Sign::Trial, self.t("experimental").into()));
-                if at > 0 || self.experiments() {
+                // (our menus have no button for what is still being tried out: the line says it itself)
+                if at > 0 || self.is_ours() || self.experiments() {
                     of_match.push(Entry { mark, ..self.of_match("economy", "economy", Value::Choice { names, at }, at > 0) });
                 }
             }
@@ -1742,12 +1743,17 @@ impl Menu {
         let page = Page::new(ALL_RULES, ALL_RULES, self.t("rules-more").trim_end_matches(['…', ' ', '\u{a0}']));
         // (the room may be gone)
         let Some(s) = &self.world.setup else { return page.with("story", self.empty("no-hits", "no-hits-text")) };
-        if self.is_ours() && self.is_page_of_four() && !s.campaign {
+        let few = self.is_ours() && self.is_page_of_four() && !s.campaign;
+        if few && self.world.host() {
             return self.few_rules(s, page);
         }
         let mut groups = self.other_rules_of(s);
+        if self.is_ours() && !self.world.host() {
+            groups.push((self.t("rules-else"), self.rules_without_line(s, &groups)));
+        }
         let count: usize = groups.iter().map(|g| g.1.len()).sum();
-        groups.push((self.t("rules-around"), self.around_match()));
+        // (in Settlers IV all of that is behind "More …")
+        groups.push((self.t("rules-around"), if few { Vec::new() } else { self.around_match() }));
         groups.retain(|g| !g.1.is_empty());
         let find = self.at.free.find.trim();
         if !find.is_empty() {
@@ -1774,7 +1780,10 @@ impl Menu {
             page = page.with("search", self.search("find-rule", &self.at.free.find, "options-search")).hint(Action::Search, &self.t("search"));
         }
         let page = if self.is_page_of_four() && !self.is_drawn() && !s.campaign { self.with_tries(page) } else { page };
-        self.host_chooses().into_iter().fold(page, |p, why| p.note(&why))
+        // (whoever only reads them is told first what they are like)
+        let guest = self.is_ours() && !self.world.host() && !s.campaign;
+        let like = self.rules_told(s).filter(|_| guest).map(|t| self.told_note(&t)).filter(|n| !n.is_empty());
+        self.host_chooses().into_iter().chain(like).reduce(|a, b| format!("{a} {b}")).into_iter().fold(page, |p, why| p.note(&why))
     }
 
     /// The few that are left in our menu for Settlers IV: how it is played and with which balance says all about the others.

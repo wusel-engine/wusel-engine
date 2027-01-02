@@ -205,6 +205,53 @@ fn a_line_that_falters_is_forgiven() {
     assert!(longest[0] <= 175 && longest[1] <= 235, "{longest:?}");
 }
 
+/// A fast match in which orders are to wait for a second has all the ticks in store that there can be: nobody lags
+/// behind there. Only whoever does not get on is named as the one that the others wait for.
+#[test]
+fn a_fast_match_names_nobody_wrongly() {
+    const SPEED: f32 = 4.0;
+    let lagged = |stops: std::ops::Range<u32>| {
+        let hub = Hub::new(25);
+        let mut host = Host::new(Endpoint { id: 1, hub: hub.clone() }, meadow(), 1, vec![2]);
+        host.set_options(Vec::new());
+        host.set_least_delay(1000);
+        hub.borrow_mut().join_as(1, 2, "guest-id");
+        let mut guest = GuestSession::new(Endpoint { id: 2, hub: hub.clone() }, 1, "test", Rulebook::default());
+        let (mut acc, mut times, mut most) = ([0.0; 2], Vec::new(), 0);
+        for ms in 0..14_000 {
+            hub.borrow_mut().advance(1);
+            match ms % PICTURE {
+                0 => {
+                    host.poll();
+                    acc[0] += PICTURE as f32 * SPEED;
+                    while acc[0] >= TICK && host.can_tick() {
+                        acc[0] -= TICK;
+                        host.tick();
+                    }
+                    acc[0] = acc[0].min(TICK);
+                }
+                5 => {
+                    guest.store.pass(PICTURE as f32);
+                    guest.poll();
+                    if guest.game.is_some() {
+                        acc[1] += PICTURE as f32 * SPEED;
+                    }
+                    (guest.lagged, most) = (None, guest.ready_ticks().max(most));
+                    guest.run(&mut acc[1], PICTURE as f32 * SPEED, SPEED, |_, _| !stops.contains(&ms), |_, _| {});
+                    times.extend(guest.lagged.map(|_| ms));
+                }
+                _ => {}
+            }
+        }
+        (times, most)
+    };
+    let (times, most) = lagged(0..0);
+    assert!(times.iter().all(|ms| *ms < 1000) && most >= 20, "{times:?}, {most} ticks at most");
+    let (times, _) = lagged(6_000..9_000);
+    assert!(times.iter().any(|ms| (7_000..9_000).contains(ms)), "{times:?}");
+    assert!(times.iter().all(|ms| *ms < 1000 || (6_000..9_500).contains(ms)), "{times:?}");
+}
+
 /// A host and a guest over real sockets.
 struct Table {
     host: Host<UdpTransport>,

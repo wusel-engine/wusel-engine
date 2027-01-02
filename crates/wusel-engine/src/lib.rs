@@ -4564,6 +4564,7 @@ fn start_scene(r: &mut Running, args: &Args, session: session::Session, texture_
 /// A match takes over the window, with the screen of the game that its (first)
 /// player plays. No `seats`: as the session says.
 fn show_match(r: &mut Running, session: session::Session, texture_set: u32, title: &str, seats: Vec<table::Seat>, zoom: f32) {
+    home::forget_last();
     let begin = home::Begin { session, texture_set, title: title.to_owned(), map: None, seats, mission: None, trial: false };
     if let Err(e) = home::window::begin(r, zoom, begin) {
         log::warn!("{e:#}");

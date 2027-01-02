@@ -552,6 +552,8 @@ pub struct Ui {
     pub(crate) leaving: crate::home::saving::Question,
     /// What can be done with this match.
     pub(crate) ways: crate::home::saving::Ways,
+    /// The match is written down by itself, and is at this second.
+    pub(crate) saved: Option<u64>,
     /// The key for the help, and at which state of the options that was looked up.
     help_key: Option<(u32, Option<String>)>,
     /// The tabs of the match stand in the middle of their row.
@@ -815,6 +817,7 @@ impl Ui {
             standing: false,
             leaving: Default::default(),
             ways: Default::default(),
+            saved: None,
             help_key: None,
             centred: None,
             apart: Vec::new(),

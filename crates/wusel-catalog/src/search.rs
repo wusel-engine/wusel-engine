@@ -17,6 +17,8 @@ pub struct Filter {
     pub players: Option<RangeInclusive<u8>>,
     pub sizes: Vec<SizeClass>,
     pub lands: Vec<Land>,
+    /// `Some(true)`: only maps with a sea; `Some(false)`: only the others.
+    pub sea: Option<bool>,
     /// `Some(true)`: only maps for one person; `Some(false)`: only the others.
     pub single_player: Option<bool>,
     /// The language of our own texts, for searching "random map".
@@ -96,6 +98,7 @@ fn fits(m: &MapEntry, f: &Filter) -> bool {
         && (f.sizes.is_empty() || m.size_class().is_none_or(|s| f.sizes.contains(&s)))
         // a random map can become any land
         && (f.lands.is_empty() || matches!(m.what, What::Random(_)) || m.land.is_some_and(|l| f.lands.contains(&l)))
+        && f.sea.is_none_or(|s| matches!(m.what, What::Random(_)) || m.sea == Some(s))
         && f.single_player.is_none_or(|s| s == m.single_player)
 }
 

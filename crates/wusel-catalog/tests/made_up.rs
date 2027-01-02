@@ -421,6 +421,17 @@ fn pictures() {
     assert_eq!(p.starts.len(), 2);
 }
 
+/// A pond, or the water around the land of a map, is no sea; whoever wants to play with ships would be disappointed.
+#[test]
+fn what_a_sea_is() {
+    use wusel_catalog::{Cell, Grid, Ground, Surface};
+    let of = |water: usize, surface| {
+        let cells = (0..1000).map(|n| Cell { surface: if n < water { surface } else { Surface::Grass }, ..Cell::default() }).collect();
+        Ground { width: 50, cells, grid: Grid::Square, starts: Vec::new(), shelf: 0, relief: 0.0 }
+    };
+    assert!(of(300, Surface::Water).sea() && !of(60, Surface::Water).sea() && !of(300, Surface::Moor).sea());
+}
+
 #[test]
 fn searching_and_sorting() {
     let map = |game: GameId, name: &str, size: u32, players: u8, land| MapEntry {
@@ -441,6 +452,7 @@ fn searching_and_sorting() {
         random_maps(GameId::S1),
     ];
     maps[1].author = Some("Zoë".into());
+    (maps[0].sea, maps[1].sea) = (Some(true), Some(false));
     let all = Filter { language: Language::German, ..Filter::default() };
     let names = |ids: Vec<usize>| ids.into_iter().map(|i| maps[i].name.show(Language::German)).collect::<Vec<_>>();
     assert_eq!(
@@ -460,7 +472,10 @@ fn searching_and_sorting() {
     assert_eq!(by(games, SortBy::Size, true), [1, 3]);
     assert_eq!(by(Filter { sizes: vec![SizeClass::Large], ..all.clone() }, SortBy::Size, false), [5, 4, 1, 2]);
     assert_eq!(by(Filter { players: Some(4..=6), ..all.clone() }, SortBy::Players, false), [0, 5, 1, 4]);
-    assert_eq!(by(Filter { lands: vec![Land::Winter], games: vec![GameId::S2, GameId::S3], ..all }, SortBy::Name, false), [3]);
+    assert_eq!(by(Filter { lands: vec![Land::Winter], games: vec![GameId::S2, GameId::S3], ..all.clone() }, SortBy::Name, false), [3]);
+    // a map nobody has looked at yet is in neither, a random one can have a sea
+    assert_eq!(by(Filter { sea: Some(true), ..all.clone() }, SortBy::Name, false), [0, 5, 4]);
+    assert_eq!(by(Filter { sea: Some(false), ..all }, SortBy::Name, false), [1, 5, 4]);
     assert_eq!(fold("ÄÖÜ Straße Łódź É e\u{301}"), "aou strasse lodz e e");
 }
 

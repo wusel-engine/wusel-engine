@@ -6,6 +6,7 @@
 use super::{Home, waiting};
 use crate::replay::space::{self, Asked};
 use crate::{dates, replay, settings};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use wusel_menu::{Out, Question};
 
 const ID: &str = "old-matches";
@@ -14,9 +15,11 @@ const ID: &str = "old-matches";
 /// program they are asked again.
 const ANSWERS: [Option<u32>; 4] = [None, Some(0), Some(90), Some(30)];
 
+/// Once in every program.
+static ASKED: AtomicBool = AtomicBool::new(false);
+
 #[derive(Default)]
 pub(super) struct Old {
-    asked: bool,
     /// What they wanted to do, until they have answered.
     then: Option<Out>,
 }
@@ -26,11 +29,12 @@ impl Home {
     pub(super) fn asks_limits(&mut self, out: &Out) -> bool {
         let begins = matches!(out, Out::Continue | Out::Mission { .. } | Out::Load(_) | Out::Start(_));
         // (the others in a room do not wait for it)
-        if !begins || self.old.asked || self.rooms.room.is_some() || !replay::recording() {
+        if !begins || ASKED.load(Relaxed) || self.rooms.room.is_some() || !replay::recording() {
             return false;
         }
         let Some(asked) = space::asks() else { return false };
-        self.old = Old { asked: true, then: Some(out.clone()) };
+        ASKED.store(true, Relaxed);
+        self.old = Old { then: Some(out.clone()) };
         self.menu.ask(&mut self.ui, question(asked));
         true
     }

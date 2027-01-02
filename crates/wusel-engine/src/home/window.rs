@@ -3,7 +3,7 @@
 //! The pages in the window: their events and frames, from there into a match
 //! and back.
 
-use super::{Act, Begin, Home, Mission, after, won};
+use super::{Act, Begin, Home, Mission, after, forget_last, last_ground, won};
 use crate::menu::MenuAction;
 use crate::session::Session;
 use crate::ui::lesson_window::Way;
@@ -16,7 +16,7 @@ use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
 use wusel_match::{GameId, Match, chronicle::{Number, Work}, files, race::Team};
-use wusel_menu::world::{Contender, Course, Figure, Figures, Line, More, Outcome, Score};
+use wusel_menu::world::{Contender, Course, Figure, Figures, Line, More, Outcome, Picture, Score};
 
 /// The folders of the games as the player has chosen them, or as they are found. At start, and
 /// after each new search.
@@ -150,6 +150,9 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
     let since = std::time::Instant::now();
     let opens = matches!(a, Act::Begin(_) | Act::Watch(_) | Act::WatchFrom(..) | Act::Earlier(_) | Act::Load(_))
         || matches!(a, Act::Platform(MenuAction::Watch(_) | MenuAction::Load(_) | MenuAction::Launch(_)));
+    if opens && !matches!(&a, Act::Begin(b) if !b.trial && !b.session.is_replay()) {
+        forget_last();
+    }
     #[cfg(target_os = "android")]
     let _busy = opens.then(crate::android::Busy::new);
     let done = match a {
@@ -208,7 +211,7 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             Ok(())
         }
         // (asked only on the pages over a running match, which see to it: `over`)
-        Act::GiveUp(_) | Act::ToReplay | Act::Rewatch(_) | Act::Ended { .. } | Act::Cheats(_) | Act::Type(_) | Act::Vote(_) | Act::Solid(_) | Act::WindowSmall(_) | Act::WindowBack | Act::WindowAlways(_) | Act::Trick { .. } | Act::SaveMatch(_) | Act::Away(_) => Ok(()),
+        Act::GiveUp(_) | Act::ToReplay | Act::Rewatch(_) | Act::Ended { .. } | Act::Again | Act::Cheats(_) | Act::Type(_) | Act::Vote(_) | Act::Solid(_) | Act::WindowSmall(_) | Act::WindowBack | Act::WindowAlways(_) | Act::Trick { .. } | Act::SaveMatch(_) | Act::Away(_) => Ok(()),
     };
     if opens {
         log::info!("the match is open after {:?}", since.elapsed());
@@ -677,7 +680,17 @@ pub(super) fn outcome_for(r: &Running, seen: impl Fn(u8) -> bool) -> Option<Outc
     // (whoever has lost need not wait for the others)
     let own = m.chronicle().ends().iter().filter(|e| e.second > 0 && here.contains(&e.player)).map(|e| e.second).max();
     let known = Outcome { decided: known.decided.or(own), ..known };
-    Some(Outcome { won: Some(won), title: t.title().into(), again: !t.session.is_multiplayer(), rewatch: replay.is_some(), replay, ..known })
+    Some(Outcome { won: Some(won), title: t.title().into(), again: !t.session.is_multiplayer() && can_again(r), rewatch: replay.is_some(), replay, picture: picture(r), ..known })
+}
+
+/// It can be begun anew: it is a mission, or it began on the pages.
+fn can_again(r: &Running) -> bool {
+    r.mission.is_some() || last_ground().is_some()
+}
+
+/// The map of a match that began on the pages here.
+fn picture(r: &Running) -> Option<Picture> {
+    last_ground().filter(|_| r.mission.is_none()).map(Picture::Map)
 }
 
 /// Whether somebody who leaves the match may know another player's numbers. The others of a network
@@ -715,7 +728,8 @@ pub(super) fn outcome_s4_for(r: &Running, res: &launch::GameResult, seen: impl F
         title: res.title.clone(),
         text: said.unwrap_or_default(),
         seconds: seconds.max(0) as u64,
-        again: !network,
+        again: !network && can_again(r),
+        picture: picture(r),
         rewatch: replay.is_some(),
         replay,
         // (a script decides without the rules of the match, and whoever has lost need not wait for the others)
@@ -737,6 +751,10 @@ pub fn back(r: &mut Running, outcome: Option<Outcome>) -> Result<()> {
     let (bench, Some(home)) = (r.bench.take(), r.home.as_mut()) else { return Ok(()) };
     if let (Some(way @ (Way::Next | Way::Again)), Some((m, _))) = (onward, &mission) {
         home.after_lesson(m.clone(), way == Way::Next);
+        return Ok(());
+    }
+    if onward == Some(Way::Again) && bench.is_none() {
+        home.again();
         return Ok(());
     }
     match (bench, outcome) {

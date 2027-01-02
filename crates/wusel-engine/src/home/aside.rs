@@ -391,7 +391,7 @@ impl Aside {
                         home.menu.refresh(&mut home.ui);
                         self.stirred = true;
                     }
-                    Act::Ended { .. } | Act::Rewatch(_) | Act::ToReplay => {
+                    Act::Ended { .. } | Act::Again | Act::Rewatch(_) | Act::ToReplay => {
                         goes = true;
                         out.push(Wish::Act(a));
                     }
@@ -845,6 +845,7 @@ pub(crate) fn serve(r: &mut Running, args: &crate::Args, el: &winit::event_loop:
         match a {
             Act::Ended { leave: true } => after::leave(r),
             Act::Ended { leave: false } => after::stay(r),
+            Act::Again => after::again(r),
             Act::ToReplay => crate::again::back(r, el),
             Act::Rewatch(second) => {
                 if let Err(e) = super::window::rewatch(r, args, second) {

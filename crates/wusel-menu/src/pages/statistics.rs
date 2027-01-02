@@ -75,6 +75,8 @@ pub struct Shown {
     pub teams: bool,
     /// Without room for both: the curves.
     pub course: bool,
+    /// Our own menus for a game: all numbers with their curves, in place of the short page after a match.
+    pub all: bool,
     /// So many players had room when the table was arranged.
     columns: Rc<Cell<usize>>,
     /// The first player of the table, if not all have room.
@@ -165,6 +167,51 @@ impl Who {
             }
         };
         Some(now.saturating_sub(before) as f32 * 60.0 / second.saturating_sub(from).max(60) as f32)
+    }
+}
+
+/// A number as it is written in a table; `None`: nobody knows it.
+fn written(f: &Figure, v: Option<u32>) -> Rc<str> {
+    v.map_or_else(|| "–".into(), |v| format!("{}{}", grouped(v), if f.percent { "%" } else { "" }).into())
+}
+
+/// The table of the short page after a match: a line for everybody, and a few numbers in it.
+struct Short {
+    /// Over the names, and over the teams.
+    heads: [Rc<str>; 2],
+    numbers: Vec<Rc<str>>,
+    /// With the name of the team, if there are any.
+    rows: Vec<(Who, Rc<str>, Vec<Rc<str>>)>,
+    won: Rc<str>,
+    id: Id,
+}
+
+impl Short {
+    fn arrange(&self, room: &Room) -> Node {
+        const TEAM: f32 = 120.0;
+        const NUMBER: f32 = 150.0;
+        let teams = self.rows.iter().any(|r| !r.1.is_empty());
+        let free = room.w - 340.0 - if teams { TEAM } else { 0.0 };
+        let n = ((free / NUMBER) as usize).clamp(1, 4).min(self.numbers.len());
+        let line = |first: Node, name: Node, team: &str, numbers: Vec<Node>| {
+            let mut kids = vec![row(vec![first]).width(Len::Units(44.0)), name.wide()];
+            if teams {
+                kids.push(note(team).lines(1).width(Len::Units(TEAM)));
+            }
+            kids.extend(numbers.into_iter().map(|v| v.right().width(Len::Units(NUMBER))));
+            row(kids).gap(14.0).plate(Plate::Row).least(0.0, 54.0).wide()
+        };
+        let heads = self.numbers.iter().take(n).map(|h| note(h).lines(2)).collect();
+        let mut all = vec![line(space().height(Len::Fit), note(&self.heads[0]).lines(1), &self.heads[1], heads)];
+        for (who, team, values) in &self.rows {
+            let mut name = vec![label(&who.name).lines(1).brief().wide()];
+            if who.won {
+                name.push(note(&self.won).lines(1).tone(Tone::Accent).width(Len::Fit));
+            }
+            let values = values.iter().take(n).map(|v| if who.out.is_some() { number(v).tone(Tone::Note) } else { number(v) }).collect();
+            all.push(line(disc(who.color, who.text.into()), row(name).gap(10.0), team, values).chosen(who.here));
+        }
+        node::scroll(self.id, column(all).gap(4.0)).fill()
     }
 }
 
@@ -458,7 +505,7 @@ impl Menu {
         let of = |r: &Outcome| r.groups.iter().position(|g| g.all.iter().any(|f| f.key == key));
         let Some(group) = self.world.result.as_ref().and_then(of) else { return };
         let at = &mut self.at.statistics;
-        (at.group, at.figure, at.rate, at.course, at.pinned) = (group, key.into(), false, true, None);
+        (at.group, at.figure, at.rate, at.course, at.pinned, at.all) = (group, key.into(), false, true, None, true);
         if self.page() == "result" {
             self.refresh(ui);
             ui.focus(0, self.id(&format!("figure:{key}")), 0);
@@ -470,6 +517,9 @@ impl Menu {
             let act = vec![self.main("start", "to-start", None)];
             return Page::new("result", "result", &self.t("result")).with("act", Body::Items(Items::new("result-act", act)));
         };
+        if self.is_after() {
+            return self.after(r);
+        }
         let small = self.is_small();
         let title = self.t(match r.won {
             Some(true) => "victory",
@@ -525,8 +575,7 @@ impl Menu {
             add(r.replay.is_some(), "watch", "watch-replay", None);
         }
         if r.rewatch {
-            let from = self.tw("replay-from", &[("time", &clock(self.moment(r).into()))]);
-            act.push(Item { name: from.into(), ..self.small("rewatch", "watch-replay", Some(Sign::Play)) });
+            act.push(self.from_there(r));
         }
         if self.world.ended.is_some() {
             if self.world.to_replay {
@@ -568,6 +617,132 @@ impl Menu {
             p = p.with("act", Body::Items(Items::new("result-act", act)));
         }
         p.first(first).hint(Action::Confirm, &self.t("hint-choose"))
+    }
+
+    /// The replay from the moment that somebody is interested in.
+    fn from_there(&self, r: &Outcome) -> Item {
+        let from = self.tw("replay-from", &[("time", &clock(self.moment(r).into()))]);
+        Item { name: from.into(), ..self.small("rewatch", "watch-replay", Some(Sign::Play)) }
+    }
+
+    /// Our own menus for a game tell of a match that is over on a page of their own: [`Self::after`].
+    pub(crate) fn is_after(&self) -> bool {
+        let over = |r: &Outcome| (!r.running || self.world.ended.is_some()) && !r.players.is_empty() && !r.groups.is_empty();
+        self.is_ours() && !self.at.statistics.all && self.world.result.as_ref().is_some_and(over)
+    }
+
+    /// The way from all numbers back to that page. False: they are not there by themselves.
+    pub(crate) fn leave_numbers(&mut self) -> bool {
+        self.is_ours() && std::mem::take(&mut self.at.statistics.all) && self.is_after()
+    }
+
+    /// Everybody with a few numbers, the map beside them, and what comes next. It is the same as a window over the match.
+    fn after(&self, r: &Outcome) -> Page {
+        let title = self.t(match r.won {
+            Some(true) => "victory",
+            Some(false) => "defeat",
+            None => "result",
+        });
+        let mut p = Page::new("result", "result", &title).note(&Menu::line(&[&r.title, &clock(r.seconds)]));
+        let group = self.at.statistics.group.min(r.groups.len().saturating_sub(1));
+        let groups = self.pick("group", "", r.groups.iter().map(|g| g.name.clone()).collect(), group);
+        p = p.with("tabs", Body::Pick(Pick { tabs: true, ..groups }));
+        let figures: Vec<&Figure> = r.groups[group].all.iter().filter(|f| !f.part).collect();
+        // (a team has no column here: everybody has a line)
+        let team = |w: &Who| if w.team > 0 && Self::has_teams(r) { self.tw("team", &[("n", &w.team.to_string())]) } else { String::new() };
+        let end = r.seconds as u32;
+        let everybody = self.players_of(r).into_iter().map(|w| {
+            let values = figures.iter().map(|f| written(f, w.value(f, end))).collect();
+            (w.clone(), team(&w).into(), values)
+        });
+        let table = Short {
+            heads: [self.t("after-player").into(), self.t("after-team").into()],
+            rows: everybody.collect(),
+            numbers: figures.iter().map(|f| f.name.as_str().into()).collect(),
+            won: self.t("fate-won").into(),
+            id: self.id("figures"),
+        };
+        p = p.with("main", Body::Own(Rc::new(move |room: &Room| table.arrange(room))));
+        // (who has won is the first thing to tell, and how long it took the last one)
+        let told = [r.text.trim().to_string(), self.winners(r).unwrap_or_default(), self.played(r)];
+        let told = told.into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n");
+        let pic = r.picture.clone().and_then(|p| self.pic(p));
+        p = p.with("story", Body::Story { title: r.title.as_str().into(), text: plain(&told).into(), pic });
+
+        let act = self.after_acts(r).0;
+        let first = act[0].id;
+        p = p.with("act", Body::Items(Items::new("result-act", act)));
+        if self.is_window() {
+            p.spot = self.world.window.spot;
+            // (only for whoever has moved it)
+            if p.spot.is_some() {
+                p = p.with("put-back", Body::Items(Items::new("window-backs", vec![self.small("window-back", "window-back", Some(Sign::Undo))])));
+            }
+        }
+        p.first(first).hint(Action::Confirm, &self.t("hint-choose"))
+    }
+
+    /// The buttons of that page, what it is about first, and what stands behind "More …".
+    fn after_acts(&self, r: &Outcome) -> (Vec<Item>, Vec<Item>) {
+        let (mut act, mut rest) = (Vec::new(), Vec::new());
+        // (after a mission that is won nobody plays it once more: what follows is in its campaign)
+        let over = self.world.ended.as_ref().map(|e| (if e.mission { "to-campaign" } else { "to-start" }, e.mission && r.won == Some(true)));
+        let watch = Item { sign: Some(Sign::Play), ..self.small("watch", "after-watch", None) };
+        match over {
+            Some((away, goes_on)) => {
+                let stay = if r.won == Some(true) { "play-on" } else { "look-on" };
+                match () {
+                    _ if goes_on => act.push(self.main("away", away, None)),
+                    _ if r.again => act.push(self.main("again", "again", None)),
+                    _ => act.push(self.main("stay", stay, None)),
+                }
+                if r.rewatch {
+                    act.push(watch);
+                }
+                if !goes_on {
+                    act.push(self.small("away", away, None));
+                }
+                if goes_on || r.again {
+                    rest.push(self.small("stay", stay, None));
+                }
+                if goes_on && r.again {
+                    rest.push(self.small("again", "again", None));
+                }
+                if self.world.to_replay {
+                    rest.push(self.small("to-replay", "to-replay", None));
+                }
+            }
+            None => {
+                match () {
+                    _ if r.next => act.push(self.main("next", "next-mission", Some(Sign::Right))),
+                    _ if r.again => act.push(self.main("again", "again", None)),
+                    _ => act.push(self.main("start", "to-start", None)),
+                }
+                if r.replay.is_some() {
+                    act.push(watch);
+                }
+                if r.next && r.again {
+                    rest.push(self.small("again", "again", None));
+                }
+                if r.next || r.again {
+                    rest.push(self.small("start", "to-start", None));
+                }
+            }
+        }
+        if r.rewatch {
+            rest.push(self.from_there(r));
+        }
+        rest.push(self.small("after-all", "after-all", None));
+        act.push(self.small("behind:after-rest", "presets-other", None));
+        (act, rest)
+    }
+
+    /// The second of them, as a sheet.
+    pub(crate) fn after_rest_sheet(&self) -> Option<Page> {
+        let r = self.world.result.as_ref().filter(|_| self.is_after())?;
+        let rest = self.after_acts(r).1;
+        let first = rest.first()?.id;
+        Some(Page::new("behind", "behind", &r.title).with("act", self.small_items("after-rest", rest)).first(first))
     }
 
     /// From when somebody wants to see the match again: a moment they chose, or a minute before it
@@ -630,8 +805,8 @@ impl Menu {
         r.players.iter().any(|p| p.team > 0) && !r.secret
     }
 
-    /// Everybody with a column. (Who keeps all numbers secret has none.)
-    fn columns_of(&self, r: &Outcome) -> Vec<Who> {
+    /// Everybody whose numbers are known.
+    fn players_of(&self, r: &Outcome) -> Vec<Who> {
         let known = |p: &&Contender| r.groups.iter().flat_map(|g| &g.all).any(|f| f.lines.iter().any(|l| l.0 == p.number));
         let one = |p: &Contender| Who {
             number: p.number,
@@ -644,7 +819,12 @@ impl Menu {
             won: p.won,
             out: p.out,
         };
-        let mut all: Vec<Who> = r.players.iter().filter(known).map(one).collect();
+        r.players.iter().filter(known).map(one).collect()
+    }
+
+    /// Everybody with a column. (Who keeps all numbers secret has none.)
+    fn columns_of(&self, r: &Outcome) -> Vec<Who> {
+        let mut all = self.players_of(r);
         if self.at.statistics.teams && Self::has_teams(r) {
             let mut teams: Vec<Who> = Vec::new();
             for w in all {
@@ -697,7 +877,6 @@ impl Menu {
         // (the table tells of the moment they have pressed, else of now)
         let [look, pinned] = [at.look, at.pinned].map(|s| s.map(|s| s.min(end)));
         let second = pinned.unwrap_or(end);
-        let written = |f: &Figure, v: Option<u32>| -> Rc<str> { v.map_or_else(|| "–".into(), |v| format!("{}{}", grouped(v), if f.percent { "%" } else { "" }).into()) };
         let entry = |f: &Figure| Entry {
             id: self.id(&format!("figure:{}", f.key)),
             name: f.name.as_str().into(),
@@ -858,6 +1037,9 @@ impl Menu {
             (What::Press, "window-always") => self.out(Out::WindowAlways(self.world.window.always == Some(false))),
             (What::Press, "away") if self.world.ended.is_some() => self.out(Out::Ended { leave: true }),
             (What::Press, "to-replay") => self.out(Out::ToReplay),
+            (What::Press, "after-all") => self.at.statistics.all = true,
+            // (over the match there is its own recording: all of it)
+            (What::Press, "watch") if self.world.ended.is_some() => self.out(Out::Rewatch(0)),
             (What::Press, "stay") => self.out(Out::Ended { leave: false }),
             (What::Press, n) => {
                 if let Some(key) = n.strip_prefix("figure:") {

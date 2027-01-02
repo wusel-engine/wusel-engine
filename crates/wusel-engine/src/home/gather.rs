@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! What the pages show: games, options, presets, savegames, replays, rooms.
-//! Everything here only reads.
+//! Everything here only reads, but for the map that a player deletes.
 
 use crate::neighbours::{Known, Neighbour};
 use crate::online::{self, Browser, HostVis};
@@ -588,12 +588,13 @@ fn saves_in(folder: &Path) -> Vec<Save> {
             all.push(Save { network: true, ..one(&path, savegame::display_name(&path), dates::moment(seconds(at) as i64), at, head) });
         }
     }
-    let matches: Vec<Listed> = matches::list_in(&folder.join("matches")).into_iter().filter(|l| !l.older).collect();
+    let (before, matches): (Vec<Listed>, Vec<Listed>) = matches::list_in(&folder.join("matches")).into_iter().partition(|l| l.older);
     all.retain(|s| !matches.iter().any(|m| has_as_well(m, s)));
     for l in matches {
+        let courses = before.iter().filter(|b| b.of() == l.of()).count();
         let (at, network) = (l.played().1, l.about.chapter.header.multiplayer);
         let at_that = std::time::UNIX_EPOCH + std::time::Duration::from_secs(at.max(0) as u64);
-        all.push(Save { network, whole: true, auto: false, ..one(&l.path, l.name, dates::moment(at), at_that, l.about.note.head) });
+        all.push(Save { network, whole: true, courses, auto: false, ..one(&l.path, l.name, dates::moment(at), at_that, l.about.note.head) });
     }
     all
 }
@@ -823,6 +824,30 @@ pub fn own_maps() -> Vec<PathBuf> {
     vec![crate::paths::user_dir().join("maps")]
 }
 
+/// Deletes a map that lies in one of these folders, and nothing anywhere else. What the map editor has written of the same map
+/// for the original game goes with it: it would stand in the list instead. Any other file of that name is another map.
+pub fn delete_map(path: &Path, folders: &[PathBuf]) -> anyhow::Result<()> {
+    let inside = |p: &Path| p.canonicalize().is_ok_and(|p| folders.iter().filter_map(|f| f.canonicalize().ok()).any(|f| p != f && p.starts_with(f)));
+    use anyhow::Context;
+    anyhow::ensure!(inside(path), "{}", path.display());
+    use wusel_map::{file, formats::Format};
+    let ends = |p: &Path, ending: &str| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ending));
+    let files = std::fs::read_dir(path.parent().unwrap_or(path))?.flatten().map(|e| e.path());
+    let beside: Vec<PathBuf> = files.filter(|p| p != path && p.with_extension("") == path.with_extension("")).collect();
+    let own = std::iter::once(path).chain(beside.iter().map(PathBuf::as_path)).find(|p| ends(p, file::EXTENSION));
+    let written = own.and_then(|p| file::peek_file(p).ok()).and_then(|h| Format::for_game(h.ground)).map(Format::extension);
+    let of_editor = |p: &Path| ends(p, file::EXTENSION) || written.is_some_and(|e| ends(p, e));
+    let mut all = vec![path.to_path_buf()];
+    if of_editor(path) {
+        all.extend(beside.iter().filter(|p| of_editor(p)).cloned());
+    }
+    for p in all {
+        let gone = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+        gone.with_context(|| p.display().to_string())?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -841,6 +866,29 @@ mod tests {
         (40..=43).for_each(|n| write(n, 5000));
         assert!(has_amazons(&copy));
         std::fs::remove_dir_all(copy).unwrap();
+    }
+
+    /// What the editor has written for the original game goes along; maps of others and those outside our folder stay.
+    #[test]
+    fn a_map_is_deleted_whole_and_alone() {
+        let place = std::env::temp_dir().join(format!("wusel-delete-map-{}", std::process::id()));
+        let ours = place.join("maps");
+        std::fs::create_dir_all(&ours).unwrap();
+        let file = |p: PathBuf| {
+            std::fs::write(&p, b"map").unwrap();
+            p
+        };
+        let own = ours.join("Valley.wuselmap");
+        wusel_map::file::save(&wusel_map::doc::Document::new(wusel_map::doc::Game::S4, 16, 256, 256).unwrap(), &own).unwrap();
+        // (one for Settlers II was never written of a map for IV)
+        let (for_game, note, namesake) = (file(ours.join("Valley.map")), file(ours.join("Valley.txt")), file(ours.join("Valley.swd")));
+        let (other, abroad) = (file(ours.join("Hill.map")), file(place.join("Valley.map")));
+        let folders = [ours.clone()];
+        delete_map(&own, &folders).unwrap();
+        assert!(!own.exists() && !for_game.exists() && note.exists() && namesake.exists() && other.exists() && abroad.exists());
+        assert!(delete_map(&abroad, &folders).is_err() && delete_map(&ours.join("../Valley.map"), &folders).is_err() && delete_map(&ours, &folders).is_err());
+        assert!(abroad.exists() && other.exists());
+        std::fs::remove_dir_all(place).unwrap();
     }
 
     /// Those of another build are listed with its name. Copies of ours are not, and "Continue" and
@@ -891,6 +939,12 @@ mod tests {
         let whole = all.iter().find(|s| s.whole).unwrap();
         assert_eq!((Path::new(&whole.id), &*whole.map, whole.seconds, whole.network), (&*path, "Meadow", then.seconds(), false));
         assert_eq!(whole.games, [GameId::S2]);
+        // somebody has gone back in it: still one line, which knows of how it went before
+        assert_eq!(whole.courses, 0);
+        let before = path.with_file_name("before.wuselmatch");
+        std::fs::copy(&path, &before).unwrap();
+        assert_eq!(saves_in(&folder.0).iter().filter(|s| s.whole).map(|s| s.courses).collect::<Vec<_>>(), [1]);
+        std::fs::remove_file(&before).unwrap();
         // as long as somebody plays it, all of them are there
         let m = &matches::list_in(&folder.0.join("matches"))[0];
         let save = |written: i64| Save { auto: true, written: written as u64, network: false, ..whole.clone() };
