@@ -351,6 +351,9 @@ pub fn shelf(l: &Items, room: &Room) -> Node {
     n
 }
 
+/// A name of more letters may take two lines of a button.
+const TURNS: usize = 16;
+
 /// A button; `low`: without more height than it needs.
 pub(crate) fn button(i: &Item, low: bool) -> Node {
     let main = i.rank == Rank::Main && !low;
@@ -360,7 +363,7 @@ pub(crate) fn button(i: &Item, low: bool) -> Node {
     }
     kids.extend(mark(i).map(|s| sign(s, if main { 44.0 } else { 30.0 })));
     // a short name gets smaller rather than turn at a space
-    let turns = if i.name.chars().count() > 16 { 2 } else { 1 };
+    let turns = if i.name.chars().count() > TURNS { 2 } else { 1 };
     let mut names = vec![label(&i.name).role(if main { Role::Head } else { Role::Label }).lines(turns)];
     let hidden = low && i.rank == Rank::Main;
     if !i.note.is_empty() && !hidden {
