@@ -13,6 +13,7 @@
 //!
 //! What it costs and what it begins with is in [`crate::numbers::DarkNumbers`].
 
+use super::buildings::{strike_radius, struck_around};
 use super::{BOWMAN, DARK_GARDENER, DarkEvent, ENDLESS, Farm, ORDER_SLOTS, SHAMAN, SLAVE, SPHERE, SWORDSMAN, Task, bt, play, set};
 use crate::entity::{Id, Kind};
 use crate::game::{Command, Game};
@@ -385,6 +386,13 @@ impl Game {
         }
         let all = self.dark.buildings.iter().map(|(&id, &uid)| (id, uid));
         all.filter(|&(id, uid)| self.dark_trains(id) && self.entities.get(id).is_some_and(|e| e.uid == uid)).collect()
+    }
+
+    /// The fire of `player`'s enemies: around which cells soldiers on dark land are struck, and how far.
+    pub(crate) fn dark_fires(&self, player: u8) -> Vec<(Pos, i32)> {
+        let seats = self.dark_strongholds().into_iter().filter_map(|s| self.entities.get(s.0)).filter(|e| self.enemies(player, e.owner));
+        let farms = |e: &crate::entity::Entity| self.dark_farms_near(e.owner, e.pos) as i32;
+        seats.map(|e| (e.pos, farms(e))).filter(|s| s.1 > 0).map(|(at, farms)| (struck_around(at), strike_radius(farms))).collect()
     }
 
     /// A finished temple, fortress or farm of a player with these rules: what his soldiers have to guard.
