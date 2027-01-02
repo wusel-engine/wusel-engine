@@ -103,6 +103,12 @@ impl Plan {
         self
     }
 
+    /// Without the files of which this is true.
+    pub fn except(mut self, left: impl Fn(&Path) -> bool) -> Plan {
+        self.parts.retain(|p| !left(&p.path));
+        self
+    }
+
     fn gather(&mut self, path: &Path, deep: usize) {
         let Ok(about) = std::fs::metadata(self.from.join(path)) else { return };
         if about.is_dir() {
