@@ -2161,6 +2161,8 @@ pub struct News {
     pub date: String,
     /// As they are to be read, with the dots before the points of a list.
     pub lines: Vec<String>,
+    /// The same by what it is about; empty: to be found in the lines.
+    pub changes: Vec<crate::telling::Change>,
     /// The player has not seen it yet.
     pub new: bool,
 }

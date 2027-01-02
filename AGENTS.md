@@ -858,9 +858,23 @@ and the numbers of the rules.
 A later commit takes back a line that is not released yet with
 `Changelog-drop:` and the text it begins with.
 
-The game shows these lines ("What's new") in the player's language if there is a
-translation in `.github/release-notes/words/<language>.json`: the English line,
-without its dash, and beside it the same in that language, with the words the menus use.
+The program shows what is new by game (Wusel itself, Settlers I, II, III, IV, 3D), and there by kind: new,
+fixed, other. All of it is built in, nothing is fetched for it. A line says by its beginning what it is
+about: `Settlers IV: …`, `3D: …`, or nothing for the whole program. Its kind is found by its words ("no longer",
+"again": fixed; else new). Where that would be wrong, or for "other", write it behind the game:
+
+    Changelog: Settlers IV: Fixed: ships unload at the nearest landing place.
+
+The list is made by `.github/scripts/history.sh` when a release is built, from these lines in the history
+of git: nobody has to enter anything. At its end stands `crates/wusel-engine/changes.json`, one entry put
+together by hand in all languages for everything up to the commit in its `until`. The first release with the number
+of this entry (0.6) has it in front of its own notes, together with every line since that commit. Whoever
+puts later lines into it sets `until` to the commit up to which it is complete. Older releases stay on
+GitHub and are not shown in the program.
+
+The lines are shown in the player's language if there is a translation in
+`.github/release-notes/words/<language>.json`: the English line, without its dash and without the word for its
+kind, and beside it the same in that language, with the words the menus use.
 `release-notes.sh --missing [language]` lists what the next release has in English
 only; every branch and release says it as a hint. A line whose text changes needs its
 translation anew, because it is found by that text.
