@@ -51,6 +51,7 @@ mod monkey;
 mod newest;
 pub mod opened;
 mod noise;
+mod older;
 pub mod script;
 mod seen;
 pub mod minds;
@@ -304,6 +305,8 @@ pub struct Home {
     answer: Option<(&'static str, u8)>,
     /// What is said about old matches before one begins.
     old: limits::Old,
+    /// And about savegames of older versions.
+    older: older::Older,
     /// The player's savegames elsewhere.
     remote_saves: Vec<crate::platform::RemoteSave>,
     /// So many savegames were written when they were read last, see [`Home::look_saves`].
@@ -793,6 +796,7 @@ impl Home {
             question: None,
             answer: None,
             old: Default::default(),
+            older: Default::default(),
             remote_saves: Vec::new(),
             written: ready.of.0,
             saved: None,
@@ -1474,6 +1478,7 @@ impl Home {
             }
         }
         changed |= self.look_saves();
+        self.look_older();
         if let Some(m) = self.opening.as_ref().and_then(|r| r.try_recv().ok()) {
             self.opening = None;
             self.map_read(m);
