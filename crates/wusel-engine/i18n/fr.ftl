@@ -623,6 +623,10 @@ folder-part = { $folder } n'est pas complet, il manque : { $parts }. Copie le do
 folder-other = { $folder } contient { $other }, pas { $game }.
 folder-elsewhere = Cet endroit n'est pas un dossier de cet appareil. Choisis-en un dans sa mémoire ou sur une carte mémoire.
 game-lacks-exe = Il manque le fichier S4_Main.exe : il contient les noms des textes et des boutons. Copie-le depuis le dossier du jeu sur ton ordinateur dans celui-ci (Gold Edition : il est dans le dossier Exe).
+game-patched = Le dernier correctif y est : version { $version }.
+game-not-patched = Version { $version }. Il y en a une plus récente : { $last }.
+game-updated = La dernière mise à jour, de juillet 2019, y est.
+game-not-updated = Il manque la dernière mise à jour, de juillet 2019. Ubisoft Connect peut la télécharger.
 # in the name of a new savegame, after that of the map
 save-date = { $day } { $month } { $time }
 save-months = janv févr mars avr mai juin juil août sept oct nov déc

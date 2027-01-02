@@ -622,6 +622,10 @@ folder-part = { $folder } is not complete, this is missing: { $parts }. Copy the
 folder-other = { $folder } has { $other } in it, not { $game }.
 folder-elsewhere = This place is not a folder of this device. Choose one from its own storage or from a memory card.
 game-lacks-exe = The file S4_Main.exe is missing: the names of texts and buttons are in it. Copy it from the folder of the game on your computer into this one (Gold Edition: it is in the folder Exe).
+game-patched = The last patch is in it: version { $version }.
+game-not-patched = Version { $version }. There is a newer one: { $last }.
+game-updated = The last update of July 2019 is in it.
+game-not-updated = The last update of July 2019 is missing. Ubisoft Connect can load it.
 # in the name of a new savegame, after that of the map
 save-date = { $day } { $month } { $time }
 save-months = Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec

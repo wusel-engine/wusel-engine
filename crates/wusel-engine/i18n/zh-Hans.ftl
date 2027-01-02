@@ -616,6 +616,10 @@ folder-part = { $folder } 中缺少 { $parts }。请复制游戏的整个文件�
 folder-other = { $folder } 中是 { $other }，不是 { $game }。
 folder-elsewhere = 这个位置不是本设备上的文件夹。请从设备存储或存储卡中选择。
 game-lacks-exe = 缺少文件 S4_Main.exe：其中有文字和按钮的名称。请从电脑上的游戏文件夹把它复制到这个文件夹（黄金版：它在 Exe 文件夹中）。
+game-patched = 已包含最后一个补丁：版本 { $version }。
+game-not-patched = 版本 { $version }。有更新的版本：{ $last }。
+game-updated = 已包含 2019 年 7 月的最后一次更新。
+game-not-updated = 缺少 2019 年 7 月的最后一次更新。可以用 Ubisoft Connect 下载。
 # in the name of a new savegame, after that of the map
 save-date = { $month }-{ $day } { $time }
 save-months = 1 2 3 4 5 6 7 8 9 10 11 12

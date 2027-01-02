@@ -171,9 +171,10 @@ pub fn games() -> Vec<GameFiles> {
         let made = folder.as_ref().is_some_and(|f| wusel_files::carry::origin(f).is_some_and(|o| o.made));
         let intro = game_of(tag).is_some_and(|g| crate::video::intro(g).is_some());
         let manual = folder.is_some() && game_of(tag).is_some_and(crate::outside::has_manual);
-        let edition = |f: &PathBuf| super::sources::edition(copies::look(game_of(tag)?, f.clone()).edition).into();
+        let known = folder.as_ref().and_then(|f| Some(copies::look(game_of(tag)?, f.clone()).edition)).unwrap_or_default();
+        let patch = folder.as_ref().filter(|_| tag == "s4").map(|f| super::patched::line(f, known)).unwrap_or_default();
         let incomplete = game_of(tag).filter(|_| problem.is_none() && damaged.is_none()).and_then(incomplete);
-        GameFiles { tag: tag.into(), edition: folder.as_ref().and_then(edition).unwrap_or_default(), broken: damaged.is_some(), made, problem: damaged.or(problem), folder, incomplete, intro, manual }
+        GameFiles { tag: tag.into(), edition: super::sources::edition(known), patch, broken: damaged.is_some(), made, problem: damaged.or(problem), folder, incomplete, intro, manual }
     };
     TAGS.map(of).into()
 }
