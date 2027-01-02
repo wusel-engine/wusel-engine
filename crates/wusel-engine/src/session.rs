@@ -505,8 +505,8 @@ impl Session {
                         *ahead -= 1;
                     }
                     let cmds = match begun.take() {
-                        // (what people have ordered since then comes a tick later)
-                        Some(n) => pending.drain(..n).collect(),
+                        // (what people have ordered while it was late already comes a tick later)
+                        Some(n) => pending.drain(..n.min(pending.len())).collect(),
                         None => with_thoughts(game, pending),
                     };
                     game.step(&cmds);
@@ -521,10 +521,13 @@ impl Session {
                     }
                 }
                 // Long ticks are begun before their time, so that the picture does not wait for
-                // them, but as late as possible: they do not have the orders that come after that.
-                // (Faster than one tick for each picture, there is no time in between.)
+                // them, but as late as possible: an order that comes after that, in time for the tick,
+                // has it begun again. (Faster than one tick for each picture, there is no time in between.)
                 let left = tick_ms - *acc;
-                if begun.is_none() && game.is_slow() && left > ms && left <= 2.0 * ms + game.lead().as_secs_f32() * 1000.0 && game.has_thought() {
+                if left > 0.0 && begun.is_some_and(|n| n < pending.len()) {
+                    game.begin_again(pending);
+                    *begun = Some(pending.len());
+                } else if begun.is_none() && game.is_slow() && left > ms && left <= 2.0 * ms + game.lead().as_secs_f32() * 1000.0 && game.has_thought() {
                     *pending = with_thoughts(game, pending);
                     game.begin(pending);
                     *begun = Some(pending.len());
@@ -532,7 +535,7 @@ impl Session {
             }
             Session::Host(h) => {
                 h.percent = (crate::options::match_speed() * 100.0) as u32;
-                h.least_delay = crate::options::least_delay();
+                h.set_least_delay(crate::options::least_delay());
                 h.poll();
                 for e in h.transport.take_events() {
                     match e {
@@ -566,6 +569,9 @@ impl Session {
                 }
             }
             Session::Guest(g) => {
+                // (the line has its own time, however fast the match runs)
+                let (speed, passed) = (crate::options::match_speed().max(0.1), ms.min(1000.0));
+                g.store.pass(passed / speed);
                 g.poll();
                 if let Some(c) = g.roster.as_ref().and_then(|r| r.room_code.clone()) {
                     g.transport.set_code(Some(c));
@@ -587,13 +593,20 @@ impl Session {
                 // run at the nominal rate; catch up quickly when far behind
                 let ready = g.ready_ticks();
                 // (many ticks may also be there because the way is long and the match fast)
-                let time = ready as f32 * tick_ms / crate::options::match_speed().max(0.1);
+                let time = ready as f32 * tick_ms / speed;
                 if ready >= wusel_net::lockstep::MAX_LEAD * 2 / 3 && (time >= 300.0 || time > 1.5 * g.round_trip().unwrap_or(0) as f32) {
                     g.lagged = Some(Instant::now());
                 }
+                let keep = g.keeps();
+                *acc += g.store.haste(passed / speed, keep) * speed;
+                if g.store.is_dry() && ready > 0 {
+                    // (what was late is shown at once, and the next one in a whole tick from now)
+                    *acc = tick_ms;
+                }
                 let mut budget = (*acc / tick_ms) as u32;
-                if ready > 8 {
-                    budget = budget.max(ready - 4);
+                let stays = (keep * speed / tick_ms).ceil() as u32;
+                if ready > stays + 8 {
+                    budget = budget.max(ready - stays - 4);
                 }
                 while ran < budget && g.game.as_ref().is_none_or(|game| pace.allows(game, ran)) && g.try_tick() {
                     ran += 1;
@@ -604,9 +617,10 @@ impl Session {
                 *acc -= ran.min((*acc / tick_ms) as u32) as f32 * tick_ms;
                 if ran < budget {
                     *acc = acc.min(tick_ms);
-                }
-                if g.ready_ticks() == 0 {
-                    *acc = acc.min(tick_ms - 1.0);
+                    if g.ready_ticks() == 0 {
+                        g.store.runs_dry();
+                        *acc = tick_ms - 1.0;
+                    }
                 }
             }
         }
@@ -653,7 +667,7 @@ impl Session {
     }
 
     /// How this machine gets on in a network match. Whoever hosts waits for a guest that lags behind;
-    /// a guest has run all that came from the host, while one that is too slow itself has more and more
+    /// a guest waits for a tick that is due, while one that is too slow itself has more and more
     /// ticks before it.
     pub fn standing(&self) -> Option<Net> {
         let lags = |at: Instant| at.elapsed() < Duration::from_millis(500);
@@ -661,7 +675,7 @@ impl Session {
             Session::Local { .. } | Session::Replay(_) => return None,
             Session::Guest(g) if g.lagged.is_some_and(lags) => Net::Lags,
             Session::Host(h) if !h.waiting_for().is_empty() => Net::Waits,
-            Session::Guest(g) if g.ready_ticks() < 2 => Net::Waits,
+            Session::Guest(g) if g.store.is_dry() => Net::Waits,
             Session::Host(_) | Session::Guest(_) => Net::Runs,
         })
     }

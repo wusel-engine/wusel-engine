@@ -4,6 +4,7 @@ use crate::again::{Room, Start};
 use crate::loading;
 use crate::lobby::{BEAT, Countdown, HOST};
 use crate::msg::{Joiner, Msg, PART, Roster, Stand, TALK, compress, decompress, encode, frames, unpack};
+use crate::reaction::{self, Store, Wait};
 use crate::release::{Other, Release, Why};
 use crate::show;
 use crate::transport::{NetEvent, PeerId, Transport};
@@ -29,9 +30,6 @@ const PACK_WAIT: Duration = Duration::from_secs(5);
 pub const MAX_LEAD: u32 = 42;
 /// More bytes than any compressed game state has: tens of thousands of settlers take some 10 MB.
 const MAX_STATE: usize = 1 << 30;
-/// Minimum/maximum scheduling delay in ticks.
-pub const MIN_DELAY: u32 = 2;
-pub const MAX_DELAY: u32 = 28;
 /// A guest holding everybody up this long is detached: the game goes on
 /// without waiting for it, and it rejoins the pace once it has caught up.
 pub const STALL_DETACH: Duration = Duration::from_secs(20);
@@ -40,14 +38,10 @@ pub const STALL_DETACH: Duration = Duration::from_secs(20);
 /// one player, as in a campaign that several people play, or in a match that goes on from a replay.
 pub const VALUES_ALONE: &str = "values-alone";
 
-type Bundle = Vec<(u8, Order)>;
+/// Among them, too: [`Host::least_delay`], so that the guests keep as much in store. (Not there: 0.)
+const LEAST_DELAY: &str = "least-delay";
 
-/// So many ticks of `ms` ahead an order has to be sent: it must reach the guest (half of `round`)
-/// before its tick comes up, plus margin, and never less than `least` milliseconds.
-fn delay_for(round: u32, least: u32, ms: u32) -> u32 {
-    let need = (round / 2 + ms).div_ceil(ms) + 1;
-    need.max(least.div_ceil(ms)).clamp(MIN_DELAY, MAX_DELAY)
-}
+type Bundle = Vec<(u8, Order)>;
 
 /// A Settlers IV state as savegames store it.
 pub fn game_bytes(g: &Game) -> Vec<u8> {
@@ -245,10 +239,10 @@ pub struct Host<T: Transport> {
     bundles: BTreeMap<u32, Bundle>,
     /// Next tick a bundle will be created for.
     next_bundle: u32,
+    /// So many ticks after the next one an order counts, for everybody ([`reaction`]).
     pub delay: u32,
-    /// Orders wait at least so long (milliseconds) until they count for everybody: more than the
-    /// connections need now, for those that falter.
-    pub least_delay: u32,
+    wait: Wait,
+    least_delay: u32,
     /// How fast the match runs, of its usual speed: a tick is that much shorter.
     pub percent: u32,
     hashes: BTreeMap<u32, Hashes>,
@@ -372,7 +366,8 @@ impl<T: Transport> Host<T> {
             thinking: 0,
             bundles: BTreeMap::new(),
             next_bundle: next,
-            delay: MIN_DELAY,
+            delay: reaction::MIN_DELAY,
+            wait: Wait::default(),
             least_delay: 0,
             percent: 100,
             hashes: BTreeMap::new(),
@@ -571,6 +566,18 @@ impl<T: Transport> Host<T> {
         if self.options.as_ref() != Some(&values) {
             self.broadcast(&Msg::Options { values: values.clone() });
             self.options = Some(values);
+        }
+    }
+
+    /// Orders wait at least so long (milliseconds) until they count for everybody: more than the
+    /// connections need now, for those that falter. To be called after [`Host::set_options`].
+    pub fn set_least_delay(&mut self, ms: u32) {
+        self.least_delay = ms;
+        let Some(values) = &self.options else { return };
+        if least_delay(values) != ms {
+            let others = values.iter().filter(|v| v.0 != LEAST_DELAY).cloned();
+            let values = others.chain([(LEAST_DELAY.into(), ms as i32)]).collect();
+            self.set_options(values);
         }
     }
 
@@ -1112,18 +1119,18 @@ impl<T: Transport> Host<T> {
         }
     }
 
-    /// Adapt the scheduling delay to the slowest connection.
+    /// Adapt the scheduling delay to the slowest connection of somebody who plays and is waited for.
     fn update_delay(&mut self) {
-        let worst = self.round_trip().unwrap_or(0);
-        let ms = (100_000 / (self.game.beat().per_second() * self.percent.max(1))).max(1);
-        let need = delay_for(worst, self.least_delay, ms);
-        // up at once (or guests stall); down one tick every 2 s, so jitter
-        // does not make it swing
-        if need > self.delay {
-            self.delay = need;
-        } else if need < self.delay && self.game.tick() % 28 == 0 {
-            self.delay -= 1;
+        if self.guests.is_empty() && !self.game.is_slow() {
+            // (a long tick is begun before its time, and has to know its orders then)
+            (self.delay, self.wait) = (0, Wait::default());
+            return;
         }
+        let ms = (100_000 / (self.game.beat().per_second() * self.percent.max(1))).max(1);
+        let plays = self.guests.iter().filter(|(_, g)| !g.detached && g.player() > 0);
+        let way = plays.map(|(p, _)| reaction::way(self.transport.rtt_ms(*p).unwrap_or(0), self.transport.rtt_spread_ms(*p)));
+        let least = if self.guests.is_empty() { 0 } else { self.least_delay };
+        self.delay = self.wait.next(self.delay, way.max().unwrap_or(0), least, ms);
     }
 
     /// True if the host may run its next tick now.
@@ -1203,6 +1210,8 @@ pub struct GuestSession<T: Transport> {
     /// campaign lobby, see `set_rules`).
     pub single_player_rules: bool,
     bundles: BTreeMap<u32, Bundle>,
+    /// How long they lie here before they are due; whoever lets the ticks run tells it the time.
+    pub store: Store,
     /// The state is here, but it needs other rules ([`GuestSession::needs_values_alone`]).
     waiting: Option<(u32, Vec<u8>)>,
     /// Number, tick, parts that are missing, parts.
@@ -1277,6 +1286,14 @@ impl<T: Transport> GuestSession<T> {
         self.transport.rtt_ms(self.host)
     }
 
+    /// How long (milliseconds) ticks are to lie in the [`Store`] with this line, and as the host wants it.
+    pub fn keeps(&self) -> f32 {
+        let least = self.options.as_deref().map_or(0, least_delay);
+        // (a long tick is worked out between coming and being due)
+        let work = self.game.as_ref().filter(|g| g.is_slow()).map_or(0, |g| g.lead().as_millis() as u32);
+        reaction::keep(self.round_trip().unwrap_or(0), self.transport.rtt_spread_ms(self.host), work, least)
+    }
+
     /// Like [`GuestSession::new`] as if this program were another release.
     pub fn with_release(transport: T, host: PeerId, release: Release, rules: impl Into<Rulebook>) -> Self {
         let mut g = GuestSession {
@@ -1291,6 +1308,7 @@ impl<T: Transport> GuestSession<T> {
             member: 0,
             single_player_rules: false,
             bundles: BTreeMap::new(),
+            store: Store::default(),
             waiting: None,
             snapshot: None,
             kicked: None,
@@ -1391,6 +1409,7 @@ impl<T: Transport> GuestSession<T> {
             Ok(g) => {
                 debug_assert_eq!(g.tick(), tick);
                 self.bundles.retain(|&k, _| k > tick);
+                self.store.clear();
                 self.game = Some(Live::from(g));
                 // (nobody asks any more what was wrong)
                 self.hashing = None;
@@ -1564,9 +1583,11 @@ impl<T: Transport> GuestSession<T> {
                     self.texture_set = texture_set;
                     // a (new) host: only its own bundles count from here on
                     self.bundles.clear();
+                    self.store.clear();
                 }
                 Msg::Bundle { tick, cmds } => {
                     self.bundles.insert(tick, cmds);
+                    self.store.has_come(tick);
                 }
                 Msg::SnapshotBegin { parts, .. } if parts as usize > MAX_STATE / PART => {
                     log::warn!("the host announces a game state of {parts} parts");
@@ -1683,6 +1704,7 @@ impl<T: Transport> GuestSession<T> {
 
     pub(crate) fn forget_ticks(&mut self) {
         self.bundles.clear();
+        self.store.clear();
         (self.snapshot, self.waiting, self.hashing) = (None, None, None);
     }
 
@@ -1706,6 +1728,7 @@ impl<T: Transport> GuestSession<T> {
             return false;
         };
         g.step(&cmds);
+        self.store.runs(t);
         self.last_step = cmds;
         self.tell_hashes(t);
         if t % HASH_INTERVAL == 0 {
@@ -1740,6 +1763,11 @@ impl<T: Transport> GuestSession<T> {
     }
 }
 
+/// [`LEAST_DELAY`] among these options.
+fn least_delay(values: &[(String, i32)]) -> u32 {
+    values.iter().find(|v| v.0 == LEAST_DELAY).map_or(0, |v| v.1.max(0) as u32)
+}
+
 /// The hash of the whole state, and those of its parts with their names.
 type Hashes = (u64, Vec<(&'static str, u64)>);
 
@@ -1747,19 +1775,4 @@ type Hashes = (u64, Vec<(&'static str, u64)>);
 fn hashes(game: &Live) -> Later<Hashes> {
     let state = game.shared();
     pool::later(move || (state.state_hash(), state.part_hashes()))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn orders_wait_as_long_as_the_way_takes_or_longer() {
-        assert_eq!(delay_for(0, 0, 71), MIN_DELAY);
-        assert_eq!(delay_for(200, 0, 71), 4);
-        assert_eq!(delay_for(200, 300, 71), 5, "the player wants a bit more");
-        assert_eq!(delay_for(900, 300, 71), 9, "the way takes longer than that");
-        assert_eq!(delay_for(0, 1000, 35), MAX_DELAY, "a match twice as fast");
-        assert_eq!(delay_for(5000, 0, 71), MAX_DELAY);
-    }
 }

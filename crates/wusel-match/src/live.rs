@@ -198,6 +198,12 @@ impl Live {
         self.next = Some(Next { orders: orders.to_vec(), made });
     }
 
+    /// The same for a tick that was begun without some of these orders.
+    pub fn begin_again(&mut self, orders: &[(u8, Order)]) {
+        self.next = None;
+        self.begin(orders);
+    }
+
     /// The next tick is shown: [`Match::step`].
     pub fn step(&mut self, orders: &[(u8, Order)]) {
         // (what no thread has come to is done faster here, without the copy)
