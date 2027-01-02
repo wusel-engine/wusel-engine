@@ -1555,5 +1555,6 @@
  "Settlers IV: The option \"Wusel interface\" is now called \"Interface\", with the choices Classic and Wusel; the old name still finds it.": "The Settlers IV：选项“Wusel 界面”现在叫“界面”，可选“经典”或“Wusel”；用旧名称仍能找到。",
  "Settlers IV: \"Load progress\" on the page of the campaigns now also takes the missions won in the original's Roman, Viking, Mayan and Dark Tribe campaigns and in The New World from its file MiscData2.cfg.": "The Settlers IV：战役页面的“载入进度”现在还会从原版的 MiscData2.cfg 文件中加入在罗马人、维京人、玛雅人和黑暗部族战役以及《新世界》中赢得的任务。",
  "When you switch the graphics during a match (F9), you are asked once whether that counts for this match only or for always; the answer stands in the settings (\"Keep switched graphics\") and can be changed there.": "在对局中切换画面（F9）时，会询问一次是只用于这场对局还是始终保留；回答可在设置（“保留切换后的画面”）中查看和更改。",
- "Settlers IV: whoever opens a match allows each tribe by itself, also one Dark Tribe for each team and those of Settlers III; chance draws only from the allowed ones of Settlers IV.": "《工人物语4》：开局的人可以逐个允许部族，包括每队一个黑暗部族和《工人物语3》的部族；随机只从允许的4代部族中选择。"
+ "Settlers IV: whoever opens a match allows each tribe by itself, also one Dark Tribe for each team and those of Settlers III; chance draws only from the allowed ones of Settlers IV.": "《工人物语4》：开局的人可以逐个允许部族，包括每队一个黑暗部族和《工人物语3》的部族；随机只从允许的4代部族中选择。",
+ "Warpzone's launcher offers this version, too. What is new stands under 0.5.6055.": "Warpzone 启动器现在也提供此版本。新内容见 0.5.6055。"
 }
