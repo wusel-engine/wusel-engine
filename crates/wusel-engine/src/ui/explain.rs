@@ -15,6 +15,8 @@ type Rect = [f32; 4];
 
 /// The longest line.
 const WIDEST: f32 = 306.0;
+/// A name may be longer: it stays in one line, and what is said about it is as wide.
+const NAMES: f32 = 480.0;
 /// How far below the pointer it is, so that the arrow does not hide it, and above.
 const BELOW: f32 = 22.0;
 const ABOVE: f32 = 6.0;
@@ -81,6 +83,11 @@ fn place(thing: Rect, y: f32, area: Rect, [w, h]: [f32; 2], [right, bottom]: [f3
     [x.round(), y.round()]
 }
 
+/// How wide the lines may be below a name that is so wide.
+fn widest(name: f32, room: f32) -> f32 {
+    if name.ceil() <= room { WIDEST.max(name.ceil()) } else { WIDEST }
+}
+
 impl Ui {
     /// What the pointer is on, and what of the interface around it stays free; `None` for that: it
     /// is a part of the panel.
@@ -145,10 +152,12 @@ impl Ui {
         if text == name {
             text = "";
         }
+        let room = NAMES.min(self.screen.0 as f32 - super::edges::WIDTH - 2.0 * (pad[0] + GAP));
+        let widest = widest(self.text.wide(name, flat::TITLE.0, flat::TITLE.1), room);
         let mut lines: Vec<(String, Letters)> = Vec::new();
         for (words, font) in [(name, flat::TITLE), (text, flat::TEXT)] {
             if !words.is_empty() {
-                let all = flat::lines(&mut self.text, words, WIDEST, font);
+                let all = flat::lines(&mut self.text, words, widest, font);
                 lines.extend(all.into_iter().map(|l| (l, font)));
             }
         }
@@ -199,6 +208,23 @@ mod tests {
     use super::*;
 
     const VIEW: [f32; 2] = [1280.0, 720.0];
+
+    /// Otherwise "Bauarbeiter: 14, davon 3 ohne Arbeit" breaks in two.
+    #[test]
+    fn a_name_stays_in_one_line() {
+        assert_eq!([100.0, 306.0, 400.2, 481.0].map(|name| widest(name, NAMES)), [WIDEST, WIDEST, 401.0, WIDEST]);
+        let mut text = crate::text::TextRenderer::new().unwrap();
+        for (lang, ftl) in crate::tr::CATALOGS {
+            let mut words = crate::tr::Catalogs::new(lang);
+            words.add(lang, ftl).unwrap();
+            for key in ["settlers", "beds", "beds-full", "beds-missing", "diggers", "builders", "priests", "abroad", "home", "level", "captains", "soldiers"] {
+                let args = ["all", "free", "n", "level"].map(|name| (name, crate::tr::Arg::from("1.234")));
+                let line = words.format(&format!("ui-overview-{key}"), &args);
+                let wide = text.wide(&line, flat::TITLE.0, flat::TITLE.1);
+                assert!(line.contains("1.234") && wide <= NAMES, "{lang}: {line} is {wide} wide");
+            }
+        }
+    }
 
     fn apart([x, y]: [f32; 2], [w, h]: [f32; 2], r: Rect) -> bool {
         x >= r[0] + r[2] || x + w <= r[0] || y >= r[1] + r[3] || y + h <= r[1]

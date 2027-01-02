@@ -619,6 +619,15 @@ impl Ui {
                         None => {
                             // (below its question whether to leave; each button has one place: those that
                             // have nothing to do with leaving are on the pages of the settings)
+                            let gives_up = !self.watches && !crate::options::campaign() && !g.defeated(player) && g.mil.winner.is_none();
+                            let all = [
+                                (three, tr!("ui-play-on")),
+                                (three, tr!("ui-leave")),
+                                (three, tr!("ui-save-and-leave")),
+                                (gives_up, tr!("ui-give-up")),
+                                (self.tries, tr!("ui-simulation")),
+                            ];
+                            let font = self.letters_of(all.iter().filter(|a| a.0).map(|a| &a.1));
                             let mut free = 216.0;
                             if three {
                                 for (text, what) in [
@@ -626,17 +635,17 @@ impl Ui {
                                     (tr!("ui-leave"), Local::Leave),
                                     (tr!("ui-save-and-leave"), Local::SaveAndLeave),
                                 ] {
-                                    self.way_to_all(34, free - 44.0, text, what);
+                                    self.way_to_all(34, free - 44.0, text, what, font);
                                     free += 30.0;
                                 }
                                 free -= 32.0;
                             }
-                            if !self.watches && !crate::options::campaign() && !g.defeated(player) && g.mil.winner.is_none() {
-                                self.way_to_all(34, free, tr!("ui-give-up"), Local::GiveUp);
+                            if gives_up {
+                                self.way_to_all(34, free, tr!("ui-give-up"), Local::GiveUp, font);
                                 free += 30.0;
                             }
                             if self.tries {
-                                self.way_to_all(34, free, tr!("ui-simulation"), Local::TryThings);
+                                self.way_to_all(34, free, tr!("ui-simulation"), Local::TryThings, font);
                                 if let Some(e) = self.extras.last_mut() {
                                     e.tip = Some(tr!("ui-simulation-tip"));
                                 }
@@ -678,19 +687,21 @@ impl Ui {
 
     /// The ways to all settings and to the makers of the program, from `y` on.
     pub(super) fn ways(&mut self, c: usize, y: f32) {
+        let (settings, report) = (tr!("ui-all-settings"), tr!("ui-report"));
+        let font = self.letters_of([&settings, &report]);
         // (whoever plays with fingers has no key for it)
         if self.touch || crate::options::may_open_settings() {
-            self.way_to_all(c, y, tr!("ui-all-settings"), Local::Settings);
+            self.way_to_all(c, y, settings, Local::Settings, font);
         }
         if crate::options::may_report() {
-            self.way_to_all(c, y + 30.0, tr!("ui-report"), Local::Report);
+            self.way_to_all(c, y + 30.0, report, Local::Report, font);
         }
     }
 
     /// A button for one of the pages that lie over the match.
-    fn way_to_all(&mut self, c: usize, y: f32, text: String, what: Local) {
+    fn way_to_all(&mut self, c: usize, y: f32, text: String, what: Local, font: u8) {
         if let Some((x, top)) = self.container(c).map(|k| (f32::from(k.x) + LEFT, f32::from(k.y) + y)) {
-            self.extras.push(Extra::local([x, top, WIDE, 26.0], text, what));
+            self.extras.push(Extra { font, ..Extra::local([x, top, WIDE, 26.0], text, what) });
         }
     }
 
@@ -2522,7 +2533,7 @@ impl Ui {
                     let mut top = y + 32.0;
                     // (3D has no switch of its own here, and on a phone no key)
                     if crate::options::may_switch_four() && crate::home::into_3d::is_possible(&[wusel_match::GameId::S4]) {
-                        self.way_to_all(36, 32.0, tr!("ui-other-pictures"), Local::SwitchLook);
+                        self.way_to_all(36, 32.0, tr!("ui-other-pictures"), Local::SwitchLook, 11);
                         self.extras.push(Extra { look: Look::Line, ..Extra::label([x, top + 32.0, WIDE, 4.0], "") });
                         top += 44.0;
                     }

@@ -179,14 +179,18 @@ impl Ui {
         self.is_modern() || self.economy || self.script.briefing.as_ref().is_some_and(|b| !b.1.trim().is_empty())
     }
 
-    /// The letters of all these buttons: larger ones for fingers.
-    fn letters(&self) -> u8 {
-        if self.touch { 3 } else { 11 }
+    /// The letters of the buttons of a page: those of the game's own pages, if all of them have room like that (a
+    /// little less is not seen), and otherwise smaller ones for all.
+    pub(super) fn letters_of<'a>(&mut self, words: impl IntoIterator<Item = &'a String>) -> u8 {
+        const LARGE: u8 = 3;
+        const SMALL: u8 = 11;
+        const ROOM: f32 = 175.0;
+        let fits = words.into_iter().all(|w| self.text.line_width(w, LARGE) <= ROOM);
+        if fits { LARGE } else { SMALL }
     }
 
     /// A button as wide as the page.
-    fn line(&mut self, c: usize, [y, h]: [f32; 2], text: String, what: Local) {
-        let font = self.letters();
+    fn line(&mut self, c: usize, [y, h]: [f32; 2], text: String, what: Local, font: u8) {
         // (a long answer turns rather than get smaller than the others)
         let text = match self.touch {
             true => crate::painter::wrap(&text, 166.0, |s| self.text.line_width(s, font)).join("\n"),
@@ -234,8 +238,9 @@ impl Ui {
             }
         };
         let end = first + lines.len() as f32 * step;
+        let font = if self.touch { 3 } else { self.letters_of(lines.iter().map(|l| &l.1)) };
         for (i, (_, text, what)) in lines.into_iter().enumerate() {
-            self.line(PAGE, [first + i as f32 * step, high], text, what);
+            self.line(PAGE, [first + i as f32 * step, high], text, what, font);
             if what == Local::TryThings && let Some(e) = self.extras.last_mut() {
                 e.tip = Some(tr!("ui-simulation-tip"));
             }
@@ -269,13 +274,15 @@ impl Ui {
             answers.push((usual, tr!("ui-leave"), Local::Leave));
         }
         answers.push((usual, tr!("ui-back"), Local::Menu));
+        let words: Vec<String> = answers.iter().map(|a| a.1.clone()).chain(gives_up.then(|| tr!("ui-give-up"))).collect();
+        let font = if self.touch { 3 } else { self.letters_of(&words) };
         for (high, text, what) in answers {
-            self.line(LEAVING, [y, high], text, what);
+            self.line(LEAVING, [y, high], text, what, font);
             y += high + gap;
         }
         // (alone against the computer it is the same as leaving)
         if gives_up {
-            self.line(LEAVING, [y, usual], tr!("ui-give-up"), Local::GiveUp);
+            self.line(LEAVING, [y, usual], tr!("ui-give-up"), Local::GiveUp, font);
             if let Some((x, top)) = self.container(LEAVING).map(|k| (f32::from(k.x), f32::from(k.y))).filter(|_| says) {
                 self.extras.push(Extra { wrap: true, font: 7, ..Extra::label([x + 13.0, top + y + usual + 2.0, 184.0, ABOUT - 2.0], tr!("ui-give-up-about")) });
             }
