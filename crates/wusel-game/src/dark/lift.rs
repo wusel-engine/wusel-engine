@@ -135,7 +135,7 @@ impl Game {
 
     /// Who stands around it where it is docked and could get in, the nearest first; whoever is on his way to it is not
     /// among them.
-    pub fn kopter_near(&self, kopter: Id) -> Vec<Id> {
+    pub fn kopter_waiting(&self, kopter: Id) -> Vec<Id> {
         let Some((e, k)) = self.entities.get(kopter).zip(self.kopter_rec(kopter)) else { return Vec::new() };
         let far = |id: Id| Some(self.entities.get(id).filter(|o| o.alive && o.owner == e.owner)?.pos.dist(e.pos)).filter(|d| *d <= NEAR);
         let all = self.mil.units.keys().chain(self.dark.workers.keys()).copied();

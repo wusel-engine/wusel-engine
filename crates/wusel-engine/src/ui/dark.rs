@@ -397,7 +397,7 @@ impl Ui {
         let (Some(k), Some(e)) = (g.dark.kopters.get(&id), g.entities.get(id)) else { return };
         let player = self.player;
         let docked = k.landed && k.dest.is_none();
-        let (aboard, near, seats) = (g.kopter_passengers(id), g.kopter_near(id), g.numbers().kopter_load);
+        let (aboard, near, seats) = (g.kopter_passengers(id), g.kopter_waiting(id), g.numbers().kopter_load);
         let percent = e.health.max(0) * 100 / g.kopter_max_hp().max(1);
         self.extras.push(Extra::label([x, y, 166.0, 16.0], tr!("ui-dark-seats", count = aboard.len(), max = seats)));
         self.extras.push(Extra::label([x, y + 17.0, 166.0, 16.0], tr!(if docked { "ui-dark-docked" } else { "ui-dark-flies" })));
