@@ -2348,7 +2348,14 @@ impl Scene {
                     let (colour, tribe, stype, carrying) =
                         role.map_or((e.owner, e.tribe, s.stype, s.carrying), |r| (r.owner, r.tribe, r.stype, r.carrying));
                     let own = wusel_game::folk::person(tribe, stype);
-                    let like = if whose.get(colour).is_some() { own } else { alike.person(&mut self.sets, tribe, stype) };
+                    let movement = role.map_or(s.anim, |r| r.anim);
+                    let like = if whose.get(colour).is_some() {
+                        own
+                    } else if carrying != 0 && work::walks(movement) {
+                        alike.bearer(&mut self.sets, tribe, stype, movement, s.dir)
+                    } else {
+                        alike.person(&mut self.sets, tribe, stype)
+                    };
                     let Some(gfx) = self.sets.get(20 + u32::from(like)) else {
                         continue;
                     };

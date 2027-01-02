@@ -94,6 +94,14 @@ impl Alike {
         self.or(sets, tribe, stype, folk::person(tribe, stype))
     }
 
+    /// The same for somebody who carries something in this movement: where the other tribe has no picture of that
+    /// he looks as he is, or nobody would see that he has it.
+    pub fn bearer(self, sets: &mut Sets, tribe: u8, stype: u16, movement: u16, dir: u8) -> u8 {
+        let (own, like) = (folk::person(tribe, stype), self.person(sets, tribe, stype));
+        let mut has = |tribe: u8| sets.get(20 + u32::from(tribe)).is_some_and(|gfx| gfx.first_frame(movement.into(), dir.into()).is_some());
+        if like != own && !has(like) && has(own) { own } else { like }
+    }
+
     /// The same for a soldier, also one who has become an angel.
     pub fn soldier(self, sets: &mut Sets, tribe: u8, stype: u16) -> u8 {
         self.or(sets, tribe, stype, folk::kin(tribe))
@@ -257,6 +265,10 @@ mod tests {
                 assert_eq!(alike.person(&mut sets, own, 1), other);
                 assert_eq!(alike.person(&mut sets, own, 35), if other == 0 { 0 } else { own });
                 assert_eq!(alike.person(&mut sets, own, 38), if other == 1 { 1 } else { own });
+                // (a carrier with a log, and with sunflowers, which only Trojans have)
+                let named = |name: &str| u16::try_from(rules.names().g(name)).unwrap();
+                assert_eq!(alike.bearer(&mut sets, own, 1, named("C_WALK_LOG"), 0), other);
+                assert_eq!(alike.bearer(&mut sets, own, 1, named("C_WALK_SUNFLOWER"), 0), if own == 4 { 4 } else { other });
             }
         }
         assert!(seen > 300, "{seen}");
