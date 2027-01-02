@@ -162,7 +162,7 @@ impl<T: Transport> Host<T> {
         for peer in self.guests.keys() {
             if !here.contains_key(peer) {
                 let known = self.guests.get(peer).and_then(|g| self.names.get(&g.player())).cloned();
-                let name = self.transport.peer_name(*peer).or(known).unwrap_or_else(|| format!("player {peer}"));
+                let name = self.transport.peer_name(*peer).filter(|n| !n.trim().is_empty()).or(known).unwrap_or_else(|| format!("player {peer}"));
                 setup.add_machine(next_machine, &name);
                 setup.apply(next_machine, Wish::Join { local: 0, name, device: Device::default() });
                 here.insert(*peer, next_machine);
