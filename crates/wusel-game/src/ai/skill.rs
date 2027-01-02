@@ -168,6 +168,9 @@ skill! {
     /// So many weapons may lie about while it waits for gold, but never as many as its smiths have room for:
     /// they would stop.
     saves_up: u32 = 0,
+    /// What it does without of what the original gives its computer players, a sum of `dial::FAIR_…`. Only to measure what these
+    /// are worth: no level has anything here.
+    fair: i32 = 0,
 }
 
 /// What all three levels do.
@@ -343,6 +346,11 @@ mod tests {
         for wrong in ["nothing=1", "wood", "wood=much", "mix=1-2"] {
             assert!(pa.try_out(wrong).is_err(), "{wrong}");
         }
+        // what the original gives it can be taken away, one by one
+        use crate::ai::steer::dial::{FAIR_MINES, FAIR_STRENGTH};
+        assert!(!pa.fair(FAIR_MINES) && !pa.miners_are_people());
+        pa.try_out("fair=1").unwrap();
+        assert!(pa.fair(FAIR_MINES) && pa.miners_are_people() && !pa.fair(FAIR_STRENGTH));
         assert_eq!(pa.skill().rocks, usual.rocks, "after a mistake it plays as usual");
     }
 

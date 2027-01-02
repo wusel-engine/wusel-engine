@@ -226,7 +226,7 @@ impl PlayerAi {
     }
 
     pub(super) fn fair(&self, what: i32) -> bool {
-        self.dial(dial::FAIR).is_some_and(|f| f & what != 0)
+        self.dial(dial::FAIR).or(self.trial.map(|t| t.fair)).is_some_and(|f| f & what != 0)
     }
 
     /// Its miners are no better than those of people: the original's are from the middle level on.

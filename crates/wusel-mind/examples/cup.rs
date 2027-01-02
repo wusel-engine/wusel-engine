@@ -28,6 +28,10 @@
 //! `crates/wusel-game/src/ai/skill.rs`. `goods=40` and `folk=10` are so many more to begin with,
 //! `notower=1` is without the large tower of the start. So `own:3~wood=150/0 own:3/same`
 //! says what one value does. Goods 4 and 5 are the two smallest starts.
+//!
+//! `fair=3` is without the advantages the original gives its computer players from the normal one on (1: mines that never run dry and
+//! miners who do not eat, 2: stronger soldiers): `own:2~fair=3/0,1,2,4 own:2/same 6 0 90 2` says what these are worth, and
+//! `own:2~fair=3/0,1,2,4 own:1/same 6 0 90` whether the normal one stays ahead of the easy one without them.
 
 use std::collections::BTreeMap;
 use std::path::Path;
