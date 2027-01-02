@@ -5,7 +5,9 @@ The places are points of the models: the middle that lies on the point of the ma
 threshold, free ground for what the building needs, for what it makes, and where somebody works outside. The smoke is in
 the models themselves. What they cover of the ground is read off the finished model."""
 import first
+import json
 import numpy as np
+import wl4_needs as wl4
 from PIL import Image, ImageDraw, ImageFilter
 
 SCALE = {"roman4-lab": 1.18, "viking4-lab": 1.14, "mayan4-lab": 1.1, "trojan4-lab": 1.1, "roman4-gems": 1, "viking4-gems": 1.2,
@@ -15,6 +17,9 @@ SCALE = {"roman4-lab": 1.18, "viking4-lab": 1.14, "mayan4-lab": 1.1, "trojan4-la
          "roman4-cata": 1, "viking4-cata": 1.1, "mayan4-cata": 1.06, "trojan4-cata": 1.1,
          "roman4-tent": 1, "viking4-tent": 1, "mayan4-tent": 1, "trojan4-tent": 1, "one4-castle": 1.46}
 SCALE.update({f"{t}4-{n}": 1.2 for t in ("roman", "viking", "mayan", "trojan") for n in ("skinner", "tannery", "leather", "winery", "vineyard")})
+# The houses of Widelands' peoples (wl4.py)
+SCALE.update({f"{tribe}-{kind}": 1.2 for tribe, kinds in wl4.NEEDS.items() for kind in kinds})
+SCALE.update({f"{tribe}-{kind}": s for tribe in wl4.NEEDS for kind, s in dict(barracks=1.15, arena=1.15, colosseum=1.25, citadel=1.25, high_tower=1.25).items()})
 PLACES = {
     # name: middle, flag, door, takes, gives, works; of the catapults also where the machine stands
     "roman4-store": ((0, 0, 0), (77, 77, 118), (56, -9, 0), (-20, 40, 0), (0, -30, 0), (28, -9, 0)),
@@ -81,6 +86,14 @@ INSIDE = {
 }
 NAMES = "flag", "door", "takes", "gives", "works", "stand"
 LOOSE = {"grass", "leaf", "ivy"}              # one can walk through these
+
+
+def learn(folder, name):
+    """What the model of a house of wl4.py says about its places."""
+    with open(f"{folder}/{name}-house.json") as f:
+        about = json.load(f)
+    if "places" in about:
+        PLACES[name] = [tuple(p) for p in about["places"]]
 
 
 def pixel(name, p):

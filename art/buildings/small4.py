@@ -2,6 +2,7 @@
 """`finish4.py` for the buildings of `iv.py`: small4.py FOLDER NAME-house|frame TIMES [key=value…]"""
 import sys
 import numpy as np
+import wl4_needs
 from finish4 import fallen, small
 from looks import FOUR, LOOKS
 from PIL import Image
@@ -58,6 +59,10 @@ FRAME = {}
 for trade in ("skinner", "tannery", "leather", "winery", "vineyard"):
     FRAME[f"viking4-{trade}"] = dict(gain=.98, gamma=1.25, color=1.6, warm=(1, 1.03, 1))
     FRAME[f"roman4-{trade}"] = dict(gain=1.12, color=1.1)
+for trade in wl4_needs.NEEDS["viking4"]:
+    FRAME[f"viking4-{trade}"] = FRAME["viking4-skinner"]
+for trade in wl4_needs.NEEDS["roman4"]:
+    FRAME[f"roman4-{trade}"] = FRAME["roman4-skinner"]
 
 
 def settings(name):

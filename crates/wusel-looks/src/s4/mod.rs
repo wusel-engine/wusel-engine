@@ -39,8 +39,8 @@ pub struct Source {
     models: [OnceLock<Vec<Option<Model>>>; 5],
     /// What they have instead of a headquarters after landing.
     tents: [OnceLock<Option<Model>>; 5],
-    /// The castle of Settlers I, drawn by us, which they have in matches of that game.
-    castles: [OnceLock<Option<Model>>; 5],
+    /// Buildings of our own that other games have ([`BuildingInfo::own`]), by [`own_number`].
+    own: Vec<OnceLock<Option<Model>>>,
     ground: OnceLock<Option<Ground>>,
 }
 
@@ -52,7 +52,7 @@ impl Source {
             landscape,
             models: std::array::from_fn(|_| OnceLock::new()),
             tents: std::array::from_fn(|_| OnceLock::new()),
-            castles: std::array::from_fn(|_| OnceLock::new()),
+            own: (0..Kind::ALL.len() * 5).map(|_| OnceLock::new()).collect(),
             ground: OnceLock::new(),
         }))
     }
@@ -131,17 +131,21 @@ impl S4Look {
         self.source.tents[tribe as usize].get_or_init(make).as_ref()
     }
 
-    /// The castle of Settlers I ([`BuildingInfo::own`]).
-    fn castle(&self, tribe: Tribe) -> Option<&Model> {
-        self.source.castles[tribe as usize].get_or_init(|| Model::castle(self.files(), tribe)).as_ref()
+    /// The building of our own that is only for this one, if the tribe has it.
+    fn own(&self, what: &BuildingInfo) -> Option<&Model> {
+        let (tribe, own) = (self.tribe(what.nation), what.own?);
+        let make = || match own {
+            Kind::Castle => Model::castle(self.files(), tribe),
+            _ => Model::drawn(self.files(), tribe, what.kind, own),
+        };
+        self.source.own[own_number(own, tribe)].get_or_init(make).as_ref()
     }
 
     /// What shows a building.
     fn model_of(&self, what: &BuildingInfo) -> Option<&Model> {
         let tribe = self.tribe(what.nation);
         let tent = || self.tent(tribe).filter(|_| what.stage == Stage::Tent);
-        let castle = || self.castle(tribe).filter(|_| what.own == Some(Kind::Castle));
-        tent().or_else(castle).or_else(|| self.model(tribe, what.kind))
+        tent().or_else(|| self.own(what)).or_else(|| self.model(tribe, what.kind))
     }
 
     /// Pictures of an object by the name of its animation.
@@ -156,6 +160,10 @@ impl S4Look {
         let frames = self.files().set(set::GOODS)?.frames(good, amount.clamp(1, 8) - 1)?;
         Some(Picture::new(set::GOODS, frames.first))
     }
+}
+
+fn own_number(own: Kind, tribe: Tribe) -> usize {
+    own as usize * 5 + tribe as usize
 }
 
 /// The buildings of Settlers II with those of its addons.
@@ -222,7 +230,7 @@ impl Look for S4Look {
     }
 
     fn has_own(&self, what: &BuildingInfo) -> bool {
-        what.own == Some(Kind::Castle) && self.castle(self.tribe(what.nation)).is_some()
+        self.own(what).is_some()
     }
 
     fn fire(&self, what: &FireInfo, at: Moment, out: &mut Parts) -> bool {

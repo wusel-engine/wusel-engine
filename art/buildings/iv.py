@@ -2,7 +2,7 @@
 """Buildings that the tribes of The Settlers IV do not have: storehouse, gems mine and laboratory of all four, the
 Vikings' ammunition maker and the Romans' vine grower. And what the economy of The Settlers II needs besides: headquarters,
 guard hut and the emplacement of the catapult, whose machine is in `../people/engines.py`; and the houses of the five trades
-that its fans added.
+that its fans added; and the houses of Widelands' peoples (`wl4.py`).
 blender -b --python iv.py -- OUT NAME[,NAME…] house|frame [times samples]      NAME: roman4-store, viking4-gems, …"""
 import json
 import os
@@ -12,6 +12,7 @@ import four
 import kit
 import places4
 import trades4
+import wl4
 
 TRIBES = dict(roman4=four.roman, viking4=four.viking, mayan4=four.mayan, trojan4=four.trojan, one4=four.roman)
 FILES = dict(store="stores4", gems="gems4", lab="labs4", ammo="powder4", vines="vines4", head="heads4", guard="guards4", cata="cata4",
@@ -29,15 +30,22 @@ def make(out, name, what, times, samples):
     if kind in TRADES or kind == "tent":
         trades4.stuff()
     four.NOTES.clear()
-    four.warp.local = kind in SCALED
-    if kind in SCALED:
+    widelands = kind in wl4.NEEDS.get(tribe, ())
+    four.warp.local = widelands or kind in SCALED
+    if four.warp.local:
         kit.AT.append(kit.Matrix.Scale(places4.SCALE[name], 4))
-    getattr(__import__(FILES[kind]), f"{kind}_{tribe}" if kind in TRADES else tribe)(what == "frame")
+    if widelands:
+        wl4.build(tribe, kind, what == "frame")
+        places4.PLACES[name] = [wl4.PLACE[n] for n in ("middle", "flag", "door", "takes", "gives", "works")]
+    else:
+        getattr(__import__(FILES[kind]), f"{kind}_{tribe}" if kind in TRADES else tribe)(what == "frame")
     if what == "frame":                      # one looks through a frame
         kit.PILES.pop("dark", None)
     size, corner, place = four.canvas()
     notes = {k: [place(p) for p in v] for k, v in four.NOTES.items()}
     about = dict(size=size, origin=corner, ground=places4.ground(name, kit.PILES), **notes)
+    if widelands:                             # the models of wl4.py say themselves where their places are
+        about["places"] = places4.PLACES[name]
     with open(f"{out}/{name}-{what}.json", "w") as f:
         json.dump(about, f)
     if times:                                 # 0: only the numbers

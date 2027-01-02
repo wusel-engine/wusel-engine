@@ -13,6 +13,7 @@ import sys
 from PIL import Image
 import places3
 import places4
+import wl4_needs
 
 HOME = os.path.dirname(os.path.abspath(__file__))
 CRATE = os.path.join(HOME, "..", "..", "crates", "wusel-drawings")
@@ -58,6 +59,9 @@ FRISIAN2 = dict(foutpost="Outpost", fclaypit="ClayPit", fsmoke="Smokery", fbees=
                 fberry="BerryFarm", fcollector="Collector", fdiker="Diker", fhoney="SecondBakery", frecycling="RecyclingCentre", ftailor="Tailor",
                 ftower="HighTower", fwoodtower="Sentry")
 BUILDINGS += [(name, kind, "S2Vikings") for name, kind in FRISIAN2.items()]
+# What all of them need, for the tribes of The Settlers IV (wl4.py).
+WIDELANDS4 = {f"{tribe}-{name}": wl4_needs.kind(name) for tribe, names in wl4_needs.NEEDS.items() for name in names}
+BUILDINGS += [(name, kind, f"S4{name.split('4-')[0].title()}s") for name, kind in WIDELANDS4.items()]
 KINDS = ["Charburner", "Residence", "Healer", "Laboratory", "Hunter", "Stonemine", "GemsMine", "AmmoMaker", "DrinkFarm", "Storehouse", "SulfurMine"]
 FOLDER = dict(S2Romans="s2-romans", S2Vikings="s2-vikings", S2Nubians="s2-nubians", S2Japanese="s2-japanese", S3Romans="s3-romans", S3Egyptians="s3-egyptians", S3Asians="s3-asians", S3Amazons="s3-amazons",
               S4Romans="s4-romans", S4Vikings="s4-vikings", S4Mayans="s4-mayans", S4Trojans="s4-trojans")
@@ -195,7 +199,7 @@ def cut(src, name):
         if ground:
             boxes, rounds, *wishes = ground
             about["plan"] = plan(corner, node, boxes, rounds, points[2][:2], *wishes)
-    elif name in places4.PLACES:              # their models say themselves where they stand
+    elif name in places4.PLACES or name in WIDELANDS4:   # their models say themselves where they stand
         return cut4(src, name)
     elif name in WORKS:
         unit, *points = WORKS[name]
@@ -236,6 +240,7 @@ def cut(src, name):
 
 def cut4(src, name):
     """The same for the buildings of iv.py, whose house and frame have a canvas of their own."""
+    places4.learn(src, name)
     spots, pictures = places4.places(name), {}
     about = dict(door_y=0, yard=dict(flag=spots["flag"], door=spots["door"], goods=spots["gives"]))
     if name in places4.TIPS:
@@ -332,6 +337,7 @@ def node_of(src, name, what):
     if name in BURNERS:
         corner, points = BURNERS[name][:2]
         return [round(v) for v in pixel(1, *points[0], corner)]
+    places4.learn(src, name)
     with open(f"{src}/{name}-{what}.json") as f:
         model = json.load(f)
     return [round(a + b) for a, b in zip(model["origin"], places4.pixel(name, places4.PLACES[name][0]))]

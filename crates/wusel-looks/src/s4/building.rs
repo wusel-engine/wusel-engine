@@ -231,7 +231,7 @@ impl Model {
             piles: Vec::new(),
             machine: machine.zip(art.stand.map(pixel)),
             play: None,
-            tint: None,
+            tint: (tribe == Tribe::Dark).then_some(DARK),
             frame_ticks: 1,
             tribe: tribe as u8,
             tips: Vec::new(),
