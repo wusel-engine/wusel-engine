@@ -107,6 +107,12 @@ impl Book {
         all
     }
 
+    /// Whether a match counts that goes on from this moment: neither from before what is known of it, nor once more
+    /// after its end. Every match that goes on is known, from its first moment.
+    fn counts(&self, number: u64, tick: u32) -> bool {
+        !self.played.iter().any(|p| p.contest.number == number) && self.going.get(&number).is_some_and(|g| tick >= g.tick)
+    }
+
     fn reached(&mut self, contest: &Contest, tick: u32, file: &Path) {
         if contest.done {
             self.going.remove(&contest.number);
@@ -172,10 +178,10 @@ pub(crate) fn reached(contest: &Contest, tick: u32, file: &Path) {
 /// does not count any more, and whoever plays hears of it.
 pub(crate) fn goes_on(mut loaded: Loaded) -> Loaded {
     let Some(contest) = loaded.desk.contest.clone().filter(|c| !c.done) else { return loaded };
-    let newest = book().going.remove(&contest.number);
-    let is_newest = newest.as_ref().is_none_or(|g| loaded.game.tick() >= g.tick);
-    match newest.filter(|_| is_newest && loaded.file.is_none()) {
-        _ if is_newest && loaded.file.is_some() => return loaded,
+    let mut book = book();
+    let counts = book.counts(contest.number, loaded.game.tick());
+    match book.going.remove(&contest.number).filter(|_| counts && loaded.file.is_none()) {
+        _ if counts && loaded.file.is_some() => return loaded,
         // (a savegame by hand, and nothing has happened since: the recording goes on in the match's own file)
         Some(g) => match replay::matches::load(&g.file) {
             Ok((own, _)) if own.desk.contest.as_ref().is_some_and(|c| c.number == contest.number) => return own,
@@ -230,8 +236,13 @@ pub fn send() {
     if b.enter != Some(true) || waiting.is_empty() || BUSY.swap(true, Ordering::AcqRel) {
         return;
     }
+    let folder = platform::get().save_dir();
     let work = move || {
         for p in waiting {
+            // (meanwhile they may not want it any more, or somebody else plays here)
+            if platform::get().save_dir() != folder || book().enter != Some(true) {
+                break;
+            }
             let Some(file) = p.recording.as_ref().filter(|f| f.is_file()) else { continue };
             // (one that begins later, or went on with other rules, proves nothing)
             let done = complete(file).and_then(|_| lists.enter(&p.contest, &p.armies, file));
@@ -324,6 +335,18 @@ mod tests {
         assert_eq!(b.going[&7], Going { tick: 500, file: "a".into() });
         b.reached(&Contest { done: true, ..c }, 900, Path::new("a"));
         assert!(b.going.is_empty());
+    }
+
+    #[test]
+    fn nobody_goes_back() {
+        let mut b = Book::default();
+        let c = Contest::new(List::Hghg, season::MAPS[0], 0, 7);
+        assert!(!b.counts(7, 500), "nobody knows how far it was");
+        b.reached(&c, 500, Path::new("a"));
+        assert!(b.counts(7, 500) && b.counts(7, 600) && !b.counts(7, 499) && !b.counts(8, 500));
+        // (a copy of the file from before its end, whatever else is known)
+        b.played.push(Played { contest: c, ..Played::default() });
+        assert!(!b.counts(7, 600));
     }
 
     /// (A version that knows more must not lose what this one has written.)

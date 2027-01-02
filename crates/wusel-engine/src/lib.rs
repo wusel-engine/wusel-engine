@@ -4320,6 +4320,12 @@ fn load_into(r: &mut Running, path: &std::path::Path) {
         );
         return;
     };
+    if sc.session.in_contest().is_some() {
+        // (so that it is known how far it was: nobody goes back in it)
+        home::saving::write_down(r);
+        home::saving::settle(r);
+    }
+    let Some(sc) = r.scene.as_mut() else { return };
     match savegame::load(path, rules).and_then(owned_here) {
         // with another game the match may need another screen
         Ok(saved) if saved.game.only_s4().is_none() || sc.session.running().mixed().is_some() => {
