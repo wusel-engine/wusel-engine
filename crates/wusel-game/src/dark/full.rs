@@ -256,8 +256,8 @@ impl Game {
     }
 
     fn dark_land_to_others(&mut self, cells: &[Pos]) {
-        for &c in cells {
-            let (i, owner) = (self.world.idx(c), self.tower_over(c));
+        for (&c, owner) in cells.iter().zip(self.towers_over(cells)) {
+            let i = self.world.idx(c);
             self.world.owner[i] = owner;
             if owner == 0 {
                 self.world.flags[i] &= !flag::MILITARY;
@@ -266,23 +266,32 @@ impl Game {
         self.apply_owner_changes(cells, &[]);
     }
 
-    /// Whose towers have the most influence on `c` (as `claims_around` adds it up), 0 if none reaches it.
-    fn tower_over(&self, c: Pos) -> u8 {
+    /// Whose towers have the most influence on each of these cells (as `claims_around` adds it up), 0 if none reaches it.
+    fn towers_over(&self, cells: &[Pos]) -> Vec<u8> {
+        // (it can be the land of a whole player on a large map: for each square of it only the towers near it count)
+        const SQUARE: i32 = 32;
+        let holds = |(&id, t): (&Id, &crate::military::Tower)| {
+            let (e, b) = self.entities.get(id).filter(|e| e.alive && e.uid == t.uid).zip(self.entities.building(id))?;
+            (!self.is_guest(e.owner) && usize::from(e.owner) <= self.players.len()).then(|| (e.pos, self.numbers().territory_reach(b.btype), usize::from(e.owner)))
+        };
+        let towers: Vec<(Pos, i32, usize)> = self.mil.towers.iter().filter(|(_, t)| t.occupied).filter_map(holds).collect();
+        let mut near: std::collections::BTreeMap<(i32, i32), Vec<(Pos, i32, usize)>> = Default::default();
         let mut all = vec![0i32; self.players.len() + 1];
-        for (&id, t) in self.mil.towers.iter().filter(|(_, t)| t.occupied) {
-            let Some((e, b)) = self.entities.get(id).filter(|e| e.alive && e.uid == t.uid).zip(self.entities.building(id)) else {
-                continue;
-            };
-            let d = e.pos.dist(c);
-            if d <= self.numbers().territory_reach(b.btype)
-                && !self.is_guest(e.owner)
-                && let Some(n) = all.get_mut(usize::from(e.owner))
-            {
-                *n += (50 - d).max(1);
+        let over = |&c: &Pos| {
+            let (x, y) = (c.x.div_euclid(SQUARE), c.y.div_euclid(SQUARE));
+            let corner = Pos::new(x * SQUARE, y * SQUARE);
+            let near = near.entry((x, y)).or_insert_with(|| towers.iter().copied().filter(|t| t.0.dist(corner) <= t.1 + 2 * SQUARE).collect());
+            all.fill(0);
+            for &(at, reach, owner) in near.iter() {
+                let d = at.dist(c);
+                if d <= reach {
+                    all[owner] += (50 - d).max(1);
+                }
             }
-        }
-        let best = (1..all.len()).filter(|&p| all[p] > 0).max_by_key(|&p| (all[p], std::cmp::Reverse(p)));
-        best.map_or(0, |p| p as u8)
+            let best = (1..all.len()).filter(|&p| all[p] > 0).max_by_key(|&p| (all[p], std::cmp::Reverse(p)));
+            best.map_or(0, |p| p as u8)
+        };
+        cells.iter().map(over).collect()
     }
 
     /// A house that is not finished falls as the others do, when the ground around its walls is green.
@@ -525,7 +534,8 @@ impl Game {
         self.culprit = 0;
         let reach = self.numbers().territory_reach(info.id as u16).clamp(0, crate::grid::SPIRAL_MAX_RING);
         let around = Spiral::get().up_to(reach as usize).iter().map(|e| at.offset(e.dx.into(), e.dy.into()));
-        let free: Vec<Pos> = around.filter(|&c| self.world.inside(c) && self.world.owner_at(c) == owner && self.tower_over(c) == 0).collect();
+        let his: Vec<Pos> = around.filter(|&c| self.world.inside(c) && self.world.owner_at(c) == owner).collect();
+        let free: Vec<Pos> = his.iter().copied().zip(self.towers_over(&his)).filter(|n| n.1 == 0).map(|n| n.0).collect();
         let burn: Vec<Pos> = free.iter().copied().filter(|&c| self.world.flag(c, flag::BUILDING)).collect();
         for &c in &free {
             let i = self.world.idx(c);
