@@ -75,7 +75,7 @@ pub(super) fn on_trial(s: &Setup, t: Tribe) -> bool {
 
 /// Offered only with "Show experimental things".
 fn is_hidden(s: &Setup, t: Tribe) -> bool {
-    t.is_adopted() || t == DARK_TRIBE || t.game == GameId::S2 && s.rules() != GameId::S2
+    t.is_adopted() || t.game == GameId::S2 && s.rules() != GameId::S2
 }
 
 impl Menu {
@@ -94,7 +94,9 @@ impl Menu {
             _ => !alone || t.game == s.rules() && !t.is_adopted(),
         };
         let tribes = s.all_tribes(n).into_iter().filter(|t| (!p.fixed || Some(*t) == p.tribe) && own(t)).map(Some);
-        let mut all: Vec<Played> = chance.chain(tribes).map(|tribe| Played { tribe, guise: None }).collect();
+        // (one that somebody else of the team has is there to read why)
+        let taken = (!p.fixed && s.offered().contains(&DARK_TRIBE) && s.stands_against(n, DARK_TRIBE).is_some()).then_some(Some(DARK_TRIBE));
+        let mut all: Vec<Played> = chance.chain(tribes).chain(taken).map(|tribe| Played { tribe, guise: None }).collect();
         for (guise, usual) in s.guises(n).into_iter().filter(|g| !alone && trials && self.offers_tribe(s, g.0) || p.guise == Some(g.0)) {
             let variants = if p.guise == Some(guise) { s.variants(n, guise) } else { vec![usual] };
             let variants = variants.into_iter().filter(|v| !p.fixed || Some(*v) == p.tribe);
@@ -221,6 +223,10 @@ impl Menu {
                     let help = if trial && !help.is_empty() { format!("{help} ({})", self.t("experimental")) } else { help };
                     let item = Item { note: note.into(), help: help.into(), sign: trial.then_some(Sign::Trial), ..item };
                     let item = Item { badge: badge(tag(t.home().game)).into(), pic: self.pic(Picture::Tribe(*shown)), ..named(item, &self.tribe_name(t)) };
+                    if let Some(o) = s.stands_against(n, t) {
+                        let key = if s.place(o).is_some_and(|p| p.tribe == Some(t)) { "dark-taken" } else { "dark-alike" };
+                        return Item { locked: true, help: self.tw(key, &[("name", &self.who_at(s, o))]).into(), ..item };
+                    }
                     if self.world.installed(tag(shown.game)) { item } else { Menu::lock(Item { note: self.t("files-missing").into(), ..item }) }
                 }
             }

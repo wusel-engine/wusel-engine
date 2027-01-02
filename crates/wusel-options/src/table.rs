@@ -43,7 +43,7 @@ const fn amount(unit: Unit, original: i32, (min, max): (i32, i32), step: i32) ->
 
 /// The options that work, but are still being tried out. Without the option `experimental` nobody is
 /// offered them, and a new match does not have them. (Not all of them are rules.)
-pub const EXPERIMENTAL: [&str; 4] = ["dark_tribe", "more_tribes", "view_3d", "test_versions"];
+pub const EXPERIMENTAL: [&str; 3] = ["more_tribes", "view_3d", "test_versions"];
 
 /// What this program adds to the interface of Settlers IV and nobody has approved yet: a match of that game looks and
 /// works as in the original there until somebody asks for experimental things (option `experimental`), whatever their
@@ -71,8 +71,8 @@ pub const SETTLED: [&str; 4] = ["river_mouths", "priests_apart", "replays", "uni
 
 /// Agreed for a match like its other rules, but chosen for each of them anew and seen on their own: a match
 /// with an hour of peace still has the rules of its preset.
-pub const BESIDE: [&str; 9] =
-    ["start_kind", "start_choose", "start_time", "start_apart", "start_secret", "repeat_map", "peace_time", "same_tribes", "more_tribes"];
+pub const BESIDE: [&str; 10] =
+    ["start_kind", "start_choose", "start_time", "start_apart", "start_secret", "repeat_map", "peace_time", "same_tribes", "more_tribes", "dark_tribe"];
 
 /// What is decided for every new match of a game, in "Original" as in "Wusel": nobody is asked for it and nobody finds it
 /// there. Presets, files and codes still carry a value, other games have the option as before, and a match that has begun
@@ -743,7 +743,7 @@ pub const OPTIONS: &[Opt] = &[
         Kind::Choice(&[ORIGINAL, ("computers", "opt-paths-planted-computers"), ("all", "opt-paths-planted-all")]),
         [0, 1, 1],
     ),
-    // (a tribe more to choose: nothing changes for whoever does not)
+    // (whom people can play: the host can leave the Dark Tribe out)
     rule("dark_tribe", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("archers_retreat", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     // (before there was a third way, 0 and 1 were off and on)

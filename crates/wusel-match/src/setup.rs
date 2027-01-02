@@ -98,7 +98,8 @@ pub struct Tribe {
 
 /// The Dark Tribe of Settlers IV. The original has it as the enemy of its
 /// campaigns only; the option `dark_tribe` makes it a tribe to choose
-/// ([`Setup::offered`]). Chance never draws it.
+/// ([`Setup::offered`]), by people, for computer players and by chance. Each team can have one
+/// ([`Setup::stands_against`]).
 pub const DARK_TRIBE: Tribe = Tribe { game: GameId::S4, number: 3 };
 
 impl GameId {
@@ -1072,6 +1073,17 @@ impl Setup {
             Wish::Tribe { local, .. } | Wish::Guise { local, .. } => self.person(machine, local).and_then(|p| p.place),
             _ => None,
         };
+        let comes = match wish {
+            Wish::Join { local, .. } | Wish::Sit { local, .. } | Wish::Team { local, .. } => Some(local),
+            _ => None,
+        };
+        // (each team can have one Dark Tribe)
+        if let (Wish::Tribe { tribe: Some(t), .. } | Wish::Guise { tribe: Some(t), .. }, Some(n)) = (&wish, chooses)
+            && self.tribe_of(n) != Some(*t)
+            && !self.may_have(n, *t)
+        {
+            return false;
+        }
         match wish {
             Wish::Join { local, name: n, device } => {
                 if (local as usize) < MAX_LOCAL && self.person(machine, local).is_none() {
@@ -1178,6 +1190,10 @@ impl Setup {
         }
         self.fit_repeat(0);
         self.free_starts();
+        // (whoever comes does not take it from those who are there)
+        if let Some(n) = comes.and_then(|local| self.person(machine, local)).and_then(|p| p.place) {
+            self.gives_way(n);
+        }
         self.share_tribes(chooses);
         *self != before
     }
@@ -1500,7 +1516,7 @@ impl Setup {
         match self.place(player) {
             Some(p) if p.computer.is_some() && !p.fixed => {
                 let mut all = self.offered();
-                all.retain(|t| !ai::for_tribe(*t).is_empty());
+                all.retain(|t| !ai::for_tribe(*t).is_empty() && self.may_have(player, *t));
                 all
             }
             _ => self.tribes(player),
@@ -1526,13 +1542,9 @@ impl Setup {
         if let Some(t) = place.tribe.filter(|_| place.fixed) {
             return vec![t];
         }
-        match place.computer.as_ref().and_then(ai::find) {
-            Some(ai) => {
-                let plays = |t: &Tribe| ai.about().plays(*t);
-                self.offered().into_iter().filter(plays).collect()
-            }
-            None => self.offered(),
-        }
+        let computer = place.computer.as_ref().and_then(ai::find);
+        let plays = |t: &Tribe| computer.as_ref().is_none_or(|ai| ai.about().plays(*t));
+        self.offered().into_iter().filter(|t| plays(t) && self.may_have(player, *t)).collect()
     }
 
     /// Host: the tribe of a computer player's place; `None`: by chance.
@@ -1660,7 +1672,8 @@ impl Setup {
             // a computer player gets one it can play
             let own = self.tribes(n);
             let computer = self.places[n as usize - 1].computer.is_some();
-            let mut choices: Vec<Tribe> = choices.iter().copied().filter(|t| !computer || own.contains(t)).collect();
+            let fits = |t: &Tribe| (!computer || own.contains(t)) && self.may_have(n, *t);
+            let mut choices: Vec<Tribe> = choices.iter().copied().filter(fits).collect();
             if choices.is_empty() && computer {
                 choices = own;
             }
@@ -1678,9 +1691,6 @@ impl Setup {
             }
             if choices.iter().any(|t| t.game == rules) {
                 choices.retain(|t| t.game == rules);
-            }
-            if choices.iter().any(|t| *t != DARK_TRIBE) {
-                choices.retain(|t| *t != DARK_TRIBE);
             }
             if p.tribe.is_none() && !choices.is_empty() {
                 // splitmix64
@@ -1729,6 +1739,7 @@ impl Setup {
     pub fn begin(&self, map: &MapData, path: Option<&Path>, book: &Rulebook, seed: u64) -> Result<Match, String> {
         let mut s = self.clone();
         s.check_tribes();
+        s.one_in_each_team();
         let (of_map, converted) = (map, s.converted(map, book)?);
         let map = converted.as_ref().unwrap_or(map);
         for i in 0..s.places.len() {
@@ -2466,13 +2477,15 @@ mod tests {
         s.set_options(on(1));
         assert!(s.tribes(1).contains(&DARK_TRIBE) && s.all_tribes(2).contains(&DARK_TRIBE));
         assert!(choose(&mut s) && s.give_tribe(2, Some(DARK_TRIBE)));
-        // only whoever wants it gets it
-        for seed in 0..40 {
+        // chance knows it like every other
+        let drawn = |seed| {
             let mut drawn = s.clone();
             drawn.draw_tribes(&s.tribes(1), seed);
             assert_eq!([0, 1].map(|p: usize| drawn.places[p].tribe), [Some(DARK_TRIBE); 2]);
-            assert!(drawn.places[2].tribe.is_some_and(|t| t != DARK_TRIBE));
-        }
+            drawn.places[2].tribe.unwrap()
+        };
+        let all: std::collections::BTreeSet<Tribe> = (0..60).map(drawn).collect();
+        assert!(all.len() == 5 && all.contains(&DARK_TRIBE), "{all:?}");
         // another map of the game keeps it, another game or the option turned off does not
         s.set_map(s.map.clone(), vec![None; 3]);
         assert_eq!(s.places[0].tribe, Some(DARK_TRIBE));
