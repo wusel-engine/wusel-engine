@@ -71,7 +71,7 @@ fn place_of(graphics: Graphics) -> Option<PathBuf> {
     match graphics {
         Graphics::Hd => Some(HD.iter().collect()),
         Graphics::Tenth => Some(ADD_ONS.iter().collect::<PathBuf>().join(TENTH)),
-        Graphics::Ground | Graphics::S3 | Graphics::Nature => None,
+        Graphics::Ground | Graphics::S3 | Graphics::Nature | Graphics::Drawings => None,
     }
 }
 
