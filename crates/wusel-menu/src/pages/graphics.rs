@@ -66,7 +66,9 @@ impl Menu {
 
     pub(super) fn choose_graphics(&mut self, ui: &mut Ui, step: usize) {
         let Some(hd) = self.named_option(HD) else { return };
-        if hd.off.is_some() || step == self.graphics_step(hd) {
+        // (as the game had them, and yet sharper or softer: so an older version may have left it)
+        let more = || self.option_value(hd) > 0 || ALONG.iter().any(|k| self.named_option(k).is_some_and(|o| self.option_value(o) > 0));
+        if hd.off.is_some() || step == self.graphics_step(hd) && (step > 0 || !more()) {
             return;
         }
         match hd.lacks.clone() {

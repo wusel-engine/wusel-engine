@@ -103,6 +103,11 @@ fn the_pictures_of_settlers_iv_in_one_line() {
         d.say("graphic-steps", What::Choose(step));
         assert_eq!((all(&d), at(&line(&d, "graphic-steps"))), (values, step));
     }
+    // (an older version may have left the old pictures sharper: to choose the first step again ends that)
+    d.say("opt:sharpen", What::Choose(2));
+    assert_eq!((all(&d), at(&line(&d, "graphic-steps"))), ([0, 0, 2, 0], 0));
+    d.say("graphic-steps", What::Choose(0));
+    assert_eq!(all(&d), [0, 0, 0, 0]);
     d.say("search", What::Text("opt-sharpen".into()));
     assert_eq!(names(&d), ["head:count", "graphic-steps"]);
 }
