@@ -233,10 +233,8 @@ const ORIGINAL: [(&str, [&str; 5]); 2] = [
 /// is another file.
 pub fn won_in_original(text: &str) -> Option<Vec<(String, String)>> {
     const SECTION: &str = "MISCDATA2";
-    // (any file may be dropped here, and the reader of the game's own files cannot take "]" before "[")
-    let lines: Vec<&str> = text.split(['\r', '\n']).filter(|l| !matches!((l.find('['), l.find(']')), (Some(a), Some(b)) if b < a)).collect();
     let mut file = Config::default();
-    file.load_str(&lines.join("\n"), &Default::default(), Some(SECTION));
+    file.load_str(text, &Default::default(), Some(SECTION));
     file.sections.get(SECTION)?;
     let mut won = Vec::new();
     for (key, campaigns) in ORIGINAL {
