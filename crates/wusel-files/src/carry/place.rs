@@ -313,6 +313,10 @@ pub fn bring_in(copies: &Path, from: &Path, place: &Path) -> Result<()> {
 /// `goes_on`: the names of what somebody still wants to go on with.
 pub fn tidy(copies: &Path, goes_on: &dyn Fn(&str) -> bool) {
     let begun = copies.join(UNFINISHED);
+    // (we never make it as a link: what lies behind one is somebody else's)
+    if is_link(&begun) {
+        return;
+    }
     let names = || std::fs::read_dir(&begun).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned());
     for name in names().filter_map(|n| n.strip_suffix(WORD).map(str::to_owned)).collect::<Vec<_>>() {
         let way = Way::new(copies, &name);
@@ -357,6 +361,9 @@ pub fn clear(copies: &Path, goes_on: &dyn Fn(&str) -> bool) -> Result<()> {
     tidy(copies, goes_on);
     _ = std::fs::remove_dir(copies);
     let begun = copies.join(UNFINISHED);
+    if is_link(&begun) {
+        return Ok(());
+    }
     let left = std::fs::read_dir(&begun).into_iter().flatten().flatten().any(|e| !goes_on(&e.file_name().to_string_lossy()));
     if left { Err(Error::new(ErrorKind::PermissionDenied, begun.display().to_string())) } else { Ok(()) }
 }
@@ -612,6 +619,11 @@ mod tests {
         std::os::unix::fs::symlink(&place, copies.join("linked")).unwrap();
         assert!(remove(&copies, &copies.join("linked")).is_err() && place.join("Gfx/1").is_file());
         remove(&copies, &place).unwrap();
+        assert!(p.read("new/Gfx/1").is_some() && p.read("new/Map/b").is_some());
+        // also where the folder for what is not complete is a link
+        std::os::unix::fs::symlink(p.0.join("new"), copies.join(UNFINISHED)).unwrap();
+        tidy(&copies, &|_| false);
+        clear(&copies, &|_| false).unwrap();
         assert!(p.read("new/Gfx/1").is_some() && p.read("new/Map/b").is_some());
     }
 }
