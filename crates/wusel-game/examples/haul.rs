@@ -7,8 +7,9 @@
 //! in a storage in their middle.
 //! `haul computers <order> <map or key of a random one> <minutes>`: computer players everywhere.
 //!
-//! `<order>`: original, plus (all transports that can start), balanced; classic and modern: these
-//! two with the building sites first and the small repairs, as in the presets of these names.
+//! `<order>`: original, grows (the original, its limit grows where goods are jammed), plus (all
+//! transports that can start), balanced; classic and modern: these two with the building sites first
+//! and the small repairs, as in the presets of these names.
 //! Prints one line of `key=value` for comparisons.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,7 +17,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wusel_formats::map::MapFile;
 use wusel_game::entity::{Activity, Building, Id, Kind, PileRole};
-use wusel_game::game::{Game, TICKS_PER_SECOND};
+use wusel_game::game::{Game, LIMIT_GROWS, TICKS_PER_SECOND};
 use wusel_game::grid::{Pos, Spiral};
 use wusel_game::ids::{good, settler};
 use wusel_game::rules::Rules;
@@ -79,6 +80,7 @@ fn small() -> MapFile {
 fn set_order(g: &mut Game, order: &str) -> anyhow::Result<()> {
     (g.tweaks.transport_plus, g.tweaks.transport_order) = match order {
         "original" => (false, 0),
+        "grows" => (false, LIMIT_GROWS),
         "plus" => (true, 0),
         "balanced" => (false, 1),
         "classic" => (true, 0),
