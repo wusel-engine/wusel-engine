@@ -509,7 +509,7 @@ pub fn let_go(copy: &Path, files: &[PathBuf]) -> Result<()> {
     note_size(copy, list.bytes())
 }
 
-/// Files that the player has thrown away in a copy, or taken over.
+/// Files that the player has thrown away in a copy, or taken over ([`gone`], [`away`]).
 #[derive(Debug, Default)]
 pub struct Gone(BTreeMap<String, Vec<Once>>);
 
@@ -521,6 +521,12 @@ struct Once {
 }
 
 impl Gone {
+    fn of(files: impl Iterator<Item = (PathBuf, Once)>) -> Gone {
+        let mut all = Gone::default();
+        files.for_each(|(path, once)| all.0.entry(slashes(&path).to_lowercase()).or_default().push(once));
+        all
+    }
+
     /// Whether `from` is such a file, for this path in the copy, however it is written: in another edition the same folder
     /// has other capitals. Another file of that name is a new one.
     pub fn has(&self, path: &Path, from: &Path) -> bool {
@@ -530,13 +536,18 @@ impl Gone {
     }
 }
 
-/// What was let go in this copy, or is about to be. Nothing in a folder that is none.
+/// What was let go in this copy. Nothing in a folder that is none.
 pub fn gone(copy: &Path) -> Gone {
-    let Some(list) = List::read(copy) else { return Gone::default() };
-    let here = list.files.into_iter().map(|(path, l)| (slashes(&path), Once { sum: l.sum, at: Some(copy.join(path)) }));
-    let mut all = Gone::default();
-    for (path, once) in list.gone.into_iter().map(|(path, sum)| (slashes(&path), Once { sum, at: None })).chain(here) {
-        all.0.entry(path.to_lowercase()).or_default().push(once);
+    Gone::of(List::read(copy).unwrap_or_default().gone.into_iter().map(|(path, sum)| (path, Once { sum, at: None })))
+}
+
+/// The same, and what is only not there any more, whether the player has taken it away or it was lost: for files of which
+/// that is the same.
+pub fn away(copy: &Path) -> Gone {
+    let mut all = gone(copy);
+    let here = List::read(copy).unwrap_or_default().files.into_iter();
+    for (path, once) in Gone::of(here.map(|(path, l)| (path.clone(), Once { sum: l.sum, at: Some(copy.join(path)) }))).0 {
+        all.0.entry(path).or_default().extend(once);
     }
     all
 }
@@ -859,7 +870,9 @@ mod tests {
         std::fs::write(place.join(LIST), format!("{LIST_BEGINS}\n{it} 2 5 gone too\n{it} 2 5 films/b\ngone {it} d\n")).unwrap();
         let known = gone(&place);
         assert!(known.has(Path::new("D"), &before) && !known.has(Path::new("d"), &place.join(LIST)) && !known.has(Path::new("d"), Path::new("/not/here")));
-        assert!(known.has(Path::new("gone too"), &before) && !known.has(Path::new("films/b"), &before) && !gone(&game).has(Path::new("d"), &before));
+        assert!(!known.has(Path::new("gone too"), &before) && !known.has(Path::new("films/b"), &before) && !gone(&game).has(Path::new("d"), &before));
+        let known = away(&place);
+        assert!(["d", "gone too"].iter().all(|f| known.has(Path::new(f), &before)) && !known.has(Path::new("films/b"), &before));
         std::fs::write(place.join(LIST), format!("{LIST_BEGINS}\nabc 4 5 ../d\n")).unwrap();
         assert!(!is_sealed(&place));
         std::fs::remove_dir_all(&dir).unwrap_or_else(|_| {

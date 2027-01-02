@@ -135,7 +135,7 @@ fn missing(game: GameId) -> Option<(PathBuf, Vec<lends::Files>)> {
 
 /// A map that the player has thrown away in our copy does not come again, from wherever. Another one of the same name does.
 fn without_gone(game: GameId, copy: &Path, all: &mut Vec<lends::Files>) {
-    let gone = carry::gone(copy);
+    let gone = carry::away(copy);
     all.iter_mut().for_each(|f| f.names.retain(|n| !lends::is_own_map(game, &f.to.join(n)) || !gone.has(&f.to.join(n), &f.from.join(n))));
     all.retain(|f| !f.names.is_empty());
 }

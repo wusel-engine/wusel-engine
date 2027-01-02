@@ -270,7 +270,7 @@ impl File {
 
 /// Maps of other copies of a game. What the player has thrown away in the one in use is not among them.
 fn lent_maps(game: GameId) -> Vec<lends::Map> {
-    let gone = wusel_match::files::folder(game).map(|f| wusel_files::carry::gone(&f)).unwrap_or_default();
+    let gone = wusel_match::files::folder(game).map(|f| wusel_files::carry::away(&f)).unwrap_or_default();
     let mut all = lends::maps(game);
     all.retain(|m| !m.own || !m.path.file_name().is_some_and(|n| gone.has(&Path::new(m.folder).join(n), &m.path)));
     all
