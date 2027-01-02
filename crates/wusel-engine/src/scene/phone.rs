@@ -71,7 +71,8 @@ impl Scene {
 
     /// The interface for phones is to be seen, and fingers reach it.
     fn phone_shown(&self) -> bool {
-        self.phone.is_some() && !self.only_land && !self.large.is_open()
+        // (a menu of the platform is part of the picture below it)
+        self.phone.is_some() && !self.only_land && !self.large.is_open() && self.overlay.is_none()
     }
 
     /// Pixels of the window for one of the view.
