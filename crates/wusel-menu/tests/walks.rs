@@ -2363,6 +2363,12 @@ fn which_games_somebody_has_bought() {
     d.menu.open(&mut d.ui, "bought");
     d.say("bought-later", What::Press);
     assert_eq!((d.menu.page(), confirmed(&d)), ("start", 0));
+    // the program remembers it, for after a match, or with another game, there is a new menu
+    assert_eq!(d.asked(|o| *o == Out::PutOff), 1);
+    for game in [GameId::S3, GameId::S4] {
+        let after = |put_off| desk(World { put_off, ..World { to_confirm: vec![GameId::S3, GameId::S4], getting: getting(), ..sample::original(game) } });
+        assert_eq!([false, true].map(|off| after(off).menu.opening()), ["bought", "start"], "{game:?}");
+    }
 }
 
 /// Nobody has to wait for the copies: the next page comes while they are made.

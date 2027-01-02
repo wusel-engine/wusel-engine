@@ -348,6 +348,7 @@ impl Home {
             Out::Settling(game) => self.settle(game),
             Out::Settled(game) => self.settled(game),
             Out::Confirmed(games) => self.confirmed(&games),
+            Out::PutOff => super::own::put_off(),
             Out::Fetch { finer, on } => self.fetch(finer, on),
             Out::Welcomed => {
                 crate::desktop::settle();

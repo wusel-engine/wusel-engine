@@ -297,7 +297,10 @@ pub fn run_again() {
     #[cfg(not(target_os = "android"))]
     {
         let again = wusel_formats::home::program().and_then(|exe| {
-            let mut next = wusel_formats::home::command(&exe).args(crate::releases::own_arguments(std::env::args_os().skip(1))).spawn()?;
+            let mut next = wusel_formats::home::command(&exe);
+            // (nothing was asked yet)
+            next.args(crate::releases::own_arguments(std::env::args_os().skip(1))).env_remove(crate::home::own::ASKED);
+            let mut next = next.spawn()?;
             // (a handheld goes back to its own menu when this program ends)
             if std::env::var_os("WUSEL_PORTMASTER").is_some() {
                 next.wait()?;

@@ -368,6 +368,9 @@ pub enum Out {
     Settled(GameId),
     /// Whoever plays has bought these games: our copies of them may be made.
     Confirmed(Vec<GameId>),
+    /// They have gone on from the page that asks this: it does not come again by itself before they start the program the
+    /// next time (`World::put_off`), also not after a match.
+    PutOff,
     /// Load the finer pictures of Settlers IV (`finer`) or make our copy of the game, or not (`World::getting`).
     Fetch { finer: bool, on: bool },
     /// The answer to whether there shall be an icon on the desktop (`Keeping::asks_desktop`).
