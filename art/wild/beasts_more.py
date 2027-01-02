@@ -66,6 +66,13 @@ class Carrier(Beast):
     """It has a cloth on its back, with a girth round its belly, for what it carries."""
     cloth, hem = (0.62, 0.12, 0.10), (0.93, 0.76, 0.34)
     saddle = (-0.45, 0.20, 1.20)      # from, to, how far down
+    top = 1.40                        # of the cloth
+
+    def joint(self, name, on, at):
+        super().joint(name, on, at)
+        if name == "chest":
+            # (what it carries lies there: the engine looks for the bone of this name)
+            super().joint("load", "chest", (0, self.top, (self.saddle[0] + self.saddle[1]) / 2))
 
     def idle(self, t):
         down = float(step(0.10, 0.24, V(t)) - step(0.70, 0.84, V(t)))
@@ -103,6 +110,7 @@ class Horse(Carrier):
     fine, smooth, triangles = 0.03, 6, 3200
     pace = dict(seconds=1.05, far=1.70, duty=0.62, lift=0.18, low=0.04, order=(0.75, 0.25, 0.0, 0.5), fold=1.0)
     saddle = (-0.52, 0.18, 1.42)
+    top = 1.83
 
     def build(self):
         joint, lump = self.joint, self.lump
@@ -160,6 +168,7 @@ class Ox(Carrier):
     fine, smooth, triangles = 0.032, 6, 3000
     pace = dict(seconds=1.25, far=1.35, duty=0.64, lift=0.13, low=0.04, order=(0.75, 0.25, 0.0, 0.5), fold=0.85)
     saddle = (-0.62, 0.10, 1.32)
+    top = 1.75
     cloth, hem = (0.18, 0.28, 0.52), (0.90, 0.84, 0.66)
 
     def build(self):
@@ -196,6 +205,7 @@ class Reindeer(Carrier):
     fine, smooth, triangles = 0.024, 4, 3400
     pace = dict(seconds=0.95, far=1.30, duty=0.60, lift=0.16, low=0.03, order=(0.75, 0.25, 0.0, 0.5), fold=1.0)
     saddle = (-0.42, 0.14, 1.06)
+    top = 1.39
     cloth, hem = (0.16, 0.40, 0.44), (0.94, 0.88, 0.74)
 
     def build(self):
@@ -258,6 +268,7 @@ class Tapir(Carrier):
     fine, smooth, triangles = 0.024, 6, 2600
     pace = dict(seconds=0.95, far=1.00, duty=0.62, lift=0.10, low=0.03, order=(0.75, 0.25, 0.0, 0.5), fold=0.9)
     saddle = (-0.42, 0.10, 0.98)
+    top = 1.32
     cloth, hem = (0.86, 0.50, 0.10), (0.20, 0.44, 0.30)
     bows = 0.55
 
