@@ -1610,6 +1610,7 @@ impl Scene {
             false => Default::default(),
         };
         self.ui.ways = crate::home::saving::ways(&self.session);
+        self.ui.cut_off = self.session.is_cut_off();
         self.ui.free = crate::home::saving::is_free(&self.session);
         self.ui.ended = self.flow.ended.is_some() && !self.session.is_replay() && crate::home::after::is_wanted();
         self.ui.saved = self.saved().written.then(|| self.session.running().seconds());

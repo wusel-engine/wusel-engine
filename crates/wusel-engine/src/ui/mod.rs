@@ -552,6 +552,8 @@ pub struct Ui {
     pub(crate) leaving: crate::home::saving::Question,
     /// What can be done with this match.
     pub(crate) ways: crate::home::saving::Ways,
+    /// The match in the network goes on without the people here: no order reaches it.
+    pub(crate) cut_off: bool,
     /// Nobody loses anything if they leave: they are not asked.
     pub(crate) free: bool,
     /// It is over for the people here, and the window that tells how it went is where they leave.
@@ -828,6 +830,7 @@ impl Ui {
             standing: false,
             leaving: Default::default(),
             ways: Default::default(),
+            cut_off: false,
             free: false,
             ended: false,
             saved: None,
