@@ -75,9 +75,9 @@ fn all_of_it(d: &mut Desk, kind: &str) -> Vec<String> {
     if ["de", "zh-Hans"].contains(&language.as_str()) {
         out.extend(d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")));
     }
-    // ("files" is the same in all looks, see `wusel_menu::first`)
-    if language == "de" && kind != "files" {
-        let all = d.menu.shown();
+    // (these are the same in all looks, see `wusel_menu::first` and `wusel_menu::before`)
+    let all = d.menu.shown();
+    if language == "de" && kind != "files" && !wusel_menu::before::is(&all.kind) {
         match d.skin.arrange(&all, &d.ui.room()) {
             Some(n) => out.extend(usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}"))),
             None => out.push("not arranged".into()),
@@ -126,7 +126,7 @@ fn a_game_on_trial_fits_on_the_card_of_the_map() {
         for language in LANGUAGES {
             let mut world = sample::room_world();
             let map = &mut world.setup.as_mut().expect("a match").map;
-            (map.game, map.name) = (GameId::S2, "The green island beyond".into());
+            (map.game, map.name) = (GameId::Wl, "The green island beyond".into());
             let mut d = Desk::new(None, language, screen, world);
             d.show("free");
             let flask = d.menu.shown().parts.iter().any(|p| p.slot == "map" && matches!(&p.body, Body::Items(l) if l.items.iter().any(|i| i.sign.is_some())));

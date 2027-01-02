@@ -12,11 +12,12 @@ use crate::scene::{self as own_scene, LIFT, ROW, Sprite, WIDTH, road};
 use crate::second::equals::{self, Heap, House, Plant, Who};
 use crate::second::map::{Known, MapLook};
 use crate::second::own::OwnLook;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+use std::ops::Range;
 use std::sync::Arc;
 use wusel_drawings::folk;
 use wusel_drawings::wares::Ware;
-use wusel_formats_s2::content::{Good, Job, Nation};
+use wusel_formats_s2::content::{Building, Good, Job, Nation};
 use wusel_formats_s2::terrain::Landscape;
 use wusel_formats_wl::model::{BuildingId, Data, ImmovableId, Item, ShipId, WareId, Worker};
 use wusel_formats_wl::program::{ImmovableAction, Program, WorkerAction};
@@ -24,7 +25,7 @@ use wusel_gpu::Camera;
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_view_s2::look::{self, *};
 use wusel_view_s2::scene::{Fog, Foreign, Grid, Land, Mark, Player, RoadKind, Scene, Thing, Way, What};
-use wusel_view_s2::view::window;
+use wusel_view_s2::view::{Window, window};
 use wusel_wl::bob::{self, Bob, Task};
 use wusel_wl::building::Building as House_;
 use wusel_wl::immovable::NO_ANIMATION;
@@ -62,6 +63,8 @@ pub struct Tables {
     stones: Vec<bool>,
     plants: Vec<Option<Plant>>,
     critters: Vec<[Option<Species>; 2]>,
+    /// Where there are only those of Settlers II.
+    nearest: Vec<Species>,
     terrains: Vec<u8>,
     landscapes: Vec<Option<Landscape>>,
     /// Milliseconds that fires burn.
@@ -72,7 +75,7 @@ pub struct Tables {
 }
 
 /// The tribe and what comes after it in a name, such as `barbarians_well`.
-fn split<'a>(data: &Data, name: &'a str) -> (&'a str, &'a str) {
+pub fn split<'a>(data: &Data, name: &'a str) -> (&'a str, &'a str) {
     name.split_once('_').filter(|(tribe, _)| data.tribes.iter().any(|t| t.name == *tribe)).unwrap_or(("", name))
 }
 
@@ -106,6 +109,7 @@ impl Tables {
             stones: data.wares.iter().map(|w| equals::is_stone(&w.object.name)).collect(),
             burns: burns.collect(),
             critters: data.critters.iter().map(|c| [false, true].map(|winter| equals::critter(&c.object.name, winter).thing())).collect(),
+            nearest: data.critters.iter().map(|c| equals::nearest_critter(&c.object.name)).collect(),
             terrains: data.terrains.iter().map(|t| equals::terrain(&t.name, t.kind)).collect(),
             landscapes: data.terrains.iter().map(|t| equals::landscape(&t.name)).collect(),
             nations: data.tribes.iter().map(|t| equals::nation(&t.name)).collect(),
@@ -180,7 +184,28 @@ pub struct Stage {
     sprites: Vec<Sprite>,
     /// Pixels of the screen for one of the land.
     zoom: f32,
+    /// For whoever shows all of it in a way of their own, as in 3D.
+    solid: bool,
+    kept: Kept,
 }
+
+/// What [`Stage::whole`] has told.
+#[derive(Default)]
+struct Kept {
+    /// What stands on each node, and whether it is marked.
+    stood: Vec<(Option<Stood>, bool)>,
+    /// Where something stands that is told for every picture.
+    always: BTreeSet<u32>,
+    /// The next rows to be told of.
+    rows: usize,
+    /// Counts the pictures.
+    turn: usize,
+}
+
+/// So many nodes are looked at for each picture, and of the land in front of the eyes one row of so many. What stands
+/// still there is told a moment later than in the flat picture.
+const NODES: usize = 4096;
+const NEAR: usize = 8;
 
 impl Stage {
     pub fn new(state: &State, eyes: &Eyes, own: Arc<OwnLook>, tables: Arc<Tables>, landscape: Landscape) -> Self {
@@ -220,13 +245,27 @@ impl Stage {
             scratch: own_scene::Scene::default(),
             sprites: Vec::new(),
             zoom: 1.0,
+            solid: false,
+            kept: Kept::default(),
         };
+        stage.look(state, eyes);
+        stage
+    }
+
+    /// The same for [`Self::whole`]: without any picture of Widelands, and with the nearest of Settlers II for everything.
+    pub fn solid(state: &State, eyes: &Eyes, own: Arc<OwnLook>, tables: Arc<Tables>, landscape: Landscape) -> Self {
+        let mut stage = Self { solid: true, ..Self::new(state, eyes, own, tables, landscape) };
         stage.look(state, eyes);
         stage
     }
 
     pub fn land(&self) -> &Land {
         &self.scene.land
+    }
+
+    /// What was told last.
+    pub fn told(&self) -> &Scene {
+        &self.scene
     }
 
     /// The colour of each terrain of Widelands on the small map if the land has this ground.
@@ -259,6 +298,12 @@ impl Stage {
                 road::WATER => Some(RoadKind::Boat),
                 _ => None,
             });
+            if self.solid && eyes.sees(p) {
+                // (there is no other picture of a bridge)
+                for way in eyes.bridges_of(p) {
+                    land.roads[i][way].get_or_insert(RoadKind::Normal);
+                }
+            }
             let sees = eyes.sees(p);
             land.fog[i] = match sees {
                 true => Fog::Visible,
@@ -283,21 +328,8 @@ impl Stage {
 
     /// What there is to be drawn. `ahead`: milliseconds since the last step.
     pub fn scene(&mut self, state: &State, eyes: &Eyes, camera: &Camera, size: (u32, u32), ahead: u32) -> &Scene {
-        for (player, n) in self.scene.players.iter_mut().zip(1..) {
-            let color = self.own.index().color(n);
-            if player.color != color {
-                (player.color, player.shades) = (color, Player::new(player.nation, color).shades);
-            }
-        }
-        if self.time != Some(state.time) {
-            self.look(state, eyes);
-        }
         self.zoom = camera.zoom;
-        let now = state.time + ahead;
-        self.scene.time = now;
-        self.scene.things.clear();
-        self.scene.others.clear();
-        self.scene.marks.clear();
+        let now = self.begin(state, eyes, ahead);
         let all = eyes.land.size;
         let seen = window(&self.scene.land, camera, size);
         // (the view repeats what is there more than once)
@@ -312,6 +344,105 @@ impl Stage {
             self.sign(eyes, *p, *sign, 255);
         }
         &self.scene
+    }
+
+    /// The whole map for somebody who keeps in mind what stands there: houses, flags, fires and ships being built, and
+    /// in the windows `near` whoever moves; but of what stands still only that in some rows, in others for each
+    /// picture, and what is another thing than before. Which rows is the answer; after [`Self::forget`] it is all of
+    /// them. No node may be in two windows, and none beyond the edge of the map. `marked`: where it matters what can
+    /// be built, if that is to be shown.
+    pub fn whole(&mut self, state: &State, eyes: &Eyes, near: &[Window], marked: impl Iterator<Item = Pt>, ahead: u32) -> (&Scene, Range<usize>) {
+        let now = self.begin(state, eyes, ahead);
+        let all = eyes.land.size;
+        let (wide, high) = (usize::from(all.w), usize::from(all.h));
+        let mut kept = std::mem::take(&mut self.kept);
+        let rows = if kept.stood.is_empty() {
+            kept.stood.resize(all.count(), (None, false));
+            0..high
+        } else {
+            kept.rows..(kept.rows + NODES.div_ceil(wide)).min(high)
+        };
+        kept.rows = if rows.end < high { rows.end } else { 0 };
+        kept.turn = kept.turn.wrapping_add(1);
+        for i in rows.start * wide..rows.end * wide {
+            self.keep(&mut kept, state, eyes, i, true, now);
+        }
+        for window in near {
+            for y in window.y as usize..window.y as usize + window.rows as usize {
+                for i in (y * wide + window.x as usize..).take(window.columns as usize) {
+                    let p = all.point(i);
+                    let worked_on = !state.ground[p].bobs.is_empty();
+                    if !rows.contains(&y) && (worked_on || y % NEAR == kept.turn % NEAR) {
+                        // (a tree falls while somebody cuts it)
+                        self.keep(&mut kept, state, eyes, i, worked_on, now);
+                    }
+                    if worked_on && eyes.sees(p) {
+                        self.all_there(state, eyes, p, now);
+                    }
+                }
+            }
+        }
+        for i in &kept.always {
+            self.stands(state, eyes, all.point(*i as usize), now);
+        }
+        self.kept = kept;
+        if eyes.show.places {
+            marked.for_each(|p| self.place_at(state, eyes, p));
+        }
+        for (p, sign) in &eyes.signs {
+            self.sign(eyes, *p, *sign, 255);
+        }
+        (&self.scene, rows)
+    }
+
+    /// Looks what stands on a node, for [`Self::whole`]: that is told if it is something else than before, or if it is
+    /// its `turn`. What does not stand still is told for every picture from then on.
+    fn keep(&mut self, kept: &mut Kept, state: &State, eyes: &Eyes, i: usize, turn: bool, now: u32) {
+        let p = eyes.land.size.point(i);
+        let known = eyes.known(state, p);
+        let marked = known.is_some_and(|k| k.2) && eyes.player.is_some_and(|player| {
+            let there = state.ground[p].standing.and_then(|s| state.as_immovable(s.id));
+            there.is_some_and(|i| i.marked.contains(&player))
+        });
+        let stood = (known.map(|k| k.1), marked);
+        let still = match stood {
+            (None, _) => true,
+            (Some(Stood::Immovable(kind)), false) => !matches!(self.tables.plants[kind.index()], Some(Plant::Ship | Plant::Fire)),
+            _ => false,
+        };
+        let before = std::mem::replace(&mut kept.stood[i], stood);
+        if still {
+            kept.always.remove(&(i as u32));
+            if turn || before != stood {
+                self.stands(state, eyes, p, now);
+            }
+        } else {
+            kept.always.insert(i as u32);
+        }
+    }
+
+    /// Whoever kept in mind what stands there has not looked for a while: the next [`Self::whole`] tells everything.
+    /// (The eyes may be others, too, so the land and its fog are looked at anew even if no time has passed.)
+    pub fn forget(&mut self) {
+        (self.kept, self.time) = (Kept::default(), None);
+    }
+
+    /// Takes away what the last picture had. The answer is the time of the new one.
+    fn begin(&mut self, state: &State, eyes: &Eyes, ahead: u32) -> u32 {
+        for (player, n) in self.scene.players.iter_mut().zip(1..) {
+            let color = self.own.index().color(n);
+            if player.color != color {
+                (player.color, player.shades) = (color, Player::new(player.nation, color).shades);
+            }
+        }
+        if self.time != Some(state.time) {
+            self.look(state, eyes);
+        }
+        self.scene.time = state.time + ahead;
+        self.scene.things.clear();
+        self.scene.others.clear();
+        self.scene.marks.clear();
+        self.scene.time
     }
 
     fn sign(&mut self, eyes: &Eyes, p: Pt, sign: Sign, alpha: u8) {
@@ -342,7 +473,20 @@ impl Stage {
         self.scene.others.push(other);
     }
 
+    /// The last thing is this one.
+    fn number(&mut self, id: Id) {
+        if let Some(thing) = self.scene.things.last_mut() {
+            thing.number = id.number;
+        }
+    }
+
+    /// Widelands' own pictures of something.
     fn parts(&self, sprites: &[Sprite]) -> Vec<Part> {
+        if self.solid { Vec::new() } else { self.above(sprites) }
+    }
+
+    /// The same for what lies above everything else.
+    fn above(&self, sprites: &[Sprite]) -> Vec<Part> {
         sprites.iter().filter_map(|s| self.own.part(s, self.zoom)).collect()
     }
 
@@ -355,6 +499,18 @@ impl Stage {
                 self.push(p, state.ground[p].owner, What::Other { group: Group::Buildings, way: None }, Foreign { whole, ..Default::default() });
             }
         }
+        self.stands(state, eyes, p, now);
+        if sees {
+            self.all_there(state, eyes, p, now);
+        }
+        if eyes.show.places {
+            self.place_at(state, eyes, p);
+        }
+    }
+
+    /// What stands there.
+    fn stands(&mut self, state: &State, eyes: &Eyes, p: Pt, now: u32) {
+        let sees = eyes.sees(p);
         if let Some((owner, stood, there)) = eyes.known(state, p) {
             if there && !sees {
                 // a large building of which somebody sees another part
@@ -373,19 +529,24 @@ impl Stage {
         {
             self.push(p, 0, What::Nature(NatureInfo::Decoration(picture), None), Foreign::default());
         }
-        if sees {
-            // (whoever lets an animal go stands before it)
-            let animal = |id: &Id| state.as_bob(*id).is_some_and(|b| matches!(b.job, bob::Job::Critter(_)));
-            for animals in [true, false] {
-                for id in state.ground[p].bobs.iter().filter(|id| animal(id) == animals) {
-                    self.somebody(state, eyes, *id, now);
-                }
+    }
+
+    /// Everybody who is there.
+    fn all_there(&mut self, state: &State, eyes: &Eyes, p: Pt, now: u32) {
+        // (whoever lets an animal go stands before it)
+        let animal = |id: &Id| state.as_bob(*id).is_some_and(|b| matches!(b.job, bob::Job::Critter(_)));
+        for animals in [true, false] {
+            for id in state.ground[p].bobs.iter().filter(|id| animal(id) == animals) {
+                self.somebody(state, eyes, *id, now);
             }
         }
-        if let (true, Some(player)) = (eyes.show.places, eyes.player)
+    }
+
+    fn place_at(&mut self, state: &State, eyes: &Eyes, p: Pt) {
+        if let Some(player) = eyes.player
             && let Some(sign) = place_sign(state.ground.caps_for(player, p))
         {
-            self.sign(eyes, p, sign, if sees { 255 } else { 77 });
+            self.sign(eyes, p, sign, if eyes.sees(p) { 255 } else { 77 });
         }
     }
 
@@ -414,6 +575,7 @@ impl Stage {
                     }
                 }
                 let (flag, wares) = sprites.split_at(sprites.len().min(1));
+                let wares: &[Sprite] = if self.solid { &[] } else { wares };
                 let wares: Vec<Part> = wares.iter().take(8).filter_map(|s| self.own.part(&Sprite { place: [0.0; 2], ..*s }, self.zoom)).collect();
                 let whole = self.parts(flag);
                 self.push(p, owner, What::Flag { kind, goods }, Foreign { whole, goods: wares, wares: drawn, ..Default::default() });
@@ -440,13 +602,25 @@ impl Stage {
                 // the old house stands until the new one has grown over it
                 let old = was.and_then(|was| self.house(state, owner, was)).filter(|_| done < 1 << 16);
                 let enhances = old.is_some();
+                if self.solid
+                    && done < 1 << 15
+                    && let Some((info, _)) = old
+                {
+                    // (two houses cannot stand in the same place: there the new one comes when it is half done)
+                    self.push(p, owner, What::Building(info), Foreign::default());
+                    if let (Some(b), Some(id)) = (b, id) {
+                        self.builder(state, eyes, id, b, owner, now);
+                    }
+                    return;
+                }
+                let old = old.filter(|_| !self.solid);
                 let before = Foreign { whole, ..Default::default() };
                 let mut other = Foreign::default();
                 match old {
                     Some((info, _)) => self.push(p, owner, What::Building(info), before),
                     None => other = before,
                 }
-                let stage = self.stage(b, done, goes, enhances);
+                let stage = self.stage(b, done, goes, enhances && !self.solid);
                 self.push(p, owner, What::Building(BuildingInfo { stage, ..info }), other);
                 if let (Some(b), Some(id)) = (b, id) {
                     self.builder(state, eyes, id, b, owner, now);
@@ -476,7 +650,10 @@ impl Stage {
 
     /// A house as Settlers II knows it, and the good before its door.
     fn house(&self, state: &State, owner: u8, kind: BuildingId) -> Option<(BuildingInfo, Vec<Part>)> {
-        let house = self.tables.houses[kind.index()]?;
+        let house = match self.tables.houses[kind.index()] {
+            None if self.solid => House { like: Building::Storehouse, own: None, heap: Heap::Nothing, busy: false, tent: false },
+            house => house?,
+        };
         // Whoever conquers a house has one in the manner of those who built it.
         let name = &state.data.buildings[kind.index()].object.name;
         let tribe = split(&state.data, name).0;
@@ -495,6 +672,9 @@ impl Stage {
         for (n, ware) in self.tables.heaps[kind.index()].into_iter().enumerate() {
             let Some(ware) = ware else { continue };
             info.heap[n] = self.tables.goods[ware.index()];
+            if self.solid {
+                continue;
+            }
             let idle = wusel_wl::immovable::animation(&state.data.wares[ware.index()].object, "idle");
             goods.extend(self.own.part(&still(self.own.index().ware(ware, idle), 0, Pt::default()), self.zoom));
         }
@@ -567,12 +747,13 @@ impl Stage {
         let closer = GRID.width as f32 / Grid::SECOND.width as f32;
         let mut scratch = std::mem::take(&mut self.scratch);
         scratch.sprites.clear();
-        if state.as_bob(builder).is_some_and(|b| b.animation != NO_ANIMATION) {
+        if !self.solid && state.as_bob(builder).is_some_and(|b| b.animation != NO_ANIMATION) {
             eyes.figure(state, builder, now, &mut scratch, at.map(|v| -v * closer));
         }
         let whole = self.parts(&scratch.sprites);
         self.scratch = scratch;
         self.push(b.at, owner, What::Settler(info, Some(Way::FromDoor(at))), Foreign { whole, ..Default::default() });
+        self.number(builder);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -580,7 +761,7 @@ impl Stage {
         let thing = live.and_then(|id| state.as_immovable(id));
         let marked = thing.is_some_and(|i| eyes.player.is_some_and(|x| i.marked.contains(&x)));
         let (own, over) = sprites.split_at(sprites.len() - usize::from(marked && sprites.len() > 1));
-        let other = Foreign { whole: self.parts(own), over: self.parts(over), ..Default::default() };
+        let other = Foreign { whole: self.parts(own), over: self.above(over), ..Default::default() };
         let mut plant = self.tables.plants[kind.index()];
         if let (Some(map), None | Some(Plant::Nature(_))) = (&self.tables.map, plant) {
             let nature = plant.and_then(|p| if let Plant::Nature(n) = p { Some(n) } else { None });
@@ -662,7 +843,7 @@ impl Stage {
         let first_bar = scratch.bars.first().map_or(scratch.sprites.len(), |b| b.after);
         let whole = self.parts(&scratch.sprites[..first_bar]);
         let mut over: Vec<Part> = scratch.bars.iter().map(OwnLook::bar).collect();
-        over.extend(self.parts(&scratch.sprites[first_bar..]));
+        over.extend(self.above(&scratch.sprites[first_bar..]));
         self.scratch = scratch;
         let mut other = Foreign { whole, over, ..Default::default() };
 
@@ -693,6 +874,8 @@ impl Stage {
                     info.carrying = self.tables.goods[ware.kind.index()];
                     if info.carrying.is_none() {
                         info.load = self.tables.drawn[ware.kind.index()];
+                    }
+                    if info.carrying.is_none() && !self.solid {
                         other.beside.extend(self.in_arms(eyes, ware.kind, info.direction));
                     }
                 }
@@ -705,7 +888,7 @@ impl Stage {
                 let info = ShipInfo { nation: nation(owner), direction, sailing: way.is_some(), loaded: !ship.loads.is_empty(), expedition };
                 What::Ship(info, way)
             }
-            bob::Job::Critter(c) => match self.tables.critters[c.kind.index()][usize::from(self.winter)] {
+            bob::Job::Critter(c) => match self.tables.critters[c.kind.index()][usize::from(self.winter)].or_else(|| self.solid.then(|| self.tables.nearest[c.kind.index()])) {
                 Some(species) => {
                     let pose = match way {
                         Some(_) => AnimalPose::Walk { cycle: 0.0 },
@@ -719,6 +902,7 @@ impl Stage {
             },
         };
         self.push(from, owner, what, other);
+        self.number(id);
     }
 
     /// Where the ship looked when it stood still.
@@ -769,7 +953,8 @@ impl Stage {
         if b.walking.is_some() {
             return;
         }
-        if let Some(Clothes::Trade { trade, .. }) = info.clothes
+        if !self.solid
+            && let Some(Clothes::Trade { trade, .. }) = info.clothes
             && let Some(busy) = busy(state, b, trade, now)
         {
             info.clothes = Some(busy);

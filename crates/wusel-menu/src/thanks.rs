@@ -3,6 +3,9 @@
 //! Whom this engine thanks, and where the games can be bought. The same as in
 //! the README; keep them alike.
 
+/// Who made the finer pictures of Settlers IV, and where they are.
+pub(crate) const HD_PATCH: &str = "https://settlers4-hd.com/";
+
 /// Name, text key, page. Fonts and projects whose code or work is in here.
 pub const ALL: [(&str, &str, &str); 15] = [
     ("Return to the Roots", "credit-rttr", "https://www.siedler25.org/"),
@@ -12,7 +15,7 @@ pub const ALL: [(&str, &str, &str); 15] = [
     ("monoSettlers", "credit-monosettlers", "https://github.com/meue/monogameSettlers"),
     ("Settlers.ts", "credit-settlers-ts", "https://github.com/tomsoftware/Settlers.ts"),
     ("Settlers United", "credit-settlers-united", "https://settlers-united.com/en/"),
-    ("Settlers 4 HD Patch", "credit-hd-patch", "https://settlers4-hd.com/"),
+    ("Settlers 4 HD Patch", "credit-hd-patch", HD_PATCH),
     ("Settlers IV Wiki", "credit-players-wiki", "https://docs.settlers-united.com/siedler-iv-wiki-de"),
     ("Freeserf", "credit-freeserf", "https://github.com/freeserf/freeserf"),
     ("PortMaster", "credit-portmaster", "https://portmaster.games/"),

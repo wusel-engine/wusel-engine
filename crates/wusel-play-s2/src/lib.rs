@@ -15,7 +15,7 @@
 //! # use wusel_play_s2::*;
 //! # fn play(gpu: &wusel_gpu::Gpu, format: wgpu::TextureFormat, target: &wgpu::TextureView,
 //! #     map: &wusel_formats_s2::Map, state: &mut wusel_s2::State, size: (u32, u32)) -> anyhow::Result<()> {
-//! let files = Files { s2: "The Settlers II".into(), s3: None, s4: None, s1: None };
+//! let files = Files { s2: "The Settlers II".into(), more: Vec::new(), s3: None, s4: None, s1: None };
 //! let who = |name: &str, color| Who { name: name.into(), color, ping: None };
 //! let beside = Beside {
 //!     // Without the map: Terrain::guess(state, landscape).
@@ -90,6 +90,7 @@
 //! | [`eyes`], [`doing`], [`terrain`], [`coming`] | from the state to a scene |
 //! | [`answers`], [`letters`], [`mission`], [`names`] | from the state to the windows |
 //! | [`orders`] | from the windows to commands |
+//! | [`lesson`] | what a lesson has to do with the screen |
 //! | [`solid`] | the land in 3D instead of the flat picture |
 //! | [`sounds`], [`words`], [`keys`], [`options`], [`layout`], [`camera`] | as they say |
 //!
@@ -122,6 +123,7 @@ pub mod coming;
 pub mod doing;
 pub mod eyes;
 pub mod keys;
+pub mod lesson;
 pub use wusel_gpu::layout;
 pub mod letters;
 pub mod mission;

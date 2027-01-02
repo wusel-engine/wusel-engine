@@ -24,12 +24,6 @@ pub(super) const SITE: &str = "https://wusel.warpzone.gg";
 /// Where players and makers talk with each other.
 pub const DISCORD: &str = "https://discord.gg/fzqeXfgyVQ";
 
-/// Whose the main menu is, by the names of the texts: as it was in the old game, the game's own menu
-/// with all that is better now, or one for all games.
-pub(super) const MANNERS: [&str; 3] = [OLD_MENU, "manner-game", "manner-new"];
-/// The one of these that is only shown to whoever looks for it.
-pub(super) const OLD_MENU: &str = "manner-old";
-
 impl Menu {
     pub(crate) fn honours(&self) -> Page {
         let l = &self.at.honours;
@@ -102,8 +96,7 @@ impl Menu {
             all.iter().map(make).collect()
         });
         let of = |row: Option<std::rc::Rc<str>>| all.iter().find(|c| Some(c.0.as_str()) == row.as_deref()).map(|c| &c.1);
-        let name = if self.world.only.is_some() && !self.has_help_page() { "original-credits" } else { "credits" };
-        let mut p = Page::new("credits", "credits", &self.t(name)).note(&self.t("credits-text")).with("list", Body::Items(items.clone()));
+        let mut p = Page::new("credits", "credits", &self.t("credits")).note(&self.t("credits-text")).with("list", Body::Items(items.clone()));
         if let Some(c) = of(self.seen_row(&items, l)) {
             let page = c.page.as_ref().map_or(String::new(), |p| format!("\n\n{}", plain(p)));
             let text = format!("{}{page}", plain(&c.text));
@@ -197,9 +190,15 @@ impl Menu {
         ["games", "play", "rules", "hands", "more", "help", "report"].map(point).join("\n")
     }
 
-    /// What these versions brought, by game.
+    /// What these versions brought, by game, and there what is new, what was put right and the rest.
     pub(super) fn brought(&self, news: &[&News]) -> String {
-        crate::telling::told(news, self.world.only, |g| self.world.offers(tag(g)), |g| self.t(&g.map_or("name".into(), |g| format!("game-{}", tag(g)))))
+        use crate::telling::{Part, told};
+        let name = |p| match p {
+            Part::All => self.t("name"),
+            Part::Game(g) => self.t(&format!("game-{}", tag(g))),
+            Part::Deep => "3D".into(),
+        };
+        told(news, self.world.only, |g| self.world.offers(tag(g)), |p, k| format!("{} · {}", name(p), self.t(&format!("news-kind-{}", k.tag()))))
     }
 
     pub(crate) fn news_seen(&mut self) {

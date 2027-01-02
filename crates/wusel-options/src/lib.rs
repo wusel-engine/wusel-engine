@@ -56,7 +56,7 @@ pub use preset::{BUILTIN, DEFAULT, Difference, FIRST, Preset, ORIGINALS, RECOMME
 pub use mark::{Mark, clean_group, in_order, short_list};
 pub use store::Store;
 use table::ROWS;
-pub use table::{APART, BECAME, BESIDE, EXPERIMENTAL, GENERAL, GROUPS, Group, MATCH, OPTIONS, OUR_MENU, QUIET, SCREEN, SETTLED, STEERING, TOGETHER, TOPICS, WAITING, of_game, shared};
+pub use table::{APART, BECAME, BESIDE, EXPERIMENTAL, GENERAL, GROUPS, Group, MATCH, OPTIONS, QUIET, SCREEN, SETTLED, SOUND, STEERING, TOGETHER, TOPICS, WAITING, of_game, shared};
 pub use text::Report;
 pub use wusel_stats::{Changes, Stat, Unit};
 
@@ -222,7 +222,7 @@ impl Opt {
         match self.kind {
             Kind::Switch => v.clamp(0, 1),
             Kind::Choice(words) => v.clamp(0, words.len() as i32 - 1),
-            Kind::Volume => v.clamp(0, 10),
+            Kind::Volume => v.clamp(0, 100),
             Kind::Listed => v.max(0),
             Kind::Amount(a) if v == 0 || v.clamp(a.min, a.max) == a.original => 0,
             Kind::Amount(a) => v.clamp(a.min, a.max),
@@ -261,7 +261,8 @@ impl Opt {
                 let at = row.iter().position(|x| *x == self.clean(v)).unwrap_or(0) as i32;
                 row[(at + dir.signum()).rem_euclid(row.len() as i32) as usize]
             }
-            Kind::Volume => turn(11),
+            // (a button that goes through them: in tens)
+            Kind::Volume => (self.clean(v).div_euclid(10) + dir.signum()).rem_euclid(11) * 10,
             Kind::Listed => (v + dir.signum()).max(0),
             Kind::Amount(a) => {
                 let now = if self.clean(v) == 0 { a.original } else { self.clean(v) };

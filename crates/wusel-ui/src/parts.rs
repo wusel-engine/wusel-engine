@@ -55,6 +55,11 @@ pub fn arrows(it: &Item, m: &Measures) -> (Rect, Rect) {
     (Rect { w, ..b }, Rect::new(b.right() - w, b.y, w, b.h))
 }
 
+/// It is a field that opens its list, without arrows ([`Theme::drops`]).
+pub fn drops(it: &Item, th: &Theme) -> bool {
+    th.drops && it.node.opens && matches!(it.node.kind, Kind::Choice { tabs: false, .. })
+}
+
 /// The options side by side, if they are.
 pub fn option(it: &Item, th: &Theme, m: &Measures, n: usize) -> Rect {
     let b = choice_box(it, m);
@@ -151,6 +156,29 @@ pub fn chart(c: &Chart, at: Rect, m: &Measures, fonts: &mut Fonts) -> Field {
     // (long ones get smaller; the curves keep most of the room)
     let names = if columns > 1.0 || names == 0.0 || broad < m.px(560.0) { 0.0 } else { names.min(broad * 0.22) + gap };
     Field { area: Rect::new(left, top, broad - names, high), up, line, disc, step, columns: columns as usize, names }
+}
+
+/// How near a box with numbers comes to the line of its moment before it changes sides, as a part of its usual way.
+const NEAREST: f32 = 1.0 / 3.0;
+
+/// Where a box of the width `w` begins that belongs to the moment at `x`: to the right of its line, always. At the
+/// right edge it first comes nearer, then it stands to the left: it is never over the line while one side has room.
+pub fn beside(x: f32, gap: f32, w: f32, inner: Rect) -> f32 {
+    let near = gap * NEAREST;
+    let right = (x + gap).min(inner.right() - w);
+    if right >= x + near {
+        return right;
+    }
+    let left = (x - gap - w).max(inner.x);
+    if left + w <= x - near {
+        return left;
+    }
+    if x > inner.center().0 { inner.x } else { (inner.right() - w).max(inner.x) }
+}
+
+/// How wide such a box may be, so that it is not over the line.
+pub fn room_beside(x: f32, gap: f32, inner: Rect) -> f32 {
+    (inner.right() - x).max(x - inner.x) - gap * NEAREST
 }
 
 /// The cells of a page of lines, in pixels.
@@ -266,6 +294,7 @@ pub fn under(it: &Item, th: &Theme, m: &Measures, x: f32, y: f32) -> Part {
             };
             (0..it.parts.len() - 1).find(at).map_or(Part::Whole, Part::Option)
         }
+        Kind::Choice { .. } if drops(it, th) => Part::Whole,
         Kind::Choice { .. } | Kind::Carousel { .. } => {
             let (l, r) = arrows(it, m);
             if x < l.right() && x >= l.x {
@@ -301,7 +330,38 @@ pub fn sign_name(s: Sign) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{share_of, stride, value_at};
+    use super::{NEAREST, beside, room_beside, share_of, stride, value_at};
+    use crate::geom::Rect;
+
+    /// The numbers of a moment stand to the right of the pointer, and at the right edge where they hide nothing.
+    #[test]
+    fn the_box_stands_to_the_right_of_the_pointer() {
+        let (gap, w, inner) = (18.0, 200.0, Rect::new(50.0, 10.0, 1000.0, 400.0));
+        for x in 50..=1050 {
+            let x = x as f32;
+            let left = beside(x, gap, w, inner);
+            assert!(left >= inner.x && left + w <= inner.right(), "{x}: {left}");
+            assert!(left > x || left + w < x, "{x}: {left}");
+            // (right of it up to the edge, and only there nearer than usual or at the other side)
+            let expected = if x <= inner.right() - w - gap {
+                x + gap
+            } else if x <= inner.right() - w - gap * NEAREST {
+                inner.right() - w
+            } else {
+                x - gap - w
+            };
+            assert_eq!(left, expected, "{x}");
+        }
+        // at the left edge, too
+        assert_eq!(beside(inner.x, gap, w, inner), inner.x + gap);
+        // where it is too wide for both sides it stays visible; a smaller one is chosen if there is one
+        let narrow = Rect::new(0.0, 0.0, 300.0, 400.0);
+        assert!(room_beside(150.0, gap, narrow) < w && room_beside(20.0, gap, narrow) > w);
+        for x in [120.0, 180.0] {
+            let left = beside(x, gap, w, narrow);
+            assert!(left >= 0.0 && left + w <= 300.0, "{x}: {left}");
+        }
+    }
 
     #[test]
     fn places_on_a_slider() {

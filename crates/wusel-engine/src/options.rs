@@ -18,6 +18,7 @@
 //! - which options this machine can offer, and how their values are shown;
 //! - the key that shows other pictures for now ([`show_pictures`]).
 
+use crate::replay::space;
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use wusel_match::{GameId, Match};
@@ -28,7 +29,7 @@ pub use wusel_options::{
 
 /// The player's own presets.
 pub fn store() -> Store {
-    Store { dir: crate::paths::user_dir().join("presets") }
+    Store { dir: crate::paths::set_in(crate::paths::user_dir()).join("presets") }
 }
 
 /// The name of a preset, in the current language for built-in ones and for those that are only
@@ -90,18 +91,10 @@ pub fn offered(o: &Opt) -> bool {
         "graphics_packs" => crate::home::sources::has_packs(),
         "ground_set" => crate::landscape::sets_to_choose() || crate::hd::folder().is_some(),
         "view_3d" => crate::solid::offered(),
-        "view_3d_detail" => wants_solid() && value("view_3d") > 0,
+        "view_3d_detail" | "view_3d_days" => wants_solid() && value("view_3d") > 0,
         "sound_output" => crate::outputs::offered(),
         "graphics" => choices(o) > 1,
         "look_tribes" => wusel_match::files::folder(GameId::S3).is_some(),
-        // what the own menu of a game is like
-        "menus_drawn" => crate::home::look::form() == 0,
-        "menus_tidy" => value("menu") == 0 && !crate::home::look::is_settled(),
-        "front_page" | "menu_hour" if crate::home::look::is_settled() => false,
-        // the other looks have only one
-        "front_page" => value("menu") == crate::home::look::VILLAGE,
-        // these looks have no evening
-        "menu_hour" => !(0..=3).contains(&value("menu")),
         // (a Mac has nothing to keep a pointer in a window)
         "keep_pointer" => !cfg!(any(target_os = "android", target_os = "macos")),
         "pause_away" | "replay_film" => !cfg!(target_os = "android"),
@@ -144,7 +137,7 @@ pub fn label(o: &Opt, v: i32) -> String {
         Kind::Choice(_) if o.key == "graphics" && v == 0 => crate::interface::by_itself(),
         Kind::Choice(_) if o.key == "drawing" && v == 0 => crate::simple::by_itself(),
         Kind::Choice(words) => tr!(words[v as usize].1),
-        Kind::Volume => format!("{} %", v * 10),
+        Kind::Volume => format!("{v} %"),
         Kind::Listed if o.key == "sound_output" => crate::outputs::names().into_iter().nth(v as usize).unwrap_or_else(|| tr!("opt-sound-output-system")),
         Kind::Listed => language(v).1.to_string(),
         Kind::Amount(a) if v == 0 => tr!("opt-amount-original", n = amount(&a, a.original).as_str()),
@@ -283,10 +276,10 @@ fn with_active<T>(f: impl FnOnce(&Active) -> T) -> T {
 }
 
 /// Where the settings keep the player's own choice of an option while a preset made from this built-in
-/// one counts. Whoever chooses Vanilla gets its menu and the ground the map says, and what they had before
-/// when they come back.
+/// one counts. Whoever chooses Vanilla gets a menu without a land behind it and the ground the map says, and what they had
+/// before when they come back.
 fn place(o: &Opt, base: usize) -> String {
-    let vanilla = base == VANILLA && (o.key.starts_with("menu") || o.key == "ground_set");
+    let vanilla = base == VANILLA && ["menu_match", "ground_set"].contains(&o.key);
     if vanilla { format!("vanilla_{}", o.key) } else { o.key.into() }
 }
 
@@ -340,7 +333,7 @@ fn kept_for(old: &Active, new: &Preset) -> Vec<(String, String)> {
     personal().filter(differs).map(|o| (place(o, old.preset.base), written(o, old.look.value(o)))).collect()
 }
 
-/// What was made of a built-in preset only by choosing a menu or the like, as long as that made one,
+/// What was made of a built-in preset only by choosing something of the screen, as long as that made one,
 /// is that preset again.
 pub fn tidy() {
     let p = active();
@@ -820,7 +813,7 @@ pub fn may_switch_four() -> bool {
     may_switch_pictures() || wants_solid()
 }
 
-/// The land of Settlers I, II and IV is seen in 3D, or flat for a while with the key for other pictures: the
+/// The land of Settlers I to IV is seen in 3D, or flat for a while with the key for other pictures: the
 /// player wants that, and there is everything for it here.
 pub fn wants_solid() -> bool {
     players_own("view_3d") && crate::simple::instead("view_3d").is_none() && crate::solid::offered()
@@ -992,9 +985,9 @@ pub fn global_value(o: &Opt, s: &crate::settings::Settings) -> i32 {
         "keep_pointer" => s.keep_pointer as i32,
         "menu_size" => s.menu_size.into(),
         "colour_filter" => s.colour_filter.into(),
-        "fx_volume" => (a.fx as i32 + 5) / 10,
-        "music_volume" => (a.music as i32 + 5) / 10,
-        "work_volume" => (a.work as i32 + 5) / 10,
+        "fx_volume" => a.fx.into(),
+        "music_volume" => a.music.into(),
+        "work_volume" => a.work.into(),
         "own_music" => a.user_mp3 as i32,
         "sound_output" => crate::outputs::value(s),
         "graphics" => crate::interface::value(s),
@@ -1005,6 +998,8 @@ pub fn global_value(o: &Opt, s: &crate::settings::Settings) -> i32 {
         "desktop_entry" => crate::desktop::is_on() as i32,
         "show_changelog" => s.show_changelog as i32,
         "crash_reports" => s.crash_reports as i32,
+        "match_days" => space::DAYS.iter().position(|d| *d == space::Limits::of(s).days).unwrap_or(0) as i32,
+        "match_room" => space::ROOM.iter().position(|r| *r == s.match_room).unwrap_or(0) as i32,
         "offer_warpzone" => s.offer_warpzone as i32,
         "online_service" => s.online_service as i32,
         "join_copies" => s.join_copies as i32,
@@ -1024,9 +1019,9 @@ fn set_global(o: &Opt, v: i32, s: &mut crate::settings::Settings) {
         "keep_pointer" => s.keep_pointer = on,
         "menu_size" => s.menu_size = o.clean(v) as u8,
         "colour_filter" => s.colour_filter = o.clean(v) as u8,
-        "fx_volume" => s.fx = Some((v * 10) as u8),
-        "music_volume" => s.music = Some((v * 10) as u8),
-        "work_volume" => s.work = Some((v * 10) as u8),
+        "fx_volume" => s.fx = Some(o.clean(v) as u8),
+        "music_volume" => s.music = Some(o.clean(v) as u8),
+        "work_volume" => s.work = Some(o.clean(v) as u8),
         "own_music" => s.user_mp3 = Some(on),
         "sound_output" => crate::outputs::choose(v, s),
         "graphics" => crate::interface::choose(v, s),
@@ -1037,6 +1032,8 @@ fn set_global(o: &Opt, v: i32, s: &mut crate::settings::Settings) {
         "desktop_entry" => crate::desktop::set(on),
         "show_changelog" => s.show_changelog = on,
         "crash_reports" => s.crash_reports = on,
+        "match_days" => s.match_days = space::DAYS.get(v as usize).copied(),
+        "match_room" => s.match_room = space::ROOM.get(v as usize).copied().unwrap_or(s.match_room),
         "offer_warpzone" => s.offer_warpzone = on,
         "online_service" => s.online_service = on,
         "join_copies" => {
@@ -1254,6 +1251,25 @@ mod tests {
         }
     }
 
+    /// Each choice about old matches is one of its numbers.
+    #[test]
+    fn old_matches_go_as_the_player_has_said() {
+        let mut s = crate::settings::Settings::default();
+        let [days, room] = ["match_days", "match_room"].map(|key| find(key).unwrap());
+        // (shown is what would be usual, and nothing goes until somebody has said it)
+        assert_eq!((global_value(days, &s), global_value(room, &s), s.match_days), (1, 0, None));
+        for (o, numbers) in [(days, space::DAYS), (room, space::ROOM)] {
+            let wusel_options::Kind::Choice(words) = o.kind else { panic!("{}", o.key) };
+            assert_eq!(words.len(), numbers.len(), "{}", o.key);
+            for (v, number) in numbers.into_iter().enumerate() {
+                set_global(o, v as i32, &mut s);
+                assert_eq!(global_value(o, &s), v as i32, "{}", o.key);
+                assert!(words[v].0.parse::<u32>().unwrap_or(0) == number, "{}: {}", o.key, words[v].0);
+            }
+        }
+        assert_eq!(space::Limits::of(&s), space::Limits { days: 0, bytes: 50_000_000_000 });
+    }
+
     /// The button of the side panel goes through all that can be seen, once each.
     #[test]
     fn each_step_of_sharpness_is_another_one() {
@@ -1295,7 +1311,7 @@ mod tests {
     #[test]
     fn labels() {
         let shown = |key: &str, v| label(find(key).unwrap(), v);
-        assert_eq!([shown("fire_duration", 150), shown("fx_volume", 7), shown("woodcutter_range", 9)], ["150 %", "70 %", "9"]);
+        assert_eq!([shown("fire_duration", 150), shown("fx_volume", 70), shown("woodcutter_range", 9)], ["150 %", "70 %", "9"]);
         assert!(shown("fire_duration", 0).contains("100 %"), "{}", shown("fire_duration", 0));
         for o in OPTIONS {
             for v in [o.clean(0), o.clean(1), o.clean(1000)] {
@@ -1341,26 +1357,26 @@ mod tests {
         PLAIN.set(false);
     }
 
-    /// Another preset changes nothing that belongs to the screen, but Vanilla brings its own menu.
+    /// Another preset changes nothing that belongs to the screen, but Vanilla brings its own land behind the menu, and its ground.
     #[test]
-    fn a_menu_is_no_matter_of_presets() {
-        let menu = find("menu").unwrap();
+    fn the_screen_is_no_matter_of_presets() {
+        let menu = find("menu_match").unwrap();
         let fine = find("hd_graphics").unwrap();
-        assert_eq!([place(menu, 0), place(menu, 2), place(fine, 0)], ["vanilla_menu", "menu", "hd_graphics"]);
+        assert_eq!([place(menu, 0), place(menu, 2), place(fine, 0)], ["vanilla_menu_match", "menu_match", "hd_graphics"]);
         // (and the ground as the maps have it)
         let ground = find("ground_set").unwrap();
         assert_eq!([place(ground, 0), place(ground, 1), place(ground, 2)], ["vanilla_ground_set", "ground_set", "ground_set"]);
         let after = |old: &Active, base: usize| -> Vec<String> { kept_for(old, &Preset::builtin(base)).into_iter().map(|(k, v)| format!("{k}={v}")).collect() };
-        // nobody has chosen anything: only what Vanilla would switch off is kept, but not the menu
+        // nobody has chosen anything: only what Vanilla would switch off is kept, but not what is behind the menu
         let new = Active::new(Preset::builtin(2));
         let kept = after(&new, 0);
         assert!(kept.contains(&"hd_graphics=full".to_string()) && !kept.iter().any(|k| k.contains("menu")), "{kept:?}");
         assert!(after(&Active::new(Preset::builtin(0)), 2).iter().any(|k| k == "hd_graphics=off"));
-        // a preset of before that says which menu: it stays with the player, also on the way through Vanilla
+        // a preset of before that says what is behind the menu: it stays with the player, also on the way through Vanilla
         let mut old = Preset::own("Mine", 2);
-        old.set(menu, 3);
+        old.set(menu, 2);
         let old = Active { look: old.clone(), ..Active::new(old) };
-        assert!([0, 1, 2].iter().all(|base| after(&old, *base).contains(&"menu=toybox".to_string())));
+        assert!([0, 1, 2].iter().all(|base| after(&old, *base).contains(&"menu_match=moving".to_string())));
         assert!(after(&old, 2).len() == 1);
         for o in personal() {
             for v in o.presets {

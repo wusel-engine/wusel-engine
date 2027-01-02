@@ -34,6 +34,8 @@ pub struct Memory {
     pub last: Option<Plan>,
     pub random: Random,
     pub new_map: Option<NewMap>,
+    /// The files of the maps that somebody has given a star.
+    pub stars: BTreeSet<String>,
     /// How the lists were left, by the kind of their page.
     pub lists: BTreeMap<String, Left>,
     /// The computer player for all places.
@@ -149,6 +151,7 @@ impl Memory {
             last: v.get("last").and_then(Plan::read),
             random: Random { recipe: part(random, "recipe"), last: part(random, "last"), group: part(random, "group"), locks: part(random, "locks"), beginning: part(random, "beginning"), key: part(random, "key"), wish: part(random, "wish"), played: part(random, "played") },
             new_map: part(v, "new_map"),
+            stars: part(v, "stars"),
             lists: part(v, "lists"),
             computer: part(v, "computer"),
             table: part(v, "table"),
@@ -479,6 +482,7 @@ mod tests {
         let m = Memory {
             random: Random { recipe: Some(Recipe { seed: "otter".into(), values: [("size".to_string(), Setting::Number(256))].into(), ..Recipe::default() }), group: 2, ..Random::default() },
             new_map: Some(NewMap { game: "s2".into(), width: 64, height: 96, players: 3, ground: "desert".into() }),
+            stars: ["/maps/a.map".to_string()].into(),
             table: 4,
             ..Memory::default()
         };

@@ -6,7 +6,7 @@
 use crate::fade::Who;
 use crate::home::into_3d;
 use crate::options::{self, Game, Pictures, Shown, Stage};
-use wusel_match::{GameId, files};
+use wusel_match::{GameId, Match, files};
 
 /// The game with this value of the options for pictures.
 fn name(value: i32) -> String {
@@ -61,7 +61,7 @@ pub fn begin(own: Option<GameId>, games: &[GameId]) {
 pub enum Look {
     /// The land and its people: the game's own, or those of another one.
     Land(Shown),
-    /// Settlers I, II and IV in 3D.
+    /// Settlers I to IV in 3D.
     Solid,
     /// Settlers IV, with the HD graphics or without them.
     Fine(bool),
@@ -80,11 +80,10 @@ pub struct Looks {
 }
 
 impl Looks {
-    /// The next one, and after the last the first. What still has to be loaded or switched on is passed over.
-    pub fn next(&self) -> Option<Look> {
+    /// The one after this one, and after the last the first. What still has to be loaded or switched on is passed over.
+    pub fn after(&self, from: usize) -> Option<usize> {
         let n = self.all.len();
-        let at = |by: usize| self.all[(self.now + by) % n].0;
-        (1..n).map(at).find(|look| *look != Look::Solid || self.ready)
+        (1..n).map(|by| (from + by) % n).find(|&at| self.all[at].0 != Look::Solid || self.ready)
     }
 
     pub fn name(&self, look: Look) -> &str {
@@ -95,27 +94,28 @@ impl Looks {
 /// What the graphics of the match are called for whoever asks here; `None`: the option for it is off.
 pub(crate) fn of(r: &crate::Running, who: Who) -> Option<Looks> {
     match who {
-        Who::Table => of_match(&r.table.as_ref()?.session.running().games()),
-        Who::Beside => of_match(&r.scene.as_ref()?.session.running().games()),
+        Who::Table => of_match(r.table.as_ref()?.session.running()),
+        Who::Beside => of_match(r.scene.as_ref()?.session.running()),
         Who::Scene => of_four(&r.scene.as_ref()?.session.running().games()),
     }
 }
 
-/// In a match with these games: Settlers I, II and III and Widelands can have the pictures of others, as far as those
-/// games are here, and Settlers I, II and IV can be seen in 3D. That stands there also while something for it is missing:
-/// whoever takes it is asked then.
-pub fn of_match(games: &[GameId]) -> Option<Looks> {
-    let (solid, ready) = (into_3d::is_possible(games), into_3d::is_ready(games));
+/// In a match: Settlers I, II and III and Widelands can have the pictures of others, as far as those games are here,
+/// and Settlers I to IV can be seen in 3D, also with the rules of Widelands on a map of Settlers II. That stands there
+/// also while something for it is missing: whoever takes it is asked then.
+pub fn of_match(m: &Match) -> Option<Looks> {
+    let (games, kind) = (m.games(), into_3d::kind(m));
+    let (solid, ready) = (into_3d::is_possible(&kind), into_3d::is_ready(&kind));
     if !options::may_switch_pictures() && !(solid && options::wants_solid()) {
         return None;
     }
-    let (game, most, needs) = borrower(games);
+    let (game, most, needs) = borrower(&games);
     // (Settlers II after its own pictures, then III, then IV)
     let there: Vec<i32> = (1..=most).rev().filter(|v| options::may_switch_pictures() && files::folder(LENDERS[*v as usize - 1]).is_some()).collect();
     let stage = Stage { kind: Pictures::Lands, game, there: &there };
     let (round, mut now) = stage.all();
     let called = |shown: Shown| match shown {
-        Shown::Originals => own_name(games),
+        Shown::Originals => own_name(&games),
         Shown::Game(value) => name(value),
         Shown::Others => stage.chosen_game().map_or_else(|| tr!("look-mixed"), name),
     };
@@ -206,13 +206,13 @@ mod tests {
     fn the_key_goes_round_and_passes_over_what_is_not_ready() {
         let land = |v| Look::Land(if v == 0 { Shown::Originals } else { Shown::Game(v) });
         let all = [land(0), Look::Solid, land(2), land(1)];
-        let from = |now: usize, solid: bool| Looks { all: all.map(|l| (l, String::new())).into(), now, ready: solid, alone: None }.next();
-        assert_eq!([0, 1, 2, 3].map(|n| from(n, true)), [Some(Look::Solid), Some(land(2)), Some(land(1)), Some(land(0))]);
-        assert_eq!([from(0, false), from(3, false)], [Some(land(2)), Some(land(0))]);
+        let from = |at: usize, solid: bool| Looks { all: all.map(|l| (l, String::new())).into(), now: 0, ready: solid, alone: None }.after(at);
+        assert_eq!([0, 1, 2, 3].map(|n| from(n, true)), [Some(1), Some(2), Some(3), Some(0)]);
+        assert_eq!([from(0, false), from(3, false)], [Some(2), Some(0)]);
         // nothing else is there, or nothing that is ready
         let one = Looks { all: vec![(land(0), String::new())], ..Looks::default() };
         let two = Looks { all: vec![(land(0), String::new()), (Look::Solid, String::new())], ..Looks::default() };
         let ready = Looks { ready: true, ..two.clone() };
-        assert_eq!([one.next(), two.next(), ready.next()], [None, None, Some(Look::Solid)]);
+        assert_eq!([one.after(0), two.after(0), ready.after(0)], [None, None, Some(1)]);
     }
 }

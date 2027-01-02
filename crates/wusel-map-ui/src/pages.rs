@@ -1242,7 +1242,7 @@ impl Desk {
     }
 
     fn random_page(&mut self, group: usize) -> Page {
-        use wusel_mapgen::settings::{Group, Kind, Value as V, about, matters};
+        use wusel_mapgen::settings::{Group, Kind, OF_A_MATCH, Value as V, about, matters};
         let p = Page::new("random", "generator", &self.words.say("map-random"));
         let Some(r) = self.recipe.clone() else { return p };
         let table = about(r.game());
@@ -1262,10 +1262,14 @@ impl Desk {
                 (Kind::Amount { min, max, step, .. }, V::Number(n)) => {
                     Value::Slider { v: *n as f32, from: *min as f32, to: *max as f32, step: *step as f32, unit: " ".into() }
                 }
-                (Kind::Choice { options, .. }, V::Word(w)) => Value::Choice {
-                    names: options.iter().map(|o| self.words.say(&format!("{key}-{}", o.0.replace('_', "-"))).into()).collect(),
-                    at: options.iter().position(|o| o.0 == w).unwrap_or(0),
-                },
+                (Kind::Choice { options, .. }, V::Word(w)) => {
+                    // (here a map is made, and no match)
+                    let options = || options.iter().filter(|o| !OF_A_MATCH.contains(&o.0));
+                    Value::Choice {
+                        names: options().map(|o| self.words.say(&format!("{key}-{}", o.0.replace('_', "-"))).into()).collect(),
+                        at: options().position(|o| o.0 == w).unwrap_or(0),
+                    }
+                }
                 _ => continue,
             };
             let id = self.does(&format!("dial:{}", s.id), Do::Dial(s.id));

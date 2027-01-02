@@ -181,7 +181,7 @@ impl S4 {
                     }
                     let Some(&obj) = objects.get(i).filter(|o| **o != 0) else { continue };
                     let Some(job) = jobs.get(usize::from(obj)).copied().flatten() else { continue };
-                    let frame = objects::moves(obj, x, y).picture(tick as u32, gfx.frame_count(job, 0), 0);
+                    let frame = objects::moves(obj, x, y).picture(tick as u32, tick as u32, gfx.frame_count(job, 0), 0);
                     if let Some(image) = gfx.frame(job, 0, frame) {
                         put(gfx, image, 0, point_pos(x as u32, y as u32, high(x)));
                     }

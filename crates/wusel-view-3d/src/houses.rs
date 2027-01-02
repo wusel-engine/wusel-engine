@@ -202,7 +202,7 @@ fn fit(game: Game, old: &Old, kind: &Kind, [left, right, up, down]: [f32; 4]) ->
     // (the towers of the fourth are broad and ours are slim: they would stand above everything)
     // (and somebody has to be able to go through the door of the smallest; only a yard has none)
     let least = if kind.house == terms::House::Stockyard { 0.0 } else { 1.0 };
-    let scale = if game == Game::Fourth { between.min(1.12 * upright).max(least) } else { between };
+    let scale = if matches!(game, Game::Third | Game::Fourth) { between.min(1.12 * upright).max(least) } else { between };
     let x = units(kind.from[0]) + wide / 2.0 - scale * (left + right) / 2.0;
     let z = (units(kind.from[1]) + high - scale * down) / old.sin;
     Fit { scale, off: [x, z], wide }
@@ -238,7 +238,8 @@ fn steps(game: Game, (c, r): Node) -> Node {
 pub fn across(game: Game) -> f32 {
     match game {
         Game::First => 0.42,
-        Game::Second | Game::Tenth => 1.1,
+        Game::Second => 0.75,
+        Game::Tenth => 1.1,
         _ => 0.8,
     }
 }
@@ -291,12 +292,12 @@ pub fn settle(found: &mut Found, town: Town, stock: &Stock, folk: Folk) -> Vec<B
     let wide = across(game);
     let ways = town.roads.iter().map(|(node, ahead)| {
         let ([x, z], [dx, dz]) = (shape.place(*node), shape.place(steps(game, AHEAD[*ahead])));
-        Way { from: [x, z], to: [x + dx, z + dz], wide }
+        Way { from: [x, z], to: [x + dx, z + dz], wide, paved: false }
     });
     // (an acre is dug over; elsewhere the ground below the grain isn't seen)
     let acres = town.fields.iter().filter(|_| game == Game::Tenth).map(|(node, ..)| {
         let [x, z] = shape.place(*node);
-        Way { from: [x - 1.6, z], to: [x + 1.6, z], wide: 2.6 }
+        Way { from: [x - 1.6, z], to: [x + 1.6, z], wide: 2.6, paved: false }
     });
     land.tread(&ways.chain(acres).collect::<Vec<_>>());
     for (house, yard) in &yards {

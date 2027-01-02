@@ -208,8 +208,8 @@ fn the_flat_picture_stays_until_it_is_there() {
 #[test]
 fn it_stays_until_the_other_pictures_are_there() {
     let (Some(fourth), Some(second)) = (folder4(), folders().into_iter().next()) else { return };
-    let mut matches = vec![(wusel_play_s2::Files { s2: second, s3: None, s4: Some(fourth.clone()), s1: None }, wild(3))];
-    let one = new_land().map(|(folder, state)| (wusel_play_s2::Files { s2: PathBuf::new(), s3: None, s4: Some(fourth.clone()), s1: Some(folder) }, state));
+    let mut matches = vec![(wusel_play_s2::Files { s2: second, more: Vec::new(), s3: None, s4: Some(fourth.clone()), s1: None }, wild(3))];
+    let one = new_land().map(|(folder, state)| (wusel_play_s2::Files { s2: PathBuf::new(), more: Vec::new(), s3: None, s4: Some(fourth.clone()), s1: Some(folder) }, state));
     matches.extend(one);
     for (files, state) in matches {
         let Some(gpu) = gpu() else { return };
@@ -457,6 +457,24 @@ fn several_people_look_in_their_own_way() {
     assert_eq!(desk.table.solid(), Solid::On);
     let there = cut(&mut desk, 2);
     assert!(differs(&flat, &there) > 0.5, "{}", differs(&flat, &there));
+}
+
+/// Whoever sees the whole map by a cheat goes on with the same land in 3D, and nobody waits for it once more.
+#[test]
+fn the_whole_map_is_seen_in_3d_at_once() {
+    let Some(mut desk) = solid(wild(3), &[Some(0)], WINDOW) else { return };
+    desk.frame();
+    let black = |pixels: &[[u8; 3]]| pixels.iter().filter(|p| p.iter().all(|c| *c < 8)).count() as f32 / pixels.len() as f32;
+    let middle = |desk: &mut Desk| cut(&desk.draw("solid-whole-map"), WINDOW.0, [100, 100, 800, 400]);
+    let before = black(&middle(&mut desk));
+    for sight in [true, false, true] {
+        let cheats = wusel_play_s2::Cheats { allowed: true, on: true, sight, headquarters: false };
+        desk.table.set_cheats(&desk.gpu, &desk.state, vec![cheats]).unwrap();
+        desk.frame();
+        assert_eq!(desk.table.solid(), Solid::On);
+        let now = black(&middle(&mut desk));
+        assert!(if sight { now <= before + 0.001 } else { (now - before).abs() < 0.05 }, "{now}, {before} before");
+    }
 }
 
 /// A window of the land stays the flat picture it is, wherever its owner looks.

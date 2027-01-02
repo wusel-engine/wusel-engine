@@ -9,10 +9,11 @@ use crate::keys::Own as Mine;
 use crate::layout::Area;
 use crate::marks::SiteMarks;
 use crate::names;
-use crate::options::{Drag, PadStyle};
+use crate::options::{Drag, Options, PadStyle};
 use crate::out::Out;
 use crate::selection::{Class, GROUPS, Selection, middle, near};
 use crate::shared::Shared;
+use crate::solid::marks::Seen;
 use crate::sounds::Listened;
 use wusel_drawings::pointers::Sign;
 use wusel_input::action::{Action as Do, Context};
@@ -21,6 +22,7 @@ use wusel_input::entry::{self, Entry, Field};
 use wusel_input::hints::Hints;
 use wusel_input::mapper::{Act as Input, Phase};
 use wusel_input::ring::{self, Order, Ring};
+use wusel_input::touch;
 use wusel_s3::arena::{BuildingId, MovableId};
 use wusel_s3::geo::{Pos, rings};
 use wusel_s3::kinds::MovableKind;
@@ -32,8 +34,11 @@ use wusel_ui_s3::item::{Act, Item, Kind, row_height};
 use wusel_ui_s3::look::Size;
 use wusel_ui_s3::pages::{Mode as Aim, Page};
 use wusel_ui_s3::{Seat as Screen, Ui};
-use wusel_view_s3::scene::{Land, VISIBLE};
+use wusel_gpu::Camera;
+use wusel_view_3d::pose::{Pose, Site};
 use wusel_view_s3::Thing;
+use wusel_view_s3::grid::POINT_WIDTH;
+use wusel_view_s3::scene::{Land, VISIBLE};
 
 /// Somebody at this screen.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,6 +54,8 @@ pub struct Seat {
 enum Held {
     /// The map. `origin`: where the pointer goes back to.
     Map { last: (f32, f32), origin: (f32, f32), land: bool },
+    /// The view in 3D turns with the pointer. Not `moved`: the button was only pressed.
+    Turn { last: (f32, f32), origin: (f32, f32), moved: bool },
     /// Something in a page.
     Page(Button),
     /// A list, by a finger.
@@ -72,6 +79,11 @@ const NEARBY: i32 = 30;
 /// So near to somebody a finger or a stick has to point, in pixels of the
 /// land at the original's size.
 const ROUGHLY: f32 = 22.0;
+/// How far the view in 3D turns and tilts for a pixel of the mouse, and somebody's head who walks there.
+const TURN: [f32; 2] = [0.005, 0.004];
+const HEAD: f32 = 0.0025;
+/// The same for a second of a held key.
+const TURNS: [f32; 2] = [1.8, 1.0];
 /// Seconds the mark stays where units were sent.
 pub const SENT: f64 = 1.0;
 
@@ -161,10 +173,14 @@ pub struct Place {
     /// What the interface was last fitted to.
     sized: Option<(Area, Screen, Option<u32>, u32)>,
     held: Option<Held>,
+    /// How they look at the land in 3D, once they have seen it so.
+    pose: Option<Pose>,
     pub ring: Option<Open>,
     /// Where the left button went down, in land pixels, and whether a frame is
     /// drawn from there. The view may move meanwhile.
     corner: ([f32; 2], bool),
+    /// The same in 3D: the point of the land there, and how far beside it in pixels of the view.
+    pinned: Option<((u16, u16), [f32; 2])>,
     /// The group that was chosen last with "next group".
     group: u8,
     /// Where the player began.
@@ -272,8 +288,10 @@ impl Place {
             number: index,
             sized: None,
             held: None,
+            pose: None,
             ring: None,
             corner: ([0.0; 2], false),
+            pinned: None,
             group: 0,
             start,
             todo: Vec::new(),
@@ -321,7 +339,8 @@ impl Place {
             true => (0, 1),
             false => (self.ui.panel_width(), land_scale(area.size(), self.ui.is_small())),
         };
-        self.me.eye.free = shared.bare && shared.among.is_some();
+        // (in 3D the middle stays on the map in another way, see `posed`)
+        self.me.eye.free = shared.bare && shared.among.is_some() || shared.solid(self.me.viewer).is_some();
         self.me.eye.fit(area, covered, scale);
         if is_new && !area.contains(self.pointer.0, self.pointer.1) {
             self.pointer = (area.x as f32 + area.w as f32 / 2.0, area.y as f32 + area.h as f32 / 2.0);
@@ -338,9 +357,119 @@ impl Place {
         match at {
             Spot::Map(p) => Some((p.x, p.y)),
             Spot::View { x, y } => {
-                let at = self.me.eye.to_land([x as f32 + 0.5, y as f32 + 0.5]);
-                shared.viewers[self.me.viewer].eyes.pick(at)
+                self.node_below(shared, [x as f32 + 0.5, y as f32 + 0.5])
             }
+        }
+    }
+
+    /// The point of the map at a place of the view: none in the sky.
+    pub(crate) fn node_below(&self, shared: &Shared, at: [f32; 2]) -> Option<(u16, u16)> {
+        if shared.solid(self.me.viewer).is_some() {
+            return self.seen(shared).point(at);
+        }
+        shared.viewers[self.me.viewer].eyes.pick(self.me.eye.to_land(at))
+    }
+
+    // --- In 3D ---
+
+    /// Does something with the view in 3D, if that is what they see.
+    fn posed<R>(&mut self, shared: &Shared, does: impl FnOnce(&mut Pose, &Site) -> R) -> Option<R> {
+        let played = shared.solid(self.me.viewer)?;
+        let (keep, walls) = (self.keep(shared), |at| played.walls(at));
+        let site = played.site(self.middle(), self.area.size(), &keep, &walls);
+        Some(does(self.pose.get_or_insert_with(|| Pose::new(&site.flat)), &site))
+    }
+
+    /// The camera in 3D, if that is what they look through.
+    pub(crate) fn view(&self, shared: &Shared) -> Option<wusel_gpu3d::View> {
+        let played = shared.solid(self.me.viewer)?;
+        let (keep, walls) = (self.keep(shared), |at| played.walls(at));
+        let site = played.site(self.middle(), self.area.size(), &keep, &walls);
+        Some(self.pose.as_ref().map_or_else(|| Pose::new(&site.flat).view(&site), |pose| pose.view(&site)))
+    }
+
+    /// What is in the middle of the picture in 3D. The panel covers a part of it as of every other.
+    fn middle(&self) -> Camera {
+        Camera { center: self.me.eye.center, zoom: self.me.eye.enlargement() }
+    }
+
+    /// Brings the middle of the view back to the map.
+    fn keep(&self, shared: &Shared) -> impl Fn([f32; 2]) -> [f32; 2] + use<> {
+        let land = self.land(shared);
+        let (wide, high) = (land.width as f32 * POINT_WIDTH, land.height as f32 * land.rows.0);
+        let rows = land.rows;
+        move |[x, y]| {
+            let y = y.clamp(0.0, high);
+            let left = rows.to_land(0.0, y / rows.0, 0.0)[0];
+            [x.clamp(left, left + wide), y]
+        }
+    }
+
+    /// Are they on their feet in the land?
+    pub(crate) fn walks(&self, shared: &Shared) -> bool {
+        shared.solid(self.me.viewer).is_some() && self.pose.as_ref().is_some_and(Pose::walks)
+    }
+
+    /// What is where in their view, flat or in 3D.
+    pub(crate) fn seen<'a>(&'a self, shared: &'a Shared) -> Seen<'a> {
+        let solid = shared.solid(self.me.viewer).and_then(|show| Some((show, self.view(shared)?, self.walks(shared))));
+        Seen::new(&self.me.eye, self.land(shared), self.area.size(), solid)
+    }
+
+    /// Moves the view by pixels of the screen.
+    pub fn scroll(&mut self, shared: &Shared, by: [f32; 2]) {
+        match self.posed(shared, |pose, site| pose.scroll(site, by)) {
+            Some(center) => self.me.eye.center = center,
+            None => self.me.eye.scroll(by),
+        }
+    }
+
+    /// The pointer has gone on from there while it holds the map.
+    fn drag(&mut self, shared: &Shared, from: (f32, f32), land: bool) {
+        let to = self.local();
+        let from = [from.0 - self.area.x as f32, from.1 - self.area.y as f32];
+        let by = [to[0] - from[0], to[1] - from[1]];
+        let held = self.posed(shared, |pose, site| {
+            if pose.walks() {
+                let head = if land { -HEAD } else { HEAD };
+                pose.look(by[0] * head, -by[1] * head);
+                return Some(site.camera.center);
+            }
+            land.then(|| pose.drag(site, from, to))
+        });
+        if let Some(center) = held.flatten() {
+            self.me.eye.center = center;
+            return;
+        }
+        let fast = 1.0 + self.me.own.scroll_speed as f32 / 50.0;
+        self.scroll(shared, by.map(|v| if land { -v } else { v * fast }));
+    }
+
+    /// Turns the view to the right and looks further up, for so many pixels.
+    fn turn(&mut self, shared: &Shared, [right, up]: [f32; 2]) {
+        self.posed(shared, |pose, _| pose.look(right * TURN[0], up * TURN[1]));
+    }
+
+    /// On their feet or from above: only in 3D.
+    fn stand(&mut self, shared: &Shared) {
+        if let Some(center) = self.posed(shared, |pose, site| pose.stand(site)) {
+            self.me.eye.center = center;
+        }
+    }
+
+    /// The land `by` times as large, or so large, around what stays where it is.
+    fn zoom(&mut self, shared: &Shared, by: f32) {
+        let at = self.kept(&shared.options);
+        let zoom = self.me.eye.allowed(&shared.options, self.me.eye.zoom * by);
+        let scale = self.me.eye.enlargement() / self.me.eye.zoom;
+        let solid = self.posed(shared, |pose, site| {
+            // (whoever walks rises instead)
+            let zoom = if pose.walks() { site.camera.zoom * by } else { zoom * scale };
+            pose.zoom(site, zoom, at)
+        });
+        match solid {
+            Some(camera) => (self.me.eye.center, self.me.eye.zoom) = (camera.center, camera.zoom / scale),
+            None => self.me.eye.zoom_to(zoom, at),
         }
     }
 
@@ -356,7 +485,7 @@ impl Place {
     pub fn guest_tower(&self, shared: &Shared, state: &State, player: u8, at: [f32; 2]) -> Option<Pos> {
         /// Rows that a tower is high.
         const HIGH: i32 = 9;
-        let (x, y) = shared.viewers[self.me.viewer].eyes.pick(self.me.eye.to_land(at))?;
+        let (x, y) = self.node_below(shared, at)?;
         let reader = state.read()?;
         let below = (0..HIGH).map(|n| Pos::new(x as i32 + n / 2, y as i32 + n));
         let there = below.filter_map(|p| state.buildings.get(reader.building_at(p)?));
@@ -364,14 +493,14 @@ impl Place {
         enemies.next().map(|b| b.door())
     }
 
-    /// Where a point of the map is, in pixels of the view.
-    pub fn screen(&self, shared: &Shared, p: Pos) -> [f32; 2] {
+    /// Where a point of the map is, in pixels of the view: nothing if one cannot see it in 3D.
+    pub fn screen(&self, shared: &Shared, p: Pos) -> Option<[f32; 2]> {
         let (x, y) = p.xy();
-        self.me.eye.to_view(self.land(shared).heights().place(x, y))
+        self.seen(shared).place(x, y)
     }
 
-    fn in_view(&self, shared: &Shared, p: Pos) -> bool {
-        let [x, y] = self.screen(shared, p);
+    fn in_view(&self, seen: &Seen, p: Pos) -> bool {
+        let Some([x, y]) = seen.place(p.xy().0, p.xy().1) else { return false };
         x >= self.ui.panel_width() as f32 && x < self.area.w as f32 && y >= 0.0 && y < self.area.h as f32
     }
 
@@ -449,10 +578,13 @@ impl Place {
         self.pointer = (x, y);
         match &mut self.held {
             Some(Held::Map { last, land, .. }) => {
-                let by = [x - last.0, y - last.1];
-                *last = (x, y);
-                let fast = 1.0 + self.me.own.scroll_speed as f32 / 50.0;
-                self.me.eye.scroll(if *land { by.map(|v| -v) } else { by.map(|v| v * fast) });
+                let (from, land) = (std::mem::replace(last, (x, y)), *land);
+                self.drag(a.shared, from, land);
+            }
+            Some(Held::Turn { last, moved, .. }) => {
+                let from = std::mem::replace(last, (x, y));
+                *moved |= from != (x, y);
+                self.turn(a.shared, [x - from.0, from.1 - y]);
             }
             Some(Held::List { y: last }) => {
                 let row = (row_height(&self.ui.look, Size::Small) * self.ui.scale() as i32) as f32;
@@ -471,7 +603,7 @@ impl Place {
     /// At the end of a frame the mouse goes back to where it began to move
     /// the view.
     pub fn end_frame(&mut self, a: Around) {
-        if let Some(Held::Map { last, origin, .. }) = &mut self.held
+        if let Some(Held::Map { last, origin, .. } | Held::Turn { last, origin, .. }) = &mut self.held
             && a.can_warp
             && !self.touch
             && *last != *origin
@@ -570,6 +702,7 @@ impl Place {
                 // A finger has not moved the pointer there before.
                 self.move_pointer(a);
                 self.corner = (self.me.eye.to_land(self.local()), self.ui.mode().is_none() && !self.item(a).0);
+                self.pinned = self.pin(a.shared, self.local());
                 self.feed(a, Event::Held(mods));
                 self.feed(a, Event::Pressed(Button::Left));
             }
@@ -718,6 +851,30 @@ impl Place {
                     self.feed(a, Event::Released(button));
                 }
             }
+            Do::TurnMap if down => {
+                self.begin_drag(a);
+                if let Some(Held::Map { last, origin, .. }) = self.held {
+                    self.held = Some(Held::Turn { last, origin, moved: false });
+                }
+            }
+            Do::TurnMap if up => match self.held.take() {
+                Some(Held::Page(button)) => _ = self.feed(a, Event::Released(button)),
+                // (only pressed: back to how the flat picture shows it)
+                Some(Held::Turn { moved: false, .. }) => _ = self.posed(a.shared, |pose, site| pose.straight(site)),
+                _ => {}
+            },
+            // (by two fingers or a wheel; keys and sticks do it in `glide`)
+            Do::TurnLeft | Do::TurnRight if input.phase == Phase::Step => {
+                let right = if input.action == Do::TurnRight { touch::TURN } else { -touch::TURN } * input.amount.abs();
+                let there = self.local();
+                if let Some(center) = self.posed(a.shared, |pose, site| pose.turn_at(site, right, there)) {
+                    self.me.eye.center = center;
+                }
+            }
+            Do::TiltUp | Do::TiltDown if input.phase == Phase::Step => {
+                let up = if input.action == Do::TiltUp { touch::TILT } else { -touch::TILT } * input.amount.abs();
+                self.posed(a.shared, |pose, _| pose.look(0.0, up));
+            }
             Do::ZoomIn | Do::ZoomOut | Do::ListUp | Do::ListDown => {
                 let more = matches!(input.action, Do::ZoomIn | Do::ListUp);
                 let list = matches!(input.action, Do::ListUp | Do::ListDown);
@@ -730,7 +887,12 @@ impl Place {
             }
             _ if !down => {}
             Do::Draw => self.draws = true,
-            Do::ZoomReset if a.shared.options.free_zoom => self.me.eye.zoom_to(1.0, self.local()),
+            Do::Walk => self.stand(a.shared),
+            Do::ZoomReset if a.shared.options.free_zoom => match a.shared.solid(self.me.viewer) {
+                Some(_) => self.zoom(a.shared, 1.0 / self.me.eye.zoom),
+                // (exactly so large, however small the map is)
+                None => self.me.eye.zoom_to(1.0, self.kept(&a.shared.options)),
+            },
             Do::Halt => self.todo.push(Action::Do(Task::HoldPosition)),
             Do::SelectSoldiers => self.choose_soldiers(a),
             Do::NextOfKind => self.choose_next(a, false),
@@ -817,6 +979,12 @@ impl Place {
         }
     }
 
+    /// The place of the view that stays where it is while it zooms.
+    fn kept(&self, options: &Options) -> [f32; 2] {
+        // (two fingers hold what is between them)
+        if self.touch || options.zoom_to_pointer { self.local() } else { self.me.eye.centre() }
+    }
+
     fn wheel(&mut self, a: Around, input: Input, way: f32, list: bool) {
         let by = way * input.amount.abs();
         if self.touch && !list && input.phase == Phase::Step && self.ui.pinch_map(&self.me.answers(a.shared, a.state), by) {
@@ -827,19 +995,28 @@ impl Place {
             return;
         }
         if a.shared.options.free_zoom {
-            self.me.eye.zoom_by(&a.shared.options, 1.15f32.powf(by), self.local());
+            self.zoom(a.shared, 1.15f32.powf(by));
         }
     }
 
-    /// Moves and zooms the view while keys or sticks are held.
-    pub fn glide(&mut self, a: Around, scroll: (f32, f32), zoom: f32, dt: f32, only: bool) {
+    /// Moves, zooms and turns the view while keys or sticks are held.
+    pub fn glide(&mut self, a: Around, scroll: (f32, f32), zoom: f32, turn: (f32, f32), dt: f32, only: bool) {
         let options = &a.shared.options;
         let (mut x, mut y) = scroll;
-        let mouse = self.hints == Hints::None && !self.touch;
+        let center = self.posed(a.shared, |pose, site| {
+            pose.tick(dt);
+            pose.settle(site, dt);
+            if turn != (0.0, 0.0) {
+                pose.look(turn.0 * TURNS[0] * dt, turn.1 * TURNS[1] * dt);
+            }
+            pose.follow(site)
+        });
+        self.me.eye.center = center.unwrap_or(self.me.eye.center);
+        let mouse = self.hints == Hints::None && !self.touch && !self.walks(a.shared);
         let [px, py] = self.local();
         // A frame grows beyond the view, with any device and in any view: who
         // holds a button of a controller has no thumb left for the other stick.
-        let [cx, cy] = self.first_corner();
+        let [cx, cy] = self.first_corner(a.shared);
         let framing = self.corner.1 && (px - cx).hypot(py - cy) > 4.0 * EDGE;
         if self.me.own.edge_scroll && (framing || only && mouse && !self.outside) && self.held.is_none() {
             let edge = |at: f32, size: u32| (at >= size as f32 - EDGE) as i8 - (at < EDGE) as i8;
@@ -848,12 +1025,16 @@ impl Place {
         }
         if (x, y) != (0.0, 0.0) {
             let way = (300.0 + 14.0 * self.me.own.scroll_speed as f32) * self.ui.usual_scale() as f32 * dt;
-            self.me.eye.scroll([x.clamp(-1.0, 1.0) * way, y.clamp(-1.0, 1.0) * way]);
+            let to = [x, y].map(|v| v.clamp(-1.0, 1.0));
+            match self.posed(a.shared, |pose, site| pose.steer(site, to, way, dt)) {
+                Some(center) => self.me.eye.center = center,
+                None => self.me.eye.scroll(to.map(|v| v * way)),
+            }
             // The pointer is over another part of the land now.
             self.move_pointer(a);
         }
         if zoom != 0.0 && options.free_zoom {
-            self.me.eye.zoom_by(options, (zoom * dt * 1.5).exp(), self.local());
+            self.zoom(a.shared, (zoom * dt * 1.5).exp());
         }
         if self.corner.1 && ((x, y) != (0.0, 0.0) || zoom != 0.0) {
             self.keep_corner(a);
@@ -863,7 +1044,7 @@ impl Place {
     /// The frame around units stays where it began on the land. The interface
     /// draws it on the screen, so it begins there again, at most at the edge.
     fn keep_corner(&mut self, a: Around) {
-        let [x, y] = self.first_corner();
+        let [x, y] = self.first_corner(a.shared);
         let left = self.ui.panel_width() as f32 + 1.0;
         let (right, bottom) = (self.area.w as f32 - 1.0, self.area.h as f32 - 1.0);
         let (x, y) = (x.clamp(left.min(right), right), y.clamp(0.0, bottom.max(0.0)));
@@ -876,15 +1057,29 @@ impl Place {
         self.move_pointer(a);
     }
 
+    /// A place of the view in 3D by what stands still when the view moves.
+    fn pin(&self, shared: &Shared, at: [f32; 2]) -> Option<((u16, u16), [f32; 2])> {
+        shared.solid(self.me.viewer)?;
+        let seen = self.seen(shared);
+        let node = seen.point(at)?;
+        let [x, y] = seen.place(node.0.into(), node.1.into())?;
+        Some((node, [at[0] - x, at[1] - y]))
+    }
+
     /// Where the frame around units began, in pixels of the view as it is now.
-    pub fn first_corner(&self) -> [f32; 2] {
+    pub fn first_corner(&self, shared: &Shared) -> [f32; 2] {
+        if let Some(((x, y), beside)) = self.pinned.filter(|_| shared.solid(self.me.viewer).is_some())
+            && let Some(at) = self.seen(shared).place(x.into(), y.into())
+        {
+            return [at[0] + beside[0], at[1] + beside[1]];
+        }
         self.me.eye.to_view(self.corner.0)
     }
 
     /// What a click does here, for pointers that show it. The original's never does.
     pub fn sign(&self, a: Around) -> Sign {
         match self.held {
-            Some(Held::Map { .. }) => return Sign::Scroll,
+            Some(Held::Map { .. } | Held::Turn { .. }) => return Sign::Scroll,
             Some(Held::Page(_) | Held::List { .. }) => return Sign::Arrow,
             _ => {}
         }
@@ -928,7 +1123,7 @@ impl Place {
     /// Where the hand began to drag the map, if it does.
     pub fn drags_map(&self) -> Option<(f32, f32)> {
         match self.held {
-            Some(Held::Map { origin, .. }) if !self.touch => Some(origin),
+            Some(Held::Map { origin, .. } | Held::Turn { origin, .. }) if !self.touch => Some(origin),
             _ => None,
         }
     }
@@ -1034,10 +1229,21 @@ impl Place {
     pub fn select(&mut self, a: Around, from: [f32; 2], to: [f32; 2], how: Pick) {
         let Some(player) = self.me.player(a.state) else { return };
         if from != to {
+            if a.shared.solid(self.me.viewer).is_some() {
+                let seen = self.seen(a.shared);
+                let all = seen.within([from, to], &a.shared.viewers[self.me.viewer].eyes.scene);
+                let ids = all.into_iter().filter_map(|thing| match thing {
+                    Thing::Settler(id) | Thing::Ship(id) => a.state.movables.get(MovableId(id)),
+                    _ => None,
+                });
+                let ids = ids.filter(|m| self.is_own(m)).map(|m| m.id).collect();
+                self.me.selection.choose(a.state, ids, how == Pick::Add);
+                return;
+            }
             let within = |i: usize, v: f32| (from[i].min(to[i])..=from[i].max(to[i])).contains(&v);
             let inside = |m: &&Movable| {
                 // A little above the feet: where one expects somebody.
-                let [x, y] = self.screen(a.shared, m.pos);
+                let [x, y] = self.screen(a.shared, m.pos).unwrap_or([f32::NAN; 2]);
                 within(0, x) && within(1, y - 8.0 * self.me.eye.enlargement())
             };
             let ids = self.own(a.state).filter(inside).map(|m| m.id).collect();
@@ -1045,7 +1251,7 @@ impl Place {
             return;
         }
         let Some(id) = self.unit_at(a, to) else {
-            let building = a.shared.viewers[self.me.viewer].view.building_at(to).map(BuildingId);
+            let building = self.house_at(a.shared, to).map(BuildingId);
             let own = building.filter(|&id| a.state.buildings.get(id).is_some_and(|b| b.player == player));
             match own {
                 Some(id) => self.me.selection.choose_building(id),
@@ -1072,27 +1278,55 @@ impl Place {
     fn unit_at(&self, a: Around, at: [f32; 2]) -> Option<MovableId> {
         let find = |id: u32| a.state.movables.get(MovableId(id)).filter(|m| self.is_own(m)).map(|m| m.id);
         let is_own = |t: &Thing| matches!(t, Thing::Settler(id) | Thing::Ship(id) if find(*id).is_some());
-        let view = &a.shared.viewers[self.me.viewer].view;
-        if let Some(Thing::Settler(id) | Thing::Ship(id)) = view.thing_at(at, is_own) {
+        if let Some(Thing::Settler(id) | Thing::Ship(id)) = self.thing_at(a.shared, at, is_own) {
             return find(id);
         }
         let reach = if self.touch || matches!(self.hints, Hints::Pad(_)) { ROUGHLY } else { ROUGHLY / 3.0 };
         let reach = reach * self.me.eye.enlargement().max(1.0);
+        let seen = self.seen(a.shared);
+        // (the middle of somebody is so many pixels above their feet)
         let away = |m: &Movable| {
-            let [x, y] = self.screen(a.shared, m.pos);
-            ((x - at[0]).powi(2) + (y - 9.0 * self.me.eye.enlargement() - at[1]).powi(2)).sqrt()
+            let (x, y) = m.pos.xy();
+            let ([x, y], _) = seen.above(x, y, 9.0)?;
+            Some((x - at[0]).hypot(y - at[1]))
         };
-        let near = self.own(a.state).map(|m| (away(m), m.id)).filter(|n| n.0 <= reach);
+        // (in 3D it takes time to find out where somebody is)
+        let solid = a.shared.solid(self.me.viewer).is_some();
+        let near = self.own(a.state).filter(|m| !solid || seen.reaches(m.pos.xy().0, m.pos.xy().1, 2.0));
+        let near = near.filter_map(|m| Some((away(m)?, m.id))).filter(|n| n.0 <= reach);
         let nearest = near.min_by(|a, b| a.0.total_cmp(&b.0));
         // A house that is hit is meant, not somebody beside it.
-        nearest.filter(|_| view.building_at(at).is_none()).map(|n| n.1)
+        nearest.filter(|_| self.house_at(a.shared, at).is_none()).map(|n| n.1)
+    }
+
+    /// Who or what is at a place of the view, of those that are `wanted`. The view must show the picture of this
+    /// seat.
+    pub(crate) fn thing_at(&self, shared: &Shared, at: [f32; 2], wanted: impl Fn(&Thing) -> bool) -> Option<Thing> {
+        let viewer = &shared.viewers[self.me.viewer];
+        match shared.solid(self.me.viewer) {
+            Some(_) => self.seen(shared).thing(at, &viewer.eyes.scene, wanted),
+            None => viewer.view.thing_at(at, wanted),
+        }
+    }
+
+    /// The house there.
+    pub(crate) fn house_at(&self, shared: &Shared, at: [f32; 2]) -> Option<u32> {
+        let viewer = &shared.viewers[self.me.viewer];
+        if shared.solid(self.me.viewer).is_none() {
+            return viewer.view.building_at(at);
+        }
+        match self.seen(shared).thing(at, &viewer.eyes.scene, |thing| matches!(thing, Thing::Building(_)))? {
+            Thing::Building(id) => Some(id),
+            _ => None,
+        }
     }
 
     /// All soldiers in the view; if these are selected already, all there are.
     fn choose_soldiers(&mut self, a: Around) {
         let soldiers = |all: bool| -> Vec<MovableId> {
+            let seen = self.seen(a.shared);
             let own = self.own(a.state).filter(|m| m.kind.is_soldier());
-            own.filter(|m| all || self.in_view(a.shared, m.pos)).map(|m| m.id).collect()
+            own.filter(|m| all || self.in_view(&seen, m.pos)).map(|m| m.id).collect()
         };
         let mut ids = soldiers(false);
         if ids.is_empty() || ids == self.me.selection.movables() {
@@ -1224,7 +1458,8 @@ impl Place {
                 self.me.selection.choose(a.state, ids, false);
             }
             Reach::Visible => {
-                let ids = all.filter(|m| self.in_view(a.shared, m.pos)).map(|m| m.id).collect();
+                let seen = self.seen(a.shared);
+                let ids = all.filter(|m| self.in_view(&seen, m.pos)).map(|m| m.id).collect();
                 self.me.selection.choose(a.state, ids, false);
             }
             Reach::One => {

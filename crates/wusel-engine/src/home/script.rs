@@ -603,7 +603,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let b = match begun.pop() {
                     Some(Act::Begin(b)) => *b,
                     Some(Act::Load(path)) => super::window::saved(savegame::load(&path, online::rulebook(false)?)?, &path),
-                    Some(Act::Watch(path) | Act::WatchFrom(path, _)) => super::window::watched(&path, h.watchers())?,
+                    Some(Act::Watch(path) | Act::WatchFrom(path, _) | Act::Earlier(path)) => super::window::watched(&path, h.watchers())?,
                     _ => bail!("something else than a match"),
                 };
                 crate::replay::set_trial(b.trial);
@@ -765,11 +765,11 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let started = Instant::now();
                 let p = played.as_mut().context("no match was played")?;
                 let all = match &p.on {
-                    On::Table(t) => crate::pictures::of_match(&t.session.running().games()),
+                    On::Table(t) => crate::pictures::of_match(t.session.running()),
                     On::Scene(s) => crate::pictures::of_four(&s.scene.session.running().games()),
                 };
                 let all = all.context("the key for it is off")?;
-                let look = all.next().with_context(|| all.alone.clone().unwrap_or_default())?;
+                let look = all.after(all.now).map(|n| all.all[n].0).with_context(|| all.alone.clone().unwrap_or_default())?;
                 crate::pictures::show(look);
                 let text = tr!("look-now-other", game = all.name(look));
                 match &mut p.on {
@@ -853,7 +853,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 use crate::look_choice::{self, List};
                 let p = played.as_mut().context("no match was played")?;
                 let list = match (&p.on, what) {
-                    (On::Table(t), "looks") => crate::pictures::of_match(&t.session.running().games()).map(List::of_looks),
+                    (On::Table(t), "looks") => crate::pictures::of_match(t.session.running()).map(List::of_looks),
                     (On::Scene(s), "looks") => crate::pictures::of_four(&s.scene.session.running().games()).map(List::of_looks),
                     (On::Table(t), _) => Some(List::of_sizes(|x| t.size_at(x))),
                     (On::Scene(_), _) => Some(List::of_sizes(|x| crate::panel_size::of_four(size, x))),
@@ -1168,7 +1168,7 @@ fn frames(h: &mut Home, size: (u32, u32), begun: &mut Vec<Act>, done: impl Fn(&H
         ensure!(started.elapsed() < PATIENCE, "page {}: nothing comes of it", h.menu.page());
         for a in h.frame(FRAME, size) {
             match a {
-                Act::Begin(_) | Act::Load(_) | Act::Watch(_) | Act::WatchFrom(..) => begun.push(a),
+                Act::Begin(_) | Act::Load(_) | Act::Watch(_) | Act::WatchFrom(..) | Act::Earlier(_) => begun.push(a),
                 Act::Choose(what) => h.keep_question(what),
                 Act::Help => h.menu.open_help(&mut h.ui),
                 _ => {}

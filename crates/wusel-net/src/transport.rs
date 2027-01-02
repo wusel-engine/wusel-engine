@@ -19,6 +19,10 @@ pub trait Transport {
     fn poll(&mut self) -> Vec<NetEvent>;
     /// Round-trip time to `peer` in milliseconds, if known.
     fn rtt_ms(&self, peer: PeerId) -> Option<u32>;
+    /// By how many milliseconds that usually differs from one time to the next, if known.
+    fn rtt_spread_ms(&self, _peer: PeerId) -> Option<u32> {
+        None
+    }
     /// Stable identity of `peer` (its account), the same after a reconnect.
     fn peer_identity(&self, _peer: PeerId) -> Option<String> {
         None
@@ -54,6 +58,9 @@ impl<T: Transport + ?Sized> Transport for Box<T> {
     }
     fn rtt_ms(&self, peer: PeerId) -> Option<u32> {
         (**self).rtt_ms(peer)
+    }
+    fn rtt_spread_ms(&self, peer: PeerId) -> Option<u32> {
+        (**self).rtt_spread_ms(peer)
     }
     fn peer_identity(&self, peer: PeerId) -> Option<String> {
         (**self).peer_identity(peer)
@@ -170,6 +177,8 @@ pub mod loopback {
         identities: std::collections::BTreeMap<PeerId, String>,
         /// When the accounts of the endpoints were made ([`Transport::since`]).
         pub since: std::collections::BTreeMap<PeerId, i64>,
+        /// What they are called ([`Transport::peer_name`]).
+        pub names: std::collections::BTreeMap<PeerId, String>,
         /// Endpoints whose traffic is dropped (simulated outage).
         pub cut: std::collections::BTreeSet<PeerId>,
         /// Simulate a public room (no chat).
@@ -256,6 +265,10 @@ pub mod loopback {
                 h.events.drain(..).partition(|(to, _)| *to == self.id);
             h.events = rest;
             mine.into_iter().map(|(_, e)| e).collect()
+        }
+
+        fn peer_name(&self, peer: PeerId) -> Option<String> {
+            self.hub.borrow().names.get(&peer).cloned()
         }
 
         fn rtt_ms(&self, _peer: PeerId) -> Option<u32> {

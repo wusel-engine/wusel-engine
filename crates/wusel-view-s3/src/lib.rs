@@ -59,6 +59,7 @@
 //! | Zoom | 1/8 to 8, smooth below 1 | not compared |
 
 pub mod compose;
+mod enlarged;
 pub mod from_map;
 pub mod gallery;
 pub mod grid;
@@ -74,5 +75,5 @@ mod things;
 mod view;
 
 pub use scene::SceneData;
-pub use things::{Thing, needs_worker};
+pub use things::{Pin, Pinned, Thing, needs_worker};
 pub use view::{Statistics, View, ZOOM, look_at};

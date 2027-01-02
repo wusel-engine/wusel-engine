@@ -19,6 +19,7 @@ use wusel_view_s2::scene::Scene;
 
 use crate::air::Air;
 use crate::cast::{Cast, everybody};
+use crate::day;
 use crate::free::{Files, Free};
 use crate::hand::{Hand, submit};
 use crate::pick::Sight;
@@ -58,6 +59,8 @@ pub struct Show {
     /// Does the pass it is painted in count for the size of the next pictures? Then that one gets
     /// [`Renderer::last`], and [`Renderer::done`] has to follow.
     pub whole: bool,
+    /// Do day and night follow each other ([`crate::day`])? Otherwise it is always day.
+    pub days: bool,
     /// Tells how many milliseconds the processor has worked, for whoever wants to know
     pub watch: Option<fn() -> f64>,
     /// How many of them the last picture took: the land, what stands there and moves, handing it over, and until the card has it
@@ -81,7 +84,7 @@ fn kept(last: f32, now: f32, whole: f32) -> f32 {
 
 impl Show {
     pub fn new(renderer: Renderer, terrain: Terrain, crowd: Crowd) -> Show {
-        Show { renderer, terrain, crowd, whole: false, watch: None, spent: [0.0; 4], high: f32::MAX, tall: f32::MAX, hand: None }
+        Show { renderer, terrain, crowd, whole: false, days: false, watch: None, spent: [0.0; 4], high: f32::MAX, tall: f32::MAX, hand: None }
     }
 
     /// From now on `next` draws it, with everything that is there: see [`Renderer::covers`].
@@ -95,7 +98,7 @@ impl Show {
         Ground(self.terrain.land())
     }
 
-    /// Draws all of `size`. `time` in seconds moves water, grass and clouds; what the stage holds has been told before.
+    /// Draws all of `size`. `time` in seconds moves water, grass and clouds, and the day; what the stage holds has been told before.
     pub fn draw(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), view: &View, time: f32, stage: Option<&mut Stage>) {
         self.picture(gpu, Some(target), size, view, time, stage);
     }
@@ -131,7 +134,7 @@ impl Show {
         if self.crowd.renewed() | self.terrain.renewed() {
             self.renderer.changed();
         }
-        let light = &Light { fades: wild::fades(view), ..wild::LIGHT };
+        let light = &Light { fades: wild::fades(view), ..if self.days { day::light(time) } else { wild::LIGHT } };
         self.tall = kept(self.tall, part.1 as f32, size.1 as f32);
         let (far, high) = (light.fades[1], self.tall / self.renderer.care.coarse);
         self.high = high;

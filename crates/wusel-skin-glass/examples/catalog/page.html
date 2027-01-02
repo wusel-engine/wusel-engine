@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Wusel: the catalogue of the interface</title>
+<style>
+:root { --ground: #1d1f1c; --card: #282b26; --line: #3d4139; --ink: #eceade; --note: #a9ac9d; --mark: #e2b23f; }
+* { box-sizing: border-box }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/1.5 system-ui, sans-serif }
+header { position: sticky; top: 0; z-index: 2; background: var(--ground); border-bottom: 1px solid var(--line); padding: 10px 24px; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center }
+h1 { font-size: 17px; margin: 0 }
+nav a { color: var(--note); text-decoration: none; margin-right: 12px }
+nav a:hover, nav a:focus { color: var(--ink) }
+.looks { display: flex; gap: 4px }
+button { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px; cursor: pointer }
+button:disabled { opacity: .45; cursor: default }
+select { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; max-width: 100% }
+button[aria-pressed=true] { background: var(--mark); border-color: var(--mark); color: #201a08 }
+input { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; width: 220px }
+main { padding: 8px 24px 80px; max-width: 1700px; margin: auto }
+section { scroll-margin-top: 70px }
+h2 { font-size: 21px; margin: 36px 0 2px }
+section > p { color: var(--note); margin: 0 0 14px; max-width: 90ch }
+.all { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 620px), 1fr)); gap: 14px }
+.small .all { grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)) }
+article { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px; scroll-margin-top: 80px; min-width: 0 }
+h3 { font: 600 15px/1.4 ui-monospace, Consolas, monospace; margin: 0 }
+article p { margin: 4px 0 }
+.place { font: 12px ui-monospace, Consolas, monospace; color: var(--note); overflow-wrap: anywhere }
+.pages { font-size: 13px; color: var(--note) }
+.pages a { color: inherit }
+.shots { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px }
+figure { margin: 0; max-width: 100% }
+figcaption { font-size: 12px; color: var(--note) }
+img { display: block; max-width: 100%; height: auto; border-radius: 4px; cursor: zoom-in }
+.how { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 14px }
+.how h3 { font-family: inherit }
+.how ol { margin: 6px 0; padding-left: 20px }
+code { font-family: ui-monospace, Consolas, monospace; font-size: 13px; color: var(--mark) }
+dialog { border: 0; padding: 0; background: none; max-width: 98vw; max-height: 98vh }
+dialog::backdrop { background: #000c }
+dialog img { max-width: 98vw; max-height: 96vh; cursor: zoom-out }
+#walk { max-width: 1280px }
+.way { display: flex; gap: 8px; align-items: center; margin: 0 0 8px; flex-wrap: wrap }
+.stage { position: relative; border-radius: 8px; overflow: hidden; line-height: 0 }
+.stage img { width: 100%; cursor: default }
+.stage button { position: absolute; padding: 0; background: none; border: 0; border-radius: 4px }
+.stage button:hover, .stage button:focus-visible, .stage.shown button { outline: 2px solid var(--mark); background: #e2b23f22 }
+.stage button.here { cursor: default }
+.stage button.here:hover, .stage.shown button.here { outline: 1px dashed var(--note); background: none }
+.none { color: var(--note) }
+</style>
+<header>
+  <h1>Catalogue of the interface</h1>
+  <div class="looks" id="looks" role="group" aria-label="Look"></div>
+  <input id="find" type="search" placeholder="Find a block or page" aria-label="Find">
+  <nav id="ways"></nav>
+</header>
+<main id="main"></main>
+<dialog id="large"><img alt=""></dialog>
+<template id="how">
+  <div class="how">
+    <article><h3>A new block</h3><ol>
+      <li>Look here first: most things are one of these, or several of them in a <code>Row</code>.</li>
+      <li>What it <em>is</em> goes into <code>Kind</code> in <code>crates/wusel-ui/src/node.rs</code>: numbers and words, no colour and no size.</li>
+      <li>How large it is: <code>tree.rs</code>. How it is drawn: <code>paint.rs</code>, with the colours and pictures of the theme only.</li>
+      <li>Then nothing compiles until <code>examples.rs</code> has an example of it. That is how it gets in here.</li>
+    </ol></article>
+    <article><h3>A new page</h3><ol>
+      <li>A file in <code>crates/wusel-menu/src/pages/</code> that returns a <code>Page</code> with parts: only what it offers, never where it stands or how it looks.</li>
+      <li>Its name into <code>KINDS</code> in <code>menu.rs</code>, its words into all <code>i18n/*.ftl</code>.</li>
+      <li>It works in the look of every game at once, and is in here the next time.</li>
+      <li>First a picture and the yes of a founder, then the page.</li>
+    </ol></article>
+    <article><h3>Sizes and looks</h3><ol>
+      <li>The sizes are the same for every game: <code>crates/wusel-ui/src/measures.theme</code>.</li>
+      <li>Colours and frames: <code>crates/wusel-skin-glass/src/coat.rs</code> with <code>coat.theme</code>. A game has only one colour of its own.</li>
+      <li>A box of its own is <code>look.&lt;name&gt;</code> there and <code>.look("name")</code> in the code.</li>
+      <li>See it small, on a phone and with large letters: the example <code>pictures</code> makes every size.</li>
+    </ol></article>
+  </div>
+</template>
+<script>
+const all = /*DATA*/;
+const names = { s1: "Settlers I", s2: "Settlers II", s3: "Settlers III", s4: "Settlers IV", wl: "Widelands" };
+const groups = [
+  ["parts", "Parts of a page", "What a page can have. Pages say only this; the look says where it stands."],
+  ["values", "Lines of the options", "What one line to set something can be."],
+  ["blocks", "Blocks", "Everything is made of these. Pictures of the states are there where somebody can use the block."],
+  ["plates", "Plates", "What a box is. Every look has its own picture or colours for each."],
+  ["looks", "Boxes of this look", "More boxes that only this look has, by their names in its theme."],
+  ["roles", "Letters", "What a text is; the theme says how that looks."],
+  ["signs", "Signs", ""],
+  ["pages", "Pages", "Every page of the menu, with made-up data."],
+];
+let at = 0, been = [], marks = false;
+const $ = q => document.querySelector(q);
+const make = (tag, text, more = {}) => Object.assign(document.createElement(tag), text == null ? {} : { textContent: text }, more);
+let look = all.looks.includes(location.hash.slice(1, 3)) ? location.hash.slice(1, 3) : all.looks[0];
+
+for (const l of all.looks) $("#looks").append(make("button", names[l] || l, { value: l, onclick: () => { look = l; at = 0; been = []; show(); } }));
+$("#ways").append(make("a", "Click through", { href: "#walk" }));
+for (const [g, name] of groups) $("#ways").append(make("a", name, { href: "#" + g }));
+$("#ways").append(make("a", "How to add one", { href: "#how-to" }));
+$("#find").oninput = show;
+$("#large").onclick = () => $("#large").close();
+
+function card(e) {
+  const a = make("article", null, { id: e.group + "-" + e.name });
+  a.append(make("h3", "[" + e.name + "]"));
+  if (e.says) a.append(make("p", e.says));
+  if (e.place) a.append(make("p", e.place, { className: "place" }));
+  if (e.group != "pages") {
+    const p = make("p", e.pages.length ? "On " + e.pages.length + " pages: " : "On no page of the menu now.", { className: "pages" });
+    e.pages.forEach((n, i) => p.append(i ? ", " : "", make("a", n, { href: "#pages-" + n })));
+    a.append(p);
+  }
+  const shots = make("div", null, { className: "shots" });
+  for (const [what, file, w, h] of e.shots[look] || []) {
+    const f = make("figure"), i = make("img", null, { width: w, height: h, loading: "lazy", src: file, alt: e.name + ", " + what });
+    i.onclick = () => { $("#large img").src = file; $("#large img").alt = i.alt; $("#large").showModal(); };
+    f.append(i);
+    if ((e.shots[look] || []).length > 1) f.append(make("figcaption", what));
+    shots.append(f);
+  }
+  a.append(shots);
+  return a;
+}
+
+// The menu as it is now, to click through.
+function walk() {
+  const stops = all.walks[look] || [];
+  const s = make("section", null, { id: "walk" });
+  if (!stops.length) return s;
+  if (!stops[at]) [at, been] = [0, []];
+  const stop = stops[at], entry = all.all.find(e => e.group == "pages" && e.name == stop.page);
+  const go = n => { been.push(at); at = n; again(); };
+  const again = () => { const y = scrollY; $("#walk").replaceWith(walk()); scrollTo(0, y); };
+  s.append(make("h2", "The menu to click through (" + stops.length + " pages and windows)"), make("p", "As it is now, with made-up data. A frame shows what can be clicked; dashed: it changes something, but the page stays."));
+  const way = make("div", null, { className: "way" });
+  way.append(make("button", "One step back", { disabled: !been.length, onclick: () => { at = been.pop(); again(); } }), make("button", "First page", { onclick: () => { at = 0; been = []; again(); } }));
+  const all_marks = make("button", "Show all that can be clicked", { onclick: () => { marks = !marks; again(); } });
+  all_marks.setAttribute("aria-pressed", marks);
+  const jump = make("select", null, { onchange: () => go(+jump.value) });
+  jump.setAttribute("aria-label", "Go to");
+  stops.forEach((x, n) => jump.append(make("option", x.page + (x.title ? ": " + x.title : ""), { value: n, selected: n == at })));
+  way.append(all_marks, jump);
+  const stage = make("div", null, { className: "stage" + (marks ? " shown" : "") });
+  stage.append(make("img", null, { src: stop.file, alt: stop.title || stop.page, width: 1280, height: 720 }));
+  // (small ones lie over large ones)
+  for (const [x, y, w, h, to] of [...stop.ways].sort((a, b) => b[2] * b[3] - a[2] * a[3])) {
+    const b = make("button", null, { className: to < 0 ? "here" : "", title: to < 0 ? "" : stops[to].title || stops[to].page });
+    b.setAttribute("aria-label", b.title || "stays on this page");
+    Object.assign(b.style, { left: x / 12.8 + "%", top: y / 7.2 + "%", width: w / 12.8 + "%", height: h / 7.2 + "%" });
+    if (to >= 0) b.onclick = () => go(to);
+    stage.append(b);
+  }
+  s.append(way, stage);
+  const p = make("p", "Page [" + stop.page + "]" + (entry ? ", " + entry.place : ""), { className: "place" });
+  s.append(p);
+  return s;
+}
+
+function show() {
+  const word = $("#find").value.trim().toLowerCase();
+  for (const b of $("#looks").children) b.setAttribute("aria-pressed", b.value == look);
+  const main = $("#main");
+  main.replaceChildren(...(word ? [] : [walk()]));
+  for (const [g, name, says] of groups) {
+    const here = all.all.filter(e => e.group == g && e.shots[look] && (!word || (e.name + " " + e.says).toLowerCase().includes(word)));
+    if (word && !here.length) continue;
+    const s = make("section", null, { id: g, className: ["plates", "looks", "roles"].includes(g) ? "small" : "" });
+    s.append(make("h2", name + " (" + here.length + ")"), make("p", says));
+    const grid = make("div", null, { className: "all" });
+    grid.append(...here.map(card));
+    s.append(grid);
+    main.append(s);
+  }
+  if (!main.children.length) main.append(make("p", "Nothing here is called that.", { className: "none" }));
+  const how = make("section", null, { id: "how-to" });
+  how.append(make("h2", "How to add one"), $("#how").content.cloneNode(true));
+  main.append(how);
+}
+show();
+</script>
+</html>

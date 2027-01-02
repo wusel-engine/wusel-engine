@@ -9,6 +9,7 @@ use crate::options::{self, Scope};
 use crate::platform::ToAccount;
 use crate::rooms::Room;
 use crate::session::Session;
+use crate::replay::{matches, space};
 use crate::{launch, outside, platform, remembered, replay, savegame, settings, updater, video};
 use anyhow::{Context, Result};
 use std::collections::BTreeSet;
@@ -30,7 +31,7 @@ pub(super) const SHOWN: u8 = 3;
 
 impl Home {
     pub(super) fn serve(&mut self, out: Out) {
-        if self.asks_first(&out) {
+        if self.asks_first(&out) || self.asks_limits(&out) {
             return;
         }
         match out {
@@ -54,9 +55,7 @@ impl Home {
             Out::Land => self.survey(),
             Out::OpenMap { path, name, .. } => self.read_map(path, name, None, false),
             Out::OpenKey { key, teams } => {
-                // (the menu of the original deals them out as that one did, also on a mirrored map)
-                let teams = if self.menu.is_as_it_was() { key.teams(teams) } else { key.sides(teams) };
-                self.read_map_with(key.path(), key.title(), None, false, teams);
+                self.read_map_with(key.path(), key.title(), None, false, key.sides(teams));
             }
             Out::Start(setup) => self.start(*setup),
             Out::Simulate(setup) => {
@@ -138,11 +137,14 @@ impl Home {
             }
             Out::FetchSave(id) => self.acts.push(Act::Platform(MenuAction::Download(id))),
             Out::RenameSave { id, name } => {
-                let r = savegame::rename(Path::new(&id), &name);
+                let path = Path::new(&id);
+                let r = if matches::is_one(path) { replay::rename(path, &name) } else { savegame::rename(path, &name) };
                 self.files_changed(r);
             }
             Out::DeleteSave(id) => {
-                let r = std::fs::remove_file(&id).with_context(|| id);
+                // (a match goes with everything that was ever played of it)
+                let one = matches::is_one(Path::new(&id));
+                let r = if one { space::delete_match(Path::new(&id)) } else { std::fs::remove_file(&id).with_context(|| id) };
                 self.files_changed(r);
             }
             Out::RenameReplay { id, name } => {
@@ -160,6 +162,7 @@ impl Home {
                 self.connecting(r);
             }
             Out::WatchFrom(id, second) => self.acts.push(Act::WatchFrom(id.into(), second)),
+            Out::StartEarlier(id) => self.acts.push(Act::Earlier(id.into())),
             Out::ToReplay => self.acts.push(Act::ToReplay),
             Out::Rewatch(second) => self.acts.push(Act::Rewatch(second)),
             Out::KeepReplay { id, keep } => {
@@ -197,6 +200,7 @@ impl Home {
             Out::Download(id) => self.download(&id),
             Out::StopDownload(id) => self.stop_download(&id),
             Out::Remove(id) => self.remove(&id),
+            Out::DeleteMap(path) => self.delete_map(&path),
             Out::ShowFolder(path) if path.is_dir() => _ = outside::folder(&path),
             Out::ShowFolder(path) => _ = outside::folder(path.parent().unwrap_or(&path)),
 
@@ -298,6 +302,7 @@ impl Home {
             Out::Rescan => {
                 super::folders::look_again();
                 self.games_changed();
+                self.look_at_files_again();
                 self.menu.games_found(&mut self.ui);
             }
 
@@ -365,6 +370,8 @@ impl Home {
                 }
             }
             Out::Next => self.next_mission(),
+            // (over the match it has to be left first)
+            Out::Again if self.menu.world.ended.is_some() => self.acts.push(Act::Again),
             Out::Again => self.again(),
             Out::GiveUp(player) => self.acts.push(Act::GiveUp(player)),
             Out::Ended { leave } => self.acts.push(Act::Ended { leave }),
@@ -626,7 +633,7 @@ impl Home {
     }
 
     /// The same match once more.
-    fn again(&mut self) {
+    pub(super) fn again(&mut self) {
         if let Some(m) = self.mission.clone() {
             return self.mission(m, true);
         }
@@ -755,6 +762,19 @@ impl Home {
         }
         self.menu.world.replays = gather::replays();
         self.saves_changed();
+        // (what was old may be gone now)
+        crate::replay::space::look_ahead();
+    }
+
+    /// One of the player's own. It is gone from the list at once; the rest is read again.
+    fn delete_map(&mut self, path: &Path) {
+        if let Err(e) = gather::delete_map(path, &gather::own_maps()) {
+            self.error(&format!("{e:#}"));
+        } else {
+            self.menu.world.maps.retain(|m| m.path() != Some(path));
+        }
+        self.maps = wusel_catalog::MapList::start(super::maps_to_read());
+        self.menu.refresh(&mut self.ui);
     }
 
     /// Other games are here, or the texts have another language.

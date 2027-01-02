@@ -42,6 +42,9 @@ pub struct World {
     /// The menu is that of this game: only what belongs to it is shown, unless the others are its
     /// guests ([`World::has_guests`]).
     pub only: Option<GameId>,
+    /// The first page for all games is a painted place with a house for each way, as the looks for all games have it. The
+    /// program has none of them in its menu any more: only their own crates and examples show that page.
+    pub painted: bool,
     /// The original game chosen last, whatever the menu looks like now.
     pub home: Option<GameId>,
 
@@ -58,6 +61,8 @@ pub struct World {
     pub maps_done: bool,
     /// Every map is in the list; what land some of them have may still be missing.
     pub maps_listed: bool,
+    /// The folder of ours where the maps of the player lie: these they can delete.
+    pub maps_folder: Option<PathBuf>,
     /// The map a new match begins with.
     pub last_map: Option<PathBuf>,
     /// The tribe somebody played last, `s4-1` ([`tribe_tag`]); empty: none yet.
@@ -171,6 +176,7 @@ pub struct World {
     pub unsettled: Vec<String>,
     /// Games that are here and that nobody has said they have bought: a copy of them is made only after that.
     pub to_confirm: Vec<GameId>,
+    pub getting: Getting,
     /// What goes on by itself while a game is set up.
     pub settling: Option<Settles>,
     pub grounds: Grounds,
@@ -190,6 +196,8 @@ pub struct World {
     pub installing: Option<Installing>,
     /// Copies of the games in a folder of ours; `None`: this is not the place for it.
     pub own_copies: Option<OwnCopies>,
+    /// Those that an earlier version has made.
+    pub anew: Anew,
     /// Everything in one folder, to take along. `None`: not here, as on a phone.
     pub edition: Option<Edition>,
     /// Where everything lies. `None`: there is nothing to say about it, as on a phone.
@@ -237,8 +245,8 @@ pub struct Report {
     /// Width by height of the picture among them.
     pub ratio: f32,
     pub state: Reporting,
-    /// Reports that wait to be sent.
-    pub waiting: Vec<WaitingReport>,
+    /// What they have reported from here: first what waits to be sent, then the newest.
+    pub mine: Vec<MyReport>,
 }
 
 /// `picture`, `match`, `log`, `system`, `setup` or `measured`.
@@ -266,11 +274,32 @@ pub enum Reporting {
     Written(String),
 }
 
+/// One of their own reports, as this machine knows it.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct WaitingReport {
-    pub id: String,
+pub struct MyReport {
+    /// What the server calls it. Empty: it has not arrived.
+    pub number: String,
     pub title: String,
-    pub bytes: u64,
+    /// A wish, not a problem.
+    pub idea: bool,
+    /// The day it was written, in the reader's language.
+    pub day: String,
+    /// The version it was written in.
+    pub version: String,
+    pub state: ReportState,
+    /// It waits to be sent under this name, whole or with what is large of it, and so many bytes of it.
+    pub waits: Option<(String, u64)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum ReportState {
+    /// It is not sent yet.
+    #[default]
+    Waiting,
+    Arrived,
+    InWork,
+    /// This version has it.
+    Released(String),
 }
 
 /// See [`World::vote`].
@@ -334,6 +363,8 @@ pub struct Installing {
     pub installed: Option<String>,
     /// Where it goes.
     pub folder: String,
+    /// That is too long for the files of the games: a shorter one on the same disk.
+    pub shorter: Option<String>,
     /// Entries in the system's menu and on the desktop, where the system has such.
     pub in_menu: Option<bool>,
     pub on_desktop: Option<bool>,
@@ -358,6 +389,16 @@ pub struct Installing {
     pub done: Option<Settled>,
     /// Why it did not work, ready to read.
     pub failed: Option<String>,
+    /// There was no room for it: so many bytes are free where it was to go.
+    pub full: Option<u64>,
+    /// For whoever removes it: how large the program is, the copies of games it has made, and which of these could not be made
+    /// again, as the original is gone.
+    pub program: u64,
+    pub copies: u64,
+    pub only: Vec<String>,
+    /// What goes with it.
+    pub drops_settings: bool,
+    pub drops_copies: bool,
 }
 
 /// Settings and savegames that are there already.
@@ -520,6 +561,9 @@ pub struct Aside {
     pub parts: Vec<String>,
 }
 
+/// So begins what `Out::Forget` calls a copy of a game that the program has made; its folder follows.
+pub const OWN_COPY: &str = "own-copy:";
+
 /// What is odd about the files of a game.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OddFiles {
@@ -539,8 +583,6 @@ pub struct OddFiles {
     pub copy: bool,
     /// Of our copy, the graphics that the community has made.
     pub hd: bool,
-    /// `History Edition`; empty: nobody knows.
-    pub edition: String,
 }
 
 /// Where the files of a game are.
@@ -553,6 +595,12 @@ pub struct GameFiles {
     pub folder: Option<PathBuf>,
     /// Why it cannot be played although it is there, ready to read.
     pub problem: Option<String>,
+    /// It is our copy, and damaged, and the game that it could be made anew from is not here. (`problem` says so.)
+    pub broken: bool,
+    /// The program has made this folder, so it can delete it.
+    pub made: bool,
+    /// What it lacks although it can be played, ready to read.
+    pub incomplete: Option<String>,
     /// The film it begins with is there and can be shown.
     pub intro: bool,
     /// So is its manual.
@@ -562,11 +610,29 @@ pub struct GameFiles {
 /// What the program does by itself for a game that is set up. `None`: there is nothing to do.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Settles {
-    /// The finer pictures of Settlers IV, and how many bytes they are.
-    pub finer: Option<Fetch>,
-    pub finer_bytes: u64,
     /// A copy of the game in our own folder.
     pub copy: Option<Fetch>,
+}
+
+/// How far the program is with what it makes of the games that are here, for the pages before the menu of a game.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Getting {
+    /// Games that are read from our own copy.
+    pub done: Vec<String>,
+    /// Games whose copy is still to come, the one that is being made ([`OwnCopies::now`]) among them.
+    pub waits: Vec<String>,
+    /// The finer pictures of Settlers IV, and how many bytes they are. `None`: not offered here.
+    pub finer: Option<Fetch>,
+    pub finer_bytes: u64,
+    /// The 10th Anniversary of Settlers II is here, whose things the land in 3D is made of.
+    pub tenth: bool,
+}
+
+impl Getting {
+    /// Something goes on.
+    pub fn is_busy(&self) -> bool {
+        !self.waits.is_empty() || matches!(self.finer, Some(Fetch::Coming(_)))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -592,7 +658,22 @@ pub struct OwnCopies {
     pub looking: bool,
     /// What is being copied (the tag of a row), and how much of all (0 to 1).
     pub now: Option<(String, f32)>,
+    /// The program runs once more and is at the copies: it goes on when that one has ended.
+    pub waits: bool,
     /// Why it did not work, ready to read.
+    pub failed: Option<String>,
+}
+
+/// Copies as an earlier version made them, which are made anew once.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Anew {
+    /// Their games.
+    pub games: Vec<String>,
+    /// The player has said yes, and it goes on until there are none left.
+    pub begun: bool,
+    /// They were asked: not again before the next start.
+    pub told: bool,
+    /// Why some are left, ready to read.
     pub failed: Option<String>,
 }
 
@@ -850,6 +931,8 @@ pub struct Origin {
     pub source: String,
     pub people: Vec<String>,
     pub licence: Option<String>,
+    /// It is a copy of ours, and the map came alone: its id for [`Out::Forget`](crate::Out::Forget).
+    pub alone: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -929,6 +1012,11 @@ pub struct Save {
     pub players: u8,
     /// Of a match that was left without saving it: it stands before all others.
     pub unsaved: bool,
+    /// The match itself with all that was played of it, and not what somebody has saved of it once. What can be
+    /// watched of it is the [`Replay`] with the same id.
+    pub whole: bool,
+    /// So many files has it besides, with how it went before somebody went back. They go with it.
+    pub courses: usize,
     /// Seconds since 1970, to compare them.
     pub written: u64,
     /// What the rules of the match are called. (Older ones do not say it.)
@@ -960,6 +1048,10 @@ pub struct Saving {
     pub name: String,
     /// What is lost when another one is loaded; empty: nothing worth a question.
     pub lost: String,
+    /// So long it has been played.
+    pub seconds: u64,
+    /// Id of the [`Save`] that it writes itself. Empty: it has none.
+    pub file: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -984,6 +1076,14 @@ pub struct Replay {
     pub still: Still,
     /// As in [`Save`].
     pub cheated: bool,
+}
+
+impl Replay {
+    /// The match itself can go on from it, whichever release made it. (With others it does so from its
+    /// savegame.)
+    pub fn goes_on(&self) -> bool {
+        !self.network && self.still == Still::Over
+    }
 }
 
 /// A replay shows what the match hides from its players.
@@ -1787,6 +1887,8 @@ pub struct Outcome {
     pub again: bool,
     /// Id of its replay.
     pub replay: Option<String>,
+    /// Its map, where anybody knows it.
+    pub picture: Option<Picture>,
     /// Somebody cheated: it counts for nothing.
     pub cheated: bool,
 }
@@ -1967,8 +2069,6 @@ pub enum Picture {
     Report,
     /// The same piece of land on each ground of Settlers IV, by the values of the option `ground_set`.
     Ground(u8),
-    /// The menu of a game (`s2`), ours for it or the one it had.
-    Menu(String, bool),
     /// What the map does while the mouse pulls it: it goes with the mouse, or against it.
     Drag(bool),
 }
@@ -1984,7 +2084,7 @@ impl Picture {
         use Picture::*;
         match self {
             Campaign(..) | Emblem(_) | Painting(..) | Mission(..) | Briefing(..) | Map(_) | MapLarge(_) | Repeated { .. } | Land(_) | Offer(_) | Generated(_) | Symmetry(..) => true,
-            Save(_) | Replay(_) | Tribe(_) | Seen(_) | Game(_) | Sign(..) | Picture::Report | Ground(_) | Picture::Menu(..) | Drag(_) => true,
+            Save(_) | Replay(_) | Tribe(_) | Seen(_) | Game(_) | Sign(..) | Picture::Report | Ground(_) | Drag(_) => true,
             Subject(_, _, kind, _) | Dressed(_, _, kind, ..) => matches!(kind, self::Subject::Building | self::Subject::Unit | self::Subject::Good),
             Honour(_) => false,
         }
@@ -1994,7 +2094,7 @@ impl Picture {
     pub fn game(&self) -> Option<&str> {
         match self {
             Picture::Tribe(t) => Some(tag(t.home().game)),
-            Picture::Subject(game, ..) | Picture::Dressed(game, ..) | Picture::Game(game) | Picture::Menu(game, _) => Some(game),
+            Picture::Subject(game, ..) | Picture::Dressed(game, ..) | Picture::Game(game) => Some(game),
             Picture::Ground(_) => Some("s4"),
             _ => None,
         }
@@ -2011,13 +2111,14 @@ pub fn tag(g: GameId) -> &'static str {
     }
 }
 
-/// Games that are still being tried out as a whole: a flask and the word stand beside them where one
-/// chooses a game, in the room of a match and at whoever plays one of their tribes. Nothing of them is
-/// hidden for that. This table is the one place that decides it.
 /// The option that brings Widelands into the menu, see [`World::offers`].
 pub(crate) const WIDELANDS: &str = "widelands";
 
-const ON_TRIAL: [(GameId, bool); 5] = [(GameId::S1, true), (GameId::S2, true), (GameId::S3, false), (GameId::S4, false), (GameId::Wl, true)];
+/// Games that are still being tried out as a whole: a flask and the word stand beside them where one
+/// chooses a game, in the room of a match and at whoever plays one of their tribes. Nothing of them is
+/// hidden for that. This table is the one place that decides it. (What is tried out when games are
+/// mixed has its flask whatever stands here.)
+const ON_TRIAL: [(GameId, bool); 5] = [(GameId::S1, false), (GameId::S2, false), (GameId::S3, false), (GameId::S4, false), (GameId::Wl, true)];
 
 /// Whether a whole game is still being tried out.
 pub fn is_on_trial(g: GameId) -> bool {
@@ -2161,6 +2262,8 @@ pub struct News {
     pub date: String,
     /// As they are to be read, with the dots before the points of a list.
     pub lines: Vec<String>,
+    /// The same by what it is about; empty: to be found in the lines.
+    pub changes: Vec<crate::telling::Change>,
     /// The player has not seen it yet.
     pub new: bool,
 }

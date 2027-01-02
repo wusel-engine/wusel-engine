@@ -254,11 +254,12 @@ fn a_start_of_their_own() {
         let e = all.iter().find(|e| e.id == name.into()).unwrap_or_else(|| panic!("no {name}"));
         if let Value::Switch(on) = e.value { on } else { panic!("{name} is no switch") }
     };
+    let there = |d: &Desk| matches!(d.menu.shown().part("main"), Some(Body::Options(all)) if all.iter().any(|e| e.id == "my-starts".into()));
     // over the match it is among the first things
     d.show("options");
-    assert!(d.reads("My start"), "{:?}", d.texts());
+    assert!(there(&d), "{:?}", d.texts());
     d.say("my-starts", What::Press);
-    assert!(d.menu.page() == "my-starts" && d.reads("No start of your own yet"), "{:?}", d.texts());
+    assert!(d.menu.page() == "my-starts" && d.reads("No presets yet"), "{:?}", d.texts());
     d.say("keep", What::Press);
     answer(&mut d, None);
     assert_eq!(d.menu.world.starts.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["Vikings"]);
@@ -305,8 +306,8 @@ fn a_start_of_their_own() {
     // without the game it is nowhere
     let mut d = desk(World { games: Vec::new(), over: None, ..sample::full() });
     d.show("options");
-    d.say("search", What::Text("my start".into()));
-    assert!(!d.reads("My start"), "{:?}", d.texts());
+    d.say("search", What::Text("you always set for the economy".into()));
+    assert!(!there(&d), "{:?}", d.texts());
 }
 
 #[test]
@@ -807,16 +808,15 @@ fn a_computer_player_to_watch() {
     let before = setup(&d).map;
     let strength = kept(&d).computer;
     // (the menu of Settlers IV has it on its first page, that of all games behind one more button)
-    for (front, only) in [(1, None), (0, None), (0, Some(GameId::S4))] {
-        d.menu.world.options.iter_mut().filter(|o| o.key == "front_page").for_each(|o| o.value = front);
-        d.menu.world.only = only;
+    for (painted, only) in [(true, None), (false, None), (false, Some(GameId::S4))] {
+        (d.menu.world.painted, d.menu.world.only) = (painted, only);
         d.menu.home(&mut d.ui);
         d.wait(0.3);
         if only.is_none() {
             assert!(d.at("showcase").is_none(), "no room on a handheld");
             d.show("extras");
         }
-        assert!(d.row("showcase").is_some(), "first page {front}, menu of {only:?}");
+        assert!(d.row("showcase").is_some(), "painted: {painted}, menu of {only:?}");
     }
     d.menu.world.presets.extend(sample::many().presets.into_iter().filter(|p| p.id == "ubo"));
     // (a rule that the sample has not, as the table has it)
@@ -943,9 +943,8 @@ fn a_test_match() {
     let rule = d.menu.world.options.iter().find(|o| o.key == "carriers").unwrap().clone();
     d.menu.world.options.push(Opt { key: "cheats".into(), value: 0, ..rule });
     // the painted first page, the plain one and the menu of one game: each has it
-    for (front, only) in [(1, None), (0, None), (0, Some(GameId::S4))] {
-        d.menu.world.options.iter_mut().filter(|o| o.key == "front_page").for_each(|o| o.value = front);
-        d.menu.world.only = only;
+    for (painted, only) in [(true, None), (false, None), (false, Some(GameId::S4))] {
+        (d.menu.world.painted, d.menu.world.only) = (painted, only);
         d.menu.home(&mut d.ui);
         d.wait(0.3);
         if only.is_some() {
@@ -953,7 +952,7 @@ fn a_test_match() {
             d.click("extras");
             d.wait(0.3);
         }
-        assert!(d.at("test-match").is_some() || d.row("test-match").is_some(), "first page {front}, menu of {only:?}");
+        assert!(d.at("test-match").is_some() || d.row("test-match").is_some(), "painted: {painted}, menu of {only:?}");
     }
     // it is the way of a random map, with another end
     d.say("test-match", What::Press);
@@ -1069,4 +1068,20 @@ fn a_map_that_was_added_is_shown() {
         let chosen = list.chosen.map(|n| list.items[n].name.to_string()).unwrap_or_default();
         assert_eq!(wusel_catalog::Text::Game(chosen), name);
     }
+}
+
+/// A map of an add-on that is not here: that is said, with the way to the files, and not as a mistake to report.
+#[test]
+fn a_map_of_an_absent_add_on() {
+    let mut d = desk(World { plans: Vec::new(), ..sample::original(GameId::S4) });
+    let m = d.menu.world.maps.iter_mut().find(|m| m.game == GameId::S4 && m.path().is_some() && m.single_player).expect("a map for one");
+    (m.needs, m.name) = (Some("The Add-on".into()), wusel_catalog::Text::Game("Far away".into()));
+    d.show("maps");
+    d.say("search", What::Text("Far away".into()));
+    d.wait(0.2);
+    d.say("take", What::Press);
+    d.wait(0.2);
+    assert_eq!(d.menu.page(), "maps");
+    assert!(d.ui.is_open("message"), "{:?}", d.texts());
+    assert!(d.reads("needs The Add-on") && !d.reads("That did not work") && !d.reads("report"), "{:?}", d.texts());
 }

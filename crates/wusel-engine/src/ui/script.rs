@@ -79,6 +79,8 @@ pub struct ScriptUi {
     pub banner: Option<String>,
     /// Mission title and briefing text for the briefing page.
     pub briefing: Option<(String, String)>,
+    /// So much of it is shown.
+    pub(super) leaf: super::task::Leaf,
     /// The arrow of a lesson: a place in the panel, as it is in the files.
     pub marker: Option<[i32; 2]>,
     /// The cell a lesson speaks of.
@@ -93,8 +95,6 @@ pub struct ScriptUi {
     pub tutorial_game: bool,
     /// Game tick (for the clock).
     pub tick: u32,
-    /// The windows as they are in the files, as those on the screen are made wider.
-    pub(super) windows: std::collections::HashMap<usize, wusel_formats::guidat::Container>,
     /// How old the log is, in seconds, and when that was counted.
     age: f64,
     counted: Option<Instant>,
@@ -534,9 +534,8 @@ impl Ui {
         let Some(c) = self.container(35).cloned() else {
             return;
         };
-        // as in the original: the title is the text "Briefing", the body
-        // the mission's briefing text
-        let (_, body) = self.script.briefing.clone().unwrap_or_default();
+        // as in the original: the title is the text "Briefing" (the body comes
+        // when its place is known: `task.rs`)
         let title = self.text_id(880);
         for k in &c.controls {
             match k.kind {
@@ -549,7 +548,6 @@ impl Ui {
                         state.font = smaller;
                     }
                 }
-                21 => self.set_text(35, k.id, body.clone()),
                 _ => {}
             }
         }

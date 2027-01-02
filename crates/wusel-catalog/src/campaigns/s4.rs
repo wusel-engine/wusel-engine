@@ -5,6 +5,7 @@
 use super::{Campaign, Difficulty, Kind, Mission, game, map_file, missing, mission};
 use crate::{Language, Text, files::Files, texts::S4Texts};
 use std::path::PathBuf;
+use wusel_formats::cfg::{Config, Value};
 use wusel_match::GameId;
 
 struct Row {
@@ -220,9 +221,70 @@ pub fn of_stored_name(stem: &str) -> Option<(String, String)> {
     (1..=12).contains(&lesson).then(|| ("s4:tutorial".into(), lesson.to_string()))
 }
 
+/// Which number of the original's file tells of which campaigns, four bits for each, the lowest first: as many
+/// missions as were won, from the first on. `Data01` to `Data04` (the campaigns of the game itself) are locked in a way nobody here
+/// knows; of `Data07` (The New World) it is not known whose bits are whose.
+const ORIGINAL: [(&str, [&str; 5]); 2] = [
+    ("Data05", ["md_dark", "md_conquer", "md_historical", "md_eco", "md_conflict"]),
+    ("Data06", ["ao_roman", "ao_viking", "ao_maya", "ao_settle", "trojan"]),
+];
+
+/// The missions won in the original by the text of its file: campaign and mission id. `None`: that
+/// is another file.
+pub fn won_in_original(text: &str) -> Option<Vec<(String, String)>> {
+    const SECTION: &str = "MISCDATA2";
+    // (any file may be dropped here, and the reader of the game's own files cannot take "]" before "[")
+    let lines: Vec<&str> = text.split(['\r', '\n']).filter(|l| !matches!((l.find('['), l.find(']')), (Some(a), Some(b)) if b < a)).collect();
+    let mut file = Config::default();
+    file.load_str(&lines.join("\n"), &Default::default(), Some(SECTION));
+    file.sections.get(SECTION)?;
+    let mut won = Vec::new();
+    for (key, campaigns) in ORIGINAL {
+        let Some(&Value::Int(all)) = file.get(SECTION, key) else { continue };
+        for (i, id) in campaigns.into_iter().enumerate() {
+            let last = (all as u32 >> (4 * i) & 15) as usize;
+            let missions = ROWS.iter().find(|r| r.id == id).map_or(0, |r| r.count);
+            won.extend((1..=last.min(missions)).map(|m| (format!("s4:{id}"), m.to_string())));
+        }
+    }
+    Some(won)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_was_won_in_the_original() {
+        // the Trojans' twelve and two of the Mayans; on the Mission CD all of the first, one conflict
+        let file = |five: u32, six: u32| {
+            let (five, six) = (five as i32, six as i32);
+            format!("//\r\n// made by the game\r\n\r\n[MISCDATA2]\r\n{{\r\n    Data01 = 77\r\n    Data05 = {five}\r\n    Data06 = {six}\r\n    Data07 = 4369\r\n}}\r\n")
+        };
+        let of = |five, six| {
+            let mut all = std::collections::BTreeMap::new();
+            won_in_original(&file(five, six)).unwrap().into_iter().for_each(|(c, m)| all.entry(c).or_insert_with(Vec::new).push(m));
+            all.into_iter().map(|(c, m)| format!("{c} {}", m.join(","))).collect::<Vec<_>>()
+        };
+        assert_eq!(of(0x1_0005, 0xc_0200), ["s4:ao_maya 1,2", "s4:md_conflict 1", "s4:md_dark 1,2,3,4,5", "s4:trojan 1,2,3,4,5,6,7,8,9,10,11,12"]);
+        // the highest bit, which makes the number negative, only opens the bonus mission
+        assert_eq!(of(0x8000_0010, 0), ["s4:md_conquer 1"]);
+        // never more than there are
+        assert_eq!(of(0xf000, 0x10_0000), ["s4:md_eco 1,2,3"]);
+        assert!(of(0, 0).is_empty());
+        for other in ["", "{}", "[GAMESETTINGS]\n{\n    Data05 = 5\n}\n"] {
+            assert_eq!(won_in_original(other), None, "{other}");
+        }
+        // a broken one does no harm
+        for line in ["]a[ = 1", "]ä[ = 1, 2", "Data05[ = 1", "Data05[-9999999999999] = 1", "Data05 = \"", "= = [ ]", "Data06 = 99999999999999999999"] {
+            let broken = format!("[MISCDATA2]\n{{\n{line}\nData05 = 1\n}}\n");
+            assert!(won_in_original(&broken).is_some(), "{line}");
+            assert!(won_in_original(&broken.replace('\n', "\r")).is_some(), "{line}");
+        }
+        for (_, campaigns) in ORIGINAL {
+            assert!(campaigns.iter().all(|id| ROWS.iter().any(|r| r.id == *id)));
+        }
+    }
 
     /// The player's language first; German for others only where nobody could know better.
     #[test]

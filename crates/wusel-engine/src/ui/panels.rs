@@ -8,7 +8,7 @@ use super::reasons::OnTheWay;
 use super::sites::Way;
 use super::{people, tables, wares};
 use super::{Extra, Local, Ui, UiEvent, guise::Shown, label_beside, label_right, labels_below};
-use wusel_formats::guidat::{Container, Control};
+use wusel_formats::guidat::Control;
 use wusel_game::entity::{Activity, Id, Kind, PileRole};
 use wusel_game::game::{Command, Game, PriorityMove};
 use wusel_game::ids::{building, house, settler};
@@ -243,12 +243,6 @@ pub(super) fn sends_priests(g: &Game, tribe: u8, btype: u16) -> bool {
 /// How much of the work in a mine brings something, on its page. (Those of the gatherers have one, too.)
 pub(super) const MINES_BAR: u16 = 1137;
 
-/// The way to the chains in a building's panel: at the end of the line with its name, the same for
-/// all of them, away from the game's buttons.
-pub(super) fn chains_place(c: &Container) -> [f32; 4] {
-    [f32::from(c.x) + 171.0, f32::from(c.y) + 9.0, 26.0, 26.0]
-}
-
 fn icon32(k: &Control) -> bool {
     k.kind == 6 && k.width == 32 && k.height == 32
 }
@@ -471,6 +465,7 @@ impl Ui {
             }
         }
         self.worked.look(g, player);
+        self.recruits.look(g, player);
         self.snap.min_carriers = ps.min_carriers;
         self.snap.most_carriers = g.most_kept_carriers();
         self.snap.tool_orders = ps.tool_orders.clone();
@@ -670,6 +665,7 @@ impl Ui {
         }
         self.snap.spare = spare(&stats.carriers_here, ps.min_carriers);
         self.arrange(g);
+        self.cut_task();
         if !numbers && self.is_open(tables::OVERVIEW) {
             // (only now it is known that it has room: not a frame without its numbers)
             self.fill_overview(g, &stats, player);
@@ -1063,12 +1059,6 @@ impl Ui {
                 self.set_pressed(c, k.id, !b.working);
             } else if n == "GUI_CT_HIGHPRIORITY_TT" {
                 self.set_pressed(c, k.id, b.priority);
-            } else if n == "GUI_CT_NEXT_TT" {
-                // always enabled in the original
-                if crate::options::may_open_chains() {
-                    let ask = Extra::local(chains_place(&cont), "?", Local::Chains(building::canonical(b.btype)));
-                    self.extras.push(Extra { tip: Some(tr!("ui-chains-house")), ..ask });
-                }
             } else if n == "GUI_CT_WRKAR_TT" || n == "GUI_CTB_WORKAREA_TT" {
                 let priests = way == Some(Way::Priests) || site.is_none() && sends_priests(g, tribe, btype);
                 self.set_hidden(c, k.id, !wa && !priests);
@@ -1104,7 +1094,7 @@ impl Ui {
             } else if k.kind == 4 && k.font == 4 && k.width >= 150 && k.y < 20 {
                 // (so many of them are chosen together)
                 let title = if self.houses > 1 { format!("{name} ×{}", self.houses) } else { name.clone() };
-                self.name_house(&cont, k, title, crate::options::may_open_chains());
+                self.set_text(c, k.id, title);
             } else if k.kind == 6 && k.width == 83 && k.height == 74 {
                 // GUI house picture: military buildings by the local
                 // player's tribe, others by the building's
@@ -1341,24 +1331,6 @@ impl Ui {
         } else {
             self.update_reason(g, id, c);
         }
-    }
-
-    /// The name above a building's panel, in the middle as always. Where it `shares` its line with
-    /// the way to the chains, a long one moves aside, and gets smaller if that is not enough.
-    fn name_house(&mut self, page: &Container, k: &Control, name: String, shares: bool) {
-        let wide = self.text.line_width(&name, k.font);
-        let (left, end) = (f32::from(page.x) + 8.0, chains_place(page)[0]);
-        let middle = f32::from(page.x) + f32::from(k.x) + f32::from(k.width) / 2.0;
-        if !shares || middle + wide / 2.0 <= end {
-            self.set_text(page.index, k.id, name);
-            return;
-        }
-        self.set_text(page.index, k.id, String::new());
-        let place = [left, f32::from(page.y) + f32::from(k.y), end - left, f32::from(k.height)];
-        let most = (place[2] - 6.0) / super::plate::SMALLEST;
-        // (a few names of the original are wider than the whole panel)
-        let (name, font) = if wide > most { (self.shortened(&name, 9, most), 9) } else { (name, k.font) };
-        self.extras.push(Extra { font, right: true, ..Extra::label(place, name) });
     }
 
     pub(super) fn context_action(&mut self, c: usize, k: &Control) -> Option<UiEvent> {
@@ -2740,7 +2712,7 @@ impl Ui {
 
     /// What a control does when activated.
     pub(super) fn action(&mut self, c: usize, k: &Control) -> Option<UiEvent> {
-        if self.leaf_action(k.id) {
+        if self.leaf_action(k.id) || self.task_action(k.id) {
             return Some(UiEvent::Clicked);
         }
         self.wake(c, k);
@@ -2775,7 +2747,7 @@ impl Ui {
             return None;
         }
         if c == tables::WINDOW {
-            if let Some(&(_, zoom)) = tables::WINDOW_ZOOMS.iter().chain([&tables::WINDOW_FARTHER]).find(|z| z.0 == k.id) {
+            if let Some(&(_, zoom)) = tables::WINDOW_ZOOMS.iter().find(|z| z.0 == k.id) {
                 self.window.zoom = zoom;
             } else if k.id == tables::CROSSHAIR {
                 self.cancel_selection();

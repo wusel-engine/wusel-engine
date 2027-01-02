@@ -1,7 +1,7 @@
 //! The table: complete, and what it promises holds for every option.
 
 use std::collections::BTreeSet;
-use wusel_options::{APART, BECAME, BUILTIN, CATEGORIES, Category, GENERAL, GROUPS, Game, Kind, MATCH, OPTIONS, Preset, SCREEN, STEERING, Scope, TOGETHER, TOPICS, VANILLA, find, list, of_game, renew_rules, search, shared, value_in};
+use wusel_options::{APART, BECAME, BUILTIN, CATEGORIES, Category, GENERAL, GROUPS, Game, Kind, MATCH, OPTIONS, Preset, RECOMMENDED, SCREEN, SOUND, STEERING, Scope, TOGETHER, TOPICS, VANILLA, VANILLA_PLUS, find, list, of_game, renew_rules, search, shared, value_in};
 
 #[test]
 fn keys_and_values() {
@@ -157,16 +157,11 @@ fn shared_or_personal() {
     // looks and handling of Settlers II: only what one player sees and how they give
     // orders the original allows as well; game speed: single player only
     let local = [
-        "menu",
-        "front_page",
-        "menus_tidy",
-        "menus_drawn",
         // only what is proposed to the host: the match has "peace_time"
         "random_peace",
         // the same with the goods at the start
         "usual_goods",
         "menu_match",
-        "menu_hour",
         "resizable_window",
         "pause_away",
         "fullscreen_key",
@@ -245,6 +240,7 @@ fn shared_or_personal() {
         "look_switch",
         "view_3d",
         "view_3d_detail",
+        "view_3d_days",
         "national_catapults",
         "smooth_pixels",
         "soft_pictures",
@@ -365,7 +361,7 @@ fn shared_or_personal() {
 /// codes of presets carry all their values.)
 #[test]
 fn nothing_released_changes() {
-    let released = "resizable_window 0 1 1|fullscreen_key 1 1 1|hd_graphics 0 2 2 off small full|hd_ground 0 0 1\
+    let released = "resizable_window 0 1 1|fullscreen_key 1 1 1|hd_graphics 0 2 2 off small full|hd_ground 0 1 1\
         |ground_set 0 0 0 map first new-world snow|touch_buttons 0 1 1|replays 0 0 1|repeat_build 0 1 1 off shift always|map_search 0 1 1|transport_order 0 2 1 original balanced plus\
         |settler_limit 0 3 3 original double quadruple none|big_selection 0 1 1|game_speed 0 1 1|split_screen 0 0 0|shared_tribes 0 0 1\
         |coop_campaign 0 0 1|frame_log 0 1 1 off auto on|hd_memory 0 0 0 auto 128 256 512 1024|debug_build_key 0 0 0";
@@ -384,6 +380,28 @@ fn nothing_released_changes() {
         let o = find(choice).unwrap();
         assert!(find(switch).is_none() && matches!(o.kind, Kind::Choice(words) if words.get(*v as usize).is_some()), "{switch}");
     }
+}
+
+/// The wheel of the mouse zooms from the middle of the picture in every game, until somebody chooses the pointer.
+#[test]
+fn the_wheel_zooms_from_the_middle() {
+    let o = find("zoom_to_pointer").unwrap();
+    assert_eq!((o.presets, o.games), ([0, 0, 0], find("free_zoom").unwrap().games));
+}
+
+/// Original and the preset beside it differ in how a game plays, never in its graphics: those are the best there are in
+/// both, and IV's in HD and sharp: whoever chooses Original would else have a game that looks worse than the same one beside
+/// it. Only the strict preset has them as they were.
+/// (And night never falls in an original.)
+#[test]
+fn graphics_are_the_same_in_every_preset() {
+    assert_eq!(find("view_3d_days").unwrap().presets, [0, 0, 1]);
+    for o in OPTIONS.iter().filter(|o| o.key != "view_3d_days" && o.in_presets() && o.cat == Category::Display && o.games.iter().any(|g| *g != Game::S4)) {
+        assert_eq!(o.presets[VANILLA_PLUS], o.presets[RECOMMENDED], "{}", o.key);
+    }
+    let sharp = ["hd_graphics", "hd_ground", "sharpen", "soft_pictures"].map(|key| find(key).unwrap().presets);
+    assert_eq!(sharp, [[0, 2, 2], [0, 1, 1], [0, 4, 4], [0, 1, 1]]);
+    assert_eq!(find("sharpen").unwrap().games, [Game::S4], "no other game is ever sharpened");
 }
 
 #[test]
@@ -583,10 +601,8 @@ fn the_same_for_each_game() {
                 let like = find(shared(o.key)).unwrap();
                 assert!(o.games == [game] && o.kind == like.kind && o.presets == like.presets && o.name_key() == like.name_key(), "{}", o.key);
             }
-            if line.is_some() {
-                let with = GROUPS.iter().filter(|g| g.first.iter().any(|part| part.1.contains(name)));
-                assert_eq!(with.map(|g| g.name).collect::<Vec<_>>(), [game.name()], "{name}");
-            }
+            // (whose pictures: only the search finds them)
+            assert!(!GROUPS.iter().any(|g| g.first.iter().any(|part| part.1.contains(name))), "{name}");
         }
     }
     assert_eq!([shared("replays"), of_game("replays", Game::S1), of_game("look_goods", Game::S4)], ["replays", "replays", "look_goods"]);
@@ -605,7 +621,7 @@ fn groups_of_the_settings() {
             let o = find(key).unwrap_or_else(|| panic!("{}: no option {key}", g.name));
             assert!(!keys[..n].contains(key), "{}: {key} twice", g.name);
             match g.name {
-                GENERAL | SCREEN | STEERING => assert_eq!(o.games.len(), Game::ALL.len(), "{key} is not for all games"),
+                GENERAL | SCREEN | SOUND | STEERING => assert_eq!(o.games.len(), Game::ALL.len(), "{key} is not for all games"),
                 MATCH => {}
                 game => assert!(o.games.contains(&Game::from_name(game).unwrap()), "{key} does nothing in {game}"),
             }
@@ -616,7 +632,7 @@ fn groups_of_the_settings() {
     }
     let names: Vec<&str> = GROUPS.iter().map(|g| g.name).collect();
     let games = Game::ALL.iter().map(|g| g.name());
-    assert_eq!(names, [GENERAL, SCREEN, STEERING].into_iter().chain(games).chain([MATCH]).collect::<Vec<_>>());
+    assert_eq!(names, [GENERAL, SCREEN, SOUND, STEERING].into_iter().chain(games).chain([MATCH]).collect::<Vec<_>>());
     // one line can only set what has the same values in the same games
     for (name, all) in TOGETHER {
         let all: Vec<_> = all.iter().map(|key| find(key).unwrap()).collect();

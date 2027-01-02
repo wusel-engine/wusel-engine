@@ -8,11 +8,17 @@ use crate::{desk, looks};
 use desk::{Desk, screens};
 use looks::{LANGUAGES, LOOKS, wear};
 use wusel_input::device::PadButton as B;
+use wusel_match::GameId;
 use wusel_menu::{
     Menu, sample, words,
-    world::{Installing, Settled, Update, World},
+    world::{Anew, Fetch, Getting, Grounds, Installing, Named, OddFiles, Opt, OptKind, Settled, Settles, Update, World},
 };
-use wusel_ui::{node::Id, page::Body, screen::Screen, ui::What};
+use wusel_ui::{
+    node::Id,
+    page::{Body, Rank},
+    screen::Screen,
+    ui::What,
+};
 
 fn sit(look: &str, language: &str, screen: Screen, state: &str, root: bool) -> Desk {
     let mut d = Desk::new(if look == "paper" { look } else { "night" }, "en", screen, sample::first(state));
@@ -155,72 +161,371 @@ fn from_the_options() {
     }
 }
 
-/// The setup in every state. It wears the village itself, but the page is there in all looks.
-#[test]
-fn the_setup_in_every_look() {
-    type Is = (&'static str, &'static str, fn(&mut Installing));
-    let states: [Is; 10] = [
-        ("new", "", |_| {}),
-        ("more", "setup-more", |_| {}),
-        ("what comes along", "setup-more", sample::comes_along),
-        ("done, afresh", "", |s| {
-            sample::comes_along(s);
-            (s.done, s.aside) = (Some(Settled::There), Some("/home/anna/.local/share/wusel-engine-old-2026-12-26".into()));
-        }),
-        ("failed", "", |s| s.failed = Some("Nothing can be written to C:\\Program Files\\Wusel Engine. Choose another folder.".into())),
-        ("there", "", |s| s.installed = Some("0.5.900".into())),
-        ("there, more", "setup-more", |s| s.installed = Some("0.5.900".into())),
-        ("under way", "", |s| s.part = Some(0.55)),
-        ("done", "", |s| s.done = Some(Settled::There)),
-        ("gone", "", |s| s.done = Some(Settled::Gone)),
-    ];
+// ---- the pages before the main menu ----
+
+/// A page in a state: what its world is like, and what somebody does there first.
+type State = (&'static str, &'static str, fn(&mut World), fn(&mut Desk));
+
+fn nothing(_: &mut Desk) {}
+
+fn installing(w: &mut World, change: impl Fn(&mut Installing)) {
+    change(w.installing.get_or_insert_default());
+}
+
+/// Nothing is copied yet, and nobody has said that they have bought the games.
+fn asked_about(w: &mut World) {
+    w.to_confirm = vec![GameId::S2, GameId::S3, GameId::S4];
+    w.getting = Getting { finer: Some(Fetch::Away), finer_bytes: 2_159_913_124, ..Getting::default() };
+}
+
+fn damaged(w: &mut World, tag: &str, broken: bool) {
+    for g in w.games.iter_mut().filter(|g| g.tag == tag) {
+        (g.problem, g.broken, g.made) = (Some("Files are missing: gfx/2.gfx, gfx/3.gfx and 12 more.".into()), broken, broken);
+    }
+}
+
+fn says_yes(d: &mut Desk) {
+    d.say("bought-all", What::Switch(true));
+    d.say("bought-ok", What::Press);
+    d.wait(0.4);
+}
+
+/// Settlers IV, or another game, is opened for the first time.
+fn new_game(w: &mut World, g: GameId, grounds: bool) {
+    let t = wusel_menu::world::tag(g);
+    *w = World { only: Some(g), unsettled: vec![t.into()], preset: 2, can: w.can.clone(), ..sample::original(g) };
+    w.getting = Getting { done: vec![t.into()], finer: Some(Fetch::Here), finer_bytes: 2_159_913_124, ..Getting::default() };
+    let all = |of: &[&str]| OptKind::Choice(of.iter().map(|n| Named::is(n, n)).collect());
+    let numbers = || all(&["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
+    let mut new = vec![("drag_land", OptKind::Switch, 0), ("zoom_to_pointer", OptKind::Switch, 0), ("hd_graphics", numbers(), 2), ("sharpen", numbers(), 4)];
+    new.extend([("music_volume", numbers(), 7), ("fx_volume", numbers(), 0), ("fullscreen", OptKind::Switch, 1)]);
+    (w.ground_is_open, w.grounds) = (grounds, if grounds { Grounds::There } else { Grounds::Never });
+    if grounds {
+        new.push(("ground_set", all(&["map", "first", "new-world", "snow"]), 0));
+    }
+    let any = w.options[0].clone();
+    w.options.retain(|o| new.iter().all(|n| n.0 != o.key));
+    w.options.extend(new.into_iter().map(|(key, kind, value)| Opt { key: key.into(), kind, presets: None, value, rule: false, off: None, ..any.clone() }));
+}
+
+const SETUP: [State; 15] = [
+    ("setup", "new", |_| {}, nothing),
+    ("setup", "from the downloads", |w| installing(w, |s| s.passing = true), nothing),
+    ("setup", "a newer one", |w| installing(w, |s| s.newest = Some(("0.5.9999".into(), 128 << 20))), nothing),
+    ("setup", "what comes along", |w| installing(w, sample::comes_along), nothing),
+    ("setup", "begun", |w| installing(w, |s| s.part = Some(0.0)), nothing),
+    ("setup", "under way", |w| installing(w, |s| s.part = Some(0.55)), nothing),
+    ("setup", "done", |w| installing(w, |s| s.done = Some(Settled::There)), nothing),
+    (
+        "setup",
+        "done, afresh",
+        |w| {
+            installing(w, |s| {
+                sample::comes_along(s);
+                (s.done, s.aside) = (Some(Settled::There), Some("/home/anna/.local/share/wusel-engine-old-2026-12-26".into()));
+            })
+        },
+        nothing,
+    ),
+    ("setup", "failed", |w| installing(w, |s| s.failed = Some("Nothing can be written to C:\\Program Files\\Wusel Engine. Choose another folder.".into())), nothing),
+    ("setup", "no room", |w| installing(w, |s| (s.failed, s.full) = (Some("The disk is full.".into()), Some(31 << 20))), nothing),
+    ("setup", "there", |w| installing(w, |s| s.installed = Some("0.2.900".into())), nothing),
+    ("setup", "a newer one is there", |w| installing(w, |s| s.installed = Some("99.5.900".into())), nothing),
+    (
+        "setup",
+        "shall go",
+        |w| installing(w, |s| (s.installed, s.program, s.copies, s.only) = (Some("0.2.900".into()), 131 << 20, 3 << 30, vec!["The Settlers III".into(), "The Settlers IV".into()])),
+        |d| d.say("setup-remove", What::Press),
+    ),
+    ("setup", "goes", |w| installing(w, |s| (s.removing, s.part) = (true, Some(0.4))), nothing),
+    ("setup", "gone", |w| installing(w, |s| (s.removing, s.copies, s.drops_copies, s.done) = (true, 3 << 30, true, Some(Settled::Gone))), nothing),
+];
+
+const BOUGHT: [State; 15] = [
+    ("bought", "asks", asked_about, nothing),
+    (
+        "bought",
+        "asks at the first start",
+        |w| {
+            asked_about(w);
+            w.first = true;
+        },
+        |d| d.say("bought-all", What::Switch(true)),
+    ),
+    (
+        "bought",
+        "no room",
+        |w| {
+            asked_about(w);
+            w.own_copies.iter_mut().for_each(|c| c.free = Some(300 << 20));
+        },
+        nothing,
+    ),
+    ("bought", "the finer pictures", asked_about, says_yes),
+    (
+        "bought",
+        "without the finer pictures",
+        asked_about,
+        |d| {
+            says_yes(d);
+            d.say_on("message", "answer:0", What::Press);
+        },
+    ),
+    (
+        "bought",
+        "under way",
+        |w| {
+            w.getting = Getting { done: vec!["s2".into()], waits: vec!["s3".into(), "s4".into()], finer: Some(Fetch::Coming(0.4)), ..w.getting.clone() };
+            w.own_copies.iter_mut().for_each(|c| c.now = Some(("s3".into(), 0.33)));
+        },
+        nothing,
+    ),
+    (
+        "bought",
+        "somebody else is at it",
+        |w| {
+            w.getting = Getting { done: vec!["s2".into()], waits: vec!["s3".into(), "s4".into()], ..w.getting.clone() };
+            w.own_copies.iter_mut().for_each(|c| c.waits = true);
+        },
+        nothing,
+    ),
+    (
+        "bought",
+        "stopped",
+        |w| {
+            w.getting.done = vec!["s2".into()];
+            w.own_copies.iter_mut().for_each(|c| c.failed = Some("The folder /home/anna/Wusel Engine/games cannot be written to.".into()));
+        },
+        nothing,
+    ),
+    ("bought", "the finer pictures do not load", |w| w.getting.finer = Some(Fetch::Failed("There is no connection.".into())), nothing),
+    ("bought", "all is there", |w| (w.getting.finer, w.getting.tenth) = (Some(Fetch::Here), true), nothing),
+    (
+        "bought",
+        "changed files",
+        |w| {
+            w.getting.done.retain(|t| t != "s3");
+            w.odd = Some(OddFiles { tag: "s3".into(), folder: "/games/III".into(), changed: vec!["gfx/1.gfx".into()], may_go_on: true, ..OddFiles::default() });
+        },
+        nothing,
+    ),
+    ("bought", "a damaged copy", |w| damaged(w, "s4", true), nothing),
+    ("bought", "a game lacks something", |w| damaged(w, "s3", false), nothing),
+    ("bought", "no games", |w| w.games.clear(), nothing),
+    (
+        "bought",
+        "no games at the first start",
+        |w| {
+            w.games.clear();
+            w.first = true;
+        },
+        nothing,
+    ),
+];
+
+const ANEW: [State; 5] = [
+    ("anew", "asks", |_| {}, nothing),
+    (
+        "anew",
+        "under way",
+        |_| {},
+        |d| {
+            d.say("anew-ok", What::Press);
+            (d.menu.world.anew.games, d.menu.world.anew.begun) = (vec!["s4".into()], true);
+            d.menu.world.own_copies.iter_mut().for_each(|c| c.now = Some(("s4".into(), 0.4)));
+            d.menu.refresh(&mut d.ui);
+        },
+    ),
+    (
+        "anew",
+        "done",
+        |_| {},
+        |d| {
+            d.say("anew-ok", What::Press);
+            d.menu.world.anew = Anew::default();
+            d.menu.refresh(&mut d.ui);
+        },
+    ),
+    ("anew", "somebody else is at it", |w| w.own_copies.iter_mut().for_each(|c| c.waits = true), nothing),
+    ("anew", "failed", |w| w.anew.failed = Some("The folder /home/anna/Wusel Engine/games cannot be written to.".into()), nothing),
+];
+
+const GAMES: [State; 8] = [
+    ("games", "the first start", |w| *w = World { can: w.can.clone(), ..sample::first("found") }, nothing),
+    ("games", "the last one", |w| w.home = Some(GameId::S3), nothing),
+    ("games", "a damaged copy", |w| damaged(w, "s4", true), nothing),
+    ("games", "one game", |w| *w = World { can: w.can.clone(), ..sample::first("one") }, nothing),
+    ("games", "no games", |w| w.games.clear(), nothing),
+    ("missing", "asks", |w| damaged(w, "s4", true), to_missing),
+    (
+        "missing",
+        "somebody else's copy",
+        |w| {
+            damaged(w, "s2", true);
+            w.games.iter_mut().for_each(|g| g.made = false);
+        },
+        |d| {
+            d.menu.open(&mut d.ui, "games");
+            d.say("look:s2", What::Press);
+        },
+    ),
+    (
+        "missing",
+        "whole again",
+        |w| damaged(w, "s4", true),
+        |d| {
+            to_missing(d);
+            d.menu.world.games.iter_mut().for_each(|g| (g.problem, g.broken) = (None, false));
+            d.menu.refresh(&mut d.ui);
+        },
+    ),
+];
+
+fn to_missing(d: &mut Desk) {
+    d.menu.open(&mut d.ui, "games");
+    d.say("look:s4", What::Press);
+}
+
+const SETTLING: [State; 8] = [
+    ("landscape", "I", |w| new_game(w, GameId::S1, false), nothing),
+    ("landscape", "II", |w| new_game(w, GameId::S2, false), nothing),
+    ("landscape", "III", |w| new_game(w, GameId::S3, false), nothing),
+    ("landscape", "IV", |w| new_game(w, GameId::S4, false), nothing),
+    ("landscape", "IV with its grounds", |w| new_game(w, GameId::S4, true), |d| d.say("ground:3", What::Press)),
+    (
+        "landscape",
+        "the copy is made",
+        |w| {
+            new_game(w, GameId::S4, true);
+            (w.getting.done, w.settling) = (Vec::new(), Some(Settles { copy: Some(Fetch::Coming(0.4)) }));
+        },
+        nothing,
+    ),
+    (
+        "landscape",
+        "the finer pictures come",
+        |w| {
+            new_game(w, GameId::S4, true);
+            w.getting.finer = Some(Fetch::Coming(0.7));
+        },
+        nothing,
+    ),
+    (
+        "landscape",
+        "no copy",
+        |w| {
+            new_game(w, GameId::S4, false);
+            (w.getting.done, w.settling) = (Vec::new(), Some(Settles { copy: Some(Fetch::Failed("The disk is full.".into())) }));
+        },
+        nothing,
+    ),
+];
+
+/// What the system gives the program for its first window: also on small screens, and with the system's larger scales.
+fn windows() -> Vec<(&'static str, Screen)> {
+    let window = |w: f32, h: f32, k: f32| Screen::new(w * k, h * k).at_desk(k);
+    vec![
+        ("window", window(1140.0, 760.0, 1.0)),
+        ("window on 1024", window(962.0, 660.0, 1.0)),
+        ("window 125 %", window(1140.0, 743.0, 1.25)),
+        ("window 200 %", window(902.0, 464.0, 2.0)),
+        ("window 200 % of uhd", window(1140.0, 760.0, 2.0)),
+        ("window 200 % of 1024", window(481.0, 330.0, 2.0)),
+    ]
+}
+
+/// The one button a page is about, or the bar in its place, is seen without moving anything.
+fn large_button(d: &Desk) -> Option<String> {
+    if d.ui.is_open("message") {
+        return None;
+    }
+    let page = d.menu.shown();
+    let screen = d.ui.screen();
+    let (name, id) = match (d.menu.page(), page.part("act")) {
+        // (it arranges itself; the bar says how much is done)
+        ("landscape", _) if d.reads("%") => return None,
+        ("landscape", _) => ("settle-ok".to_string(), Id::from("settle-ok")),
+        (_, Some(Body::Items(l))) => {
+            let main = l.items.iter().find(|i| i.rank == Rank::Main)?;
+            if main.progress.is_some() {
+                return (!d.reads(&main.name)).then(|| format!("the bar does not say {:?}", main.name));
+            }
+            (d.menu.name_of(main.id).to_string(), main.id)
+        }
+        _ => return None,
+    };
+    let seen = d.ui.rect(id).is_some_and(|r| r.h > 0.0 && r.y >= 0.0 && r.bottom() <= screen.h);
+    (!seen).then(|| format!("no {name}"))
+}
+
+/// Every state in every language, and once in every look: these pages are the same in all of them.
+fn before_the_menu(states: &'static [State], phones: bool) {
     let one = |(size, screen): (&'static str, Screen)| {
         let mut out = Vec::new();
-        for (look, language) in LOOKS.iter().flat_map(|l| LANGUAGES.map(|s| (*l, s))) {
-            for (state, more, change) in states {
+        let worn = LANGUAGES.map(|l| ("paper", l)).into_iter().chain(LOOKS.into_iter().filter(|l| *l != "paper").map(|l| (l, "de")));
+        for (look, language) in worn {
+            for (kind, state, change, first) in states {
                 let mut world = sample::full();
-                change(world.installing.get_or_insert_default());
+                // (on a phone nobody has a wheel or a window)
+                world.can.phone = phones && size.contains("phone");
+                change(&mut world);
                 let mut d = Desk::new(if look == "paper" { look } else { "night" }, "en", screen, world);
                 wear(&mut d, look, language);
                 d.plug_pad(1);
-                d.show("setup");
-                // (each of the ways has a text of its own)
-                for way in 0..if d.menu.shown().part("main").is_some() { 3 } else { 1 } {
-                    let ways: Vec<Id> = if let Some(Body::Items(l)) = d.menu.shown().part("main") { l.items.iter().map(|i| i.id).collect() } else { Vec::new() };
-                    if let Some(id) = ways.get(way) {
-                        d.say(&d.menu.name_of(*id).to_string(), What::Press);
-                    }
-                    if !more.is_empty() {
-                        d.say(more, What::Press);
-                    }
-                    d.wait(0.5);
-                    // (there is no setup on a phone, so nobody measures its letters)
-                    let mut wrong = d.ui.problems();
-                    // (a long folder goes on in the next line, wherever that is)
-                    wrong.retain(|p| !(p.starts_with("text does not fit") && p.contains("AppData")));
-                    wrong.extend(d.ui.rect(Id::from("all of it")).map(|r| format!("there is too much of it {r:?}")));
-                    out.extend(wrong.into_iter().map(|p| (look, p, format!("{size}, {state} {way}, {language}"))));
-                    if !more.is_empty() {
-                        d.say("setup-more", What::Press);
-                        d.wait(0.2);
-                    }
+                d.show(kind);
+                first(&mut d);
+                d.wait(0.5);
+                let mut wrong = mistakes(&mut d);
+                if d.menu.page() != *kind {
+                    wrong.push(format!("this is the page {}", d.menu.page()));
                 }
+                // (a long folder goes on in the next line, wherever that is)
+                wrong.retain(|p| !(p.starts_with("text does not fit") && p.contains("AppData")));
+                wrong.extend(large_button(&d));
+                wrong.extend(d.ui.texts().iter().filter(|t| t.text.contains("{$")).map(|t| format!("a gap in {:?}", t.text)));
+                out.extend(wrong.into_iter().map(|p| (p, format!("{size}, {kind}, {state}, {look}, {language}"))));
             }
         }
         out
     };
-    let wrong: Vec<(&str, String, String)> = std::thread::scope(|s| {
-        let all: Vec<_> = screens().into_iter().map(|a| s.spawn(move || one(a))).collect();
+    let screens = more_screens().into_iter().chain(windows()).filter(|s| phones || !s.0.contains("phone"));
+    let wrong: Vec<(String, String)> = std::thread::scope(|s| {
+        let all: Vec<_> = screens.map(|a| s.spawn(move || one(a))).collect();
         all.into_iter().flat_map(|t| t.join().unwrap()).collect()
     });
     // (the same mistake is in many states)
-    let mut by = std::collections::BTreeMap::<(&str, String), Vec<String>>::new();
-    for (look, what, place) in &wrong {
+    let mut by = std::collections::BTreeMap::<&str, Vec<String>>::new();
+    for (what, place) in &wrong {
         let (what, rest) = what.split_at(what.find([':', '{', '"']).unwrap_or(what.len()));
-        by.entry((*look, what.into())).or_default().push(format!("{place}{rest}"));
+        by.entry(what).or_default().push(format!("{place}{rest}"));
     }
-    let lines: Vec<String> = by.iter().map(|((look, what), at)| format!("{look}: {what}: {} times\n    {}", at.len(), at[..at.len().min(30)].join("\n    "))).collect();
+    let lines: Vec<String> = by.iter().map(|(what, at)| format!("{what}: {} times\n    {}", at.len(), at[..at.len().min(30)].join("\n    "))).collect();
     assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), lines.join("\n"));
+}
+
+#[test]
+fn the_setup_in_every_state() {
+    before_the_menu(&SETUP, false);
+}
+
+#[test]
+fn the_games_somebody_has_in_every_state() {
+    before_the_menu(&BOUGHT, false);
+}
+
+#[test]
+fn copies_made_anew_in_every_state() {
+    before_the_menu(&ANEW, false);
+}
+
+#[test]
+fn the_choice_of_a_game_in_every_state() {
+    before_the_menu(&GAMES, true);
+}
+
+#[test]
+fn how_each_game_begins_in_every_state() {
+    before_the_menu(&SETTLING, true);
 }
 
 /// What a newer version brings, in every look: whole points, as many as there is room for (a few on a

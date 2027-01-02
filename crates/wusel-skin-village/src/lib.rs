@@ -53,10 +53,13 @@ use wusel_ui::{
     theme::{MEASURES, Theme},
 };
 
-/// The pages on which the settlers build the program.
+/// The page on which the settlers build the program anew.
 fn builds(page: &Page) -> bool {
-    [id("setup"), id("update")].contains(&page.id)
+    page.id == id("update")
 }
+
+/// Every page has its place. The program only has the pages before the menu in this look, and goes without the others.
+const PLACES: bool = cfg!(feature = "places");
 
 pub struct Village {
     theme: Theme,
@@ -87,7 +90,8 @@ impl Village {
                 eprintln!("village.theme, {e}");
             }
         }
-        Village { theme, rooms: rooms::scenes(), village: village().map(Rc::new), touched: Cell::new(false) }
+        let (rooms, village) = if PLACES { (rooms::scenes(), village()) } else { Default::default() };
+        Village { theme, rooms, village: village.map(Rc::new), touched: Cell::new(false) }
     }
 
     fn start(&self) -> &Rc<Scene> {
@@ -161,19 +165,6 @@ fn land_around(desk: &Layout, name: &str, x: f32, size: (f32, f32)) -> Layout {
     l
 }
 
-/// The start page as from far away: a few pixels (width, height, RGBA) that become a blurred picture
-/// in a window of this size, for the time until the pages are ready. `touch`: for fingers.
-pub fn from_afar((w, h): (u32, u32), touch: bool) -> Option<(u32, u32, Vec<u8>)> {
-    let shape = w as f32 / h.max(1) as f32;
-    let name = match touch {
-        true => "start-phone.tiny",
-        false if shape > 2.0 => "start-wide.tiny",
-        false => "start-tall.tiny",
-    };
-    let file = pictures::LARGE.iter().find(|f| f.0 == name)?.1;
-    wusel_ui::files::cut(file, (w, h))
-}
-
 /// Names and sizes of the frames, without reading them: for tests at which
 /// nobody looks.
 pub fn frame_sizes() -> Vec<(String, u32, u32)> {
@@ -192,7 +183,7 @@ impl Skin for Village {
         }
         // (every page but the first stands as in the menus of the games, in this look; and so does the
         // first one where somebody wants it plain: the village is only what one looks at then)
-        if &*page.kind != "start" || page.is_plain() {
+        if !PLACES || &*page.kind != "start" || page.is_plain() {
             return None;
         }
         self.touched.set(room.finger > 44.0);
@@ -200,7 +191,7 @@ impl Skin for Village {
     }
 
     fn below(&self, page: &Page, room: &Room) -> Option<Node> {
-        if &*page.kind != "start" || !page.is_plain() { None } else { start::easel(self.start(), room) }
+        if !PLACES || &*page.kind != "start" || !page.is_plain() { None } else { start::easel(self.start(), room) }
     }
 
     fn builds(&self, page: &Page) -> bool {
@@ -211,6 +202,7 @@ impl Skin for Village {
         match &*page.kind {
             _ if builds(page) => Backdrop::Picture(setup::GROUND.into()),
             "land" | "choosing" => Backdrop::Live,
+            _ if !PLACES => Backdrop::Picture(setup::GROUND.into()),
             "start" => Backdrop::Scene(self.start().clone()),
             kind => self.rooms.get(rooms::of(kind)).map_or(Backdrop::Live, |s| Backdrop::Scene(s.clone())),
         }
@@ -221,7 +213,7 @@ impl Skin for Village {
             return setup::first(page);
         }
         // who walks behind the houses, and where those are
-        let scene = if &*page.kind == "start" { self.start() } else { return Vec::new() };
+        let scene = if PLACES && &*page.kind == "start" { self.start() } else { return Vec::new() };
         let near = scene.choose(room).map(|n| scene.layouts[n].near.clone());
         near.into_iter().filter(|n| !n.is_empty()).chain(["village.walker".to_string()]).collect()
     }
@@ -252,7 +244,7 @@ impl Skin for Village {
     }
 
     fn files(&self) -> Vec<(String, Bytes)> {
-        pictures::LARGE.iter().map(|(name, file)| (format!("village.{name}"), Cow::Borrowed(*file))).collect()
+        pictures::LARGE.iter().chain(pictures::PLACES).map(|(name, file)| (format!("village.{name}"), Cow::Borrowed(*file))).collect()
     }
 }
 
@@ -260,20 +252,6 @@ impl Skin for Village {
 mod tests {
     use super::*;
     use wusel_ui::theme::Plate;
-
-    /// The program begins with a picture in the shape of its window.
-    #[test]
-    fn the_start_is_seen_from_afar() {
-        for (size, touch) in [((1920, 1080), false), ((3440, 1440), false), ((1280, 1024), false), ((2400, 1080), true), ((1080, 2400), true), ((1, 1), false)] {
-            let (w, h, rgba) = from_afar(size, touch).unwrap();
-            assert_eq!(rgba.len() as u32, w * h * 4, "{size:?}");
-            let shape = |w: u32, h: u32| w as f32 / h as f32;
-            assert!((shape(w, h) / shape(size.0, size.1) - 1.0).abs() < 0.1, "{size:?}: {w}x{h}");
-            // (nobody takes it for black)
-            let bright = rgba.chunks_exact(4).map(|p| u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2])).sum::<u32>() / (w * h * 3);
-            assert!(bright > 40, "{size:?}: {bright}");
-        }
-    }
 
     #[test]
     fn the_data_has_no_mistakes() {

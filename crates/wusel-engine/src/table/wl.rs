@@ -3,16 +3,21 @@
 //! Widelands at this screen: what `wusel-play-wl` shows and asks for, put
 //! together with the client's match, settings and savegames.
 
+use super::s2::shows_solid;
 use super::{Land, Mode, Out, Seat, Table, player_at};
 use crate::fingers::Button;
 use crate::gpu::Gpu;
-use crate::options::{may_ask_for_help, may_compare, may_open_chains, may_report, may_switch_pictures, on, value};
+use crate::home::into_3d;
+use crate::options::{
+    has_touch_buttons, may_ask_for_help, may_compare, may_open_chains, may_open_settings, may_report, may_switch_pictures, on, value, wants_solid,
+};
 use crate::pulse::Pulse;
 use crate::savegame;
 use crate::session::Hearers;
 use crate::signals::{may_sound, of_action};
 use anyhow::{Context, Result, anyhow};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_input::action::Action;
 use wusel_drawings::pointers::Sign;
@@ -22,7 +27,7 @@ use wusel_looks::guise::Guise;
 use wusel_match::{GameId, Match, Order, files};
 use wusel_play_wl::options::{Drag, Folders, PadStyle, Places};
 use wusel_play_wl::table as play;
-use wusel_play_wl::{self as wl, Beside, MapLook, Who};
+use wusel_play_wl::{self as wl, Beside, MapLook, Solid, Who};
 use wusel_players::marks::Mark;
 use wusel_sound::speaker::Settings as Levels;
 use wusel_sound::wl::{Speaker, Wanted, pieces};
@@ -45,15 +50,24 @@ pub struct Screen {
     alone: bool,
     /// The script has asked to leave.
     left: bool,
+    /// On a map of Settlers II, which can be seen in 3D.
+    may_solid: bool,
+    /// It shall be, and the table knows who finds the models.
+    solid: bool,
+    /// The people here have read that this does not work.
+    solid_failed: bool,
+    /// Seconds since then in which it was not there yet; whoever waits for longer than one is told.
+    solid_waits: f32,
 }
 
-/// The table alone.
+/// The table alone. `windows`: somebody sits there, and not only the land is wanted.
 pub(crate) fn open(
     gpu: &Gpu,
     format: wgpu::TextureFormat,
     m: &Match,
     seats: &[Seat],
     names: &BTreeMap<u8, String>,
+    windows: bool,
 ) -> Result<play::Table> {
     let state = m.wl().context("no match of Widelands")?;
     let own = files::widelands_with(m.scenario()).map_err(|e| anyhow!(e))?;
@@ -61,7 +75,9 @@ pub(crate) fn open(
     let others = Folders { two: files::folder(GameId::S2), three: files::folder(GameId::S3), four: files::folder(GameId::S4) };
     let beside = Beside { files: own.files.clone(), texts: own.texts.clone(), folder: m.scenario().into(), who, others, map: map_look(m, state.ground.size.count()) };
     let people = seats.iter().map(|s| wl::Seat { player: s.player, name: s.name.clone() }).collect();
-    let mut table = play::Table::new(gpu, format, state, beside, people, options())?;
+    let mut options = options(into_3d::is_second(m));
+    options.second_windows.take_if(|_| !windows);
+    let mut table = play::Table::new(gpu, format, state, beside, people, options)?;
     table.input.set_phone(crate::touch::is_phone());
     table.set_finer(super::finer(m, seats.len()));
     Ok(table)
@@ -101,8 +117,38 @@ impl Screen {
         seats: &[Seat],
         names: &BTreeMap<u8, String>,
     ) -> Result<Self> {
-        let table = open(gpu, format, m, seats, names)?;
-        Ok(Self { table, people: seats.to_vec(), seen: m.tick(), told: Default::default(), open: false, speaker: None, levels_in: 0.0, goal_in: 0.0, alone: false, left: false })
+        let table = open(gpu, format, m, seats, names, true)?;
+        let mut screen = Self {
+            table,
+            people: seats.to_vec(),
+            seen: m.tick(),
+            told: Default::default(),
+            open: false,
+            speaker: None,
+            levels_in: 0.0,
+            goal_in: 0.0,
+            alone: false,
+            left: false,
+            may_solid: into_3d::is_second(m),
+            solid: false,
+            solid_failed: false,
+            solid_waits: 0.0,
+        };
+        screen.tell_solid();
+        Ok(screen)
+    }
+
+    /// Who finds the models for the land in 3D, as long as the player wants it.
+    fn tell_solid(&mut self) {
+        let solid = self.may_solid && shows_solid(&[GameId::S2]);
+        if std::mem::replace(&mut self.solid, solid) != solid {
+            (self.solid_failed, self.solid_waits) = (false, 0.0);
+            self.table.set_solid(solid.then(|| Arc::new(crate::solid::sources) as wl::Find));
+        }
+        if solid {
+            self.table.set_solid_detail(crate::solid::detail());
+            self.table.solid_level().into_iter().for_each(crate::solid::found);
+        }
     }
 
     /// The volumes of the settings, for the speaker.
@@ -313,6 +359,10 @@ impl Table for Screen {
         self.table.set_before(all);
     }
 
+    fn menu_signs(&self, seat: usize) -> Option<wusel_input::input::MenuSigns> {
+        self.table.menu_signs(seat)
+    }
+
     fn look_at(&mut self, seat: usize, camera: wusel_gpu::Camera) {
         self.table.look_at(seat, camera);
     }
@@ -343,6 +393,12 @@ impl Table for Screen {
             // (only who plays can answer, not who looks at somebody else)
             client.asked = if self.open { Vec::new() } else { all.map(|p| crate::told::asked(m, p, &names)).map(|a| a.map(question)).collect() };
         }
+        if matches!(self.table.solid(), Solid::Failed(_)) && !std::mem::replace(&mut self.solid_failed, true) {
+            self.table.message(&tr!("look-3d-failed"));
+        }
+        if self.table.solid() == Solid::Coming {
+            self.solid_waits += dt;
+        }
         self.levels_in -= dt;
         if self.levels_in <= 0.0 {
             self.levels();
@@ -370,19 +426,29 @@ impl Table for Screen {
 
     fn refresh(&mut self, gpu: &Gpu, m: &Match) {
         if let Some(state) = m.wl() {
-            self.table.set_options(gpu, state, options());
+            self.table.set_options(gpu, state, options(self.may_solid));
             self.table.set_finer(super::finer(m, self.people.len()));
         }
         // (this binds the keys anew as well; tests have the original ones)
         let changes = if self.speaker.is_some() { crate::home::controls::read() } else { Default::default() };
         self.table.set_controls(changes);
         self.levels_in = 0.0;
+        self.tell_solid();
     }
 
     fn finish(&mut self, gpu: &Gpu, m: &Match) {
         if let Some(state) = m.wl() {
             self.table.finish_looks(gpu, state);
+            self.table.finish_solid(gpu, state);
         }
+    }
+
+    fn solid_size(&self) -> Option<(f32, f32)> {
+        self.table.solid_size()
+    }
+
+    fn waits_for(&self) -> Option<String> {
+        (self.table.solid() == Solid::Coming && self.solid_waits > 1.0).then(|| tr!("look-3d-coming"))
     }
 
     fn is_loading(&self) -> bool {
@@ -394,7 +460,7 @@ impl Table for Screen {
     }
 
     fn looks(&self) -> (u32, bool) {
-        (0, self.table.is_changing_looks())
+        (0, self.table.is_changing_looks() || self.table.solid() == Solid::Coming)
     }
 
     fn reset(&mut self, m: &Match) {
@@ -422,9 +488,8 @@ impl Table for Screen {
         self.table.message(text);
     }
 
-    fn ask_to_load(&mut self, words: [String; 3]) -> bool {
-        self.table.ask_to_load(words);
-        true
+    fn ask_to_load(&mut self, words: [String; 3], kept: bool) -> bool {
+        self.table.ask_to_load(words, kept)
     }
 
     fn take_back(&mut self, text: &str) {
@@ -531,13 +596,43 @@ fn guises() -> Vec<(String, Guise)> {
     tribes.into_iter().filter_map(|t| Some((t.into(), super::s2::guise(&format!("look_{t}"))?))).collect()
 }
 
-/// What the active preset says about the picture and the interface.
-fn options() -> wl::Options {
+/// The windows of Settlers II, for whoever has it. `solid`: the land can be seen in 3D.
+fn second_windows(solid: bool) -> wl::second::Windows {
+    let ui = if on("window_comfort") { wusel_ui_s2::Options::plus() } else { wusel_ui_s2::Options::vanilla() };
+    wl::second::Windows {
+        language: crate::tr::language(),
+        ui: wusel_ui_s2::Options {
+            tips_rest: on("tips_rest"),
+            diplomacy: true,
+            soldier_health: on("soldier_health"),
+            ranges: on("building_ranges"),
+            look_switch: may_switch_pictures() || solid,
+            settings: may_open_settings(),
+            touch_settings: has_touch_buttons(),
+            chains: may_open_chains(),
+            standing: may_compare(),
+            help: may_ask_for_help(),
+            report: may_report(),
+            // (the lists in their own windows know only savegames of Settlers II)
+            client_saves: true,
+            client_asks: crate::home::saving::asks(),
+            pointer_size: crate::cursor::percent_of(GameId::S2) as i32,
+            ..ui
+        },
+        key_help: crate::home::controls::help_in_second(solid),
+    }
+}
+
+/// What the active preset says about the picture and the interface. `second`: on a map of Settlers II, which can
+/// be seen in 3D.
+fn options(second: bool) -> wl::Options {
+    let solid = second && wants_solid();
     wl::Options {
         panel_size: crate::panel_size::percent() as f32 / 100.0,
         // (the original zooms freely, but not as far out)
         zoom: if on("free_zoom") { (0.125, 4.0) } else { (0.25, 4.0) },
         free_zoom: on("free_zoom"),
+        zoom_to_pointer: on("zoom_to_pointer"),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
         hide_dragging: crate::options::dragging() == crate::options::Dragging::Hidden,
         edge_scroll: on("edge_scroll"),
@@ -564,10 +659,118 @@ fn options() -> wl::Options {
         keys: crate::options::keys(),
         styles: super::s2::styles(GameId::Wl),
         guises: guises(),
-        look_switch: if may_switch_pictures() { tr!("ui-other-pictures") } else { String::new() },
+        look_switch: if may_switch_pictures() || solid { tr!("ui-other-pictures") } else { String::new() },
         smooth: on("smooth_pixels"),
-        sharpen: crate::options::sharpen(false),
+        solid: second && shows_solid(&[GameId::S2]),
+        days: on("view_3d_days"),
         pointer_size: crate::cursor::percent_of(GameId::Wl) as f32 / 100.0,
+        second_windows: Some(second_windows(solid)),
         ..wl::Options::vanilla()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wusel_match::setup::{MapData, Setup, Wish};
+    use wusel_match::Rulebook;
+    use wusel_s2::geometry::Pt;
+    use wusel_view_3d::free::Files;
+    use wusel_view_3d::view::Sources;
+
+    const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+    const SIZE: (u32, u32) = (1000, 700);
+
+    /// The painted ground in grey: nothing of it needs models, and a card without them shows it, too.
+    fn bare(fourth: &std::path::Path) -> Arc<Sources> {
+        let mut grey = Vec::new();
+        let mut picture = png::Encoder::new(&mut grey, 64, 64);
+        picture.set_color(png::ColorType::Rgba);
+        picture.write_header().unwrap().write_image_data(&[128, 128, 128, 255].repeat(64 * 64)).unwrap();
+        let files = Files::new(move |name: &str| name.starts_with("ground/").then(|| grey.clone()));
+        Sources::new(Vec::new(), fourth, files).into()
+    }
+
+    /// A small map of Settlers II with the rules of Widelands. `None`: a game is missing.
+    fn begun() -> Option<Match> {
+        let (second, _) = (files::folder(GameId::S2)?, files::folder(GameId::Wl)?);
+        let map = MapData::open(GameId::S2, &wusel_formats_s2::resolve(&second, "DATA/MAPS4/KARTE10.WLD")).unwrap();
+        let mut setup = Setup::for_map(&map, "Test", "", files::installed()).unwrap();
+        setup.apply(0, Wish::Join { local: 0, name: "Ann".into(), device: Default::default() });
+        assert!(setup.set_rules(GameId::Wl));
+        let mut m = setup.begin(&map, None, &Rulebook::default(), 5).unwrap();
+        (0..40).for_each(|_| m.step(&[]));
+        Some(m)
+    }
+
+    fn picture(gpu: &Gpu, table: &mut play::Table, m: &Match) -> Vec<u8> {
+        let state = m.wl().unwrap();
+        table.frame(state, [], 0.05, 0.5, SIZE);
+        wusel_gpu::shot::pixels(gpu, FORMAT, SIZE, |view, w, h| table.render(gpu, view, (w, h), state)).unwrap()
+    }
+
+    fn differs(a: &[u8], b: &[u8]) -> f32 {
+        let others = a.chunks_exact(4).zip(b.chunks_exact(4)).filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 24));
+        others.count() as f32 / (a.len() / 4) as f32
+    }
+
+    /// Flat, in 3D and back. With the models of the 10th Anniversary if they are here, else only the land.
+    #[test]
+    fn a_map_of_the_second_game_in_3d() {
+        let (Some(m), Some(fourth)) = (begun(), files::folder(GameId::S4)) else {
+            eprintln!("skipped: Settlers II, Settlers IV or Widelands is not here");
+            return;
+        };
+        assert!(into_3d::is_second(&m));
+        assert_eq!(into_3d::kind(&m), [GameId::S2, GameId::Wl]);
+        let Ok(gpu) = Gpu::new(None, Gpu::instance(None)) else { return };
+        let state = m.wl().unwrap();
+        let people = [Seat { player: Some(1), name: "Ann".into(), device: String::new() }];
+        for windows in [false, true] {
+            let mut table = open(&gpu, FORMAT, &m, &people, &BTreeMap::new(), true).unwrap();
+            let flat = |second| {
+                let windows = second_windows(false);
+                wl::Options { edge_scroll: false, second_windows: Some(windows).filter(|_| second), ..wl::Options::recommended() }
+            };
+            let solid = wl::Options { solid: true, ..flat(windows) };
+            table.patient(true);
+            table.set_options(&gpu, state, flat(windows));
+            table.finish_looks(&gpu, state);
+            let before = picture(&gpu, &mut table, &m);
+            assert_eq!(table.solid(), Solid::Off);
+            // the wish alone does nothing
+            table.set_options(&gpu, state, solid.clone());
+            table.finish_solid(&gpu, state);
+            assert_eq!(table.solid(), Solid::Off);
+            let sources = crate::solid::sources().unwrap_or_else(|_| bare(&fourth));
+            table.set_solid(Some(Arc::new(move || Ok(sources.clone()))));
+            table.finish_solid(&gpu, state);
+            assert_eq!(table.solid(), Solid::On);
+            let there = picture(&gpu, &mut table, &m);
+            assert!(differs(&before, &there) > 0.3, "{}", differs(&before, &there));
+            points_right(&table, state.ground.size);
+            // while somebody builds a road, and with the state of a savegame
+            let flag = state.things().find_map(|(id, _)| state.as_flag(id)).unwrap().at;
+            table.place_mut(0).begin_road(flag);
+            picture(&gpu, &mut table, &m);
+            table.place_mut(0).road = None;
+            table.reset(state);
+            picture(&gpu, &mut table, &m);
+            table.set_options(&gpu, state, flat(windows));
+            table.finish_looks(&gpu, state);
+            let after = picture(&gpu, &mut table, &m);
+            assert_eq!(table.solid(), Solid::Off);
+            assert!(differs(&before, &after) < 0.1, "{}", differs(&before, &after));
+        }
+    }
+
+    /// Whoever points at where a node is has that one or, behind a hill, one before it.
+    fn points_right(table: &play::Table, size: wusel_s2::geometry::Size) {
+        let inside = |v: f32, long: u32| (150.0..long as f32 - 150.0).contains(&v);
+        let all = (0..size.h).flat_map(|y| (0..size.w).map(move |x| Pt::new(x, y)));
+        let all: Vec<_> = all.map(|p| (p, table.screen(0, p))).filter(|(_, at)| inside(at[0], SIZE.0) && inside(at[1], SIZE.1)).collect();
+        assert!(all.len() >= 8, "{} nodes", all.len());
+        let wrong = all.iter().filter(|(p, at)| table.node_at(0, at[0], at[1]).is_some_and(|node| node != (p.x, p.y))).count();
+        assert!(wrong * 4 <= all.len(), "{wrong} of {}", all.len());
     }
 }

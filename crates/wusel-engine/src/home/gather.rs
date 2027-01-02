@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! What the pages show: games, options, presets, savegames, replays, rooms.
-//! Everything here only reads.
+//! Everything here only reads, but for the map that a player deletes.
 
 use crate::neighbours::{Known, Neighbour};
 use crate::online::{self, Browser, HostVis};
 use crate::options::{self, Kind, Scope};
 use crate::signals;
 use crate::platform::RemoteSave;
+use crate::replay::matches::{self, Listed};
 use crate::savegame::Head;
 use crate::{dates, releases, replay, savegame, settings, updater, whatsnew};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -44,9 +45,17 @@ pub fn language() -> Language {
     Language::from_number(settings::language().0).unwrap_or(Language::English)
 }
 
+/// The Quest of the Amazons is installed: this copy of Settlers III has the pictures of its people. (Copies from a
+/// disc may lack the add-on's missions and still have all that its maps need.)
+fn has_amazons(folder: &Path) -> bool {
+    let Some(graphics) = copies::at(folder, "GFX").and_then(|f| wusel_formats_s3::graphics::Graphics::open(&f).ok()) else { return false };
+    // (their houses and settlers; a file without any picture has some 150 bytes)
+    (40..=43).all(|n| graphics.path(n).and_then(|p| p.metadata().ok()).is_some_and(|m| m.len() > 1024))
+}
+
 /// Which add-ons the maps need: only those that are not there, by their names.
 pub fn lacking(maps: &mut [MapEntry], campaigns: &[Campaign]) {
-    // an add-on is there if the maps of its first campaign are
+    // an add-on is there if the maps of its first campaign are, or what its people look like
     let of = |need: &str| {
         let id = match need {
             "s3:amazons" => "s3:amazon",
@@ -55,7 +64,11 @@ pub fn lacking(maps: &mut [MapEntry], campaigns: &[Campaign]) {
             _ => return None,
         };
         let c = campaigns.iter().find(|c| c.id == id)?;
-        let there = c.missions.iter().any(|m| m.path().is_some_and(Path::exists));
+        let there = c.missions.iter().any(|m| m.path().is_some_and(Path::exists))
+            || need == "s3:amazons" && files::folder(GameId::S3).is_some_and(|f| has_amazons(&f));
+        if !there {
+            log::info!("{need}: not in this copy");
+        }
         (!there).then(|| c.pack.as_ref().unwrap_or(&c.title).show(language()))
     };
     let mut names = HashMap::new();
@@ -140,42 +153,54 @@ pub fn power() -> Power {
     Power { memory: wusel_match::repeat::memory_here(), speed: wusel_match::load::speed() }
 }
 
+/// What to tell about a copy in use that can be played but lacks something everybody would miss. (Settlers IV has its
+/// own look at its files: [`crate::genuine`].)
+pub fn incomplete(game: GameId) -> Option<String> {
+    let copy = copies::look(game, files::folder(game).filter(|_| game != GameId::S4)?);
+    let place = copy.folder.display().to_string();
+    (!copy.lacks.is_empty()).then(|| tr!("folder-part", folder = place.as_str(), parts = copy.lacks.join(", ").as_str()))
+}
+
 pub fn games() -> Vec<GameFiles> {
     // Widelands can be a download of ours, and others have been handed over
     files::add_folders(widelands::games(&library_folders()));
     let of = |tag: &str| {
         let folder = game_of(tag).and_then(files::folder);
         let problem = (tag == "s4" && super::folders::lacks_exe()).then(|| tr!("game-lacks-exe"));
+        let damaged = folder.as_ref().and_then(|f| super::genuine::problem(game_of(tag)?, f));
+        let made = folder.as_ref().is_some_and(|f| wusel_files::carry::origin(f).is_some_and(|o| o.made));
         let intro = game_of(tag).is_some_and(|g| crate::video::intro(g).is_some());
         let manual = folder.is_some() && game_of(tag).is_some_and(crate::outside::has_manual);
         let edition = |f: &PathBuf| super::sources::edition(copies::look(game_of(tag)?, f.clone()).edition).into();
-        GameFiles { tag: tag.into(), edition: folder.as_ref().and_then(edition).unwrap_or_default(), folder, problem, intro, manual }
+        let incomplete = game_of(tag).filter(|_| problem.is_none() && damaged.is_none()).and_then(incomplete);
+        GameFiles { tag: tag.into(), edition: folder.as_ref().and_then(edition).unwrap_or_default(), broken: damaged.is_some(), made, problem: damaged.or(problem), folder, incomplete, intro, manual }
     };
     TAGS.map(of).into()
 }
 
 /// The original games whose menus are made, whether they are here or not.
 pub fn originals() -> Vec<GameId> {
-    let mut all = wusel_skin_original::GAMES.to_vec();
+    let mut all = wusel_skin_glass::GAMES.to_vec();
     all.sort_by_key(|g| tag(*g));
     all
 }
 
-/// Where downloaded maps and data of free games are.
+/// Where downloaded maps and data of free games are, and the games that some of it belongs to.
 pub fn library_folders() -> wusel_library::store::Folders {
     wusel_library::store::Folders {
         maps: crate::platform::get().save_dir().join("library"),
         data: crate::paths::user_dir().join("data"),
+        // (a phone has one place for everything, and no copies of ours)
+        games: (!cfg!(target_os = "android")).then(wusel_formats::home::copies),
     }
 }
 
 // ---- options and presets ----
 
 /// Numbers of the options as the pages show them: an amount shows itself where
-/// the table has 0 for "the original", volumes are percent.
+/// the table has 0 for "the original".
 pub(super) fn shown(o: &options::Opt, v: i32) -> i32 {
     match o.kind {
-        Kind::Volume => v * 10,
         Kind::Amount(a) if v == 0 => a.original,
         // (a preset of somebody who has more here)
         Kind::Choice(_) => options::there(o, v),
@@ -186,7 +211,6 @@ pub(super) fn shown(o: &options::Opt, v: i32) -> i32 {
 /// And back.
 pub fn meant(o: &options::Opt, v: i32) -> i32 {
     match o.kind {
-        Kind::Volume => (v + 5) / 10,
         Kind::Amount(a) if v == a.original => 0,
         _ => v,
     }
@@ -246,7 +270,7 @@ pub fn options() -> Vec<Opt> {
             Kind::Choice(words) => OptKind::Choice(words[..options::choices(o)].iter().map(|w| Named::key(w.0, w.1)).collect()),
             Kind::Listed if o.key == "sound_output" => OptKind::Choice(crate::outputs::names().iter().map(|n| Named::is(n, n)).collect()),
             Kind::Listed => OptKind::Choice(settings::LANGUAGES.iter().map(|l| Named::is(l.1, l.1)).collect()),
-            Kind::Volume => OptKind::Amount { from: 0, to: 100, step: 10, unit: "%".into() },
+            Kind::Volume => OptKind::Amount { from: 0, to: 100, step: 5, unit: "%".into() },
             Kind::Amount(a) => OptKind::Amount {
                 from: a.min.min(a.original),
                 to: a.max.max(a.original),
@@ -265,6 +289,10 @@ pub fn options() -> Vec<Opt> {
         row: row(o),
     };
     let mut all: Vec<Opt> = options::OPTIONS.iter().filter(|o| options::offered(o) || lacks(o).is_some()).map(one).collect();
+    // (an add-on of Settlers II: nobody begins with it without that. Whoever has it on already keeps it, and can turn it off.)
+    if files::folder(GameId::S2).is_none() {
+        all.iter_mut().filter(|o| o.key == "widelands" && o.value == 0).for_each(|o| o.off = Some(tr!("widelands-needs-s2")));
+    }
     // over a match: whose signals are to be seen
     if let Some(n) = all.iter().position(|o| o.key == "signals") {
         let of = |(i, name): (usize, String)| {
@@ -560,7 +588,29 @@ fn saves_in(folder: &Path) -> Vec<Save> {
             all.push(Save { network: true, ..one(&path, savegame::display_name(&path), dates::moment(seconds(at) as i64), at, head) });
         }
     }
+    let (before, matches): (Vec<Listed>, Vec<Listed>) = matches::list_in(&folder.join("matches")).into_iter().partition(|l| l.older);
+    all.retain(|s| !matches.iter().any(|m| has_as_well(m, s)));
+    for l in matches {
+        let courses = before.iter().filter(|b| b.of() == l.of()).count();
+        let (at, network) = (l.played().1, l.about.chapter.header.multiplayer);
+        let at_that = std::time::UNIX_EPOCH + std::time::Duration::from_secs(at.max(0) as u64);
+        all.push(Save { network, whole: true, courses, auto: false, ..one(&l.path, l.name, dates::moment(at), at_that, l.about.note.head) });
+    }
     all
+}
+
+/// Whether a match that is listed has what one of these savegames has: the match has written that by itself,
+/// beside its own file. (They stay on the disk, and are shown again if the file is damaged.)
+fn has_as_well(m: &Listed, s: &Save) -> bool {
+    /// Until the thread that writes the savegame is done, in seconds.
+    const LATER: i64 = 180;
+    let (began, last) = m.played();
+    let head = &m.about.note.head;
+    (s.auto || s.unsaved)
+        && (began..=last + LATER).contains(&(s.written as i64))
+        && (&s.map, s.network, &s.games) == (&head.map, m.about.chapter.header.multiplayer, &head.listed_under())
+        && !matches::is_broken(&m.path)
+        && !matches::is_open(&m.path)
 }
 
 /// What "Continue" goes on with: the newest savegame that is here, and ours.
@@ -573,14 +623,14 @@ pub fn last(saves: &[Save]) -> Option<Last> {
 
 pub fn replays() -> Vec<Replay> {
     let one = |e: replay::Entry| Replay {
-        name: e.map.clone(),
+        name: if e.name.is_empty() { e.map.clone() } else { e.name },
         map: e.map,
         games: e.games,
         when: dates::moment(e.started),
         seconds: e.seconds,
         network: e.multiplayer,
         players: e.players,
-        kept: replay::is_kept(&e.path),
+        kept: e.kept || replay::is_kept(&e.path),
         needs: e.needs.map(|v| releases::needs(&v, true)),
         parent: e.parent.map(|(began, at)| (if began > 0 { dates::moment(began) } else { String::new() }, at)),
         still: match crate::secret::own().still(&e.path) {
@@ -748,7 +798,7 @@ pub fn update() -> Update {
 pub fn news(update: &Update) -> Vec<News> {
     let next = update.version();
     let tell = settings::changelog_on();
-    let news = |r: whatsnew::Release| News { lines: whatsnew::plain(&r.text), new: r.new && tell, version: r.version, date: dates::day_of(&r.date) };
+    let news = |r: whatsnew::Release| News { lines: whatsnew::plain(&r.text), changes: r.lines.iter().map(whatsnew::Line::change).collect(), new: r.new && tell, version: r.version, date: dates::day_of(&r.date) };
     whatsnew::all(settings::last_seen_version().as_deref(), next).into_iter().map(news).collect()
 }
 
@@ -774,9 +824,72 @@ pub fn own_maps() -> Vec<PathBuf> {
     vec![crate::paths::user_dir().join("maps")]
 }
 
+/// Deletes a map that lies in one of these folders, and nothing anywhere else. What the map editor has written of the same map
+/// for the original game goes with it: it would stand in the list instead. Any other file of that name is another map.
+pub fn delete_map(path: &Path, folders: &[PathBuf]) -> anyhow::Result<()> {
+    let inside = |p: &Path| p.canonicalize().is_ok_and(|p| folders.iter().filter_map(|f| f.canonicalize().ok()).any(|f| p != f && p.starts_with(f)));
+    use anyhow::Context;
+    anyhow::ensure!(inside(path), "{}", path.display());
+    use wusel_map::{file, formats::Format};
+    let ends = |p: &Path, ending: &str| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ending));
+    let files = std::fs::read_dir(path.parent().unwrap_or(path))?.flatten().map(|e| e.path());
+    let beside: Vec<PathBuf> = files.filter(|p| p != path && p.with_extension("") == path.with_extension("")).collect();
+    let own = std::iter::once(path).chain(beside.iter().map(PathBuf::as_path)).find(|p| ends(p, file::EXTENSION));
+    let written = own.and_then(|p| file::peek_file(p).ok()).and_then(|h| Format::for_game(h.ground)).map(Format::extension);
+    let of_editor = |p: &Path| ends(p, file::EXTENSION) || written.is_some_and(|e| ends(p, e));
+    let mut all = vec![path.to_path_buf()];
+    if of_editor(path) {
+        all.extend(beside.iter().filter(|p| of_editor(p)).cloned());
+    }
+    for p in all {
+        let gone = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+        gone.with_context(|| p.display().to_string())?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The pictures tell it, in whatever letters they are written; files without a picture do not.
+    #[test]
+    fn amazons_without_their_missions() {
+        let copy = std::env::temp_dir().join(format!("wusel-amazons-{}", std::process::id()));
+        std::fs::create_dir_all(copy.join("Gfx")).unwrap();
+        let write = |n: u8, size: usize| std::fs::write(copy.join(format!("Gfx/SIEDLER3_{n}.F8007E01F.DAT")), vec![0; size]).unwrap();
+        assert!(!has_amazons(&copy));
+        (10..=13).for_each(|n| write(n, 5000));
+        assert!(!has_amazons(&copy));
+        (40..=43).for_each(|n| write(n, 156));
+        assert!(!has_amazons(&copy));
+        (40..=43).for_each(|n| write(n, 5000));
+        assert!(has_amazons(&copy));
+        std::fs::remove_dir_all(copy).unwrap();
+    }
+
+    /// What the editor has written for the original game goes along; maps of others and those outside our folder stay.
+    #[test]
+    fn a_map_is_deleted_whole_and_alone() {
+        let place = std::env::temp_dir().join(format!("wusel-delete-map-{}", std::process::id()));
+        let ours = place.join("maps");
+        std::fs::create_dir_all(&ours).unwrap();
+        let file = |p: PathBuf| {
+            std::fs::write(&p, b"map").unwrap();
+            p
+        };
+        let own = ours.join("Valley.wuselmap");
+        wusel_map::file::save(&wusel_map::doc::Document::new(wusel_map::doc::Game::S4, 16, 256, 256).unwrap(), &own).unwrap();
+        // (one for Settlers II was never written of a map for IV)
+        let (for_game, note, namesake) = (file(ours.join("Valley.map")), file(ours.join("Valley.txt")), file(ours.join("Valley.swd")));
+        let (other, abroad) = (file(ours.join("Hill.map")), file(place.join("Valley.map")));
+        let folders = [ours.clone()];
+        delete_map(&own, &folders).unwrap();
+        assert!(!own.exists() && !for_game.exists() && note.exists() && namesake.exists() && other.exists() && abroad.exists());
+        assert!(delete_map(&abroad, &folders).is_err() && delete_map(&ours.join("../Valley.map"), &folders).is_err() && delete_map(&ours, &folders).is_err());
+        assert!(abroad.exists() && other.exists());
+        std::fs::remove_dir_all(place).unwrap();
+    }
 
     /// Those of another build are listed with its name. Copies of ours are not, and "Continue" and
     /// what comes first stay our own.
@@ -805,6 +918,40 @@ mod tests {
         assert_eq!(from.iter().filter(|s| s.network).count(), 2);
         assert!(last(&list).and_then(|l| l.save).is_some_and(|id| Path::new(&id).starts_with(&own)));
         std::fs::remove_dir_all(&all).unwrap();
+    }
+
+    /// What a match has saved by itself beside its own file is in that one as well: there is one line for it, and the
+    /// others stay.
+    #[test]
+    fn a_match_is_listed_once() {
+        use crate::replay::matches::tests::{Folder, played};
+        let folder = Folder::new("listed");
+        let (then, game, path) = played(&folder.0.join("matches"));
+        for (name, map) in [("autosave", "Meadow"), ("autosave-2", "Hill"), ("By hand", "Meadow")] {
+            let desk = savegame::Desk { map: map.into(), ..Default::default() };
+            let crew = wusel_match::ai::Crew::default().to_bytes();
+            savegame::save_with(&folder.0.join(format!("{name}.{}", savegame::EXT)), &game, &crew, 0, &desk).unwrap();
+        }
+        let all = saves_in(&folder.0);
+        let mut names: Vec<_> = all.iter().map(|s| (&*s.name, s.whole, s.auto)).collect();
+        names.sort();
+        assert_eq!(names, [("By hand", false, false), ("Meadow", true, false), ("autosave-2", false, true)]);
+        let whole = all.iter().find(|s| s.whole).unwrap();
+        assert_eq!((Path::new(&whole.id), &*whole.map, whole.seconds, whole.network), (&*path, "Meadow", then.seconds(), false));
+        assert_eq!(whole.games, [GameId::S2]);
+        // somebody has gone back in it: still one line, which knows of how it went before
+        assert_eq!(whole.courses, 0);
+        let before = path.with_file_name("before.wuselmatch");
+        std::fs::copy(&path, &before).unwrap();
+        assert_eq!(saves_in(&folder.0).iter().filter(|s| s.whole).map(|s| s.courses).collect::<Vec<_>>(), [1]);
+        std::fs::remove_file(&before).unwrap();
+        // as long as somebody plays it, all of them are there
+        let m = &matches::list_in(&folder.0.join("matches"))[0];
+        let save = |written: i64| Save { auto: true, written: written as u64, network: false, ..whole.clone() };
+        let (began, last) = m.played();
+        assert!(has_as_well(m, &save(last)) && has_as_well(m, &save(began)));
+        assert!(!has_as_well(m, &save(began - 1)) && !has_as_well(m, &save(last + 3600)), "that was another match");
+        assert!(!has_as_well(m, &Save { network: true, ..save(last) }));
     }
     use wusel_catalog::{Text, What};
 

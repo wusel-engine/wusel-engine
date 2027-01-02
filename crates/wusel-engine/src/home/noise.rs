@@ -24,6 +24,8 @@ pub(super) struct Noise {
     from: Source,
     /// Somebody who reads aloud, where that is not Settlers IV's.
     reader: Option<u64>,
+    /// No music yet: somebody is still asked how loud it shall be.
+    quiet: bool,
 }
 
 enum Source {
@@ -40,14 +42,14 @@ pub(super) fn speaks(which: Which) -> bool {
 /// Whose sounds the pages have.
 fn heard(which: Which) -> GameId {
     match which {
-        Which::Original(g, ..) | Which::Drawn(g, ..) => g,
-        Which::Ours(_) | Which::Stone(_) => GameId::S4,
+        Which::Glass(g, _) => g,
+        Which::Village | Which::Plain => GameId::S4,
     }
 }
 
 impl Noise {
-    /// `None`: the game is not here.
-    pub fn of(which: Which) -> Option<Noise> {
+    /// `None`: the game is not here. `quiet`: without music until [`Noise::begin_music`].
+    pub fn of(which: Which, quiet: bool) -> Option<Noise> {
         let game = heard(which);
         let folder = files::folder(game)?;
         let from = match game {
@@ -57,7 +59,24 @@ impl Noise {
             GameId::S1 => other(game, Game::S1, &folder),
             GameId::Wl => widelands(&folder),
         };
-        Some(Noise { game, folder, music: records::place(game), options: options::version(), from, reader: None })
+        let mut noise = Noise { game, folder, music: records::place(game), options: options::version(), from, reader: None, quiet: true };
+        if !quiet {
+            noise.begin_music();
+        }
+        Some(noise)
+    }
+
+    /// The music of its menu, if it does not play already.
+    pub fn begin_music(&mut self) {
+        // (after somebody who reads it comes by itself)
+        if !std::mem::replace(&mut self.quiet, false) || self.is_speaking() {
+            return;
+        }
+        match &mut self.from {
+            Source::Four(a) => a.menu_music(),
+            Source::Other(s, game) => s.music(*game, None),
+            Source::Widelands(s) => s.music(wl::menu_pieces(&self.folder)),
+        }
     }
 
     /// It is what this look sounds like.
@@ -80,13 +99,22 @@ impl Noise {
             self.set_levels();
         }
         match &mut self.from {
-            Source::Four(a) => a.keep_up(),
+            Source::Four(a) => {
+                let read = a.is_speaking();
+                a.keep_up();
+                // (after somebody who reads the music comes)
+                if self.quiet && read && !a.is_speaking() {
+                    a.stop_music();
+                }
+            }
             Source::Other(s, game) => {
                 s.update(&[], &[]);
                 let over = s.others().iter().any(|e| matches!(e, Event::StreamEnded(id) if self.reader == Some(*id)));
                 if over {
                     self.reader = None;
-                    s.music(*game, None);
+                    if !self.quiet {
+                        s.music(*game, None);
+                    }
                 }
             }
             Source::Widelands(s) => s.update(),
@@ -114,7 +142,12 @@ impl Noise {
     pub fn speak(&mut self, file: Option<&Path>) {
         match (&mut self.from, file) {
             (Source::Four(a), Some(f)) => a.speak(f),
-            (Source::Four(a), None) => a.hush(),
+            (Source::Four(a), None) => {
+                a.hush();
+                if self.quiet {
+                    a.stop_music();
+                }
+            }
             (Source::Other(s, game), file) => {
                 let was = self.reader.take();
                 was.iter().for_each(|id| s.desk().stop_stream(*id, 100));
@@ -126,7 +159,7 @@ impl Noise {
                         let sound = decode::stream(f.display().to_string(), move |sink| decode::file(&f, 0.0, rate, sink).map(|_| ()));
                         self.reader = Some(s.desk().stream(sound, gain));
                     }
-                    None if was.is_some() => s.music(*game, None),
+                    None if was.is_some() && !self.quiet => s.music(*game, None),
                     None => {}
                 }
             }
@@ -155,7 +188,6 @@ fn four(folder: &Path) -> audio::Audio {
     let mut a = audio::Audio::new(folder, 0);
     a.set_settings(settings::get().audio(a.settings));
     a.start();
-    a.menu_music();
     a
 }
 
@@ -165,7 +197,6 @@ fn other(id: GameId, game: Game, folder: &Path) -> Source {
     s.load(game);
     // (another copy may have the CD)
     records::give(&mut s, id, game, folder);
-    s.music(game, None);
     Source::Other(Box::new(s), game)
 }
 
@@ -177,7 +208,6 @@ fn widelands(folder: &Path) -> Source {
     let read = move |name: &str| std::fs::read(from.join(format!("{name}.ogg"))).into_iter().collect();
     let mut s = wl::Speaker::new(levels(), Box::new(read));
     s.load(CLICK);
-    s.music(wl::menu_pieces(folder));
     Source::Widelands(Box::new(s))
 }
 

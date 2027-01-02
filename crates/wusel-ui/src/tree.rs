@@ -497,8 +497,10 @@ impl Lay<'_> {
                 let s = self.style(Role::Label);
                 let rim = self.choice_rim(i);
                 let widest = names.iter().map(|n| self.fonts.widths(n, false, &s).0).fold(0.0, f32::max);
-                let closed = widest + 2.0 * m.finger + m.px(24.0) + rim;
-                let least = (widest * s.min / s.size).ceil() + 2.0 * m.finger + rim;
+                // (beside the name two arrows, or the sign at the end of the field)
+                let beside = if crate::parts::drops(&self.t.items[i], self.th) { m.px(56.0) } else { 2.0 * m.finger };
+                let closed = widest + beside + m.px(24.0) + rim;
+                let least = (widest * s.min / s.size).ceil() + beside + rim;
                 let all = if open { self.options(i).iter().sum::<f32>() + rim } else { closed };
                 (least.min(all), all)
             }
@@ -1009,7 +1011,9 @@ impl Lay<'_> {
                 let says: Vec<usize> = kids.iter().copied().filter(|k| self.is_over_chart(*k)).collect();
                 let has_room = |s: &mut Self, k: usize| {
                     let w = s.natural(k);
-                    w <= inner.w + 0.5 && s.height(k, w) <= inner.h + 0.5
+                    // (at one side of that moment, or it would lie over its line)
+                    let wide = looked.map_or(inner.w, |(field, x)| parts::room_beside(field.x + x * field.w, s.m.px(18.0), inner));
+                    w <= wide + 0.5 && s.height(k, w) <= inner.h + 0.5
                 };
                 let shown = says.iter().copied().find(|k| has_room(self, *k)).or(says.last().copied());
                 for k in says {
@@ -1031,8 +1035,7 @@ impl Lay<'_> {
                     let mut at = inner.anchor(w, h, ax, ay);
                     if let (Some((field, x)), Some(Plate::Bubble)) = (&looked, self.t.items[k].node.plate) {
                         let (x, gap) = (field.x + x * field.w, self.m.px(18.0));
-                        let left = if x > field.center().0 { x - gap - w } else { x + gap };
-                        at.x = left.min(inner.right() - w).max(inner.x).floor();
+                        at.x = parts::beside(x, gap, w, inner).floor();
                         // (nor over the words of the marks and the times, if it has room between them)
                         let gap = self.m.px(6.0);
                         let low = if h + 2.0 * gap <= field.h { field.bottom() - gap } else { inner.bottom() };

@@ -173,10 +173,43 @@ fn take(left: ptr<function, Kinds>, here: Where) -> Taken {
     return Taken(layer, height, first.y * (0.35 + height));
 }
 
-// How trodden the ground is there; `dot`: size of a dot in fields
-fn worn(spot: vec2f, dot: f32) -> f32 {
+// How trodden the ground is there, and how much of it has stones; `dot`: size of a dot in fields
+fn worn(spot: vec2f, dot: f32) -> vec2f {
     let at = (home(spot) + 0.5 / look.net.w) * look.net.w / vec2f(textureDimensions(roads));
-    return textureSampleLevel(roads, pictures, at, log2(max(dot * look.net.w, 1.0))).r;
+    return textureSampleLevel(roads, pictures, at, log2(max(dot * look.net.w, 1.0))).rg;
+}
+
+// Colour of a road paved with stones as large as a foot, no two quite alike. `dot`: its size in the world; if it is
+// too large for stones, all have the same colour
+fn paving(p: vec2f, dot: f32) -> vec3f {
+    const PLAIN = vec3f(0.235, 0.245, 0.262);
+    let clear = smoothstep(0.18, 0.06, dot / look.shallow.w);
+    if clear <= 0.0 {
+        return PLAIN;
+    }
+    let q = p / (0.3 * look.shallow.w);
+    let cell = vec2i(floor(q));
+    // The two stones whose middles are nearest
+    var near = vec2f(9.0);
+    var which = 0u;
+    for (var i = 0; i < 9; i++) {
+        let other = cell + vec2i(i % 3, i / 3) - 1;
+        let n = dice(other);
+        let off = vec2f(other) + 0.2 + 0.6 * vec2f(f32(n & 0xffu), f32(n >> 8u & 0xffu)) / 255.0 - q;
+        let far = length(off);
+        if far < near.x {
+            near = vec2f(far, near.x);
+            which = n;
+        } else if far < near.y {
+            near.y = far;
+        }
+    }
+    // Earth in the gaps, and each is round above
+    let stone = smoothstep(0.05, 0.05 + max(0.16, 3.0 * dot / look.shallow.w), near.y - near.x);
+    let own = 0.82 + 0.36 * f32(which >> 16u & 0xffu) / 255.0;
+    let warm = f32(which >> 24u) / 255.0;
+    let top = PLAIN * own * mix(vec3f(0.96, 1.0, 1.06), vec3f(1.1, 1.02, 0.9), warm) * (1.14 - 0.3 * near.x);
+    return mix(PLAIN, mix(vec3f(0.085, 0.075, 0.055), top, stone), clear);
 }
 
 // What is withered has the same shapes in other colours: grass the darkest, snow as before
@@ -225,9 +258,10 @@ fn fs_page(in: Page) -> Baked {
     let fine = 1.0 - 0.75 * smoothstep(0.008, 0.06, pixel);
     let size = log2(pixel / look.shallow.w);
 
-    let on = worn(spot, pixel / look.grid.x);
+    let roads_here = worn(spot, pixel / look.grid.x);
+    let on = roads_here.x;
     // (on bare earth a road is the darker track)
-    let track = on * smoothstep(0.2, 0.6, c.y);
+    let track = (on - roads_here.y) * smoothstep(0.2, 0.6, c.y);
     a *= 1.0 - on;
     b *= 1.0 - on;
     c = vec4f(c.xy * (1.0 - on) + vec2f(0.0, on), 0.0, 0.0);
@@ -309,6 +343,10 @@ fn fs_page(in: Page) -> Baked {
     colour *= 1.0 - 0.5 * smoothstep(0.0, 0.25, turf) * smoothstep(0.85, 0.3, turf);
 
     colour *= 1.0 - 0.5 * track;
+    let paved = smoothstep(0.3, 0.6, roads_here.y + 0.12 * rag.y);
+    if paved > 0.0 {
+        colour = mix(colour, paving(p.xz, pixel), paved);
+    }
     let snow = dot(much * part, select(vec4f(0.0), vec4f(1.0), layers == vec4i(SNOW)));
     colour = withered(colour, smoothstep(0.2, 0.8, mix_c.w + 0.25 * rag.x), turf, snow);
 
@@ -389,8 +427,9 @@ fn fs_page_once(in: Page) -> Baked {
     let world_size = log2(pixel);
     let size = world_size - log2(look.shallow.w);
 
-    let on = worn(spot, pixel / look.grid.x);
-    let track = on * smoothstep(0.2, 0.6, mix_c.y);
+    let roads_here = worn(spot, pixel / look.grid.x);
+    let on = roads_here.x;
+    let track = (on - roads_here.y) * smoothstep(0.2, 0.6, mix_c.y);
     let q = place / look.shallow.w;
     let rag = vec2f(hills_of(q * 2.3, size + 1.2).x, hills_of(q.yx * 0.7 + 31.0, size - 0.5).x) * 2.0 - 1.0;
     let mix_a = textureSampleLevel(mixes, pictures, on_it, 0, 0.0);
@@ -427,6 +466,10 @@ fn fs_page_once(in: Page) -> Baked {
     var colour = much.x * one.rgb * mix(vec3f(grey), green, grassy.x) + much.y * two.rgb * mix(vec3f(grey), green, grassy.y);
     let turf = dot(much, grassy);
     colour *= (1.0 - 0.5 * smoothstep(0.0, 0.25, turf) * smoothstep(0.85, 0.3, turf)) * (1.0 - 0.5 * track);
+    let paved = smoothstep(0.3, 0.6, roads_here.y + 0.12 * rag.y);
+    if paved > 0.0 {
+        colour = mix(colour, paving(place, pixel), paved);
+    }
     let snow = dot(much, select(vec2f(0.0), vec2f(1.0), layers == vec2i(SNOW)));
     colour = withered(colour, smoothstep(0.2, 0.8, mix_c.w + 0.25 * rag.x), turf, snow);
     var glow = 0.0;

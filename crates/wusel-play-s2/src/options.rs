@@ -61,8 +61,8 @@ pub struct Options {
     pub smooth: bool,
     /// The land in 3D, seen from wherever one likes ([`crate::solid`]).
     pub solid: bool,
-    /// How much sharper the land is drawn, in percent.
-    pub sharpen: i32,
+    /// Day and night follow each other there.
+    pub days: bool,
     /// The land fades out where nobody has been, instead of ending there.
     pub soft_fog: bool,
 
@@ -73,6 +73,8 @@ pub struct Options {
     /// Mouse wheel, stick and fingers zoom; otherwise only the original's
     /// switch between small and large.
     pub free_zoom: bool,
+    /// The mouse wheel zooms towards the pointer, not from the middle of the picture.
+    pub zoom_to_pointer: bool,
     pub drag: Drag,
     /// No pointer is seen while the mouse drags the map.
     pub hide_dragging: bool,
@@ -128,10 +130,11 @@ impl Options {
             national_catapults: false,
             smooth: false,
             solid: false,
-            sharpen: 0,
+            days: false,
             soft_fog: false,
             zoom: (1.0, 2.0),
             free_zoom: false,
+            zoom_to_pointer: false,
             drag: Drag::View,
             hide_dragging: false,
             edge_scroll: false,

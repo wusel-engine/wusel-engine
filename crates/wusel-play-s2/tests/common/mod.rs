@@ -139,7 +139,7 @@ impl Desk {
 
     /// A match of the first game, with nothing of the others.
     pub fn first(gpu: Gpu, s1: PathBuf, state: State, seats: &[Option<u8>], options: Options, size: (u32, u32)) -> Self {
-        let files = Files { s2: PathBuf::new(), s3: None, s4: None, s1: Some(s1) };
+        let files = Files { s2: PathBuf::new(), more: Vec::new(), s3: None, s4: None, s1: Some(s1) };
         Self::of_files(gpu, files, state, seats, options, size)
     }
 
@@ -153,7 +153,7 @@ impl Desk {
         options: Options,
         size: (u32, u32),
     ) -> Self {
-        Self::of_files(gpu, Files { s2, s3: folder3(), s4, s1: None }, state, seats, options, size)
+        Self::of_files(gpu, Files { s2, more: Vec::new(), s3: folder3(), s4, s1: None }, state, seats, options, size)
     }
 
     pub fn of_files(gpu: Gpu, files: Files, state: State, seats: &[Option<u8>], options: Options, size: (u32, u32)) -> Self {

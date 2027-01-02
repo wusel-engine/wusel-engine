@@ -401,6 +401,14 @@ impl Eyes {
         self.bridges.get(&p).map_or(&[], Vec::as_slice)
     }
 
+    /// Which ways lead over a bridge: 0 for east, 1 for south-east, 2 for south-west.
+    pub(crate) fn bridges_of(&self, p: Pt) -> impl Iterator<Item = usize> + use<'_> {
+        self.bridges_at(p).iter().map(|n| {
+            let name = &self.index.animations[*n as usize].name;
+            if name.ends_with("_e") { 0 } else if name.ends_with("_se") { 1 } else { 2 }
+        })
+    }
+
     /// Whose land ends there, as far as the player knows.
     pub(crate) fn border(&self, state: &State, p: Pt) -> (u8, bool) {
         match self.memory.get(&p) {

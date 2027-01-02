@@ -42,8 +42,6 @@ const TEXTS: &[(&str, &str, &str)] = &[
     ("opt-shadows-desc", "Softer shadows under buildings and people.", "Weichere Schatten unter Gebäuden und Menschen."),
     ("opt-zoom", "Largest zoom", "Größter Zoom"),
     ("opt-zoom-desc", "How far you can go away from the land.", "Wie weit du dich vom Land entfernen kannst."),
-    ("opt-menus-tidy", "Tidy original menus", "Aufgeräumte Originalmenüs"),
-    ("opt-menus-tidy-desc", "As little as possible on the menu, all campaigns behind one button and all maps in one list.", "So wenig wie möglich im Menü, alle Kampagnen hinter einem Knopf und alle Karten in einer Liste."),
     ("opt-guests", "Tribes from other games", "Völker aus anderen Spielen"),
     ("opt-guests-desc", "Also offers the campaigns, maps and tribes of your other games.", "Bietet auch die Kampagnen, Karten und Völker deiner anderen Spiele an."),
     ("opt-music", "Music", "Musik"),
@@ -309,6 +307,7 @@ fn map(n: usize) -> MapEntry {
         height: if n % 5 == 0 { side / 2 } else { side },
         players: [2, 4, 3, 6, 1, 8, 7][n % 7],
         land: (n % 4 > 0).then_some(Land::ALL[n % 6]),
+        sea: (n % 4 > 0).then_some(n % 8 > 3),
         single_player: n % 7 == 4,
         coop: n % 19 == 0,
         asks: n % 14 == 0,
@@ -396,7 +395,7 @@ fn topics() -> Vec<(String, Vec<String>)> {
 }
 
 fn news() -> Vec<News> {
-    let of = |version: &str, new, lines: &[&str]| News { version: version.into(), date: "24.12.2026".into(), lines: lines.iter().map(|l| format!("• {l}")).collect(), new };
+    let of = |version: &str, new, lines: &[&str]| News { version: version.into(), date: "24.12.2026".into(), lines: lines.iter().map(|l| format!("• {l}")).collect(), new, ..News::default() };
     let long = "The Settlers III and IV: you can set how much of a good shall lie in stock, on the page of the goods in stock or in the window of the workshop; workshops pause while there is enough.";
     // (the one that comes next brings more than any page has room for)
     let coming = [
@@ -595,7 +594,7 @@ fn origin(tag: &str) -> Origin {
         "s3" => "archive",
         _ => "cup",
     };
-    Origin { source: source.into(), people: vec!["A. Player".into()], licence: None }
+    Origin { source: source.into(), people: vec!["A. Player".into()], licence: None, alone: None }
 }
 
 fn offers() -> Vec<Offer> {
@@ -778,6 +777,8 @@ pub fn full() -> World {
         rules: (n % 5 > 0).then(|| RulesName { id: ["recommended", "vanilla"][n % 2].into(), name: String::new(), changed: n % 5 == 3 }),
         players: (n % 5) as u8,
         unsaved: n == 6,
+        whole: false,
+        courses: 0,
         written: 1_760_000_000 - 7200 * n as u64,
     };
     let replay = |n: usize| Replay {
@@ -900,6 +901,7 @@ pub fn full() -> World {
     };
     World {
         version: "0.3.0".into(),
+        painted: true,
         can: Can { public: true, friends: true, code: true, ranked: true, watch: true, minds: true, ..Can::default() },
         games: vec![
             GameFiles { tag: "s1".into(), ..GameFiles::default() },
@@ -958,12 +960,14 @@ pub fn full() -> World {
             on_desktop: Some(false),
             ..Installing::default()
         }),
+        anew: Anew { games: vec!["s3".into(), "s4".into()], ..Anew::default() },
         own_copies: Some(OwnCopies {
             folder: "/home/anna/Wusel Engine/games".into(),
             free: Some(48 << 30),
             rows: vec![own_copy("s2", 60 << 20, 0, true), own_copy("s3", 790 << 20, 0, false), own_copy("s4", 1200 << 20, 340 << 20, false), own_copy("hd", 4700 << 20, 0, false)],
             ..OwnCopies::default()
         }),
+        getting: Getting { done: ["s2", "s3", "s4"].map(String::from).into(), finer: Some(Fetch::Away), finer_bytes: 2_159_913_124, ..Getting::default() },
         places: Some(places()),
         edition: Some(Edition {
             folder: "/media/anna/STICK".into(),
@@ -1041,12 +1045,9 @@ pub fn learning() -> World {
     w
 }
 
-/// The same with a plain first page: the entries of a game's menu.
+/// The same as the program has it: its first page has the entries of a game's menu.
 pub fn plain() -> World {
-    let mut w = learning();
-    let kind = OptKind::Choice(["plain", "village"].map(|c| Named::is(c, c)).to_vec());
-    w.options.push(option("front_page", "optcat-picture", kind, Some([0, 0, 0]), 0));
-    w
+    World { painted: false, ..learning() }
 }
 
 /// The same for one who is alone and has not played yet.
@@ -1075,19 +1076,6 @@ pub fn original(game: GameId) -> World {
     if let Some(l) = &mut w.last {
         l.save = own;
     }
-    w
-}
-
-/// The same with every entry and every folder of maps where that game had them.
-pub fn untidy(game: GameId) -> World {
-    let mut w = original(game);
-    w.options.push(option("menus_tidy", "optcat-picture", OptKind::Switch, Some([0, 1, 1]), 0));
-    w
-}
-
-/// It says that the menu of the game is ours for it, or that made of its pictures.
-pub fn drawn(mut w: World, ours: bool) -> World {
-    w.options.push(option("menus_drawn", "optcat-picture", OptKind::Switch, None, ours.into()));
     w
 }
 
@@ -1229,6 +1217,7 @@ pub fn empty() -> World {
     computers();
     World {
         version: "0.3.0".into(),
+        painted: true,
         can: Can { quit: false, people: 4, folders: false, library: true, ..Can::default() },
         campaigns: Vec::new(),
         maps_done: true,
@@ -1269,8 +1258,7 @@ pub fn first(name: &str) -> World {
         edition: "History Edition".into(),
         folder: Some(format!("/storage/emulated/0/WuselEngine/{folder}").into()),
         problem: problem.map(String::from),
-        intro: false,
-        manual: false,
+        ..GameFiles::default()
     };
     let why = "The file S4_Main.exe is missing. The names of buttons and texts are read from it. Copy it from the folder of the game into this one.";
     let state = match name {
@@ -1281,6 +1269,7 @@ pub fn first(name: &str) -> World {
     let library = offers().into_iter().filter(|o| o.kind == OfferKind::Data).map(|o| Offer { state: state.clone(), ..o });
     World {
         can,
+        painted: true,
         first: true,
         no_access: name == "phone",
         games: match name {
@@ -1511,8 +1500,7 @@ impl Client {
                 let side = u32::from(key.size());
                 let game = crate::pages::key::game_of(key);
                 let mut s = setup(&MapEntry { game, name: Words::Game(key.title()), players: key.players(), width: side, height: side, coop: false, ..map(0) });
-                let teams = if menu.is_as_it_was() { key.teams(*teams) } else { key.sides(*teams) };
-                s.places.iter_mut().zip(teams).for_each(|(p, t)| p.team = t);
+                s.places.iter_mut().zip(key.sides(*teams)).for_each(|(p, t)| p.team = t);
                 menu.map_opened(ui, Ok(s));
             }
             Out::OpenGenerated(r) => {

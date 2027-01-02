@@ -52,14 +52,10 @@ wusel-play-wl = { path = "../wusel-play-wl" }
 wusel-portraits = { path = "../wusel-portraits" }
 wusel-s2 = { path = "../wusel-s2" }
 wusel-s3 = { path = "../wusel-s3" }
-wusel-skin-living = { path = "../wusel-skin-living" }
-wusel-skin-oak = { path = "../wusel-skin-oak" }
-wusel-skin-original = { path = "../wusel-skin-original" }
-wusel-skin-storybook = { path = "../wusel-skin-storybook" }
-wusel-skin-stone = { path = "../wusel-skin-stone" }
-wusel-skin-toybox = { path = "../wusel-skin-toybox" }
-wusel-skin-village = { path = "../wusel-skin-village" }
+wusel-skin-glass = { path = "../wusel-skin-glass" }
+wusel-skin-village = { path = "../wusel-skin-village", default-features = false }
 wusel-setup = { path = "../wusel-setup" }
+wusel-patch = { path = "../wusel-patch" }
 wusel-sound = { path = "../wusel-sound" }
 wusel-threads = { path = "../wusel-threads" }
 wusel-drawings = { path = "../wusel-drawings" }
@@ -83,6 +79,8 @@ rust_h264 = "0.6.1"
 wgpu = "30.0.1"
 winit = "0.30.13"
 miniz_oxide = "0.9.1"
+# (the files of matches; see `src/replay/file.rs`)
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "encoder"] }
 fluent-bundle = "0.16"
 sha2 = "0.10"
 flate2 = "1"

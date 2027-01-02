@@ -188,6 +188,7 @@ impl Online for Lan {
 
     fn host_resume(&self, path: &Path, book: Rulebook) -> Result<(Session, u32)> {
         let (saved, roster) = crate::savegame::load_network(path, book)?;
+        saved.begins();
         let texture_set = saved.texture_set;
         let t = bind(Some(Advert { name: name(), map: String::new(), players: 1, game: saved.game.games()[0], max_players: (roster.seats.len() + 1) as u8 }))?;
         let id = identity();

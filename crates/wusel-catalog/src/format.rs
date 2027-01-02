@@ -12,7 +12,7 @@ use wusel_formats_s2::{map as s2, terrain};
 use wusel_formats_s3::map as s3;
 use wusel_map::{doc::Game, file};
 use wusel_match::GameId;
-use wusel_match::setup::MapData;
+use wusel_match::setup::{MapData, lessons};
 
 /// One kind of map file. Another source of maps is another value of this.
 #[derive(Debug, Clone, Copy)]
@@ -55,7 +55,7 @@ pub struct Head {
     pub needs: Option<String>,
 }
 
-pub static FORMATS: [Format; 12] = [
+pub static FORMATS: [Format; 13] = [
     Format {
         game: GameId::S2,
         source: "s2",
@@ -114,6 +114,15 @@ pub static FORMATS: [Format; 12] = [
         head: key_head,
         ground: s3_ground,
     },
+    // (and the lands of the lessons)
+    Format {
+        game: GameId::S2,
+        source: "s2",
+        endings: &[lessons::ENDING],
+        fits: <[u8]>::is_empty,
+        head: lesson_head,
+        ground: |p, _| ground_of(&MapData::open(GameId::S2, p)?),
+    },
 ];
 
 /// The files of the map editor, which has one kind for the maps of all games.
@@ -154,6 +163,18 @@ fn text(e: impl std::fmt::Display) -> String {
 }
 
 // ---- Settlers II ----
+
+fn lesson_head(path: &Path) -> Result<Head, String> {
+    let map = lessons::open(path).ok_or("no lesson")?.map_err(text)?;
+    Ok(Head {
+        width: map.header.width.into(),
+        height: map.header.height.into(),
+        players: map.header.players,
+        land: Some(Land::Green),
+        single_player: true,
+        ..Head::default()
+    })
+}
 
 fn s2_head(path: &Path) -> Result<Head, String> {
     let mut first = Vec::new();

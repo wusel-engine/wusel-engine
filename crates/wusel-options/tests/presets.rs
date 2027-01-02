@@ -656,17 +656,44 @@ fn new_codes() {
     println!("{}\n", encode(Kind::Preset, "7.0.1", &future()));
 }
 
-/// Whoever goes from Vanilla to Classic or Wusel gets no other form of the menu with it, but all the rest.
+/// There is one main menu now. What somebody has said about the former ones, in a file, a code or what the pages of the menu
+/// read, says nothing any more: nobody is told of it, and all else in there counts.
 #[test]
-fn a_preset_brings_no_menu() {
-    for key in ["menu", "front_page"] {
-        assert_eq!(find(key).unwrap().presets, [0; 3], "{key}");
+fn former_menus_are_forgotten() {
+    let f = Folder::new("menus");
+    let switches = || vec![json!(true), json!(false), json!(0), json!(1)];
+    let words = |of: &[&str]| of.iter().map(|w| json!(w)).chain((0..of.len()).map(|n| json!(n))).collect::<Vec<_>>();
+    let former = [
+        ("menu", words(&["original", "living", "storybook", "toybox", "village", "oak", "stone"])),
+        ("front_page", words(&["plain", "village"])),
+        ("menus_tidy", switches()),
+        ("menus_drawn", switches()),
+        ("menu_hour", words(&["day", "clock", "evening"])),
+    ];
+    for (key, all) in former {
+        assert!(find(key).is_none(), "{key}");
+        for was in all {
+            let base = json!({ "name": "Old", "base": "vanilla-plus", "values": { "menu_match": "moving", "settler_limit": "quadruple", key: was } });
+            std::fs::write(f.file("my-old"), base.to_string()).unwrap();
+            let (file, a) = f.0.read("my-old").unwrap();
+            let (code, b) = from_text(&encode(Kind::Preset, "0.5.0", &base)).unwrap();
+            for (p, said) in [(&file, a), (&code, b)] {
+                assert!(said.unknown.is_empty() && said.limited.is_empty(), "{key} = {was}: {:?} {:?}", said.unknown, said.limited);
+                assert_eq!([value(p, "menu_match"), value(p, "settler_limit")], [2, 2], "{key} = {was}");
+            }
+            // it is not written again, and the file reads the same
+            f.0.save(&file).unwrap();
+            assert_eq!((&f.json("my-old")["values"][key], f.0.load("my-old").unwrap()), (&Value::Null, file), "{key} = {was}");
+            let mut list = base["values"].as_object().unwrap().clone();
+            wusel_options::text::renew(&mut list, 1);
+            assert!(!list.contains_key(key) && list.contains_key("menu_match"), "{key} = {was}");
+        }
     }
-    // (whether the old menus of the other games are tidied up is a matter of Vanilla alone)
-    for key in ["menus_tidy", "menus_drawn"] {
-        let of = find(key).unwrap().presets;
-        assert_eq!(of[1], of[2], "{key}");
-    }
+}
+
+/// Whoever goes from Vanilla to another preset gets all of it.
+#[test]
+fn a_preset_is_as_the_table_says() {
     let modern = Preset::builtin(RECOMMENDED);
     for o in OPTIONS.iter().filter(|o| o.in_presets()) {
         assert_eq!(modern.value(o), o.presets[RECOMMENDED], "{}", o.key);

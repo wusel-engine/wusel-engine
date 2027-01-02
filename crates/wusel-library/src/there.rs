@@ -64,7 +64,7 @@ pub(crate) fn look(maps: &[PathBuf], remembered: &Path) -> There {
 
 /// A number for a map as it is: two people who have the same number have the
 /// same map, whatever they call it. A map can be a file, a folder (Widelands)
-/// or only a name that says all (the worlds of Settlers I, random maps of IV).
+/// or only a name that says all (the worlds of Settlers I, the lessons of II, random maps of IV).
 /// 0: cannot be read.
 pub fn fingerprint(path: &Path) -> u64 {
     let of = |hash: &str| u64::from_str_radix(hash.get(..16).unwrap_or_default(), 16).unwrap_or(0);
@@ -75,7 +75,7 @@ pub fn fingerprint(path: &Path) -> u64 {
         return sha256_of(path).map_or(0, |h| of(&h));
     }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    if name.ends_with(".s1world") || name.starts_with("RD_") { of(&hex(&Sha256::digest(name.as_bytes()))) } else { 0 }
+    if [".s1world", ".s2lesson"].iter().any(|e| name.ends_with(e)) || name.starts_with("RD_") { of(&hex(&Sha256::digest(name.as_bytes()))) } else { 0 }
 }
 
 /// Of the names and hashes of all files in it.
@@ -179,7 +179,7 @@ mod tests {
             std::fs::write(at(&format!("{map}.wmf/binary/terrain")), text).unwrap();
             std::fs::write(at(&format!("{map}.wmf/elemental")), "the same").unwrap();
         }
-        let folders = Folders { maps: at("library"), data: at("data") };
+        let folders = Folders { maps: at("library"), data: at("data"), games: None };
         for ending in ["map", "wmf"] {
             let of = |name: &str| at(name).with_extension(ending);
             let wanted = fingerprint(&of("theirs/Isle"));
@@ -194,6 +194,7 @@ mod tests {
         assert_eq!((fingerprint(&at("gone.map")), folders.find_map(&[at("gone.map")], 0)), (0, None));
         let world = |name: &str| fingerprint(Path::new(name));
         assert!(world("123-3.s1world") != 0 && world("123-3.s1world") != world("124-3.s1world"));
+        assert!(world("lesson-1.s2lesson") != 0 && world("lesson-1.s2lesson") != world("lesson-2.s2lesson"));
         _ = std::fs::remove_dir_all(&root);
     }
 }

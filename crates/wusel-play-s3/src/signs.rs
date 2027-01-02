@@ -5,6 +5,7 @@
 use crate::answers::Answers;
 use crate::names;
 use crate::seat::{Around, Place};
+use crate::solid::marks::Seen;
 use std::sync::Arc;
 use wusel_formats_s3::picture::Picture;
 use wusel_players::signs::{self, AT_ONCE, ROOM, Sign, Watch, Which};
@@ -64,10 +65,9 @@ fn reason(answers: &Answers, b: &Building) -> Option<Sign> {
 }
 
 /// Where a house's sign has its middle, in pixels of the view.
-fn middle(place: &Place, a: Around, b: &Building) -> [f32; 2] {
+fn middle(seen: &Seen, b: &Building) -> Option<[f32; 2]> {
     let (x, y) = b.pos.xy();
-    let [x, y] = a.shared.viewers[place.me.viewer].eyes.scene.land.heights().place(x, y);
-    place.me.eye.to_view([x, y - ABOVE])
+    seen.above(x, y, ABOVE).map(|(at, _)| at)
 }
 
 /// Looks at some of the houses in view.
@@ -79,9 +79,9 @@ pub fn look(place: &Place, a: Around, mut watch: Watch<BuildingId>) -> Watch<Bui
         return watch;
     };
     let (width, height) = (place.area.w as f32, place.area.h as f32);
+    let land = place.seen(a.shared);
     let in_view = |b: &&Building| {
-        let [x, y] = middle(place, a, b);
-        (0.0..width).contains(&x) && (0.0..height).contains(&y)
+        middle(&land, b).is_some_and(|[x, y]| (0.0..width).contains(&x) && (0.0..height).contains(&y))
     };
     let seen: Vec<BuildingId> = a.state.buildings.iter().filter(|b| b.player == player).filter(in_view).map(|b| b.id).collect();
     let answers = place.me.answers(a.shared, a.state);
@@ -96,9 +96,10 @@ pub fn draw(place: &Place, a: Around, p: &mut Painter) {
     let scale = place.ui.scale() as f32;
     let Some(side) = signs::side(place.me.eye.zoom, scale) else { return };
     let answers = place.me.answers(a.shared, a.state);
+    let seen = place.seen(a.shared);
     for (id, sign) in place.signs.iter() {
         let Some(b) = a.state.buildings.get(id) else { continue };
-        let [x, y] = middle(place, a, b);
+        let Some([x, y]) = middle(&seen, b) else { continue };
         let wide = side as f32 / scale;
         let area = rect((x / scale - wide / 2.0) as i32, (y / scale - wide / 2.0) as i32, wide.round() as i32, wide.round() as i32);
         // (all that show a good are alike without it)

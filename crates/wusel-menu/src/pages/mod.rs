@@ -19,18 +19,21 @@ mod everybody;
 mod files;
 mod first_day;
 mod places;
-mod games;
-mod which_ground;
+pub(crate) mod games;
+pub(crate) mod which_ground;
 pub(crate) mod free;
 mod generator;
+mod graphics;
 mod go_online;
 mod handicap;
 mod help;
 pub(crate) mod key;
 pub(crate) mod library;
+mod map_sources;
 pub(crate) mod maps;
 mod minds;
 mod modes;
+mod my_reports;
 pub(crate) mod my_starts;
 mod newest;
 pub(crate) mod numbers;
@@ -96,8 +99,6 @@ pub struct Pages {
     /// The start page of an original game shows what one can play alone.
     pub single: bool,
     pub campaigns: List,
-    /// Only the campaigns of this add-on are shown; `""`: only those of the game itself.
-    pub pack: Option<String>,
     /// Of the campaigns of a game with add-ons only those of one are shown at a time: its name.
     /// `None`: that of the campaign played last.
     pub shelf: Option<String>,
@@ -114,6 +115,7 @@ pub struct Pages {
     pub starts: starts::Starts,
     pub maps: maps::Maps,
     pub library: library::Library,
+    pub map_sources: map_sources::MapSources,
     pub sources: sources::Sources,
     pub setup: setup::At,
     pub copies: copies::At,
@@ -124,8 +126,6 @@ pub struct Pages {
     pub saves: List,
     /// The map whose savegames are open in it.
     pub save_folder: Option<String>,
-    /// Which kind of them is shown (Settlers IV), once somebody has chosen one.
-    pub save_kind: Option<usize>,
     pub saving: saving::At,
     pub replays: List,
     pub options: options::Options,
@@ -153,6 +153,7 @@ pub struct Pages {
     pub honours: List,
     pub credits: List,
     pub news: List,
+    pub my_reports: List,
     /// The version that nobody has to be told about any more.
     pub put_off: Option<String>,
     pub statistics: statistics::Shown,
@@ -172,9 +173,9 @@ pub struct List {
     pub seen: String,
 }
 
-const ROWS: [&str; 28] = [
+const ROWS: [&str; 29] = [
     "campaign:", "mission:", "map:", "item:", "room:", "friend:", "request:", "save:", "replay:", "preset:", "credit:",
-    "honour:", "recent:", "subject:", "folder:", "mind:", "mode:", "news:", "source:", "copy:", "part:", "found:", "house:", "thing:", "look:", "plan:", "player:", "book:",
+    "honour:", "recent:", "subject:", "folder:", "mind:", "mode:", "news:", "source:", "copy:", "part:", "found:", "house:", "thing:", "look:", "plan:", "player:", "book:", "mine:",
 ];
 
 pub const TAGS: [&str; 5] = ["s1", "s2", "s3", "s4", "wl"];
@@ -190,9 +191,11 @@ impl Pages {
             "campaign" => &mut self.campaign.list,
             "maps" => &mut self.maps.list,
             "library" => &mut self.library.list,
+            "map-sources" => &mut self.map_sources.list,
             "sources" => &mut self.sources.list,
             "online" if self.online.tab == 1 => &mut self.online.friends,
             "online" => &mut self.online.rooms,
+            "profile" => &mut self.online.friends,
             "saves" => &mut self.saves,
             "saving" => &mut self.saving.list,
             "replays" => &mut self.replays,
@@ -210,6 +213,7 @@ impl Pages {
             "honours" => &mut self.honours,
             "credits" => &mut self.credits,
             "news" => &mut self.news,
+            "my-reports" => &mut self.my_reports,
             _ => return None,
         })
     }

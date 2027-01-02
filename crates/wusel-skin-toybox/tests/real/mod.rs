@@ -104,8 +104,8 @@ pub fn sizes() -> Vec<(&'static str, Screen)> {
 /// What there is to see: its name, the page, and what is pressed there first;
 /// `list:3` is a line of a list.
 pub fn scenes() -> Vec<(String, &'static str, &'static [&'static str])> {
-    // (these are the same in all looks, see `wusel_menu::first` and `wusel_menu::usual`: the menu's own tests try them)
-    let shared = ["mind", "files", "games", "commands", "vote", "saving"];
+    // (these are the same in all looks, see `wusel_menu::first`, `before` and `usual`: the menu's own tests try them)
+    let shared = ["mind", "files", "games", "setup", "bought", "anew", "missing", "landscape", "commands", "vote", "saving"];
     let mut all: Vec<(String, &str, &[&str])> = KINDS.iter().filter(|k| !shared.contains(k)).map(|k| (k.to_string(), *k, &[][..])).collect();
     let more: [(&str, &str, &[&str]); 21] = [
         ("empty-start", "start", &[]),

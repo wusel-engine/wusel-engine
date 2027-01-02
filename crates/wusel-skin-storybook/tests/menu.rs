@@ -63,9 +63,9 @@ fn all_of_it(d: &mut Desk, kind: &str) -> Vec<String> {
     if ["de", "zh-Hans"].contains(&language.as_str()) {
         out.extend(d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")));
     }
-    // ("files" is the same in all looks, see `wusel_menu::first`)
-    if language == "de" && kind != "files" {
-        let all = d.menu.shown();
+    // (these are the same in all looks, see `wusel_menu::first` and `wusel_menu::before`)
+    let all = d.menu.shown();
+    if language == "de" && kind != "files" && !wusel_menu::before::is(&all.kind) {
         match d.skin.arrange(&all, &d.ui.room()) {
             Some(n) => out.extend(usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}"))),
             None => out.push("not arranged".into()),

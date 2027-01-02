@@ -30,10 +30,14 @@ impl Table {
         }
     }
 
-    /// Where a point is for a seat, in pixels of the land.
+    /// Where a point is for a seat, in pixels of the land. In 3D it is where a flat picture has what is seen at the
+    /// same place; what cannot be seen has none.
     pub fn spot(&self, seat: usize, (x, y): (u16, u16)) -> Option<[f32; 2]> {
         let place = self.places.get(seat)?;
         let (x, y) = Pos::new(x.into(), y.into()).xy();
+        if self.shared.solid(place.me.viewer).is_some() {
+            return Some(place.me.eye.to_land(place.seen(&self.shared).place(x, y)?));
+        }
         Some(place.land(&self.shared).heights().place(x, y))
     }
 
@@ -44,7 +48,7 @@ impl Table {
         if p.item_at(Around { shared: &self.shared, state, can_warp: false }, at).0 {
             return None;
         }
-        self.shared.viewers.get(p.me.viewer)?.eyes.pick(p.me.eye.to_land(at))
+        p.node_below(&self.shared, at)
     }
 
     /// So many pixels of a seat's view are under the panel at the left.

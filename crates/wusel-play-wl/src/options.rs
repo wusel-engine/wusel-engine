@@ -40,6 +40,8 @@ pub struct Options {
     pub zoom: (f32, f32),
     /// Further out than the original, small maps until they are seen as a whole.
     pub free_zoom: bool,
+    /// The mouse wheel zooms towards the pointer, not from the middle of the picture.
+    pub zoom_to_pointer: bool,
     pub drag: Drag,
     /// No pointer is seen while the mouse drags the map.
     pub hide_dragging: bool,
@@ -97,14 +99,19 @@ pub struct Options {
     pub look_switch: String,
     /// Pictures of other games without visible pixels.
     pub smooth: bool,
-    /// How much sharper the land is drawn, in percent.
-    pub sharpen: i32,
+    /// The land in 3D, seen from wherever one likes ([`crate::solid`]).
+    pub solid: bool,
+    /// There it gets evening and morning.
+    pub days: bool,
     /// With the ground of another game the land fades out where nobody has been.
     pub soft_fog: bool,
     /// The name of what is under the pointer comes when that rests. In the original it is there at once.
     pub tips_rest: bool,
     /// How large the pointer is, times the original's. 0: somebody else paints it.
     pub pointer_size: f32,
+    /// The windows of Settlers II, if the player has it. Only what they are like changes while a match
+    /// goes on, not whether they are there.
+    pub second_windows: Option<crate::second::Windows>,
 }
 
 impl Options {
@@ -115,6 +122,7 @@ impl Options {
             panel_size: 1.0,
             zoom: (0.25, 4.0),
             free_zoom: false,
+            zoom_to_pointer: false,
             drag: Drag::Land,
             hide_dragging: false,
             edge_scroll: false,
@@ -141,10 +149,12 @@ impl Options {
             guises: Vec::new(),
             look_switch: String::new(),
             smooth: false,
-            sharpen: 0,
+            solid: false,
+            days: false,
             soft_fog: true,
             tips_rest: false,
             pointer_size: 1.0,
+            second_windows: None,
         }
     }
 

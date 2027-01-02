@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A picture of how trodden all the land is, much finer than its net, and smaller ones of it for what
+//! A picture of how trodden all the land is, and how much of that is paved, much finer than its net, and smaller ones of it for what
 //! is far away. Roads come and go: only what lies around them is worked out again.
 
 use wusel_gpu::gpu::Gpu;
@@ -23,7 +23,8 @@ pub(crate) struct Roads {
 #[derive(Default)]
 struct Dots {
     wide: i32,
-    all: Vec<u8>,
+    /// How trodden, and how much paved
+    all: Vec<[u8; 2]>,
 }
 
 impl Dots {
@@ -32,11 +33,13 @@ impl Dots {
     }
 
     /// One dot from four of these.
-    fn four(&self, (column, row): (i32, i32)) -> u8 {
+    fn four(&self, (column, row): (i32, i32)) -> [u8; 2] {
         let at = (row * 2 * self.wide + column * 2) as usize;
         let wide = self.wide as usize;
-        let sum: u32 = [at, at + 1, at + wide, at + wide + 1].iter().map(|i| u32::from(self.all[*i])).sum();
-        (sum / 4) as u8
+        [0, 1].map(|k| {
+            let sum: u32 = [at, at + 1, at + wide, at + wide + 1].iter().map(|i| u32::from(self.all[*i][k])).sum();
+            (sum / 4) as u8
+        })
     }
 
     /// The same at half the size.
@@ -66,13 +69,13 @@ impl Roads {
             mip_level_count: sizes,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Unorm,
+            format: wgpu::TextureFormat::Rg8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         let small = (OWN as u32..sizes).map(|i| {
             let [wide, high] = size.map(|n| n >> i);
-            Dots { wide, all: vec![0; (wide * high) as usize] }
+            Dots { wide, all: vec![[0; 2]; (wide * high) as usize] }
         });
         let mut new = Roads { per, picture, small: small.collect(), shape };
         new.put(gpu, Area { from: [0; 2], to: size.map(|n| n - 1) }, land.roads(per));
@@ -98,11 +101,11 @@ impl Roads {
     }
 
     /// `area` begins with a square, and ends with one or with the picture.
-    fn put(&mut self, gpu: &Gpu, area: Area, dots: Vec<u8>) {
+    fn put(&mut self, gpu: &Gpu, area: Area, dots: Vec<[u8; 2]>) {
         let mut dots = Dots { wide: area.size()[0], all: dots };
         let mut from = area.from;
         for size in 0..OWN {
-            write(gpu, (&self.picture, size as u32, 0), from, (dots.wide, dots.high()), 1, &dots.all);
+            write(gpu, (&self.picture, size as u32, 0), from, (dots.wide, dots.high()), 2, bytemuck::cast_slice(&dots.all));
             dots = dots.half();
             from = from.map(|n| n / 2);
         }
@@ -113,7 +116,7 @@ impl Roads {
             for ((c, r), dot) in area.all().zip(&dots.all) {
                 this.all[(r * this.wide + c) as usize] = *dot;
             }
-            write(gpu, (&self.picture, size, 0), area.from, (dots.wide, dots.high()), 1, &dots.all);
+            write(gpu, (&self.picture, size, 0), area.from, (dots.wide, dots.high()), 2, bytemuck::cast_slice(&dots.all));
             let Some(next) = smaller.first() else { break };
             let last = [next.wide - 1, next.high() - 1];
             area = Area { from: area.from.map(|n| n / 2), to: std::array::from_fn(|i| (area.to[i] / 2).min(last[i])) };

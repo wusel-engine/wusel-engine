@@ -575,6 +575,11 @@ impl<T: Transport> HostLobby<T> {
         host.release = self.release;
         host.texture_set = texture_set;
         host.archon = self.setup.shared;
+        for p in self.setup.people.iter().filter(|p| !p.name.trim().is_empty()) {
+            if let Some(at) = p.place {
+                host.names.entry(at).or_insert_with(|| p.name.clone());
+            }
+        }
         host.early = self.early;
         for (peer, machine) in self.guests {
             let players = self.setup.players_of(machine);

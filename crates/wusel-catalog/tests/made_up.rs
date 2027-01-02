@@ -421,6 +421,17 @@ fn pictures() {
     assert_eq!(p.starts.len(), 2);
 }
 
+/// A pond, or the water around the land of a map, is no sea; whoever wants to play with ships would be disappointed.
+#[test]
+fn what_a_sea_is() {
+    use wusel_catalog::{Cell, Grid, Ground, Surface};
+    let of = |water: usize, surface| {
+        let cells = (0..1000).map(|n| Cell { surface: if n < water { surface } else { Surface::Grass }, ..Cell::default() }).collect();
+        Ground { width: 50, cells, grid: Grid::Square, starts: Vec::new(), shelf: 0, relief: 0.0 }
+    };
+    assert!(of(300, Surface::Water).sea() && !of(60, Surface::Water).sea() && !of(300, Surface::Moor).sea());
+}
+
 #[test]
 fn searching_and_sorting() {
     let map = |game: GameId, name: &str, size: u32, players: u8, land| MapEntry {
@@ -441,6 +452,7 @@ fn searching_and_sorting() {
         random_maps(GameId::S1),
     ];
     maps[1].author = Some("Zoë".into());
+    (maps[0].sea, maps[1].sea) = (Some(true), Some(false));
     let all = Filter { language: Language::German, ..Filter::default() };
     let names = |ids: Vec<usize>| ids.into_iter().map(|i| maps[i].name.show(Language::German)).collect::<Vec<_>>();
     assert_eq!(
@@ -460,7 +472,10 @@ fn searching_and_sorting() {
     assert_eq!(by(games, SortBy::Size, true), [1, 3]);
     assert_eq!(by(Filter { sizes: vec![SizeClass::Large], ..all.clone() }, SortBy::Size, false), [5, 4, 1, 2]);
     assert_eq!(by(Filter { players: Some(4..=6), ..all.clone() }, SortBy::Players, false), [0, 5, 1, 4]);
-    assert_eq!(by(Filter { lands: vec![Land::Winter], games: vec![GameId::S2, GameId::S3], ..all }, SortBy::Name, false), [3]);
+    assert_eq!(by(Filter { lands: vec![Land::Winter], games: vec![GameId::S2, GameId::S3], ..all.clone() }, SortBy::Name, false), [3]);
+    // a map nobody has looked at yet is in neither, a random one can have a sea
+    assert_eq!(by(Filter { sea: Some(true), ..all.clone() }, SortBy::Name, false), [0, 5, 4]);
+    assert_eq!(by(Filter { sea: Some(false), ..all }, SortBy::Name, false), [1, 5, 4]);
     assert_eq!(fold("ÄÖÜ Straße Łódź É e\u{301}"), "aou strasse lodz e e");
 }
 
@@ -468,7 +483,7 @@ fn searching_and_sorting() {
 fn all_campaigns_without_any_game() {
     let counts = [
         (GameId::S1, vec![("s1:missions", 30), ("s1:training", 6)]),
-        (GameId::S2, vec![("s2:roman", 10), ("s2:world", 9)]),
+        (GameId::S2, vec![("s2:roman", 10), ("s2:world", 9), ("s2:tutorial", 8)]),
         (
             GameId::S3,
             vec![
@@ -544,7 +559,9 @@ fn a_few_files_of_a_game() {
     let list = campaigns::of(GameId::S2, Some(&dir), Language::English);
     let roman = &list[0];
     // two folders of the same name in different case: either is found
-    let found: usize = list.iter().map(|c| c.missions.iter().filter(|m| m.path().is_some()).count()).sum();
+    // (the lessons need no files of their own)
+    assert!(list[2].ready());
+    let found: usize = list[..2].iter().map(|c| c.missions.iter().filter(|m| m.path().is_some()).count()).sum();
     assert!(roman.installed && !roman.ready() && found >= 1);
     if roman.missions[0].path().is_some() {
         assert_eq!(roman.missions[0].title, Text::Game("I - The Start".into()));
@@ -585,17 +602,19 @@ fn missions_open_in_a_row_or_by_choice() {
     assert!(of_map(&s4, Path::new("other.map")).is_none());
 }
 
-/// Every lesson of Settlers IV says what it is about, in every language, with its number.
+/// Every lesson of Settlers II and IV says what it is about, in every language, with its number.
 #[test]
 fn lessons_have_names() {
     for language in [Language::English, Language::German, Language::French, Language::Spanish, Language::Russian, Language::Chinese] {
-        let s4 = campaigns::of(GameId::S4, None, language);
-        let c = s4.iter().find(|c| c.id == "s4:tutorial").unwrap();
-        let names: Vec<String> = c.missions.iter().map(|m| m.title.show(language)).collect();
-        for (i, name) in names.iter().enumerate() {
-            let (count, about) = name.split_once(" · ").unwrap_or_else(|| panic!("{language:?}: {name}"));
-            assert!(count.ends_with(&format!(" {}", i + 1)) && !about.is_empty(), "{language:?}: {name}");
-            assert!(names.iter().filter(|n| n.ends_with(&format!(" · {about}"))).count() == 1, "{language:?}: {name} twice");
+        for (game, id) in [(GameId::S2, "s2:tutorial"), (GameId::S4, "s4:tutorial")] {
+            let all = campaigns::of(game, None, language);
+            let c = all.iter().find(|c| c.id == id).unwrap();
+            let names: Vec<String> = c.missions.iter().map(|m| m.title.show(language)).collect();
+            for (i, name) in names.iter().enumerate() {
+                let (count, about) = name.split_once(" · ").unwrap_or_else(|| panic!("{language:?}: {name}"));
+                assert!(count.ends_with(&format!(" {}", i + 1)) && !about.is_empty(), "{language:?}: {name}");
+                assert!(names.iter().filter(|n| n.ends_with(&format!(" · {about}"))).count() == 1, "{language:?}: {name} twice");
+            }
         }
     }
     assert_eq!(campaigns::lesson(8).show(Language::German), "Tutorial 8 · Soldaten");
@@ -755,7 +774,7 @@ fn mission_texts_of_several_editions() {
 fn settlers_2_missions_have_scripts() {
     let campaigns = campaigns::of(GameId::S2, None, Language::English);
     let mut count = 0;
-    for campaign in &campaigns {
+    for campaign in campaigns.iter().filter(|c| c.kind != Kind::Tutorial) {
         for m in &campaign.missions {
             let script = wusel_s2::campaign::find(&campaign.id, &m.id);
             let script = script.unwrap_or_else(|| panic!("{} {} has no script", campaign.id, m.id));

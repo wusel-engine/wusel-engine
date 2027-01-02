@@ -10,6 +10,7 @@
 //! The file is a plain `key = value` list. Unknown keys are ignored, so
 //! older and newer versions can share it.
 
+use crate::replay::space;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -74,6 +75,10 @@ pub struct Settings {
     pub fullscreen: Option<bool>,
     /// Send crash reports (on unless switched off).
     pub crash_reports: bool,
+    /// So many days a match stays, one of `replay::space::DAYS`. `None`: nobody has said so yet, and nothing goes.
+    pub match_days: Option<u32>,
+    /// The room for the matches of each game, one of `replay::space::ROOM`.
+    pub match_room: u32,
     /// Tell of the Warpzone build where one opens or joins a match, until it is refused.
     pub offer_warpzone: bool,
     /// Matches over the internet through the platform's service, if it has one.
@@ -172,6 +177,8 @@ impl Default for Settings {
             intro_seen: false,
             fullscreen: None,
             crash_reports: true,
+            match_days: None,
+            match_room: space::ROOM[0],
             offer_warpzone: true,
             online_service: true,
             join_copies: true,
@@ -297,11 +304,11 @@ fn language_for(loc: &str) -> u32 {
 }
 
 fn path() -> PathBuf {
-    crate::paths::user_dir().join("settings.cfg")
+    crate::paths::set_in(crate::paths::user_dir()).join("settings.cfg")
 }
 
 fn account_path() -> PathBuf {
-    crate::platform::get().save_dir().join("options.cfg")
+    crate::paths::set_in(crate::platform::get().save_dir()).join("options.cfg")
 }
 
 /// After so many minutes of a match it is saved by itself, in every game.
@@ -373,6 +380,8 @@ impl Settings {
                 "intro_seen" => s.intro_seen = flag.unwrap_or(s.intro_seen),
                 "fullscreen" => s.fullscreen = flag.or(s.fullscreen),
                 "crash_reports" => s.crash_reports = flag.unwrap_or(s.crash_reports),
+                "match_days" => s.match_days = space::DAYS.into_iter().find(|d| num == Some((*d).into())),
+                "match_room" => s.match_room = space::ROOM.into_iter().find(|r| num == Some((*r).into())).unwrap_or(s.match_room),
                 "offer_warpzone" => s.offer_warpzone = flag.unwrap_or(s.offer_warpzone),
                 "online_service" => s.online_service = flag.unwrap_or(s.online_service),
                 "join_copies" => s.join_copies = flag.unwrap_or(s.join_copies),
@@ -493,6 +502,10 @@ impl Settings {
             kv("fullscreen", (v as u8).to_string());
         }
         kv("crash_reports", (self.crash_reports as u8).to_string());
+        if let Some(days) = self.match_days {
+            kv("match_days", days.to_string());
+        }
+        kv("match_room", self.match_room.to_string());
         kv("offer_warpzone", (self.offer_warpzone as u8).to_string());
         kv("online_service", (self.online_service as u8).to_string());
         kv("join_copies", (self.join_copies as u8).to_string());
@@ -965,6 +978,8 @@ crash_reports = 0
             intro_seen: true,
             fullscreen: Some(true),
             crash_reports: false,
+            match_days: Some(0),
+            match_room: 20,
             offer_warpzone: false,
             online_service: false,
             join_copies: false,
@@ -1013,6 +1028,9 @@ crash_reports = 0
         let updates = |v: &str| Settings::parse(&format!("auto_updates = {v}\n")).auto_updates;
         assert_eq!(["0", "1", "2", "3", "7", "x"].map(updates), [Updates::Off, Updates::Before, Updates::Beside, Updates::Ask, Updates::Before, Updates::Before]);
         assert_eq!(Settings::parse("garbage\nlanguage = 99\nscroll_speed=x\n").language, 18);
+        // (nothing of the player's goes because of a word that nobody understands)
+        let matches = |text: &str| Settings::parse(text).match_days;
+        assert_eq!(["", "match_days = 8", "match_days = x", "match_days = 0", "match_days = 90"].map(matches), [None, None, None, Some(0), Some(90)]);
         // (the ground of Settlers IV was chosen in two places)
         let ground = |text: &str| ["hd_ground", "ground_set", "vanilla_ground_set"].map(|key| Settings::parse(text).own.get(key).cloned().unwrap_or_default());
         assert_eq!(ground("own_hd_ground = snow\n"), ["1", "snow", "snow"]);
@@ -1020,6 +1038,15 @@ crash_reports = 0
         assert_eq!(ground("own_hd_ground = off\n"), ["0", "", ""]);
         assert_eq!(ground("own_ground_set = first\nown_hd_ground = map\n"), ["1", "first", ""]);
         assert_eq!(ground("own_ground_set = first\nown_hd_ground = 0\n"), ["0", "first", ""], "as it is written now");
+        // (there is one main menu: what somebody had chosen of the former ones is kept, and counts nowhere)
+        let former = ["menu = original", "menu = living", "menu = storybook", "menu = toybox", "menu = village", "menu = oak", "menu = stone", "front_page = plain", "front_page = village"];
+        let former = former.into_iter().chain(["menus_tidy = 0", "menus_tidy = 1", "menus_drawn = 0", "menus_drawn = 1", "menu_hour = day", "menu_hour = clock", "menu_hour = evening"]);
+        for (was, vanilla) in former.flat_map(|was| [(was, ""), (was, "vanilla_")]) {
+            let old = Settings::parse(&format!("fx_volume = 7\nown_{vanilla}{was}\nmusic_volume = 8\n"));
+            let key = was.split(' ').next().unwrap();
+            assert!(wusel_options::find(key).is_none() && old.own.len() == 1, "{was}");
+            assert_eq!(Settings { own: Default::default(), ..old }, Settings::parse("fx_volume = 7\nmusic_volume = 8\n"), "{was}");
+        }
         // the size of the menus is a word, and an unknown one changes nothing
         assert_eq!(["small", "huge", "large"].map(|w| Settings::parse(&format!("menu_size = {w}\n")).menu_size), [0, 1, 2]);
     }

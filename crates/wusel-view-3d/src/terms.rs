@@ -134,6 +134,8 @@ terms! {
         Meadery "meadery" => Brewery,
         AgaveFarm "agave-farm" => Vineyard,
         Distillery "distillery" => Brewery,
+        /// Its fields lie under water (only in III)
+        RiceFarm "rice-farm" => Farm,
         SunflowerFarm "sunflower-farm" => Vineyard,
         OilPress "oil-press" => Mill,
         MushroomFarm "mushroom-farm" => Forester,
@@ -201,7 +203,8 @@ terms! {
         Thief "thief" => Scout,
         Saboteur "saboteur" => Helper,
         Priest "priest" => TempleServant,
-        Bowman "bowman" => Hunter,
+        /// (a soldier with a bow, no hunter)
+        Bowman "bowman" => Private,
         /// With a lance, a sling, an axe, a blowpipe: whatever is special for a people
         Warrior "warrior" => Private,
         SquadLeader "squad-leader" => General,
@@ -375,7 +378,7 @@ impl House {
             House::Slaughterhouse => Trade::Butcher,
             House::PigFarm => Trade::PigBreeder,
             House::DonkeyBreeding => Trade::DonkeyBreeder,
-            House::Farm => Trade::Farmer,
+            House::Farm | House::RiceFarm => Trade::Farmer,
             House::IronSmelter => Trade::IronFounder,
             House::Mint => Trade::Minter,
             House::Metalworks => Trade::Metalworker,

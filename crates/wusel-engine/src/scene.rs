@@ -27,12 +27,14 @@ mod along;
 mod area;
 mod back;
 mod castle;
+mod depth;
 mod extra;
 mod eye;
 mod first;
 pub mod hand;
 mod damage;
 mod house_signs;
+mod hulls;
 mod large_map;
 mod like;
 mod many;
@@ -68,8 +70,8 @@ pub(crate) struct Draw {
     pub tint: [u8; 4],
 }
 
-/// The order of the pearls that mark places: above people, trees and houses, below the ships and
-/// what else the original draws after the land.
+/// The order of the pearls that mark places: above people, trees, houses and ships, below what flies
+/// over them.
 const PEARLS: (u32, u32) = (u32::MAX, 1);
 
 /// Where in the sweep over the cells something is drawn, as one number: 30 bits of the row, 32 of
@@ -113,6 +115,11 @@ fn fog_tint_at(v: u8, deco: bool) -> Option<[u8; 4]> {
 fn planted(w: &World, whose: &Whose, i: usize) -> Option<wusel_looks::s3_for_s4::Plant> {
     let object = Some(w.deco[i]).filter(|&o| objects::is_plant(o))?;
     wusel_looks::s3_for_s4::plant(object, w.deco_stage[i], whose.get(w.owner[i])?)
+}
+
+/// The clock of the wind, as fast as a match at normal speed: 14 a second.
+fn gusts(ms: f64) -> u32 {
+    (ms * 0.014) as u32
 }
 
 /// The fog over what grows and lies on a field. With the option `stones_in_fog` a stone that can be
@@ -190,26 +197,31 @@ fn vehicle_at(g: &Game, pos: Pos, v: &wusel_game::vehicle::Vehicle, tick_f: f32)
     ([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], row)
 }
 
-/// Draw order of an entry of the original's deferred list: after the whole
-/// sweep, in the sweep order of the cell where it was queued.
+/// After the whole sweep, among themselves in the order of the cells they belong to.
 fn deferred(p: Pos) -> (u32, u32) {
     (u32::MAX, p.y as u32 * 65536 + p.x as u32)
 }
 
-/// Butterflies, birds and seagulls are above everything on the land, the ships as well: only that
+/// Butterflies, birds and seagulls are above everything on land and water: only that
 /// makes them look as if they flew high. `p`: where they come from.
 fn above_all(p: Pos) -> (u32, u32) {
     let (row, x) = deferred(p);
     (row, 1 << 31 | x)
 }
 
-/// Land vehicles are sorted at their centre cell (the one holding their id),
-/// ships go to the deferred list drawn after all rows.
-fn vehicle_order(p: Pos, vtype: u8) -> (u32, u32) {
-    match wusel_game::vehicle::is_ship(vtype) {
-        true => deferred(p),
-        false => (p.y as u32 * 4 + 1, p.x as u32),
-    }
+/// Vehicles are sorted at their centre cell (the one holding their id); for what lies beside a
+/// ship see [`depth`].
+fn vehicle_order(p: Pos) -> (u32, u32) {
+    (p.y as u32 * 4 + 1, p.x as u32)
+}
+
+/// The draw order of a house's footbridge and of who works on it: in the row that the picture's lower
+/// edge is in. Who stands below that is before it, as is a ship there.
+fn bridge_order(house: Pos, bridge: Option<&SpriteRef>) -> (u32, u32) {
+    // (below it there is water to be seen, and a shadow)
+    const WET: f32 = 15.0;
+    let down = bridge.map_or(0.0, |b| (b.offset[1] + b.size[1] - WET) / landscape::TILE_H);
+    ((house.y + down.max(0.0) as i32) as u32 * 4 + 2, house.x as u32)
 }
 
 /// `DONKEY_STAND`: a donkey with nothing to do.
@@ -490,7 +502,7 @@ fn building_overlays(
     for (_, sp) in patch_sprites.iter().filter(|(slot, _)| *slot >= 5) {
         push(*sp, (0, 0));
     }
-    // patch 4 is deferred: drawn after the whole object layer
+    // patch 4 is the footbridge of a port or shipyard: it lies farther down than the house
     let later: Vec<SpriteRef> = patch_sprites
         .iter()
         .filter(|(slot, _)| *slot == 4)
@@ -531,17 +543,18 @@ fn building_overlays(
     if selected {
         out.extend(frame_round(sprites, sets, gpu, at, order, tint));
     }
+    let on_bridge = bridge_order(e.pos, later.first());
     for sp in later {
         out.push(Draw {
             sprite: sp,
             at,
-            order: deferred(e.pos),
+            order: on_bridge,
             fraction: 1.0,
             tint,
         });
     }
     if on_pier {
-        worker_slots.push(WorkerSlot { building: e.id, index: out.len(), order: deferred(e.pos) });
+        worker_slots.push(WorkerSlot { building: e.id, index: out.len(), order: on_bridge });
     }
 }
 
@@ -623,6 +636,7 @@ fn draw_flag(
     }
 }
 
+/// The sprites of a vehicle; returns which picture of its set it is drawn with.
 #[allow(clippy::too_many_arguments)]
 fn vehicle_draws(
     sprites: &mut SpriteCache,
@@ -634,11 +648,9 @@ fn vehicle_draws(
     tick_f: f32,
     tint: [u8; 4],
     out: &mut Vec<Draw>,
-) {
+) -> Option<usize> {
     use wusel_game::vehicle::vt;
-    let Some(gfx) = sets.get(vehicle_set(e.tribe)) else {
-        return;
-    };
+    let gfx = sets.get(vehicle_set(e.tribe))?;
     let base = vehicle_job(v.vtype);
     let dir = v.dir as usize % 6;
     let moving = (tick_f - v.step_start as f32) < v.step_ticks as f32;
@@ -694,15 +706,11 @@ fn vehicle_draws(
         frame = tick_f.max(0.0) as usize / rate;
     }
     let frames = gfx.frame_count(job, dir).max(1);
-    let Some(image) = gfx.frame(job, dir, frame % frames) else {
-        return;
-    };
+    let image = gfx.frame(job, dir, frame % frames)?;
     let owner = e.owner.saturating_sub(1);
-    let Some(sprite) = sprites.get(&gpu.device, &gpu.queue, gfx, image, owner) else {
-        return;
-    };
+    let sprite = sprites.get(&gpu.device, &gpu.queue, gfx, image, owner)?;
     let (at, _) = vehicle_at(g, e.pos, v, tick_f);
-    let order = vehicle_order(e.pos, v.vtype);
+    let order = vehicle_order(e.pos);
     out.push(Draw {
         sprite,
         at,
@@ -725,6 +733,7 @@ fn vehicle_draws(
             }
         }
     }
+    Some(image)
 }
 
 /// Height of a flying manakopter above the ground (pixels).
@@ -954,6 +963,11 @@ pub struct Scene {
     house_signs: house_signs::Signs,
     damage: damage::Damage,
     stuck: stuck::Sites,
+    /// Milliseconds that the wind has blown: what sways in it does not run with the speed of the match.
+    wind: f64,
+    /// Who stands in front of whom in the picture, and the vehicles in it.
+    depth: depth::Depth,
+    hulls: Vec<hulls::Hull>,
     /// Dots for places to build, with the colours they were made for.
     site_dots: Option<(Palette, [SpriteRef; sites::STEPS])>,
     /// The ways of the selected units, and what they are drawn with: pole and cloth of a flag, rim and dot of a line.
@@ -981,7 +995,7 @@ pub struct Scene {
     /// The player's carriers on their way to become specialists (they are
     /// selected when done, game_flow.rs).
     pub converting: std::collections::BTreeSet<Id>,
-    /// Those who were selected by themselves then.
+    /// Those who were selected by themselves then, until they get an order.
     pub called: Vec<Id>,
     /// Script output, end of game, autosave (game_flow.rs).
     pub flow: crate::game_flow::Flow,
@@ -1309,6 +1323,9 @@ impl Scene {
             house_signs: Default::default(),
             damage,
             stuck: Default::default(),
+            wind: 0.0,
+            depth: Default::default(),
+            hulls: Vec::new(),
             site_dots: None,
             stops: Default::default(),
             stop_pictures: None,
@@ -1390,23 +1407,53 @@ impl Scene {
         Ok((session, Parts { player, data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, damage, guests }))
     }
 
-    /// Start recording the game (once; again after a resync).
+    /// The match as it is now, for its file.
+    fn whole(&self, desk: crate::savegame::Desk) -> crate::replay::matches::Whole {
+        crate::replay::matches::Whole { kept: self.session.kept(), texture_set: self.texture_set, desk, roster: self.session.roster() }
+    }
+
+    /// Another match has come into the place of this one: it has its own file.
+    pub(crate) fn record_anew(&mut self) {
+        self.replay_rec.take().into_iter().for_each(crate::replay::Recorder::let_go);
+        self.rec_started = false;
+    }
+
+    /// It is time for [`Scene::write_down`].
+    pub(crate) fn wants_whole(&self) -> bool {
+        let known = !self.session.is_back() && self.session.resyncs() == self.rec_resyncs;
+        known && self.replay_rec.as_ref().is_some_and(|r| r.wants(self.session.running().tick()))
+    }
+
+    /// The file of the match gets all of it as it is now.
+    pub(crate) fn write_down(&mut self, desk: crate::savegame::Desk) {
+        self.turned();
+        let Some(mut rec) = self.replay_rec.take() else { return };
+        let (whole, sent) = (self.whole(desk), self.session.resyncs());
+        // (the host may have sent another state than the one that the file comes to)
+        match std::mem::replace(&mut self.rec_resyncs, sent) == sent {
+            true => rec.whole(whole),
+            false => rec.replaced(whole),
+        }
+        self.replay_rec = Some(rec);
+    }
+
+    /// Somebody has gone back in the match and then on from there: its file follows.
+    fn turned(&mut self) {
+        let Some((tick, film)) = self.session.take_turned(&mut self.saved_at) else { return };
+        self.by_itself.back_to(self.session.running().seconds());
+        self.replay_rec.iter_mut().for_each(|r| _ = r.turn(tick, &film));
+    }
+
+    /// Every match is written down from its beginning on.
     fn ensure_recording(&mut self) {
-        if self.session.resyncs() != self.rec_resyncs {
-            self.rec_resyncs = self.session.resyncs();
-            self.replay_rec = None;
-            self.rec_started = false;
+        if self.replay_rec.is_some() && self.session.resyncs() != self.rec_resyncs {
+            self.write_down(self.desk());
         }
         if self.rec_started || self.session.is_replay() || self.hold || self.frozen {
             return;
         }
-        self.rec_started = true;
-        // the host's recording is also the spectators' stream
-        let stream = self.session.is_host();
-        // replays are an option; a platform with spectators still records
-        // what it streams to them
-        let wanted = crate::options::on("replays") || (stream && crate::platform::get().replays().is_some());
-        if !crate::replay::recording() || !wanted {
+        (self.rec_started, self.rec_resyncs) = (true, self.session.resyncs());
+        if !crate::replay::recording() {
             return;
         }
         let g = self.session.game();
@@ -1431,9 +1478,13 @@ impl Scene {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| self.flow.info.title.clone());
         let network = self.session.is_multiplayer();
-        match crate::replay::Recorder::start(self.session.running(), network, self.texture_set, &map, &seats, stream) {
+        let header = crate::replay::Header::of(m, network, self.texture_set, &map, &seats);
+        let mut desk = self.desk();
+        desk.people.extend(self.company.iter().cloned());
+        // (spectators get what the host writes)
+        match crate::replay::Recorder::of_match(header, self.whole(desk), self.session.is_host()) {
             Ok(r) => self.replay_rec = Some(r.of(self.session.token())),
-            Err(e) => log::warn!("no replay: {e:#}"),
+            Err(e) => log::warn!("the match is not written down: {e:#}"),
         }
     }
 
@@ -1554,6 +1605,7 @@ impl Scene {
             false => Default::default(),
         };
         self.ui.ways = crate::home::saving::ways(&self.session);
+        self.ui.saved = self.saved().written.then(|| self.session.running().seconds());
         self.mil.critters.center = self.ui.view_center;
         let m = self.session.running();
         if m.race().is_some() || m.scripts().is_some() {
@@ -1671,8 +1723,14 @@ impl Scene {
         // (whoever looks at another player plays for nobody)
         if self.looked.is_none() {
             self.end_filling(&c);
+            if crate::game_flow::sent_off(&c).is_some_and(|ids| ids.iter().any(|id| self.called.contains(id))) {
+                self.called.clear();
+            }
             if let Command::SitePriority { id } = c {
                 self.hand.first.note(self.session.game(), id);
+            }
+            if let (Command::MoveUnits { ids, to, flags, .. }, Some(ticks)) = (&c, self.session.ticks_to_wait()) {
+                self.stops.note(self.session.game(), ids, (*to, *flags), ticks);
             }
             self.session.command(self.player, c);
         }
@@ -1720,13 +1778,11 @@ impl Scene {
             return;
         }
         let speed = if self.ahead.is_some() { 1.0 } else { self.game_speed() };
-        let ms = if self.hold || paused { 0.0 } else { ms * speed };
-        if let Some((tick, film)) = self.session.take_turned(&mut self.saved_at) {
-            self.by_itself.back_to(self.session.running().seconds());
-            if self.replay_rec.as_mut().is_some_and(|r| !r.turn(tick, &film)) {
-                (self.replay_rec, self.rec_started) = (None, false);
-            }
+        if !self.hold && !paused {
+            self.wind += f64::from(ms);
         }
+        let ms = if self.hold || paused { 0.0 } else { ms * speed };
+        self.turned();
         self.ensure_recording();
         // (what was is in the recording already)
         let back = self.session.is_back();
@@ -1765,7 +1821,8 @@ impl Scene {
 
     /// Up to which second there is a savegame of it.
     pub(crate) fn saved(&self) -> crate::home::saving::Saved {
-        crate::home::saving::Saved { by_hand: self.saved_at, by_itself: self.by_itself.at() }
+        let written = self.replay_rec.as_ref().is_some_and(|r| r.file().is_some());
+        crate::home::saving::Saved { by_hand: self.saved_at, by_itself: self.by_itself.at(), written }
     }
 
     /// The match is at another time now: what follows it tick by tick begins anew.
@@ -2214,6 +2271,8 @@ impl Scene {
         let w = &g.world;
         let hpos = |p: Pos| landscape::point_pos(p.x as u32, p.y as u32, w.height[w.idx(p)]);
         let mut out = Vec::new();
+        self.depth.begin();
+        self.hulls.clear();
         self.damage.tidy(g);
         let mil = &self.mil;
         let player = self.player;
@@ -2409,6 +2468,7 @@ impl Scene {
                     let tint = [part(0), part(1), part(2), own_tint[3]];
                     let at = hpos(e.pos);
                     let order = (e.pos.y as u32 * 4 + 2, e.pos.x as u32);
+                    self.depth.house(e.pos, (e.tribe, b.btype), || g.building_info(e.tribe, b.btype).map(|i| i.block.cells(i.hotspot).collect()).unwrap_or_default());
                     let chosen = selected_building == Some(e.id);
                     if let Some(people) = whose.of_house(e.owner, e.tribe) {
                         let spot = Spot { at, order, tint, color: e.owner.saturating_sub(1) };
@@ -2505,9 +2565,12 @@ impl Scene {
                     if v.aboard != 0 || fv >= 3 {
                         continue;
                     }
+                    if wusel_game::vehicle::is_ship(v.vtype) {
+                        self.depth.ship(e.pos, v.dir);
+                    }
                     if let Some(people) = whose.get(e.owner) {
                         let (at, _) = vehicle_at(g, e.pos, v, tick_f);
-                        let order = vehicle_order(e.pos, v.vtype);
+                        let order = vehicle_order(e.pos);
                         let spot = Spot { at, order, tint, color: e.owner.saturating_sub(1) };
                         let built = if v.ready() { 1.0 } else { vehicle_progress(g, e, v).max(0.05) };
                         let brush = Brush::new(&mut self.sprites, gpu, &mut out);
@@ -2515,17 +2578,11 @@ impl Scene {
                             continue;
                         }
                     }
-                    vehicle_draws(
-                        &mut self.sprites,
-                        &mut self.sets,
-                        gpu,
-                        g,
-                        e,
-                        v,
-                        tick_f,
-                        tint,
-                        &mut out,
-                    );
+                    let drawn = vehicle_draws(&mut self.sprites, &mut self.sets, gpu, g, e, v, tick_f, tint, &mut out);
+                    self.hulls.extend(drawn.map(|image| {
+                        let (at, _) = vehicle_at(g, e.pos, v, tick_f);
+                        hulls::Hull { id: e.id, set: vehicle_set(e.tribe), image, at }
+                    }));
                 }
             }
         }
@@ -3505,7 +3562,7 @@ impl Scene {
         let g = self.session.game();
         let there = far.follow(gpu, g, self.mil.fog.as_ref(), &self.spots, &self.sprites.worn, &mut self.sets, &mut self.tree_falls, rows, zoom, fog_tint_at);
         if there {
-            far.prepare(gpu, view, zoom, g.tick);
+            far.prepare(gpu, view, zoom, g.tick, gusts(self.wind));
         }
         there
     }
@@ -3534,11 +3591,13 @@ impl Scene {
                 &mut waves,
             );
         }
-        draws.extend(waves.into_iter().filter_map(|(p, fog)| {
+        // (they lie flat on the water: below everything, or those of the next row would wash over
+        // ships and piers)
+        draws.extend((0..).zip(waves).filter_map(|(n, (p, fog))| {
             Some(Draw {
                 sprite: p.sprite,
                 at: p.at,
-                order: p.order,
+                order: (0, n),
                 fraction: 1.0,
                 tint: fog_tint(fog)?,
             })
@@ -3557,6 +3616,7 @@ impl Scene {
             xmin,
             cols,
             tick,
+            gusts(self.wind),
             &mut self.tree_falls,
             |p, i| tint_at(p, i).is_none() || planted(world, whose, i).is_some(),
             &mut objs,
@@ -3619,19 +3679,18 @@ impl Scene {
         // one sweep over the cells: rows top to bottom, cells left to
         // right, per cell deco/pile/border stone under the entity;
         // effects after their row. `order` is (row·4 + layer, x).
-        // (only numbers are sorted: far zoomed out there are tens of thousands of these)
-        let mut sweep: Vec<(u64, u32)> = (0..).zip(&draws).map(|(n, d)| (place_in_sweep(d.order), n)).collect();
-        sweep.sort_by_key(|s| s.0);
+        // What is larger than a cell has things moved around it ([`depth`]).
         self.batch.clear();
         self.rows.clear();
-        for d in sweep.iter().filter_map(|s| draws.get(s.1 as usize)) {
+        for (n, row) in self.depth.sweep(&draws, self.from_afar) {
+            let Some(d) = draws.get(n as usize) else { continue };
             let at = snap_to_pixels(&camera, d.at, d.sprite.offset);
             if d.fraction >= 1.0 {
                 self.batch.push(&d.sprite, at, d.tint);
             } else {
                 self.batch.push_bottom(&d.sprite, at, d.fraction, d.tint);
             }
-            self.rows.resize(self.batch.len(), if d.order.0 == u32::MAX { u32::MAX } else { d.order.0 / 4 });
+            self.rows.resize(self.batch.len(), row);
         }
         self.goal_marks(gpu);
         self.selection_marks(gpu);

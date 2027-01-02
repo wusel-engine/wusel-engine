@@ -4,23 +4,33 @@
 //! for Settlers IV the finer pictures of its community, from the site of their makers, who have allowed it and are named there.
 //! The pictures go on being loaded during a match; after a restart both go on where they stopped, until they are there or
 //! somebody has stopped them. Not on a phone: there the page has a button for the pictures, and the games stay where they are.
+//! Whoever has done without the pictures gets them in the same way from the line "Graphics" in the settings.
 
 use super::{Home, folders, gather, own, sources::HD};
 use crate::{hd, remembered};
 use serde_json::json;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
+use wusel_files::carry;
 use wusel_library::{Error, Result, download, http::Client, known};
 use wusel_match::{GameId, files};
-use wusel_menu::world::{Fetch, Settles, tag};
+use wusel_menu::world::{Fetch, Getting, Settles, tag};
 
 /// In what is remembered: games whose menu was opened once, and what is still to come.
 const SETTLED: &str = "settled";
 const FINER: &str = "finer-wanted";
 const COPIES: &str = "copies-wanted";
+/// Somebody had changed the game: at the next start it may be whole again.
+const LATER: &str = "copies-later";
+/// Its name while it is there.
+const FILE: &str = "hd-patch.zip";
 /// So much of the bar is for loading them; the rest is for unpacking.
 const LOADED: f32 = 0.8;
+/// The pages that show how far it is, and how often that is looked up for them.
+const SHOWN: [&str; 8] = ["bought", "games", "files", "anew", "missing", "landscape", "options", "topic"];
+const OFTEN: Duration = Duration::from_millis(150);
 
 /// The pictures are being loaded.
 #[derive(Default)]
@@ -38,8 +48,52 @@ fn loading() -> Option<Arc<Loading>> {
     LOADING.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
+/// It is in the folder for what is not complete: so what is unpacked there has one step to its place.
 fn file() -> PathBuf {
-    gather::library_folders().data.join("hd-patch.zip")
+    wusel_formats::home::copies().join(carry::UNFINISHED).join(FILE)
+}
+
+/// While it is not complete.
+fn part() -> PathBuf {
+    file().with_extension("part")
+}
+
+fn is_file_of(name: &str) -> bool {
+    [file(), part()].iter().any(|f| f.file_name().is_some_and(|n| n == name))
+}
+
+/// Somebody still wants to go on with this, which lies there under this name.
+pub(super) fn wants(name: &str) -> bool {
+    is_file_of(name) && !wanted(FINER).is_empty() || own::is_outdated(name) || wanted(COPIES).iter().any(|t| own::title(t) == name || t == tag(GameId::S4) && name == own::title(HD))
+}
+
+/// Right now, by this program.
+pub(super) fn is_loading(name: &str) -> bool {
+    is_file_of(name) && loading().is_some()
+}
+
+/// Up to 0.5 the file lay in this folder. Whoever does not want it any more has no use for what came of it.
+pub(super) fn tidy(data: &Path) {
+    if wanted(FINER).is_empty() {
+        [FILE, "hd-patch.part"].iter().for_each(|f| _ = std::fs::remove_file(data.join(f)));
+    }
+}
+
+/// What came of it goes on in the new place, also from another disk.
+fn bring_over(data: &Path) -> std::io::Result<()> {
+    for (old, new) in [(data.join(FILE), file()), (data.join("hd-patch.part"), part())] {
+        if !old.is_file() {
+            continue;
+        }
+        if !new.exists() && wusel_files::rename(&old, &new).is_err() {
+            // (never half of it: that would go on in the wrong place)
+            let half = new.with_extension("moving");
+            std::fs::copy(&old, &half).inspect_err(|_| _ = std::fs::remove_file(&half))?;
+            wusel_files::rename(&half, &new)?;
+        }
+        _ = std::fs::remove_file(&old);
+    }
+    Ok(())
 }
 
 /// It is the file that the program has loaded.
@@ -50,15 +104,18 @@ pub(super) fn is_loaded(path: &std::path::Path) -> bool {
 fn load(l: &Loading) -> Result<PathBuf> {
     let b = known::find(HD).and_then(|k| k.browser.as_ref()).ok_or(Error::Gone)?;
     let to = file();
+    if let Some(folder) = to.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    if let Err(e) = bring_over(&gather::library_folders().data) {
+        log::warn!("what was loaded of the HD graphics before: {e}");
+    }
     // (it was loaded before, and the program ended while it was unpacked)
     if to.is_file() {
         return Ok(to);
     }
     let url = b.address("wusel-engine")?;
-    if let Some(folder) = to.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
-    let part = to.with_extension("part");
+    let part = part();
     let watch = download::Watch {
         stop: &l.stop,
         progress: &|done, all| {
@@ -100,19 +157,18 @@ impl Home {
     /// Somebody opens the menu of this game for the first time.
     pub(super) fn settle(&mut self, game: GameId) {
         self.settling = Some(game);
-        if folders::phone() {
-            return;
+        // (the page asks about the finer pictures, nowhere else than on a computer)
+        if !folders::phone() {
+            self.fetch_copy(game, true);
         }
-        if game == GameId::S4 && !hd::there().is_some() {
-            self.fetch_finer(true);
-        }
-        self.fetch_copy(game, true);
     }
 
     /// The player has bought these: our copies of them are made, one after the other.
     pub(super) fn confirmed(&mut self, games: &[GameId]) {
         own::confirm(games);
         self.menu.world.to_confirm = own::to_confirm();
+        // (first a folder that was there already, or a copy of an earlier version: nothing else would look at them afterwards)
+        self.complete_copies();
         for g in games {
             self.fetch_copy(*g, true);
         }
@@ -171,8 +227,19 @@ impl Home {
         }
     }
 
+    /// The game that is copied now is not as in any edition we know.
+    pub(super) fn copy_later(&mut self) {
+        if let Some((t, _)) = self.menu.world.own_copies.as_ref().and_then(|c| c.now.as_ref()) {
+            want(LATER, t, true);
+        }
+    }
+
     /// The program begins, or a match is over.
     pub(super) fn resume_settling(&mut self) {
+        for t in wanted(LATER) {
+            want(LATER, &t, false);
+            want(COPIES, &t, true);
+        }
         if !wanted(FINER).is_empty() && loading().is_none() && !hd::there().is_some() && !folders::phone() {
             begin();
         }
@@ -190,24 +257,51 @@ impl Home {
                 Err(Error::Stopped) => {}
                 Err(e) => {
                     log::warn!("the HD graphics: {e}");
-                    self.finer_failed = Some(super::library::why(e));
+                    self.finer_failed = Some(why(e));
                 }
             }
         }
         if hd::there().is_some() && !wanted(FINER).is_empty() && !self.awaits_finer() {
             want(FINER, HD, false);
             _ = std::fs::remove_file(file());
+            _ = file().parent().map(std::fs::remove_dir);
         }
-        let now = self.settling.map(|game| Settles {
-            finer: (game == GameId::S4).then(|| self.finer()),
-            finer_bytes: known::find(HD).and_then(|k| k.browser.as_ref()).map_or(0, |b| b.bytes),
-            copy: self.copy_of(game),
-        });
-        let changed = self.menu.world.settling != now;
+        let now = self.settling.map(|game| Settles { copy: self.copy_of(game) });
+        let mut changed = self.menu.world.settling != now;
         if changed {
             self.menu.settling(&mut self.ui, now);
         }
+        // (the file system is asked for it)
+        let due = self.got.is_none_or(|t| t.elapsed() >= OFTEN);
+        if due && SHOWN.contains(&self.menu.page()) {
+            self.got = Some(Instant::now());
+            let now = self.getting();
+            if self.menu.world.getting != now {
+                self.menu.getting(&mut self.ui, now);
+                changed = true;
+            }
+        }
         changed
+    }
+
+    /// How far everything is that the program makes of the games.
+    pub(super) fn getting(&self) -> Getting {
+        let copies = self.menu.world.own_copies.as_ref();
+        // (the HD graphics come with their game)
+        let now = copies.and_then(|c| c.now.as_ref()).and_then(|n| if n.0 == HD { Some(GameId::S4) } else { gather::game_of(&n.0) });
+        let wanted = wanted(COPIES);
+        // (nobody waits for a copy of what cannot be copied; only as long as such a folder may still become one of ours)
+        let comes = |g: GameId| own::awaits_copy(g) && (own::can_copy(g) || self.tends_copies());
+        let waits = |g: &GameId| copies.is_some() && (now == Some(*g) || wanted.iter().any(|t| t == tag(*g)) && comes(*g));
+        let here = || GameId::ALL.into_iter().filter(|g| files::folder(*g).is_some());
+        let names = |all: Vec<GameId>| all.into_iter().map(|g| tag(g).to_owned()).collect();
+        Getting {
+            done: names(here().filter(|g| !waits(g) && (own::has_copy(*g) || own::stands_alone(*g))).collect()),
+            waits: names(here().filter(waits).collect()),
+            finer: files::folder(GameId::S4).map(|_| self.finer()),
+            finer_bytes: known::find(HD).and_then(|k| k.browser.as_ref()).map_or(0, |b| b.bytes),
+            tenth: files::tenth().is_some(),
+        }
     }
 
     /// They cannot be set up. Without room for them the file stays, for another try; a broken one goes.
@@ -216,7 +310,7 @@ impl Home {
         if !matches!(e, Error::NoRoom { .. }) {
             _ = std::fs::remove_file(file());
         }
-        self.finer_failed = Some(super::library::why(e));
+        self.finer_failed = Some(why(e));
     }
 
     fn finer(&self) -> Fetch {
@@ -247,6 +341,11 @@ impl Home {
             _ => c.failed.clone().map_or(Fetch::Away, Fetch::Failed),
         })
     }
+}
+
+/// Why the pictures are not there, as the pages say it.
+fn why(e: &Error) -> String {
+    if let Error::NoConnection { .. } = e { tr!("page-finer-failed-text") } else { super::library::why(e) }
 }
 
 fn begin() {

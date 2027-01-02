@@ -25,6 +25,8 @@ pub enum Graphics {
     Tenth,
     /// Trees, stones and ground for the view in 3D: `things/fir.glb` and `ground/`.
     Nature,
+    /// Our own people for the tribes of III and IV when games are mixed: `people/` and `number.txt`.
+    Drawings,
 }
 
 impl Graphics {
@@ -32,11 +34,11 @@ impl Graphics {
         match self {
             Graphics::Hd => GameId::S4,
             Graphics::Ground | Graphics::Tenth | Graphics::Nature => GameId::S2,
-            Graphics::S3 => GameId::S3,
+            Graphics::S3 | Graphics::Drawings => GameId::S3,
         }
     }
 
-    const ALL: [Graphics; 5] = [Graphics::Hd, Graphics::Ground, Graphics::S3, Graphics::Tenth, Graphics::Nature];
+    const ALL: [Graphics; 6] = [Graphics::Hd, Graphics::Ground, Graphics::S3, Graphics::Tenth, Graphics::Nature, Graphics::Drawings];
 
     /// As the library writes it down.
     pub(crate) fn word(self) -> &'static str {
@@ -44,6 +46,7 @@ impl Graphics {
             Graphics::Hd | Graphics::Ground | Graphics::S3 => kept::GRAPHICS,
             Graphics::Tenth => kept::MODELS,
             Graphics::Nature => kept::NATURE,
+            Graphics::Drawings => kept::DRAWINGS,
         }
     }
 
@@ -58,6 +61,7 @@ impl Graphics {
             Graphics::Hd | Graphics::Ground | Graphics::S3 => None,
             Graphics::Tenth => Some("s2-10th"),
             Graphics::Nature => Some("own-models"),
+            Graphics::Drawings => Some("mixed-drawings"),
         }
     }
 
@@ -146,6 +150,11 @@ pub fn look<S: AsRef<str>>(files: &[S]) -> Option<Seen> {
     for at in places(&|f| part(f, "things/").filter(|i| f.ends_with(".glb") && !f[i + 7..].contains('/'))) {
         if has(&format!("{at}ground/")) {
             return seen(What::Graphics(Graphics::Nature), &own(at));
+        }
+    }
+    for at in places(&|f| f.strip_suffix("number.txt").map(str::len)) {
+        if has(&format!("{at}people/s3-")) && has(&format!("{at}people/s4-")) {
+            return seen(What::Graphics(Graphics::Drawings), &own(at));
         }
     }
 
@@ -290,6 +299,7 @@ mod tests {
         let tenth = ["Tenth/data/buildings/bakery.xml", "Tenth/data/Character/x.xml", "Tenth/data/map/a.map", "Tenth/data/Settings/Buildings.xml", "Tenth/unins000.exe"];
         assert_eq!(of(&tenth), graphics(Graphics::Tenth, "Tenth/data/"));
         assert_eq!(of(&["pack/things/fir.glb", "pack/ground/snow_02.colour.webp", "pack/COPYING"]), graphics(Graphics::Nature, "pack/"));
+        assert_eq!(of(&["pack/people/s3-roman/hunter-walk.png", "pack/people/s4-roman/scout-walk.png", "pack/number.txt"]), graphics(Graphics::Drawings, "pack/"));
 
         assert_eq!(of(&["a/b.txt", "a/B.MAP"]), Some((What::Maps, "".into())));
         assert_eq!(of(&["X.wad/addon", "X.wad/a.wmf"]), Some((What::Maps, "".into())));

@@ -30,6 +30,15 @@
 //! reserve (`Need`): the menu says once how much is missing, and it is loaded as soon as there is room.
 //! What was cut off on its way leaves nothing behind.
 //!
+//! Most of a new version is what was there before. So beside its packages a release has patches from
+//! the one before it, `wusel-engine-<new>-from-<old>-<system>.patch` ([`wusel_patch`]), which are in
+//! `SHA256SUMS` like the packages. Where the program is exactly the one a patch was made from, the
+//! new package is built out of it and the patch, unpacked into one `.tar`, and waits like a loaded
+//! one; its own sum is in the patch. Up to [`ROW`] of them are taken one after the other. Whenever
+//! anything about that does not fit, the whole package is loaded, and nobody hears about it. An
+//! AppImage and the app for Android are always loaded as a whole: one is a packed disk, the other
+//! is signed as it is, byte for byte, with its files packed.
+//!
 //! The release notes are cached on the way (`whatsnew.rs` shows them).
 
 use anyhow::{Context, Result, bail};
@@ -204,6 +213,10 @@ struct Pending {
     version: String,
     /// The package's file name in `dir()`.
     file: String,
+    /// The SHA-256 of one that patches have made. (A `.tar` has no sums of its own like the others: what a
+    /// failing disk or a power cut did to it would be installed.)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sum: Option<String>,
 }
 
 fn dir() -> PathBuf {
@@ -245,6 +258,14 @@ const IMAGE: &str = "-x86_64.AppImage";
 /// The package that takes the place of this program: for an AppImage another one.
 fn own_suffix() -> Option<&'static str> {
     if home::image().is_some() { Some(IMAGE) } else { asset_suffix() }
+}
+
+/// The end of the name of a package that patches have made: all its files in one, not packed.
+const TAR: &str = ".tar";
+
+/// The system in the name of a package: `-linux-x86_64`. `None`: there are no patches for such ones.
+fn system_of(suffix: &str) -> Option<&str> {
+    suffix.strip_suffix(".tar.gz").or_else(|| suffix.strip_suffix(".zip"))
 }
 
 /// So long a package may take, also where the net is slow.
@@ -614,6 +635,87 @@ fn history_of(release: &serde_json::Value) -> Result<()> {
     crate::whatsnew::cache_history(&r.body_mut().read_to_vec()?)
 }
 
+/// At most so many patches are taken one after the other.
+const ROW: usize = 4;
+
+/// The patches that lead from `ours` to `version`, the first one first, each with the version it
+/// makes. `None`: one of them is not there, or together they are not much smaller than the package,
+/// which has `whole` bytes.
+fn patches_to(version: &str, ours: &str, known: &[&serde_json::Value], system: &str, whole: u64) -> Option<Vec<(String, Package)>> {
+    let (mut all, mut to, mut size) = (Vec::new(), version.to_string(), 0);
+    while to != ours {
+        let release = known.iter().find(|r| version_of(r).as_ref() == Some(&to))?;
+        let (start, end) = (format!("{OURS}{to}-from-"), format!("{system}.patch"));
+        let patch = Package::named(release, &start, &end).ok()?;
+        let from = patch.name.strip_prefix(&start)?.strip_suffix(&end)?.to_string();
+        size += patch.size;
+        if all.len() == ROW || patch.size == 0 || size > whole / 2 {
+            return None;
+        }
+        all.push((std::mem::replace(&mut to, from), patch));
+    }
+    all.reverse();
+    Some(all)
+}
+
+/// The new version out of this one and what has changed since: the name of its package in `dir()` and its
+/// SHA-256. `None`: it has to be loaded as a whole.
+fn from_patches(version: &str, known: &[&serde_json::Value], suffix: &str, whole: Need, tell: &mut dyn FnMut(f32)) -> Option<(String, String)> {
+    // (it was installed already, and that did not work out: another time in the other way)
+    if tried(version) {
+        return None;
+    }
+    let system = system_of(suffix)?;
+    let patches = patches_to(version, VERSION, known, system, whole.package)?;
+    let (program, _) = install_target().ok()?;
+    // (the new files in one, and on the way those of a version in between)
+    let package = patches.iter().map(|p| p.1.size).sum::<u64>() + whole.unpacked * patches.len().min(2) as u64;
+    if (Need { package, ..whole }).missing(room(&dir()), room(&program)).is_some() {
+        return None;
+    }
+    patch_up(&patches, system, &program, &dir(), tell).inspect_err(|e| log::info!("update: no patches, the whole package: {e:#}")).ok()
+}
+
+/// Load the patches and make the new package in `to` out of the program in the folder `program`.
+/// Its name and SHA-256; or an error, and nothing is left of it.
+fn patch_up(patches: &[(String, Package)], system: &str, program: &Path, to: &Path, tell: &mut dyn FnMut(f32)) -> Result<(String, String)> {
+    let work = to.join(PATCHES);
+    let _ = std::fs::remove_dir_all(&work);
+    let made = (|| -> Result<(String, String)> {
+        std::fs::create_dir_all(&work)?;
+        let all = patches.iter().map(|p| p.1.size).sum::<u64>().max(1) as f32;
+        let (mut here, mut old, mut name, mut sum) = (0.0, program.to_path_buf(), String::new(), String::new());
+        for (n, (version, patch)) in patches.iter().enumerate() {
+            let size = patch.size as f32;
+            let file = patch.fetch(&work, &mut |part| {
+                tell((here + part * size) / all);
+                true
+            })?;
+            here += size;
+            name = format!("{OURS}{version}{system}{TAR}");
+            let tar = work.join(&name);
+            // (a handheld's package has the program's folder beside a script)
+            let in_old = |path: &str| old.join(path.strip_prefix(HANDHELD).and_then(|p| p.strip_prefix('/')).unwrap_or(path));
+            sum = wusel_patch::apply(&file, &mut |path| Ok(Box::new(std::fs::File::open(in_old(path))?)), &tar)?;
+            std::fs::remove_file(&file)?;
+            if n + 1 < patches.len() {
+                let between = work.join("between");
+                let _ = std::fs::remove_dir_all(&between);
+                unpack(&tar, &between)?;
+                std::fs::remove_file(&tar)?;
+                old = top_of(&between)?;
+            }
+        }
+        wusel_setup::swap(&work.join(&name), &to.join(&name))?;
+        Ok((name, sum))
+    })();
+    let _ = std::fs::remove_dir_all(&work);
+    made
+}
+
+/// The folder in `dir()` where that is done.
+const PATCHES: &str = "patches";
+
 /// Look for a newer release, and if there is one, cache the notes, download (`load`) and verify it.
 fn check(load: bool) -> Result<Status> {
     let tests = crate::settings::test_versions();
@@ -643,11 +745,8 @@ fn check(load: bool) -> Result<Status> {
         log::warn!("update: {version} is there, but nothing can be written to {}: {e}", folder.display());
         return Ok(Status::Closed(version));
     }
-    let name = package.name.clone();
     std::fs::create_dir_all(dir())?;
-    let file = dir().join(&name);
-    let p = Pending { version: version.clone(), file: name.clone() };
-    if read_pending().as_ref() == Some(&p) && file.is_file() {
+    if read_pending().is_some_and(|p| p.version == version && dir().join(&p.file).is_file()) {
         return Ok(Status::Ready(version));
     }
     // (of one that was stopped with the program)
@@ -656,6 +755,7 @@ fn check(load: bool) -> Result<Status> {
             let _ = std::fs::remove_file(e.path());
         }
     }
+    let _ = std::fs::remove_dir_all(dir().join(PATCHES));
     let full = |missing: u64, need: Option<Need>| {
         log::warn!("update: {version} is there, but there is no room for it: {} MB are missing", missing.div_ceil(1 << 20));
         *NEEDED.lock().unwrap() = need;
@@ -671,26 +771,38 @@ fn check(load: bool) -> Result<Status> {
     }
     set_status(Status::Loading(version.clone(), 0));
     let mut told = 0;
-    let loaded = package.fetch(&dir(), &mut |part| {
+    let mut tell = |part: f32| {
         // (the last percent is there when it is checked)
         let now = (part * 99.0) as u8;
         if now != std::mem::replace(&mut told, now) {
             set_status(Status::Loading(version.clone(), now));
         }
-        true
-    });
-    match loaded {
-        // (somebody else has filled the disk meanwhile)
-        Err(e) if is_full(&e) => {
-            let missing = missing();
-            return full(missing.unwrap_or(package.size), missing.map(|_| need));
-        }
-        other => other?,
     };
-    std::fs::write(pending_file(), serde_json::to_vec(&p)?)?;
+    let known: Vec<_> = [&latest].into_iter().chain(all.as_array().into_iter().flatten()).collect();
+    let (name, sum) = match from_patches(&version, &known, suffix, need, &mut tell) {
+        Some((name, sum)) => (name, Some(sum)),
+        None => {
+            let loaded = package.fetch(&dir(), &mut |part| {
+                tell(part);
+                true
+            });
+            match loaded {
+                // (somebody else has filled the disk meanwhile)
+                Err(e) if is_full(&e) => {
+                    let missing = missing();
+                    return full(missing.unwrap_or(package.size), missing.map(|_| need));
+                }
+                other => other?,
+            };
+            (package.name.clone(), None)
+        }
+    };
+    std::fs::write(pending_file(), serde_json::to_vec(&Pending { version: version.clone(), file: name.clone(), sum })?)?;
     // an older package that was put off
+    let made = system_of(suffix).map(|s| format!("{s}{TAR}"));
+    let is_ours = |n: &str| n.ends_with(suffix) || made.as_ref().is_some_and(|m| n.ends_with(m));
     for e in std::fs::read_dir(dir())?.flatten() {
-        if e.file_name().to_str().is_some_and(|n| n != name && n.ends_with(suffix)) {
+        if e.file_name().to_str().is_some_and(|n| n != name && is_ours(n)) {
             let _ = std::fs::remove_file(e.path());
         }
     }
@@ -708,9 +820,14 @@ fn tried_file() -> PathBuf {
     dir().join("tried")
 }
 
+/// However long ago that was.
+fn tried(version: &str) -> bool {
+    std::fs::read_to_string(tried_file()).is_ok_and(|v| v == version)
+}
+
 fn was_tried(version: &str) -> bool {
     let now = |f: &Path| std::fs::metadata(f).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e < AGAIN));
-    std::fs::read_to_string(tried_file()).is_ok_and(|v| v == version) && now(&tried_file())
+    tried(version) && now(&tried_file())
 }
 
 /// At start, before the window: install a waiting update and start the new
@@ -754,6 +871,11 @@ fn install_waiting(arguments: impl Fn() -> Vec<OsString>) -> Result<()> {
         Lock::Taken => bail!("another one installs it right now"),
         ours => ours,
     };
+    if let Some(sum) = &p.sum && !sha256_hex(&file).is_ok_and(|s| s == *sum) {
+        let _ = std::fs::remove_file(pending_file());
+        let _ = std::fs::remove_file(&file);
+        bail!("{} is damaged (checksum), it is loaded anew", p.file);
+    }
     let _ = std::fs::write(tried_file(), &p.version);
     match install(&file) {
         Ok(exe) => {
@@ -829,6 +951,22 @@ fn install_target() -> Result<(PathBuf, PathBuf)> {
     Ok((exe.parent().context("no folder")?.to_path_buf(), exe))
 }
 
+/// The program's folder in a handheld's package, which has the launcher script beside it.
+const HANDHELD: &str = "wuselengine";
+
+/// What is the program's folder in a package that was unpacked to `stage`: it holds one top folder
+/// (or the .app on macOS).
+fn top_of(stage: &Path) -> Result<PathBuf> {
+    let mut top: Vec<PathBuf> = std::fs::read_dir(stage)?.flatten().map(|e| e.path()).collect();
+    Ok(if stage.join(HANDHELD).is_dir() && std::env::var_os("WUSEL_PORTMASTER").is_some() {
+        stage.join(HANDHELD)
+    } else if top.len() == 1 && top[0].is_dir() {
+        top.remove(0)
+    } else {
+        stage.to_path_buf()
+    })
+}
+
 /// Unpack `package` and put it in place of the running version; the
 /// program to start.
 fn install(package: &Path) -> Result<PathBuf> {
@@ -845,16 +983,7 @@ fn install(package: &Path) -> Result<PathBuf> {
     let _ = std::fs::remove_dir_all(&stage);
     std::fs::create_dir_all(&stage)?;
     unpack(package, &stage)?;
-    // the package holds one top folder (or the .app on macOS)
-    let mut top: Vec<PathBuf> = std::fs::read_dir(&stage)?.flatten().map(|e| e.path()).collect();
-    let root = if stage.join("wuselengine").is_dir() && std::env::var_os("WUSEL_PORTMASTER").is_some() {
-        // a handheld's package: the launcher script beside the game's folder
-        stage.join("wuselengine")
-    } else if top.len() == 1 && top[0].is_dir() {
-        top.remove(0)
-    } else {
-        stage.clone()
-    };
+    let root = top_of(&stage)?;
     if cfg!(target_os = "macos") {
         let old = target.with_extension("app.old");
         let _ = std::fs::remove_dir_all(&old);
@@ -957,14 +1086,18 @@ pub(crate) fn walk(root: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// Unpack a `.zip` or `.tar.gz` into `to` (no path may leave it).
+/// Unpack a `.zip`, a `.tar.gz` or a `.tar` into `to` (no path may leave it).
 pub(crate) fn unpack(package: &Path, to: &Path) -> Result<()> {
     let name = package.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     std::fs::create_dir_all(to)?;
-    if name.ends_with(".tar.gz") {
-        let f = std::fs::File::open(package)?;
-        let mut a = tar::Archive::new(flate2::read::GzDecoder::new(f));
+    let plain = name.ends_with(TAR);
+    if plain || name.ends_with(".tar.gz") {
+        let f = std::io::BufReader::new(std::fs::File::open(package)?);
+        let files: Box<dyn std::io::Read> = if plain { Box::new(f) } else { Box::new(flate2::read::GzDecoder::new(f)) };
+        let mut a = tar::Archive::new(files);
         a.set_preserve_permissions(true);
+        // (one that was made out of a `.zip` has no times)
+        a.set_preserve_mtime(!plain);
         // `unpack_in` refuses entries outside `to`
         for e in a.entries()? {
             e?.unpack_in(to)?;
@@ -1253,6 +1386,114 @@ mod tests {
             assert_eq!(std::fs::read_dir(&to).unwrap().count(), if right { 2 } else { 0 });
         }
         std::fs::remove_dir_all(&to).unwrap();
+    }
+
+    /// What [`patches_to`] needs of a release: its version and what it has, each with a size.
+    fn release_with(version: &str, at: &str, files: &[(String, u64)]) -> serde_json::Value {
+        let assets: Vec<_> = files.iter().map(|(n, size)| serde_json::json!({ "name": n, "size": size, "browser_download_url": format!("{at}/{n}") })).collect();
+        serde_json::json!({ "tag_name": format!("v{version}"), "assets": assets })
+    }
+
+    /// From version to version, as long as that is worth it.
+    #[test]
+    fn finds_the_way_in_patches() {
+        let sums = || ("SHA256SUMS".to_string(), 100);
+        let release = |v: &str, from: &str, size: u64| {
+            let patch = |system: &str, size| (format!("wusel-engine-{v}-from-{from}{system}.patch"), size);
+            release_with(v, "https://example.org", &[(format!("wusel-engine-{v}-linux-x86_64.tar.gz"), 1000), patch("-linux-x86_64", size), patch("-portmaster", 7), sums()])
+        };
+        let all = [release("0.5.40", "0.5.30", 100), release("0.5.30", "0.5.20", 90), release("0.5.20", "0.5.19", 80), release("0.5.19", "0.5.9", 70), release("0.5.9", "0.5.8", 60)];
+        let all: Vec<_> = all.iter().collect();
+        let way = |ours: &str, system: &str, whole: u64| {
+            let way = patches_to("0.5.40", ours, &all, system, whole)?;
+            Some(way.into_iter().map(|(v, p)| (v, p.size)).collect::<Vec<_>>())
+        };
+        let steps = |steps: &[(&str, u64)]| Some(steps.iter().map(|s| (s.0.to_string(), s.1)).collect::<Vec<_>>());
+        assert_eq!(way("0.5.30", "-linux-x86_64", 1000), steps(&[("0.5.40", 100)]));
+        assert_eq!(way("0.5.20", "-linux-x86_64", 1000), steps(&[("0.5.30", 90), ("0.5.40", 100)]));
+        assert_eq!(way("0.5.30", "-portmaster", 1000), steps(&[("0.5.40", 7)]));
+        // not much smaller, or too many of them
+        assert_eq!((way("0.5.30", "-linux-x86_64", 199), way("0.5.20", "-linux-x86_64", 379)), (None, None));
+        assert!(way("0.5.9", "-linux-x86_64", 1000).is_some() && way("0.5.8", "-linux-x86_64", 1000).is_none());
+        // from a version that was made to be tried, from one of somebody's own, for a system that has none
+        assert_eq!([way("0.5.30-2", "-linux-x86_64", 1000), way("0.5.0", "-linux-x86_64", 1000), way("0.5.30", "-macos-universal", 1000)], [None, None, None]);
+        // nobody may take a patch for a package, and packages that are always whole have none
+        let suffixes = ["-windows-x86_64.zip", "-linux-x86_64.tar.gz", "-macos-universal.zip", "-portmaster.zip", IMAGE, "-android.apk"];
+        assert!(suffixes.iter().all(|s| Package::of(all[1], s).is_ok_and(|p| p.name.ends_with(s)) == (*s == "-linux-x86_64.tar.gz")));
+        assert_eq!(suffixes.map(system_of), [Some("-windows-x86_64"), Some("-linux-x86_64"), Some("-macos-universal"), Some("-portmaster"), None, None]);
+    }
+
+    /// Two versions on, with what has changed in each: the same files as in the whole package.
+    #[test]
+    fn makes_the_new_version_itself() {
+        use std::io::{Read, Write};
+        let top = std::env::temp_dir().join(format!("wusel-patch-up-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let (there, to, program) = (top.join("there"), top.join("to"), top.join("program"));
+        for folder in [&there, &to, &program] {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        let engine = |version: u8| -> Vec<u8> {
+            let mut all: Vec<u8> = (0..50_000_u32).flat_map(|n| n.wrapping_mul(0x9e37_79b9).rotate_left(n % 32).to_le_bytes()).collect();
+            all.iter_mut().skip(version.into()).step_by(20_000).for_each(|b| *b ^= version);
+            all
+        };
+        let package = |version: u8| {
+            let file = there.join(format!("wusel-engine-{version}-linux-x86_64.tar.gz"));
+            let mut b = tar::Builder::new(flate2::write::GzEncoder::new(std::fs::File::create(&file).unwrap(), flate2::Compression::fast()));
+            for (name, data) in [("wusel-engine", engine(version)), ("README.txt", vec![b'0' + version])] {
+                let mut h = tar::Header::new_gnu();
+                h.set_size(data.len() as u64);
+                h.set_mode(0o755);
+                b.append_data(&mut h, format!("wusel-engine-{version}/{name}"), &data[..]).unwrap();
+            }
+            b.into_inner().unwrap().finish().unwrap();
+            file
+        };
+        let packages = [1, 2, 3].map(package);
+        let mut sums = String::new();
+        let mut releases = Vec::new();
+        for (n, two) in packages.windows(2).enumerate() {
+            let name = format!("wusel-engine-{}-from-{}-linux-x86_64.patch", n + 2, n + 1);
+            let patch = there.join(&name);
+            wusel_patch::make(&two[0], &two[1], &patch).unwrap();
+            sums += &format!("{}  {name}\n", sha256_hex(&patch).unwrap());
+            releases.push((n + 2, name, std::fs::metadata(&patch).unwrap().len()));
+        }
+        std::fs::write(there.join("SHA256SUMS"), sums).unwrap();
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("http://{}", server.local_addr().unwrap());
+        let from = there.clone();
+        std::thread::spawn(move || {
+            for c in server.incoming() {
+                let (mut c, mut asked) = (c.unwrap(), [0; 4096]);
+                let n = c.read(&mut asked).unwrap();
+                let path = String::from_utf8_lossy(&asked[..n]).split(' ').nth(1).unwrap_or_default().to_string();
+                let body = std::fs::read(from.join(path.trim_start_matches('/'))).unwrap_or_default();
+                write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+                c.write_all(&body).unwrap();
+            }
+        });
+        let releases: Vec<_> = releases.iter().map(|(v, name, size)| release_with(&v.to_string(), &at, &[(name.clone(), *size), ("SHA256SUMS".into(), 1)])).collect();
+        let way = patches_to("3", "1", &releases.iter().collect::<Vec<_>>(), "-linux-x86_64", 1 << 30).unwrap();
+        assert_eq!(way.len(), 2);
+        let mut told = Vec::new();
+        let mut make = || patch_up(&way, "-linux-x86_64", &program, &to, &mut |part| told.push(part));
+        // there is no such program, or another one: then nothing is left
+        let left = || std::fs::read_dir(&to).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>();
+        assert!(make().is_err() && left().is_empty());
+        std::fs::write(program.join("wusel-engine"), engine(2)).unwrap();
+        assert!(make().is_err() && left().is_empty());
+        std::fs::write(program.join("wusel-engine"), engine(1)).unwrap();
+        let (name, sum) = make().unwrap();
+        assert!(name == "wusel-engine-3-linux-x86_64.tar" && left() == [name.as_str()], "{name}");
+        assert_eq!(sha256_hex(&to.join(&name)).unwrap(), sum);
+        unpack(&to.join(name), &to.join("new")).unwrap();
+        let new = top_of(&to.join("new")).unwrap();
+        assert!(new.ends_with("wusel-engine-3") && std::fs::read(new.join("wusel-engine")).unwrap() == engine(3));
+        assert_eq!(std::fs::read(new.join("README.txt")).unwrap(), b"3");
+        assert!(told.iter().all(|t| (0.0..=1.01).contains(t)) && told.last().is_some_and(|t| *t > 0.99), "{told:?}");
+        std::fs::remove_dir_all(&top).unwrap();
     }
 
     /// A project with releases of its own, on this computer; it hands on what it is asked for. After

@@ -19,7 +19,8 @@ const USAGE: &str = "usage: wusel-tool <command> [args]
   bink-info <file>         header, audio tracks and frame index of a Bink video
   bink-frame <file> <n> <out.png>        decode frames 0..=n, write frame n as PNG
   bink-yuv <file> <count> <out.yuv>      first frames as raw yuv420p (compare with ffmpeg)
-  bink-audio <file> <out.wav>            decode the first audio track to WAV (16-bit)";
+  bink-audio <file> <out.wav>            decode the first audio track to WAV (16-bit)
+  patch <old> <new> <out>  what has changed between two packages of Wusel Engine (.zip, .tar.gz), for its updater";
 
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
@@ -27,6 +28,10 @@ fn main() -> Result<()> {
     match args.first().map(String::as_str) {
         Some("data") => println!("{}", data_dir()?.display()),
         Some(c @ ("bink-info" | "bink-frame" | "bink-yuv" | "bink-audio")) => bink_cmd(c, &args)?,
+        Some("patch") => {
+            let file = |n: usize| args.get(n).map(Path::new).context(USAGE);
+            wusel_patch::make(file(1)?, file(2)?, file(3)?)?
+        }
         Some("map-info") => map_info(Path::new(args.get(1).context(USAGE)?))?,
         Some("chunk-dump") => {
             let m = MapFile::open(Path::new(args.get(1).context(USAGE)?))?;

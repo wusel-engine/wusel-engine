@@ -96,6 +96,8 @@ pub(super) struct Plan {
     /// A button that opens it, or the players instead.
     folded: Option<u16>,
     unfold: Option<u16>,
+    /// The buttons that turn the leaves of a task too long for the page.
+    turn: Option<u16>,
     level: Option<u16>,
     /// The first row with a player.
     pub players: Option<u16>,
@@ -120,13 +122,19 @@ impl Plan {
         const LEVEL: u16 = 26;
         const LEAF: u16 = 20;
         const FOLDED: u16 = 34;
+        const TURN: u16 = super::task::HEIGHT + 2;
         let below = u16::from(what.level) * LEVEL + what.rows * STEP + u16::from(what.leaves) * LEAF;
         let mut plan = Plan::default();
         let mut y = 10;
         if what.text > 0 {
             let all = TITLE + what.text + 10 + below <= END;
             if all || task_open {
-                plan.task = Some([TITLE, if all { what.text } else { END - TITLE - FOLDED }]);
+                const ROOM: u16 = END - TITLE - FOLDED;
+                if !all && what.text > ROOM {
+                    plan.turn = Some(END - FOLDED - TURN);
+                }
+                let high = if plan.turn.is_some() { ROOM - TURN - 2 } else { what.text.min(ROOM) };
+                plan.task = Some([TITLE, high]);
                 if !all {
                     // (the players come instead of it)
                     plan.unfold = Some(END - 28);
@@ -309,7 +317,7 @@ impl Ui {
 
     /// How large a control is in the game's files.
     pub(super) fn file_size(&self, c: usize, k: &Control) -> [u16; 2] {
-        self.modern.laid.get(&c).and_then(|l| l.sizes.get(&k.id).copied()).unwrap_or([k.width, k.height])
+        self.modern.laid.get(&c).and_then(|l| l.sizes.get(&k.id).copied()).unwrap_or_else(|| super::units::size_in_file(c, k))
     }
 
     /// The button that a finger beside it means.
@@ -727,12 +735,9 @@ impl Ui {
 
     /// The parts of the page with the task and the players, before the players are listed.
     pub(super) fn plan_match(&mut self, rows: usize) {
-        let task = self.script.briefing.as_ref().map(|b| b.1.trim().to_owned()).filter(|t| !t.is_empty() && self.is_open(TASK));
         let font = self.container(TASK).and_then(|c| c.controls.iter().find(|k| k.kind == 21)).map_or(3, |k| k.font);
-        let text = task.map_or(0, |t| {
-            let lines = crate::painter::wrap(&t, 176.0, |s| self.text.line_width(s, font)).len();
-            (lines as f32 * TextRenderer::line_height(font)).ceil() as u16
-        });
+        let lines = if self.is_open(TASK) { self.task_lines(font, 176.0).len() } else { 0 };
+        let text = (lines as f32 * TextRenderer::line_height(font)).ceil() as u16;
         let what = Shown { text, level: self.level_words().is_some(), rows: rows as u16, leaves: self.many_players() };
         self.modern.plan = Plan::new(what, !self.modern.folded);
     }
@@ -746,6 +751,9 @@ impl Ui {
             task.extend([at(369, [13, 5, 184, 24]), at(370, [13, top, 180, high]), at(371, [LEFT, 29, WIDE, 5])]);
             if plan.unfold.is_none() {
                 task.push(at(372, [LEFT, top + high + 3, WIDE, 5]));
+            }
+            if let Some(y) = plan.turn {
+                task.extend(super::task::buttons(y).map(|(id, place)| at(id, place)));
             }
         }
         for (top, words) in [(plan.folded, tr!("ui-match-task")), (plan.unfold, tr!("ui-match-players"))] {
@@ -795,6 +803,12 @@ mod tests {
                         if let Some(first) = plan.players {
                             let end = first + rows * STEP + if leaves { 18 } else { 0 };
                             assert!(end <= END, "{what:?}: {plan:?} ends at {end}");
+                        }
+                        // the whole text has room, or there are buttons for the rest of it
+                        if let Some([top, high]) = plan.task {
+                            assert_eq!(high < text, plan.turn.is_some(), "{what:?}: {plan:?}");
+                            let end = plan.unfold.unwrap_or(END);
+                            assert!(top + high <= plan.turn.unwrap_or(end) && plan.turn.is_none_or(|y| y + 16 <= end), "{what:?}: {plan:?}");
                         }
                         // whatever is not there has a button that brings it
                         assert_eq!(plan.task.is_none() && text > 0, plan.folded.is_some(), "{what:?}: {plan:?}");

@@ -4,7 +4,7 @@
 //! taking in what the player hands over. What something is, `wusel-library`
 //! finds out; here are the words for it.
 
-use super::{Home, gather, into_3d, library::why, waiting};
+use super::{Home, drawings, gather, into_3d, library::why, waiting};
 use crate::{hd, options, outside, paths, records, settings, solid};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -12,7 +12,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
-use wusel_catalog::{MapEntry, Progress};
+use wusel_catalog::{MapEntry, ORIGINAL_FILE, Progress};
+use wusel_formats::text::find_ci;
 use wusel_library::download::Stop;
 use wusel_library::index::OWN;
 use wusel_library::known::{self, Known, Sort, Step};
@@ -68,12 +69,44 @@ impl Asking {
 
 /// What somebody has won in the campaigns, if this file is one that the page `campaigns` wrote.
 fn progress_in(path: &Path) -> Option<Progress> {
-    const LONGEST: u64 = 4 << 20;
-    if std::fs::metadata(path).ok().filter(|m| m.is_file())?.len() > LONGEST {
-        return None;
-    }
-    let text = String::from_utf8(std::fs::read(path).ok()?).ok()?;
+    let text = String::from_utf8(short(path, 4 << 20)?).ok()?;
     Progress::parse(&text).ok().filter(|p| !p.campaigns.is_empty())
+}
+
+/// The same from the file of the original Settlers IV. It is only read.
+fn original_in(path: &Path) -> Option<Progress> {
+    Progress::of_original(&String::from_utf8_lossy(&short(path, 64 << 10)?))
+}
+
+/// What is in a file that is not longer than this.
+fn short(path: &Path, longest: u64) -> Option<Vec<u8>> {
+    std::fs::metadata(path).ok().filter(|m| m.is_file() && m.len() <= longest)?;
+    std::fs::read(path).ok()
+}
+
+/// The folder in which the original Settlers IV keeps what the player has won; the newest if there
+/// are several. This looks through many folders.
+#[cfg_attr(target_os = "android", allow(dead_code))]
+pub(super) fn original_progress() -> Option<PathBuf> {
+    // the Gold Edition writes beside the game, the History Edition into the player's documents
+    let games = files::folders(GameId::S4);
+    #[cfg(windows)]
+    let documents = wusel_setup::documents();
+    #[cfg(not(windows))]
+    let documents = wusel_formats::install::drives().into_iter().flat_map(|drive| {
+        let people = std::fs::read_dir(drive.join("users")).into_iter().flatten().flatten();
+        people.flat_map(|p| ["Documents", "My Documents"].map(|d| p.path().join(d)))
+    });
+    newest_original(games.into_iter().chain(documents.into_iter().map(|d| d.join("TheSettlers4"))))
+}
+
+fn newest_original(places: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
+    let file = |place: PathBuf| {
+        let config = find_ci(&place, "Config")?;
+        let changed = find_ci(&config, ORIGINAL_FILE)?.metadata().ok().filter(|m| m.is_file())?.modified().ok()?;
+        Some((changed, config))
+    };
+    places.filter_map(file).max().map(|(_, config)| config)
 }
 
 // ---- what is here ----
@@ -217,7 +250,8 @@ pub(super) fn origins(library: &Library, maps: &[MapEntry]) -> HashMap<PathBuf, 
         let Some(h) = holding.filter(|h| !matches!(h.kind, Sort::Pictures | Sort::Sounds) && !is_game(h)) else { continue };
         let source = if known::find(&h.source).is_some() { h.source.clone() } else { own_id(&h.id) };
         let licence = Some(i.entry.licence.clone()).filter(|l| !l.is_empty() && l != "not-stated");
-        let origin = Arc::new(Origin { source, people: i.entry.authors.clone(), licence });
+        let alone = (h.maps == 1 && !h.watched).then(|| h.id.clone());
+        let origin = Arc::new(Origin { source, people: i.entry.authors.clone(), licence, alone });
         out.extend(i.maps.iter().map(|m| (i.path(m), origin.clone())));
         folders.push((i.folder.clone(), origin));
     }
@@ -324,11 +358,13 @@ pub(super) fn know_packs(library: &Library) {
     records::use_own(library.music(GameId::S2));
     records::use_instruments(library.instruments());
     hd::use_folders(library.graphics(Graphics::Hd), library.is_on(HD));
+    drawings::know(library);
     solid::use_folders(library.graphics(Graphics::Tenth), library.is_on(solid::MODELS), library.graphics(Graphics::Nature));
     // (when the program starts nothing is shown yet; what is loaded later stays beside the old one until then)
     static FIRST: AtomicBool = AtomicBool::new(true);
     if library.status().ready && FIRST.swap(false, Ordering::Relaxed) {
         into_3d::tidy(library);
+        drawings::tidy(library);
     }
 }
 
@@ -494,7 +530,11 @@ impl Home {
         self.handed_for(&files, source.as_deref());
         for path in files {
             if let Some(p) = progress_in(&path) {
-                self.take_progress(p);
+                self.take_progress(p, false);
+                continue;
+            }
+            if let Some(p) = original_in(&path) {
+                self.take_progress(p, true);
                 continue;
             }
             self.shelf.library.hand_over(Order { path, source: source.clone(), copy });
@@ -503,14 +543,19 @@ impl Home {
         self.menu.refresh(&mut self.ui);
     }
 
-    /// The missions won somewhere else are won here, too.
-    fn take_progress(&mut self, from: Progress) {
+    /// The missions won somewhere else are won here, too. `original`: in the original game, whose file does not
+    /// tell us everything.
+    fn take_progress(&mut self, from: Progress, original: bool) {
         let won = |p: &Progress| p.campaigns.values().map(|c| c.won.len()).sum::<usize>();
         let before = won(&self.menu.world.progress);
         super::keep_progress(|p| p.merge(from));
         self.menu.world.progress = super::progress();
         let new = won(&self.menu.world.progress).saturating_sub(before);
-        self.ui.notify(&tr!("progress-taken", n = new), 6.0);
+        if original {
+            self.ui.notify(&tr!("progress-original", n = new), 14.0);
+        } else {
+            self.ui.notify(&tr!("progress-taken", n = new), 6.0);
+        }
     }
 
     pub(super) fn stop_handing(&mut self) {
@@ -734,6 +779,33 @@ mod tests {
             assert_eq!(progress_in(&file), None, "{other}");
         }
         assert_eq!(progress_in(&folder), None);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// The original's file is known, too, and found where it lies. Nobody writes it.
+    #[test]
+    fn progress_of_the_original() {
+        let folder = std::env::temp_dir().join(format!("wusel-original-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&folder);
+        let [game, documents, nothing] = ["game", "documents/TheSettlers4", "nothing"].map(|f| folder.join(f));
+        // (the History Edition has the folder twice, a system may write it otherwise)
+        for f in [game.join("Config"), documents.join("config"), nothing.join("Config")] {
+            std::fs::create_dir_all(f).unwrap();
+        }
+        let places = || [&game, &documents, &nothing, &folder].into_iter().cloned();
+        assert_eq!(newest_original(places()), None);
+        let file = documents.join("config").join("MiscData2.cfg");
+        let text = "[MISCDATA2]\n{\n    Data01 = 5\n    Data06 = 2\n}\n";
+        std::fs::write(&file, text).unwrap();
+        assert!(newest_original(places()).is_some_and(|f| f.join("MiscData2.cfg").is_file()));
+        let p = original_in(&file).unwrap();
+        assert_eq!((p.campaigns.len(), p.campaigns["s4:ao_roman"].won.len()), (1, 2));
+        assert_eq!(progress_in(&file), None);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        // nor is ours taken for theirs
+        std::fs::write(folder.join("ours"), p.to_text()).unwrap();
+        assert_eq!(original_in(&folder.join("ours")), None);
+        assert_eq!(original_in(&folder), None);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

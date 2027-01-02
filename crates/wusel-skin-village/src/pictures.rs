@@ -19,15 +19,23 @@ pub static FRAMES: &[File] = files![
     "folk14" "folk15" "folk16" "folk17" "folk18" "folk19" "tent0" "tent1" "tent2" "tent3" "tent4" "tent5" "tent6" "tent7" "tent8" "tent9"
 ];
 
-/// The rooms, read when a page shows them. `.tiny`: shown until then.
+/// What is before the menu, and who points at a button with a controller: read when a page shows them.
 pub static LARGE: &[File] = files![
+    "setup-site" "setup-place" "setup-ground" "setup-install" "setup-update" "setup-remove" "setup-walk" "setup-games"
+    "walker" "walker.seat"
+];
+
+/// The places of all other pages, which the program does not have. `.tiny`: shown until the large one is read.
+#[cfg(not(feature = "places"))]
+pub static PLACES: &[File] = &[];
+#[cfg(feature = "places")]
+pub static PLACES: &[File] = files![
     "start-tall" "start-tall.tiny" "start-wide" "start-wide.tiny" "start-phone" "start-phone.tiny"
     "start-lamps-tall" "start-lamps-wide" "start-lamps-phone"
     "harbour" "harbour.tiny" "harbour-lamps" "hall" "hall.tiny" "hall-lamps" "armoury" "armoury.tiny" "armoury-lamps" "inn" "inn.tiny" "inn-lamps" "store" "store.tiny" "store-lamps"
     "tower" "tower.tiny" "tower-lamps" "terrace" "terrace.tiny" "terrace-lamps" "stall" "stall.tiny" "stall-lamps" "lab" "lab.tiny" "lab-lamps" "toolmaker" "toolmaker.tiny" "toolmaker-lamps"
     "treasury" "treasury.tiny" "treasury-lamps" "garden" "garden.tiny" "garden-lamps" "beach" "beach.tiny" "beach-lamps" "gate" "gate.tiny" "gate-lamps" "road" "road.tiny" "road-lamps" "fire" "flames" "painting"
-    "setup-site" "setup-place" "setup-ground" "setup-install" "setup-update" "setup-remove" "setup-walk" "setup-games"
-    "walker" "walker.seat" "near-tall" "near-wide" "near-phone"
+    "near-tall" "near-wide" "near-phone"
     "desk-lit-arena" "desk-lit-easel" "desk-lit-harbour" "desk-lit-hq" "desk-lit-inn" "desk-lit-lab"
     "desk-lit-lookout" "desk-lit-map_stall" "desk-lit-monument" "desk-lit-store" "desk-lit-table_land"
     "desk-lit-toolmaker" "phone-lit-arena" "phone-lit-easel" "phone-lit-harbour" "phone-lit-hq" "phone-lit-inn"

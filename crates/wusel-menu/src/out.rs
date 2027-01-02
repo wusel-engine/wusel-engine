@@ -121,6 +121,8 @@ pub enum Out {
     WatchReplay(String),
     /// The same from this second on.
     WatchFrom(String, u32),
+    /// The same, standing still shortly before its end: they play on from an earlier point.
+    StartEarlier(String),
     /// The match behind the pages as a replay, from this second on (`Outcome::rewatch`).
     Rewatch(u32),
     /// Open a room in which everybody watches it together: show the page `loading` until it begins.
@@ -137,6 +139,8 @@ pub enum Out {
     /// call `Menu::refresh`.
     Economy(Tribe),
     ShowFolder(PathBuf),
+    /// Away with this map, which lies in `World::maps_folder`.
+    DeleteMap(PathBuf),
     /// Look for newer lists of maps by players; at most once a day unless `true`.
     Offers(bool),
     Download(String),
@@ -270,7 +274,7 @@ pub enum Out {
     SendReport(Box<Written>),
     /// These places on its picture are circled now: show it with them.
     Circle(Vec<Ring>),
-    /// This one (`WaitingReport::id`) is not sent any more.
+    /// This one ([`MyReport::waits`](crate::world::MyReport::waits)) is not sent any more.
     DropReport(String),
     // ---- the next time ----
     /// Keep this for the next time the program runs: `World::memory`.
@@ -364,7 +368,7 @@ pub enum Out {
     Settled(GameId),
     /// Whoever plays has bought these games: our copies of them may be made.
     Confirmed(Vec<GameId>),
-    /// Load the finer pictures of Settlers IV (`finer`) or make our copy of the game, or not (`World::settling`).
+    /// Load the finer pictures of Settlers IV (`finer`) or make our copy of the game, or not (`World::getting`).
     Fetch { finer: bool, on: bool },
     /// The answer to whether there shall be an icon on the desktop (`Keeping::asks_desktop`).
     DesktopIcon(bool),
@@ -390,6 +394,8 @@ pub enum OwnStep {
     Stop,
     /// Bring into the copies what another edition has besides.
     More,
+    /// Make those of an earlier version anew (`World::anew`).
+    Anew,
     /// Delete the copies and use the games where they were again.
     Drop,
 }
@@ -416,8 +422,8 @@ pub enum SetupStep {
     Install,
     /// The installed one, as it is.
     Open,
-    /// `all`: with settings and savegames.
-    Remove { all: bool },
+    /// What goes with it: everything in the folder for data, and the copies of games.
+    Remove { settings: bool, copies: bool },
     /// It is installed: start it.
     Play,
     /// Nothing more to do.

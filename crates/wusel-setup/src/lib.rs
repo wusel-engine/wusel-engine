@@ -17,7 +17,7 @@ mod system;
 
 pub use aside::{Alone, Later, aside, delete, swap};
 #[cfg(windows)]
-pub use system::downloads;
+pub use system::{documents, downloads};
 pub use system::{leave, usual_folder, was_last};
 #[cfg(not(windows))]
 pub use system::NAME;
@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
-use wusel_files::carry;
+use wusel_files::carry::{self, Plan, Watch};
 use wusel_formats::home::{self, Lock};
 
 /// The name of the folder, wherever it goes.
@@ -137,6 +137,19 @@ pub fn in_folder(chosen: &Path) -> PathBuf {
     // (the root of a stick is no folder of its own, not even an empty one)
     let own = named || chosen.join(PROGRAM).is_file() || empty && chosen.parent().is_some();
     if own { chosen.into() } else { chosen.join(FOLDER) }
+}
+
+/// Windows allows a file only 260 signs with all its folders. If this folder for the program leaves too few for the files of the
+/// games: a shorter one on the same disk.
+pub fn shorter(folder: &Path) -> Option<PathBuf> {
+    near(&folder.to_string_lossy()).filter(|_| cfg!(windows)).map(PathBuf::from)
+}
+
+fn near(folder: &str) -> Option<String> {
+    // (below it come `games\unfinished`, the folder of a game, and up to a hundred signs of its own)
+    const MOST: usize = 110;
+    let disk = folder.get(..2).filter(|d| d.ends_with(':'))?;
+    (folder.encode_utf16().count() > MOST).then(|| format!("{disk}\\{FOLDER}"))
 }
 
 /// What lies beside the program, by name.
@@ -251,24 +264,56 @@ fn ours() -> impl Iterator<Item = &'static str> {
     [PROGRAM, MARK].into_iter().chain(PAPERS.iter().map(|p| p.0)).chain(LIBRARY).chain(MORE)
 }
 
-/// Takes the program and its entries away; with `all` also everything of the player's that lies in
-/// `data` ([`home::usual`]). Without, what can be made again goes from there, and no more.
+/// What goes with the program, if somebody has said so. Its cache always does.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Goes {
+    /// Everything of the player's in the folder for data: savegames and recordings, too.
+    pub settings: bool,
+    /// The copies of games that we have made, with what belongs to them.
+    pub copies: bool,
+}
+
+impl Goes {
+    pub const ALL: Goes = Goes { settings: true, copies: true };
+}
+
+/// Takes the program and its entries away, the cache, and what else `goes` from `data` ([`home::usual`]) and from the folders
+/// with copies. Whatever is not ours stays where it is, and so do the games that somebody has installed.
 /// True if this very program was the one: its file goes when it ends ([`leave`]).
-pub fn remove(there: &Installed, data: &Path, all: bool) -> Result<bool, Trouble> {
+pub fn remove(there: &Installed, data: &Path, goes: Goes) -> Result<bool, Trouble> {
     if is_running(there, data, 0) {
         return Err(Trouble::Running);
     }
     let own = take_program(there)?;
-    for copies in [there.folder.join("games"), home::usual_copies()] {
-        _ = carry::clear(&copies);
-        for (copy, _) in carry::all(&copies).iter().filter(|_| all) {
-            _ = carry::remove(&copies, copy);
+    for copies in places(there) {
+        _ = carry::clear(&copies, &|_| false);
+        for (copy, _) in carry::all(&copies).iter().filter(|_| goes.copies) {
+            if let Err(e) = carry::remove(&copies, copy) {
+                log::warn!("{}: {e}", copy.display());
+            }
         }
     }
     // (only if it is empty: what else is there is the player's)
     _ = std::fs::remove_dir(&there.folder);
-    if all { remove_all(data)? } else { tidy(data) }
+    if data == home::usual() {
+        let cache = home::usual_cache();
+        if goes.settings { _ = std::fs::remove_dir_all(&cache) } else { drop_cache(&cache, data) }
+        _ = cache.parent().map(std::fs::remove_dir);
+    }
+    if goes.settings { remove_all(data)? } else { tidy(data) }
     Ok(own)
+}
+
+/// Where it may have put copies of games.
+fn places(there: &Installed) -> [PathBuf; 2] {
+    [there.folder.join("games"), home::usual_copies()]
+}
+
+/// The copies that [`remove`] can take with it. (Not those that somebody else has made: they stay.)
+pub fn copies_of(there: &Installed) -> Vec<(PathBuf, carry::Origin)> {
+    let [beside, usual] = places(there);
+    let second = Some(&usual).filter(|u| **u != beside).map(|u| carry::all(u)).unwrap_or_default();
+    carry::all(&beside).into_iter().chain(second).filter(|(_, o)| o.made).collect()
 }
 
 /// Takes the installed program away while another one goes on with the same `data`, the one that
@@ -315,7 +360,8 @@ pub fn take_away(folder: &Path) -> Result<(), Trouble> {
     Ok(())
 }
 
-/// Bytes of the program in this folder and what came beside it.
+/// Bytes of the program in this folder and what came beside it. Never with the games in it: they have a line of their own wherever
+/// this is shown.
 pub fn size(folder: &Path) -> u64 {
     ours().filter_map(|name| std::fs::metadata(folder.join(name)).ok()).map(|m| m.len()).sum()
 }
@@ -345,19 +391,51 @@ fn remove_all(data: &Path) -> Result<(), Trouble> {
     Ok(())
 }
 
-/// What is made again by itself.
-const CACHES: [&str; 6] = ["cache", "lib-cache", "map-copies", "handed", "running", "updates"];
+/// In the folder for data: what the editor of maps has saved by itself. Whoever has not saved a map yet has it only here, so it
+/// is no cache.
+pub const MAP_COPIES: &str = "map-copies";
+
+/// In a folder for data: what people have made or fetched, besides the settings.
+pub const MADE: [&str; 5] = ["saves", "replays", "maps", "library", MAP_COPIES];
+
+/// They lay in the cache for a while: now they are in `data`, and none is lost.
+pub fn maps_out(cache: &Path, data: &Path) -> std::io::Result<()> {
+    let (old, to) = (cache.join(MAP_COPIES), data.join(MAP_COPIES));
+    if !std::fs::symlink_metadata(&old).is_ok_and(|m| m.is_dir()) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(data)?;
+    if !to.exists() && wusel_files::rename(&old, &to).is_ok() {
+        return Ok(());
+    }
+    Plan::new(&old, &["".into()]).bring(&to, true, &Watch::default())?;
+    std::fs::remove_dir_all(old)
+}
+
+/// It goes, but no map that somebody has not saved yet.
+fn drop_cache(cache: &Path, data: &Path) {
+    match maps_out(cache, data) {
+        Ok(()) => _ = std::fs::remove_dir_all(cache),
+        Err(e) => log::warn!("{} stays: {e}", cache.display()),
+    }
+}
+
+/// What is made again by itself. (Up to 0.5 there were two caches.)
+const AGAIN: [&str; 4] = ["lib-cache", "handed", "running", "updates"];
 
 fn tidy(data: &Path) {
-    for folder in CACHES {
+    drop_cache(&data.join("cache"), data);
+    for folder in AGAIN {
         _ = std::fs::remove_dir_all(data.join(folder));
     }
-    // other releases go, savegames that were made with them stay
+    // (only if it is empty)
+    _ = std::fs::remove_dir(data.join(MAP_COPIES));
+    // other releases go, what was made with them stays
     for release in std::fs::read_dir(data.join("releases")).into_iter().flatten().flatten().map(|e| e.path()) {
         for part in ["program", "new"] {
             _ = std::fs::remove_dir_all(release.join(part));
         }
-        if !["saves", "replays"].iter().any(|f| has_files(&release.join("home").join(f))) {
+        if !MADE.iter().any(|f| has_files(&release.join("home").join(f))) {
             _ = std::fs::remove_dir_all(release);
         }
     }
@@ -407,4 +485,18 @@ fn copy(from: &Path, to: &Path, later: &mut Later, tell: &dyn Fn(f32)) -> std::i
     }
     later.0.extend(old.filter(|o| std::fs::remove_file(o).is_err()));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::near;
+
+    #[test]
+    fn a_folder_that_lies_too_deep() {
+        assert_eq!(near(r"D:\Spiele\Wusel Engine"), None);
+        let deep = format!(r"D:\{}\Wusel Engine", "sehr tief".repeat(12));
+        assert_eq!(near(&deep).as_deref(), Some(r"D:\Wusel Engine"));
+        // (nobody knows a better one on another computer)
+        assert_eq!(near(&deep.replace("D:", r"\\haus")), None);
+    }
 }

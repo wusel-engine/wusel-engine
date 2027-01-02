@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 use wusel_input::device::PadButton as B;
-use wusel_menu::{KINDS, choice, sample, usual, world::World};
+use wusel_menu::{KINDS, sample, usual, world::World};
 use wusel_skin_oak::pieces;
 use wusel_ui::{
     draw::{Cmd, Pic},
@@ -69,9 +69,9 @@ fn all_of_it(d: &mut Desk, kind: &str) -> Vec<String> {
     if ["de", "zh-Hans"].contains(&language.as_str()) {
         out.extend(d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")));
     }
-    // ("files" is the same in all looks, see `wusel_menu::first`)
-    if language == "de" && kind != "files" {
-        let all = d.menu.shown();
+    // (these are the same in all looks, see `wusel_menu::first` and `wusel_menu::before`)
+    let all = d.menu.shown();
+    if language == "de" && kind != "files" && !wusel_menu::before::is(&all.kind) {
         match d.skin.arrange(&all, &d.ui.room()) {
             Some(n) => out.extend(usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}"))),
             None => out.push("not arranged".into()),
@@ -160,16 +160,11 @@ fn what_moves_is_on_the_page() {
 /// ends.
 #[test]
 fn no_board_is_squeezed() {
-    // (the page where one chooses a game has boards of its own in every look)
-    let shared: Vec<Pic> = choice::boards().into_iter().map(|b| b.0).collect();
     everywhere(&["full"], &["en"], |d, _| {
         let now = d.now;
         let mut out = Vec::new();
         for c in &d.ui.paint(now).list.cmds {
             let Cmd::Nine { pic, at, edge, scale, tile, .. } = c else { continue };
-            if shared.contains(pic) {
-                continue;
-            }
             let Some(p) = pieces::all().iter().find(|p| id(&pieces::picture(p.name)) == *pic) else {
                 out.push(format!("{pic:?} is none of ours"));
                 continue;

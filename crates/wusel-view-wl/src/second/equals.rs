@@ -654,6 +654,16 @@ pub fn critter(name: &str, winter: bool) -> Equal<Species> {
     }
 }
 
+/// Where nothing but animals of Settlers II can be shown: one for each that [`critter`] has none for.
+pub fn nearest_critter(name: &str) -> Species {
+    match name {
+        "badger" => Species::Fox,
+        "wildboar" | "brownbear" => Species::PolarBear,
+        // (elk, wisent and whatever an add-on may have)
+        _ => Species::Stag,
+    }
+}
+
 /// The ground of Settlers II: the same numbers in each of its landscapes.
 pub fn terrain(name: &str, kind: TerrainKind) -> u8 {
     match name {

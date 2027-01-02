@@ -91,7 +91,7 @@ def save(i, file, colours, alpha):
 
 
 def entry(move, tribe, file, i, point, x, y):
-    return f"    Act::new(Move::{act(move)}, include_bytes!(\"../people/{tribe}/{file}\"), [{i.shape[0]}, {i.shape[1]}], [{point[0] - x}, {point[1] - y}]),\n"
+    return f"    Act::new(Move::{act(move)}, packed!(\"people/{tribe}/{file}\"), [{i.shape[0]}, {i.shape[1]}], [{point[0] - x}, {point[1] - y}]),\n"
 
 
 def add(src):
@@ -153,7 +153,7 @@ def write(tables, rows):
     uses = "Act, Job, Move, Person, Tribe" if not any("Good::" in r for r in tables) else "Act, Good, Job, Move, Person, Tribe"
     with open(f"{CRATE}/src/people_table.rs", "w") as f:
         f.write("// SPDX-License-Identifier: GPL-3.0-or-later\n\n//! Written by `art/people/pack.py`.\n\n"
-                f"use crate::people::{{{uses}}};\n\n" + "\n".join("#[rustfmt::skip]\n" + q for q in tables) + f"\n#[rustfmt::skip]\npub static ALL: [Person; {len(rows)}] = [\n{''.join(rows)}];\n")
+                f"use crate::pack::packed;\nuse crate::people::{{{uses}}};\n\n" + "\n".join("#[rustfmt::skip]\n" + q for q in tables) + f"\n#[rustfmt::skip]\npub static ALL: [Person; {len(rows)}] = [\n{''.join(rows)}];\n")
 
 
 def main(src, kept=False):

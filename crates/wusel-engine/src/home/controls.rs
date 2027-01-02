@@ -34,7 +34,7 @@ const GAMES: [GameId; 4] = [GameId::S2, GameId::S3, GameId::S4, GameId::Wl];
 const NEEDED: [Action; 6] = [Action::Up, Action::Down, Action::Left, Action::Right, Action::Confirm, Action::Back];
 
 pub fn file() -> PathBuf {
-    crate::paths::user_dir().join("controls.txt")
+    crate::paths::set_in(crate::paths::user_dir()).join("controls.txt")
 }
 
 /// What the player changed.
@@ -92,8 +92,9 @@ impl Set {
         Self::new("s2", "keys-s2", keys.actions.clone(), bindings, |i| i.context == Context::Match && keys.has(i.action))
     }
 
-    fn s3(changes: &Controls, layout: Layout) -> Self {
-        let keys = wusel_play_s3::keys::Keys::new(layout, changes.clone());
+    fn s3(changes: &Controls, layout: Layout, solid: bool) -> Self {
+        let mut keys = wusel_play_s3::keys::Keys::new(layout, changes.clone());
+        keys.solid = solid;
         let bindings = keys.bindings(pad_style(), options::on("more_keys"), false);
         Self::new("s3", "keys-s3", keys.actions.clone(), bindings, |i| i.context == Context::Match && keys.has(i.action))
     }
@@ -106,8 +107,9 @@ impl Set {
         Self::new("s4", "keys-s4", keys.actions.clone(), keys.bindings.clone(), has)
     }
 
-    fn wl(changes: &Controls, layout: Layout) -> Self {
-        let keys = wusel_play_wl::keys::Keys::new(layout, changes.clone());
+    fn wl(changes: &Controls, layout: Layout, solid: bool) -> Self {
+        let mut keys = wusel_play_wl::keys::Keys::new(layout, changes.clone());
+        keys.solid = solid;
         let bindings = keys.bindings(pad_style(), options::on("quick_orders"), false);
         Self::new("wl", "keys-wl", keys.actions.clone(), bindings, |i| i.context == Context::Match && keys.has(i.action))
     }
@@ -116,9 +118,9 @@ impl Set {
     fn of_games(changes: &Controls, layout: Layout, games: &[GameId], solid: bool) -> Vec<Self> {
         let set = |g: &GameId| match g {
             GameId::S1 | GameId::S2 => Self::s2(changes, layout, solid),
-            GameId::S3 => Self::s3(changes, layout),
+            GameId::S3 => Self::s3(changes, layout, solid),
             GameId::S4 => Self::s4(changes, layout, solid),
-            GameId::Wl => Self::wl(changes, layout),
+            GameId::Wl => Self::wl(changes, layout, solid),
         };
         games.iter().map(set).collect()
     }
@@ -350,18 +352,31 @@ pub(super) fn labels() -> Vec<(&'static str, String)> {
     all
 }
 
-/// The keys of Settlers I and II for the game's own help window, one to a line; nothing as long
-/// as they are those of the original, which has a text for them.
-pub fn help_of_s2() -> Option<Arc<str>> {
-    static KNOWN: Mutex<Option<(u32, Option<Arc<str>>)>> = Mutex::new(None);
-    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+/// With the version of the options that it was made for.
+type Help = Mutex<Option<(u32, Option<Arc<str>>)>>;
+
+fn help_of(known: &Help, set: impl FnOnce() -> Set) -> Option<Arc<str>> {
+    let mut known = known.lock().unwrap_or_else(|e| e.into_inner());
     let now = options::version();
     if let Some((_, text)) = known.as_ref().filter(|k| k.0 == now) {
         return text.clone();
     }
-    let text = Set::s2(&read(), options::keys(), options::wants_solid()).in_words().map(Arc::from);
+    let text = set().in_words().map(Arc::from);
     *known = Some((now, text.clone()));
     text
+}
+
+/// The keys of Settlers I and II for the game's own help window, one to a line; nothing as long
+/// as they are those of the original, which has a text for them.
+pub fn help_of_s2() -> Option<Arc<str>> {
+    static KNOWN: Help = Mutex::new(None);
+    help_of(&KNOWN, || Set::s2(&read(), options::keys(), options::wants_solid()))
+}
+
+/// The same for that window in a match of Widelands. `solid`: its land can be seen in 3D.
+pub fn help_in_second(solid: bool) -> Option<Arc<str>> {
+    static KNOWN: [Help; 2] = [Mutex::new(None), Mutex::new(None)];
+    help_of(&KNOWN[usize::from(solid)], || Set::wl(&read(), options::keys(), solid))
 }
 
 fn labels_of(games: &[Set]) -> Vec<(&'static str, String)> {

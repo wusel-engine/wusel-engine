@@ -6,14 +6,13 @@
 //! data, see [`Letters::list`] and [`Letters::restore`].
 
 use crate::names;
-use wusel_formats_s2::content::Building;
 use wusel_s2::State;
 use wusel_s2::data::{BuildingType, FRAME_MS};
 use wusel_s2::notes::Message as News;
 use wusel_s2::object::Kind;
 use wusel_s2::pacts::{PactKind, PactState};
 use serde::{Deserialize, Serialize};
-use wusel_ui_s2::game as ui;
+use wusel_ui_s2::game::{self as ui, Building};
 
 /// Older letters are thrown away.
 const MOST: usize = 100;
@@ -141,7 +140,7 @@ impl Letters {
         let (kind, news) = match news {
             News::LostLand => (K::Military, ui::News::LandLost(built_at(state, at))),
             News::BuildingFinished(typ) => {
-                (K::Economy, ui::News::StoreReady(names::building_shown(*typ)))
+                (K::Economy, ui::News::StoreReady(names::building_shown(*typ).into()))
             }
             News::Exhausted(typ) => (K::Economy, exhausted(*typ)),
             News::EmergencyStarted => (K::Economy, ui::News::Emergency(true)),
@@ -190,11 +189,11 @@ impl Letters {
                 );
                 (K::Economy, ui::News::Text(text))
             }
-            News::Occupied(typ) => (K::Military, ui::News::Occupied(names::building_shown(*typ))),
+            News::Occupied(typ) => (K::Military, ui::News::Occupied(names::building_shown(*typ).into())),
             News::UnderAttack(_) => (K::Military, ui::News::Attacked),
-            News::Captured(typ) => (K::Military, ui::News::Captured(names::building_shown(*typ))),
+            News::Captured(typ) => (K::Military, ui::News::Captured(names::building_shown(*typ).into())),
             News::Lost(typ) | News::Destroyed(typ) => {
-                (K::Military, ui::News::Lost(names::building_shown(*typ)))
+                (K::Military, ui::News::Lost(names::building_shown(*typ).into()))
             }
             News::CatapultFires => (K::Military, ui::News::Bombarded),
             News::ShipReady { .. } => (K::Economy, ui::News::ShipReady),
@@ -228,8 +227,8 @@ impl Letters {
 fn built_at(state: &State, at: Option<wusel_s2::geometry::Pt>) -> Building {
     let id = at.and_then(|p| state.object_at(p)).and_then(|id| state.obj(id));
     match id.map(|o| &o.kind) {
-        Some(Kind::Building(b)) => names::building_shown(b.typ),
-        Some(Kind::Site(s)) => names::building_shown(s.typ),
+        Some(Kind::Building(b)) => names::building_shown(b.typ).into(),
+        Some(Kind::Site(s)) => names::building_shown(s.typ).into(),
         _ => Building::Barracks,
     }
 }
@@ -239,7 +238,7 @@ fn exhausted(typ: BuildingType) -> ui::News {
         BuildingType::Well => ui::News::WellDry,
         BuildingType::Fishery => ui::News::NoFish,
         BuildingType::Quarry => ui::News::NoStone,
-        typ => ui::News::MineExhausted(names::building_shown(typ)),
+        typ => ui::News::MineExhausted(names::building_shown(typ).into()),
     }
 }
 
@@ -260,6 +259,7 @@ mod tests {
         let text = a.to_text() + "{\"message\":{\"id\":1,\"kind\":\"Weather\",\"time\":3,\"news\":\"Rain\",\"at\":null}}\n";
         let mut b = Letters::default();
         b.restore(Letters::from_text(&text));
+        assert!(text.contains("{\"LandLost\":\"Barracks\"}"), "as in every savegame: {text}");
         assert_eq!(a, b);
     }
 }

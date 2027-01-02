@@ -4,11 +4,13 @@ use crate::again::{Room, Start};
 use crate::loading;
 use crate::lobby::{BEAT, Countdown, HOST};
 use crate::msg::{Joiner, Msg, PART, Roster, Stand, TALK, compress, decompress, encode, frames, unpack};
+use crate::reaction::{self, Store, Wait};
 use crate::release::{Other, Release, Why};
 use crate::show;
 use crate::transport::{NetEvent, PeerId, Transport};
 use wusel_game::game::Game;
 use wusel_game::rules::Rules;
+use wusel_match::cheats::Trick;
 use wusel_match::live::Live;
 use wusel_match::setup::{Setup, Wish};
 use wusel_match::starts::{No, Spots};
@@ -29,9 +31,6 @@ const PACK_WAIT: Duration = Duration::from_secs(5);
 pub const MAX_LEAD: u32 = 42;
 /// More bytes than any compressed game state has: tens of thousands of settlers take some 10 MB.
 const MAX_STATE: usize = 1 << 30;
-/// Minimum/maximum scheduling delay in ticks.
-pub const MIN_DELAY: u32 = 2;
-pub const MAX_DELAY: u32 = 28;
 /// A guest holding everybody up this long is detached: the game goes on
 /// without waiting for it, and it rejoins the pace once it has caught up.
 pub const STALL_DETACH: Duration = Duration::from_secs(20);
@@ -40,14 +39,10 @@ pub const STALL_DETACH: Duration = Duration::from_secs(20);
 /// one player, as in a campaign that several people play, or in a match that goes on from a replay.
 pub const VALUES_ALONE: &str = "values-alone";
 
-type Bundle = Vec<(u8, Order)>;
+/// Among them, too: [`Host::least_delay`], so that the guests keep as much in store. (Not there: 0.)
+const LEAST_DELAY: &str = "least-delay";
 
-/// So many ticks of `ms` ahead an order has to be sent: it must reach the guest (half of `round`)
-/// before its tick comes up, plus margin, and never less than `least` milliseconds.
-fn delay_for(round: u32, least: u32, ms: u32) -> u32 {
-    let need = (round / 2 + ms).div_ceil(ms) + 1;
-    need.max(least.div_ceil(ms)).clamp(MIN_DELAY, MAX_DELAY)
-}
+type Bundle = Vec<(u8, Order)>;
 
 /// A Settlers IV state as savegames store it.
 pub fn game_bytes(g: &Game) -> Vec<u8> {
@@ -155,7 +150,7 @@ impl Guest {
     }
 
     /// The first player (0: everybody there watches).
-    fn player(&self) -> u8 {
+    pub(crate) fn player(&self) -> u8 {
         first(&self.players)
     }
 
@@ -223,6 +218,12 @@ fn distinct(players: &[u8]) -> Vec<u8> {
     v
 }
 
+/// The names of a [`Msg::Names`]: of one line each, and no longer than a name is, whatever was sent.
+fn called(names: &[(u8, String)]) -> BTreeMap<u8, String> {
+    let line = |n: &str| n.chars().filter(|c| !c.is_control()).take(64).collect::<String>().trim().to_string();
+    names.iter().map(|(p, n)| (*p, line(n))).filter(|(p, n)| *p > 0 && !n.is_empty()).collect()
+}
+
 pub struct Host<T: Transport> {
     pub transport: T,
     /// What this program is.
@@ -239,16 +240,18 @@ pub struct Host<T: Transport> {
     /// Player numbers of every identity that has played, so that whoever
     /// reconnects gets their own settlements back.
     seats: BTreeMap<String, Vec<u8>>,
+    /// What everybody who has played is called, by player, also while they are away.
+    pub(crate) names: BTreeMap<u8, String>,
     pending: Bundle,
     /// Where in `pending` the orders belong that the computer players are thinking about.
     thinking: usize,
     bundles: BTreeMap<u32, Bundle>,
     /// Next tick a bundle will be created for.
     next_bundle: u32,
+    /// So many ticks after the next one an order counts, for everybody ([`reaction`]).
     pub delay: u32,
-    /// Orders wait at least so long (milliseconds) until they count for everybody: more than the
-    /// connections need now, for those that falter.
-    pub least_delay: u32,
+    wait: Wait,
+    least_delay: u32,
     /// How fast the match runs, of its usual speed: a tick is that much shorter.
     pub percent: u32,
     hashes: BTreeMap<u32, Hashes>,
@@ -345,6 +348,20 @@ pub(crate) fn new_token() -> u64 {
     h.finish() | 1
 }
 
+/// The token of a match that goes on from its savegame. It is another one (whoever has watched meanwhile what was recorded
+/// of it may play on), but its first half stays, by which [`is_same_match`] knows it.
+fn next_token(before: u64) -> u64 {
+    match before >> 32 {
+        0 => new_token(),
+        half => half << 32 | new_token() & u64::from(u32::MAX),
+    }
+}
+
+/// Whether two tokens are of the same match, which was hosted again from its savegame meanwhile.
+pub fn is_same_match(a: u64, b: u64) -> bool {
+    a >> 32 != 0 && a >> 32 == b >> 32
+}
+
 impl<T: Transport> Host<T> {
     /// `slots`: player numbers available to joining guests, in order.
     pub fn new(transport: T, game: impl Into<Match>, player: u8, slots: Vec<u8>) -> Self {
@@ -368,11 +385,13 @@ impl<T: Transport> Host<T> {
             guests: BTreeMap::new(),
             free_slots: slots.into_iter().rev().collect(),
             seats: BTreeMap::new(),
+            names: BTreeMap::new(),
             pending: Vec::new(),
             thinking: 0,
             bundles: BTreeMap::new(),
             next_bundle: next,
-            delay: MIN_DELAY,
+            delay: reaction::MIN_DELAY,
+            wait: Wait::default(),
             least_delay: 0,
             percent: 100,
             hashes: BTreeMap::new(),
@@ -412,6 +431,7 @@ impl<T: Transport> Host<T> {
     /// seats from the last roster reserved for the other players. Commands
     /// already scheduled by the old host are kept.
     pub fn from_guest(g: GuestSession<T>) -> Option<Self> {
+        let names = g.names();
         let roster = g.roster?;
         let game = g.game?.into_match();
         let room = Room::of_guest(g.show, g.lobby, g.machine);
@@ -434,6 +454,7 @@ impl<T: Transport> Host<T> {
         let mut h = Host::with_players(g.transport, game, g.players, Vec::new());
         h.player = g.player;
         h.free_slots = free;
+        h.names = names;
         h.seats = seats_of(&roster);
         match &mine {
             Some(id) => {
@@ -479,6 +500,7 @@ impl<T: Transport> Host<T> {
         let mut h = Host::with_players(transport, game, players, Vec::new());
         h.seats = seats;
         h.archon = roster.archon;
+        h.token = next_token(roster.token);
         h.identity = me.map(str::to_string);
         h.texture_set = roster.texture_set;
         h.paused = h.player.max(1);
@@ -562,6 +584,8 @@ impl<T: Transport> Host<T> {
             (self.news, self.told) = (false, Some(Instant::now()));
             let r = Msg::Roster(self.roster());
             self.broadcast(&r);
+            let names = self.known_names();
+            self.broadcast(&names);
         }
     }
 
@@ -571,6 +595,18 @@ impl<T: Transport> Host<T> {
         if self.options.as_ref() != Some(&values) {
             self.broadcast(&Msg::Options { values: values.clone() });
             self.options = Some(values);
+        }
+    }
+
+    /// Orders wait at least so long (milliseconds) until they count for everybody: more than the
+    /// connections need now, for those that falter. To be called after [`Host::set_options`].
+    pub fn set_least_delay(&mut self, ms: u32) {
+        self.least_delay = ms;
+        let Some(values) = &self.options else { return };
+        if least_delay(values) != ms {
+            let others = values.iter().filter(|v| v.0 != LEAST_DELAY).cloned();
+            let values = others.chain([(LEAST_DELAY.into(), ms as i32)]).collect();
+            self.set_options(values);
         }
     }
 
@@ -763,6 +799,12 @@ impl<T: Transport> Host<T> {
         let member = self.next_member;
         self.next_member += 1;
         let identity = self.transport.peer_identity(peer);
+        if let Some(name) = self.transport.peer_name(peer).filter(|n| !n.trim().is_empty()) {
+            // (whoever comes back keeps the name; of several at one machine each may have their own)
+            for p in distinct(&players) {
+                self.names.entry(p).or_insert_with(|| name.clone());
+            }
+        }
         self.guests
             .insert(peer, Guest::new(players.clone(), member, identity, self.game.tick()));
         let texture_set = self.texture_set;
@@ -778,6 +820,8 @@ impl<T: Transport> Host<T> {
         if let Some(values) = self.options.clone() {
             self.send(peer, &Msg::Options { values });
         }
+        let names = self.known_names();
+        self.send(peer, &names);
         self.send_snapshot(peer);
         self.broadcast_roster();
         if self.waiting_for_seats {
@@ -824,6 +868,8 @@ impl<T: Transport> Host<T> {
             // a free seat the computer may have played until now
             Some(p) => {
                 self.pending.push((0, Match::people_take(p)));
+                // (somebody else may have played there before)
+                self.names.remove(&p);
                 p
             }
             // archon mode: join the seat with the fewest players
@@ -910,6 +956,22 @@ impl<T: Transport> Host<T> {
         self.guests.keys().filter_map(|p| self.transport.rtt_ms(*p)).max()
     }
 
+    /// What somebody who plays at `peer` is called: what the connection says, else as they were
+    /// called when they played before.
+    pub fn name_of(&self, peer: PeerId, player: u8) -> Option<String> {
+        let now = self.transport.peer_name(peer).filter(|n| !n.trim().is_empty());
+        now.or_else(|| self.names.get(&player).cloned())
+    }
+
+    /// [`Msg::Names`], with our own.
+    fn known_names(&self) -> Msg {
+        let mut names = self.names.clone();
+        if self.player > 0 {
+            names.entry(self.player).or_insert_with(|| self.name.clone());
+        }
+        Msg::Names(names.into_iter().collect())
+    }
+
     /// Players currently detached for lagging behind.
     pub fn lagging(&self) -> Vec<u8> {
         self.guests
@@ -994,16 +1056,13 @@ impl<T: Transport> Host<T> {
                             self.pending.extend(cmds.into_iter().filter(|c| c.0 > 0 && players.contains(&c.0)))
                         }
                         Msg::Chat { text, .. } if self.transport.chat_allowed() => {
-                            let from = self
-                                .transport
-                                .peer_name(peer)
-                                .unwrap_or_else(|| format!("player {player}"));
+                            let from = self.name_of(peer, player).unwrap_or_else(|| format!("player {player}"));
                             let from = self.game.known_as(player, &from);
                             self.chat.push(Line::for_all(from.clone(), text.clone()));
                             self.broadcast(&Msg::Chat { from, text });
                         }
                         Msg::Talk { by, to, text, .. } if self.transport.chat_allowed() && by > 0 && players.contains(&by) => {
-                            let from = self.transport.peer_name(peer).unwrap_or_else(|| format!("player {by}"));
+                            let from = self.name_of(peer, by).unwrap_or_else(|| format!("player {by}"));
                             let from = self.game.known_as(by, &from);
                             self.hand_on(Line { from, by, text, to: distinct(&to) });
                         }
@@ -1112,18 +1171,18 @@ impl<T: Transport> Host<T> {
         }
     }
 
-    /// Adapt the scheduling delay to the slowest connection.
+    /// Adapt the scheduling delay to the slowest connection of somebody who plays and is waited for.
     fn update_delay(&mut self) {
-        let worst = self.round_trip().unwrap_or(0);
-        let ms = (100_000 / (self.game.beat().per_second() * self.percent.max(1))).max(1);
-        let need = delay_for(worst, self.least_delay, ms);
-        // up at once (or guests stall); down one tick every 2 s, so jitter
-        // does not make it swing
-        if need > self.delay {
-            self.delay = need;
-        } else if need < self.delay && self.game.tick() % 28 == 0 {
-            self.delay -= 1;
+        if self.guests.is_empty() && !self.game.is_slow() {
+            // (a long tick is begun before its time, and has to know its orders then)
+            (self.delay, self.wait) = (0, Wait::default());
+            return;
         }
+        let ms = (100_000 / (self.game.beat().per_second() * self.percent.max(1))).max(1);
+        let plays = self.guests.iter().filter(|(_, g)| !g.detached && g.player() > 0);
+        let way = plays.map(|(p, _)| reaction::way(self.transport.rtt_ms(*p).unwrap_or(0), self.transport.rtt_spread_ms(*p)));
+        let least = if self.guests.is_empty() { 0 } else { self.least_delay };
+        self.delay = self.wait.next(self.delay, way.max().unwrap_or(0), least, ms);
     }
 
     /// True if the host may run its next tick now.
@@ -1132,6 +1191,20 @@ impl<T: Transport> Host<T> {
         // (whoever is known to load is waited for at once: nobody shall miss the beginning)
         let holds = |g: &Guest| !g.detached && (g.loading.is_some() || now >= g.progress + MAX_LEAD);
         self.paused == 0 && !self.guests.values().any(holds)
+    }
+
+    /// Somebody has asked for cheats: where nobody sits nobody can say no, so that place says yes. That is an order
+    /// like any other: every machine and every recording counts it, also those of older releases. Whoever
+    /// sits down there later is asked anew.
+    fn answer_for_nobody(&mut self, now: u32) {
+        let Some(asked) = self.game.asked_for_cheats() else { return };
+        for (p, yes) in asked.people {
+            let answer = (p, Order::Cheat(Trick::Agree(true)));
+            let sent = self.pending.contains(&answer) || self.bundles.range(now + 1..).any(|b| b.1.contains(&answer));
+            if !yes && !sent && self.occupants(p) == 0 {
+                self.pending.push(answer);
+            }
+        }
     }
 
     /// Run one tick (call as often as [`Match::beat`] says when `can_tick`).
@@ -1162,6 +1235,7 @@ impl<T: Transport> Host<T> {
         self.last_step = cmds;
         self.thinking = self.pending.len();
         self.game.think();
+        self.answer_for_nobody(t);
         if let Some((of, made)) = self.hashing.take_if(|(of, made)| made.is_ready() || t >= *of + HASH_WAIT) {
             self.hashes.insert(of, made.get());
             // keep a few seconds of history
@@ -1203,6 +1277,8 @@ pub struct GuestSession<T: Transport> {
     /// campaign lobby, see `set_rules`).
     pub single_player_rules: bool,
     bundles: BTreeMap<u32, Bundle>,
+    /// How long they lie here before they are due; whoever lets the ticks run tells it the time.
+    pub store: Store,
     /// The state is here, but it needs other rules ([`GuestSession::needs_values_alone`]).
     waiting: Option<(u32, Vec<u8>)>,
     /// Number, tick, parts that are missing, parts.
@@ -1249,6 +1325,8 @@ pub struct GuestSession<T: Transport> {
     pub host_lost: bool,
     /// Seats as last told by the host (for a host migration).
     pub roster: Option<Roster>,
+    /// What the host says the people are called, see [`GuestSession::names`].
+    pub(crate) names: BTreeMap<u8, String>,
     /// Paused by this player (0 = running).
     pub paused: u8,
     /// The commands of the tick that ran last (replays record them).
@@ -1272,9 +1350,30 @@ impl<T: Transport> GuestSession<T> {
         GuestSession::with_release(transport, host, Release { version: game_version.into(), ..Release::own() }, rules)
     }
 
+    /// What the people of the match are called, by player: as the host says, else as it was in the
+    /// room before the match.
+    pub fn names(&self) -> BTreeMap<u8, String> {
+        let mut names = self.names.clone();
+        for p in self.lobby.iter().flat_map(|s| &s.people) {
+            if let Some(at) = p.place {
+                names.entry(at).or_insert_with(|| p.name.clone());
+            }
+        }
+        names
+    }
+
     /// How long the way to the host and back takes, in milliseconds.
     pub fn round_trip(&self) -> Option<u32> {
         self.transport.rtt_ms(self.host)
+    }
+
+    /// How long (milliseconds) ticks are to lie in the [`Store`] with this line, and as the host wants it,
+    /// if a `tick` takes so long.
+    fn keeps(&self, tick: f32) -> f32 {
+        let least = self.options.as_deref().map_or(0, least_delay);
+        // (a long tick is worked out between coming and being due)
+        let work = self.game.as_ref().filter(|g| g.is_slow()).map_or(0, |g| g.lead().as_millis() as u32);
+        reaction::keep(self.round_trip().unwrap_or(0), self.transport.rtt_spread_ms(self.host), work, least, tick)
     }
 
     /// Like [`GuestSession::new`] as if this program were another release.
@@ -1291,6 +1390,7 @@ impl<T: Transport> GuestSession<T> {
             member: 0,
             single_player_rules: false,
             bundles: BTreeMap::new(),
+            store: Store::default(),
             waiting: None,
             snapshot: None,
             kicked: None,
@@ -1315,6 +1415,7 @@ impl<T: Transport> GuestSession<T> {
             chat: Vec::new(),
             host_lost: false,
             roster: None,
+            names: BTreeMap::new(),
             paused: 0,
             last_step: Vec::new(),
             options: None,
@@ -1391,6 +1492,7 @@ impl<T: Transport> GuestSession<T> {
             Ok(g) => {
                 debug_assert_eq!(g.tick(), tick);
                 self.bundles.retain(|&k, _| k > tick);
+                self.store.clear();
                 self.game = Some(Live::from(g));
                 // (nobody asks any more what was wrong)
                 self.hashing = None;
@@ -1564,9 +1666,11 @@ impl<T: Transport> GuestSession<T> {
                     self.texture_set = texture_set;
                     // a (new) host: only its own bundles count from here on
                     self.bundles.clear();
+                    self.store.clear();
                 }
                 Msg::Bundle { tick, cmds } => {
                     self.bundles.insert(tick, cmds);
+                    self.store.has_come(tick);
                 }
                 Msg::SnapshotBegin { parts, .. } if parts as usize > MAX_STATE / PART => {
                     log::warn!("the host announces a game state of {parts} parts");
@@ -1630,6 +1734,8 @@ impl<T: Transport> GuestSession<T> {
                 Msg::NoStart { local, why } => self.refused.push((local, why)),
                 Msg::Stands { chooses, stands } => (self.host_chooses, self.stands) = (chooses, stands),
                 Msg::Roster(r) => self.roster = Some(r),
+                // (all of them each time)
+                Msg::Names(names) => self.names = called(&names),
                 Msg::Pause { by, .. } => (self.paused, self.begins) = (by, None),
                 Msg::Begins { ms } => self.begins = Some(Instant::now() + Duration::from_millis(ms.into())),
                 Msg::Waits { players, ms } => {
@@ -1683,6 +1789,7 @@ impl<T: Transport> GuestSession<T> {
 
     pub(crate) fn forget_ticks(&mut self) {
         self.bundles.clear();
+        self.store.clear();
         (self.snapshot, self.waiting, self.hashing) = (None, None, None);
     }
 
@@ -1696,6 +1803,41 @@ impl<T: Transport> GuestSession<T> {
         n
     }
 
+    /// Runs the ticks that are due and here, after [`GuestSession::poll`]. So much (milliseconds of the
+    /// match, which goes `speed` times as fast as usual) has gone by since the last one: `acc`, of which
+    /// `passed` is new. `allows` may hold up the next one, after so many of them.
+    pub fn run(&mut self, acc: &mut f32, passed: f32, speed: f32, allows: impl Fn(&Live, u32) -> bool, mut on_tick: impl FnMut(&Match, &[(u8, Order)])) {
+        let Some(tick_ms) = self.game.as_ref().map(|g| g.beat().length()) else { return };
+        let (ready, keep) = (self.ready_ticks(), self.keeps(tick_ms / speed));
+        *acc += self.store.haste(passed / speed, keep) * speed;
+        if self.store.is_dry() && ready > 0 {
+            // (what was late is shown at once, and the next one a whole tick after it)
+            *acc = tick_ms;
+        }
+        let due = (*acc / tick_ms) as u32;
+        // catch up quickly when far behind
+        let stay = (keep * speed / tick_ms).ceil() as u32;
+        let most = if reaction::is_far(ready, stay) { due.max(ready - stay - 4) } else { due };
+        let mut ran = 0;
+        while ran < most && self.game.as_ref().is_some_and(|g| allows(g, ran)) && self.try_tick() {
+            ran += 1;
+            if let Some(g) = &self.game {
+                on_tick(g, &self.last_step);
+            }
+        }
+        *acc -= ran.min(due) as f32 * tick_ms;
+        if ran < most {
+            *acc = acc.min(tick_ms);
+            if self.ready_ticks() == 0 {
+                self.store.runs_dry();
+                *acc = tick_ms - 1.0;
+            }
+        }
+        if reaction::is_behind(self.ready_ticks(), stay) {
+            self.lagged = Some(Instant::now());
+        }
+    }
+
     /// Run the next tick if its bundle is here. Returns whether it ran.
     pub fn try_tick(&mut self) -> bool {
         let Some(g) = &mut self.game else {
@@ -1706,6 +1848,7 @@ impl<T: Transport> GuestSession<T> {
             return false;
         };
         g.step(&cmds);
+        self.store.runs(t);
         self.last_step = cmds;
         self.tell_hashes(t);
         if t % HASH_INTERVAL == 0 {
@@ -1740,6 +1883,11 @@ impl<T: Transport> GuestSession<T> {
     }
 }
 
+/// [`LEAST_DELAY`] among these options.
+fn least_delay(values: &[(String, i32)]) -> u32 {
+    values.iter().find(|v| v.0 == LEAST_DELAY).map_or(0, |v| v.1.max(0) as u32)
+}
+
 /// The hash of the whole state, and those of its parts with their names.
 type Hashes = (u64, Vec<(&'static str, u64)>);
 
@@ -1754,12 +1902,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn orders_wait_as_long_as_the_way_takes_or_longer() {
-        assert_eq!(delay_for(0, 0, 71), MIN_DELAY);
-        assert_eq!(delay_for(200, 0, 71), 4);
-        assert_eq!(delay_for(200, 300, 71), 5, "the player wants a bit more");
-        assert_eq!(delay_for(900, 300, 71), 9, "the way takes longer than that");
-        assert_eq!(delay_for(0, 1000, 35), MAX_DELAY, "a match twice as fast");
-        assert_eq!(delay_for(5000, 0, 71), MAX_DELAY);
+    fn names_are_one_line_each() {
+        let all = [(0, "nobody".to_string()), (1, " first\nplayer ".into()), (2, "\u{7}".into()), (3, "x".repeat(1000))];
+        let names = called(&all);
+        assert_eq!(names.keys().copied().collect::<Vec<u8>>(), [1, 3]);
+        assert_eq!((names[&1].as_str(), names[&3].len()), ("firstplayer", 64));
     }
 }

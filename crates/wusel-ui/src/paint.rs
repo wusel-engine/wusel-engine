@@ -1690,6 +1690,9 @@ impl<'a> Painter<'a> {
             }
             return;
         }
+        if parts::drops(it, self.th) {
+            return self.drop_field(names.get(*at), body, (self.th.look(Plate::Field).pad_x, under(body)), it.off);
+        }
         let (left, right) = parts::arrows(it, m);
         let d = m.px(30.0);
         let middle = Rect::new(left.right() + dx, body.y, right.x - left.right(), body.h);
@@ -1730,6 +1733,34 @@ impl<'a> Painter<'a> {
             self.name(&n, r, l.ink);
             self.made = None;
         }
+    }
+
+    /// What is chosen in a field whose press opens the list of all, and the sign for that at its end.
+    fn drop_field(&mut self, name: Option<&Rc<str>>, at: Rect, (pad, t): (f32, f32), off: bool) {
+        let m = self.m;
+        let l = self.plate(at, Plate::Field, 0.0, false, false);
+        if t > 0.0 {
+            self.glow(at, (l.radius * m.k).min(at.h / 2.0), t, None);
+        }
+        let (pad, d) = (m.px(pad), m.px(22.0));
+        if !off {
+            self.sign(Sign::Down, Rect::new(at.right() - pad - d, at.y, d, at.h), l.note);
+        }
+        let Some(name) = name else { return };
+        let name: Rc<str> = name.trim_end_matches(crate::page::SIGN_ROOM).into();
+        let r = at.inset(Sides { left: pad, right: pad * 0.7 + d + m.px(4.0), ..Sides::default() });
+        let style = m.styles[Role::Label as usize];
+        let one = self.fonts.lay(&name, false, &style, r.w, 1);
+        if one.fits {
+            return self.show(&name, &one, r, 0.0, l.ink, Role::Label, None);
+        }
+        // (a long name in two lines, if they have room above each other)
+        let line = style.line.min((((at.h / 2.0).floor() - 0.01) / style.min).max(1.0));
+        let two = self.fonts.lay(&name, false, &Style { size: style.min, line, ..style }, r.w, 2);
+        if two.fits && two.h <= at.h + 0.5 {
+            return self.show(&name, &two, r.anchor(r.w, two.h, 0.0, 0.5).snapped(), 0.0, l.ink, Role::Label, None);
+        }
+        self.show(&name, &one, r, 0.0, l.ink, Role::Label, None);
     }
 
     /// The name of what is chosen, on one line; one that is too long for that on two, if they have room

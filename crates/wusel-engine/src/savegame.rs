@@ -9,6 +9,7 @@ use wusel_match::{GameId, Match, Rulebook};
 use wusel_match::ai::Crew;
 use wusel_match::setup::RulesName;
 use wusel_options::balances;
+use crate::replay::{file, matches};
 use std::sync::Arc;
 
 /// Files written up to 0.2.22: no format version; their layout is found
@@ -54,6 +55,7 @@ pub fn kind_of(path: &Path) -> Option<Kind> {
             MAGIC | MAGIC_V1 => return Some(Kind::S4),
             MATCH_MAGIC => return Some(Kind::Other),
             NET_MAGIC => return Some(Kind::Network),
+            file::MAGIC => return Some(if matches::is_network(path) { Kind::Network } else { Kind::Other }),
             _ => {}
         }
     }
@@ -112,6 +114,11 @@ fn with_game(name: &str, game: GameId) -> String {
 /// Save slot path for a player-chosen name (characters that are not safe
 /// in file names on Linux and Windows become `_`).
 pub fn path_for(name: &str) -> std::path::PathBuf {
+    crate::paths::saves_dir().join(format!("{}.{EXT}", clean(name).unwrap_or_else(|| "savegame".into())))
+}
+
+/// A name as it can be in a file's; none if nothing is left of it.
+pub(crate) fn clean(name: &str) -> Option<String> {
     let clean: String = name
         .trim()
         .chars()
@@ -124,9 +131,7 @@ pub fn path_for(name: &str) -> std::path::PathBuf {
         })
         .take(60)
         .collect();
-    let clean = clean.trim_matches('.').trim();
-    let clean = if clean.is_empty() { "savegame" } else { clean };
-    crate::paths::saves_dir().join(format!("{clean}.{EXT}"))
+    Some(clean.trim_matches('.').trim().to_owned()).filter(|c| !c.is_empty())
 }
 
 /// The name of a savegame that is written over again and again: two running programs with the
@@ -241,9 +246,20 @@ pub struct Loaded {
     pub texture_set: u32,
     /// What the screen of the match remembered.
     pub desk: Desk,
+    /// What the players have to know of it, said once: [`say`].
+    pub notice: Option<String>,
+    /// The file of the match, which goes on with it ([`matches::goes_on`]); none for a plain savegame.
+    pub file: Option<std::path::PathBuf>,
 }
 
 impl Loaded {
+    /// It is played from now on: what is written of it goes into its own file, and what the players have to
+    /// know of it is said.
+    pub fn begins(&self) {
+        say(self.notice.clone());
+        matches::goes_on(self.file.clone(), self.game.tick());
+    }
+
     /// Who goes on at the screen, by player: the people who saved the match,
     /// or where that is not known the first place somebody has to play.
     pub fn people(&self) -> Vec<(u8, String)> {
@@ -255,11 +271,18 @@ impl Loaded {
         let first = (1..=self.game.players()).filter(free).min_by_key(|p| self.game.defeated(*p));
         vec![(first.unwrap_or(1), String::new())]
     }
+
+    /// What its window is called: as the file at `path`, where a player has chosen that name.
+    pub fn title(&self, path: &Path) -> String {
+        let of_file = kind_of(path).is_some() || self.desk.map.is_empty();
+        if of_file { display_name(path) } else { self.desk.map.clone() }
+    }
 }
 
 /// What a savegame has besides the match and its computer players; those of
 /// Settlers IV have the map and the mission of it.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Desk {
     /// Name of the map, for the lists.
     pub map: String,
@@ -275,6 +298,7 @@ pub struct Desk {
     /// It goes on from a replay ([`crate::session::Session::is_again`]).
     pub again: bool,
     /// The curves of Settlers IV's statistics (`ui::history`); empty: not known.
+    #[serde(skip)]
     pub curves: Vec<u8>,
 }
 
@@ -312,7 +336,7 @@ pub struct Head {
 
 /// The match goes on by the table of soldiers that belongs to it (`wusel_match::options::values_alone`), whichever the
 /// rules it was read with have. (What is saved says all that is needed for it, also in those of older versions.)
-fn right_table(m: &mut Match, mission: bool) -> Result<()> {
+pub(crate) fn right_table(m: &mut Match, mission: bool) -> Result<()> {
     let values = wusel_match::options::of(m);
     let Some(g) = m.s4_mut() else { return Ok(()) };
     let network = !wusel_match::options::values_alone(&values, mission || g.script.setup.campaign || g.script.setup.tutorial);
@@ -357,6 +381,11 @@ impl Head {
 /// Counts the savegames this program has written: lists of them are read again
 /// when it changes.
 static WRITTEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// One more: in a thread, too.
+pub(crate) fn has_written() {
+    WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
 
 pub fn written() -> u32 {
     WRITTEN.load(std::sync::atomic::Ordering::Relaxed)
@@ -428,17 +457,32 @@ pub fn autosaved(path: &Path, done: &Result<()>) {
     };
 }
 
-/// What to say about it for a while.
+/// What there is to say about the match that has just been loaded, and since when it is shown.
+static NOTICE: std::sync::Mutex<Option<(Option<std::time::Instant>, String)>> = std::sync::Mutex::new(None);
+
+/// A match was loaded: this is said about it for a while, and nothing any more about the one before.
+pub(crate) fn say(notice: Option<String>) {
+    *NOTICE.lock().unwrap_or_else(|e| e.into_inner()) = notice.map(|n| (None, n));
+}
+
+/// What to say about it for a while, or about the match that was loaded.
 pub fn trouble() -> Option<String> {
+    let recent = |t: &std::time::Instant| t.elapsed().as_secs() < 12;
     let t = TROUBLE.lock().unwrap_or_else(|e| e.into_inner());
-    t.as_ref().filter(|t| t.0.elapsed().as_secs() < 12).map(|t| t.1.clone())
+    if let Some(t) = t.as_ref().filter(|t| recent(&t.0)) {
+        return Some(t.1.clone());
+    }
+    let mut n = NOTICE.lock().unwrap_or_else(|e| e.into_inner());
+    // (its time begins when somebody can see it: what comes before the first picture may take long)
+    n.take_if(|n| !recent(n.0.get_or_insert_with(std::time::Instant::now)));
+    n.as_ref().map(|n| n.1.clone())
 }
 
 /// At the end of a savegame: this, and the checksum of all before it. Saves without it are
 /// older; earlier versions do not look here.
 const SEAL: &[u8; 4] = b"SUM1";
 
-fn sum(d: &[u8]) -> u64 {
+pub(crate) fn sum(d: &[u8]) -> u64 {
     // FNV-1a, eight bytes at a time
     let mut words = d.chunks_exact(8);
     let step = |h: u64, v: u64| (h ^ v).wrapping_mul(0x0100_0000_01b3).rotate_left(29);
@@ -470,7 +514,7 @@ pub fn save(path: &Path, m: &Match, crew: &[u8], texture_set: u32) -> Result<()>
 
 pub fn save_with(path: &Path, m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<()> {
     wusel_files::replace(path, &bytes_of(m, crew, texture_set, desk)?)?;
-    WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    has_written();
     crate::report::crashed::saved(path.to_path_buf());
     Ok(())
 }
@@ -482,8 +526,15 @@ fn bytes_of(m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<Vec
     }
 }
 
-/// The savegame of any game. Those of Settlers IV need its rules.
+/// The savegame of any game. Those of Settlers IV need its rules. The file of a match and a recording go
+/// on, too, from their last whole state ([`matches::load`], [`crate::replay::onward`]).
 pub fn load(path: &Path, book: impl Into<Rulebook>) -> Result<Loaded> {
+    if matches::is_one(path) {
+        return matches::load(path).map(|l| l.0).with_context(|| path.display().to_string());
+    }
+    if kind_of(path).is_none() && crate::replay::is_one(path) {
+        return crate::replay::onward::load(path).with_context(|| path.display().to_string());
+    }
     let d = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     load_bytes(&d, path, &book.into())
 }
@@ -539,20 +590,33 @@ fn playing(m: &Match) -> u8 {
     (1..=m.players()).filter(|p| m.plays(*p)).count() as u8
 }
 
+/// What lists show of a match, but for the words of its map.
+pub(crate) fn head_for(m: &Match, texture_set: u32, desk: &Desk) -> Head {
+    let games = m.games();
+    Head {
+        game: games.first().copied(),
+        map: desk.map.clone(),
+        words: String::new(),
+        seconds: m.seconds() as u32,
+        with: games.get(1..).unwrap_or_default().to_vec(),
+        map_of: m.map_of(),
+        texture_set,
+        people: desk.people.clone(),
+        mission: desk.mission.clone(),
+        cheated: m.cheats().used(),
+        again: desk.again,
+        players: playing(m),
+        rules: rules_of(m),
+    }
+}
+
 /// (Settlers IV keeps its own format.)
 fn save_match(m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<Vec<u8>> {
     let mut out = MATCH_MAGIC.to_vec();
     let version = env!("CARGO_PKG_VERSION").as_bytes();
     out.push(version.len() as u8);
     out.extend_from_slice(version);
-    let seconds = m.seconds() as u32;
-    let games = m.games();
-    let with = games[1..].to_vec();
-    let (map, words, people) = (desk.map.clone(), desk.words.clone(), desk.people.clone());
-    let (mission, cheated) = (desk.mission.clone(), m.cheats().used());
-    let players = playing(m);
-    let head = Head { game: Some(games[0]), map, words, seconds, with, map_of: m.map_of(), texture_set, people, mission, again: desk.again, cheated, players, rules: rules_of(m) };
-    let head = serde_json::to_vec(&head)?;
+    let head = serde_json::to_vec(&Head { words: desk.words.clone(), ..head_for(m, texture_set, desk) })?;
     out.extend_from_slice(&(head.len() as u32).to_le_bytes());
     out.extend_from_slice(&head);
     out.extend_from_slice(&wusel_net::msg::compress(&bincode::serialize(&(m.to_bytes(), crew, &desk.memory, &desk.curves))?));
@@ -657,11 +721,14 @@ fn load_match(d: &[u8], book: &Rulebook) -> Result<Loaded> {
         .map_err(|e| anyhow::anyhow!("{e} (written by version {version})"))?;
     right_table(&mut game, head.mission.is_some())?;
     let desk = Desk { map: head.map, words: head.words, people: head.people, memory, mission: head.mission, again: head.again, curves };
-    Ok(Loaded { game, crew: Crew::from_bytes(&crew), texture_set: head.texture_set, desk })
+    Ok(Loaded { game, crew: Crew::from_bytes(&crew), texture_set: head.texture_set, desk, notice: None, file: None })
 }
 
 /// What a savegame of any kind says about itself, without reading the rest.
 pub fn head_at(path: &Path) -> Option<Head> {
+    if let Some(about) = matches::glance(path) {
+        return Some(about.note.head);
+    }
     let mut f = std::fs::File::open(path).ok()?;
     let from = inner(&mut f).unwrap_or(0);
     let mut first = Vec::new();
@@ -683,17 +750,20 @@ fn inner(f: &mut std::fs::File) -> Option<u64> {
 pub const SHORT: u64 = 60;
 
 /// Before a key puts a savegame in place of a match: the question, what is loaded and lost, and
-/// which keys answer. `None`: nothing worth asking for is lost. `saved`: the second of the match
-/// at which it was last saved or loaded.
-pub fn question(path: &Path, m: &Match, saved: u64) -> Option<[String; 3]> {
-    let lost = m.seconds().saturating_sub(saved);
+/// which keys answer. `None`: nothing worth asking for is lost. (Whoever has pressed it by mistake is
+/// asked as well where the match has its own file.)
+pub(crate) fn question(path: &Path, m: &Match, saved: crate::home::saving::Saved) -> Option<[String; 3]> {
+    let lost = m.seconds().saturating_sub(saved.by_hand);
     let written = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
     if lost <= SHORT {
         return None;
     }
     let date = crate::dates::moment(written.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64));
     let name = head_at(path).map(|h| h.map).filter(|n| !n.is_empty()).unwrap_or_else(|| display_name(path));
-    let about = tr!("game-load-about", name = name.as_str(), date = date.as_str(), minutes = lost.div_ceil(60) as i64);
+    let about = match saved.written {
+        true => tr!("game-load-about-kept", name = name.as_str(), date = date.as_str()),
+        false => tr!("game-load-about", name = name.as_str(), date = date.as_str(), minutes = lost.div_ceil(60) as i64),
+    };
     Some([tr!("game-load-ask"), about, tr!("game-load-keys")])
 }
 
@@ -712,6 +782,9 @@ pub fn rename(path: &Path, name: &str) -> Result<()> {
 
 /// Name shown in the save lists: the file name without extension.
 pub fn display_name(path: &Path) -> String {
+    if let Some(name) = matches::name_of(path).filter(|_| ending(path).eq_ignore_ascii_case(matches::EXTENSION)) {
+        return name;
+    }
     if is_unsaved(path) {
         return tr!("save-unsaved");
     }
@@ -842,7 +915,7 @@ fn load_s4(d: &[u8], path: &Path, rules: Arc<Rules>) -> Result<Loaded> {
     if game.s4().is_some_and(|g| g.rules().hash != hash) {
         log::warn!("savegame was made with different game data (rules hash differs)");
     }
-    Ok(Loaded { game, crew, texture_set, desk })
+    Ok(Loaded { game, crew, texture_set, desk, notice: None, file: None })
 }
 
 const NET_MAGIC: &[u8; 8] = b"S4MPSV01";
@@ -875,11 +948,15 @@ pub fn save_network_with(
     out.extend_from_slice(&r);
     out.extend_from_slice(&inner);
     wusel_files::replace(path, &out)?;
-    WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    has_written();
     Ok(())
 }
 
 pub fn load_network(path: &Path, book: impl Into<Rulebook>) -> Result<(Loaded, wusel_net::msg::Roster)> {
+    if matches::is_one(path) {
+        let (loaded, roster) = matches::load(path).with_context(|| path.display().to_string())?;
+        return Ok((loaded, roster.context("nobody else took part in this match")?));
+    }
     let d = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     let (roster, save) = with_roster(&d, path)?;
     Ok((load_bytes(save, path, &book.into())?, roster))
@@ -887,6 +964,9 @@ pub fn load_network(path: &Path, book: impl Into<Rulebook>) -> Result<(Loaded, w
 
 /// As whom the service of that match knew its host.
 pub fn network_host(path: &Path) -> Result<Option<String>> {
+    if let Some(about) = matches::glance(path) {
+        return Ok(about.note.host);
+    }
     let d = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     Ok(with_roster(&d, path)?.0.host_identity)
 }
@@ -898,12 +978,16 @@ fn with_roster<'a>(d: &'a [u8], path: &Path) -> Result<(wusel_net::msg::Roster, 
     };
     let parts = rest.split_first_chunk::<4>().and_then(|(n, r)| r.split_at_checked(u32::from_le_bytes(*n) as usize));
     let (raw, save) = parts.context("savegame is cut short (an incomplete copy?)")?;
+    Ok((roster_of(raw)?, save))
+}
+
+/// Who played, as any release wrote it down.
+pub(crate) fn roster_of(raw: &[u8]) -> Result<wusel_net::msg::Roster> {
     // 0.2.41 and older saved the roster without members/archon
-    let roster: wusel_net::msg::Roster = match bincode::deserialize(raw) {
+    Ok(match bincode::deserialize(raw) {
         Ok(r) => r,
         Err(_) => bincode::deserialize::<wusel_net::msg::RosterV1>(raw).context("savegame is damaged")?.into(),
-    };
-    Ok((roster, save))
+    })
 }
 
 /// Folder of network game saves.

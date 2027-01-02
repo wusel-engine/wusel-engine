@@ -17,6 +17,8 @@ pub enum Jump {
     To(Pos),
     /// A building, whose panel opens too.
     Open(Id, Pos),
+    /// A unit, which is then the only one chosen.
+    Unit(Id, Pos),
 }
 
 /// The buildings last jumped to, by type.
@@ -263,6 +265,9 @@ impl Ui {
         }
         if self.choose_unhurt(x, y) || self.drop_pictured((x, y)) {
             return None;
+        }
+        if let Some(one) = self.one_of_kind(g, x, y) {
+            return one.map(|(id, at)| Jump::Unit(id, at));
         }
         if let Some(at) = self.show_next(g, x, y) {
             return Some(Jump::To(at));

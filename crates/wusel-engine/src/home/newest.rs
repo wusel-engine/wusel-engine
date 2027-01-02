@@ -80,10 +80,14 @@ impl Home {
             self.menu.ask_start_over(&mut self.ui);
             self.menu.tell_moved(&mut self.ui);
             self.menu.tell_odd(&mut self.ui);
+            self.menu.tell_anew(&mut self.ui);
             self.menu.tell_one(&mut self.ui);
             self.menu.ask_desktop(&mut self.ui);
             self.menu.tell_unread(&mut self.ui);
             self.menu.tell_update(&mut self.ui);
+        } else if self.menu.page() == "bought" {
+            // (changed files would be copied with the rest)
+            self.menu.tell_odd(&mut self.ui);
         }
         changed
     }

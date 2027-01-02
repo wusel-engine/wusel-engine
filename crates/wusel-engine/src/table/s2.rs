@@ -4,6 +4,8 @@
 //! together with the client's match, settings, savegames and sound. Players
 //! count from 1 in a match, from 0 there.
 
+mod lesson;
+
 use super::{Land, Mode, Out, Seat, Table, Volumes, player_at};
 use crate::among;
 use crate::fingers::{Area, Button};
@@ -26,7 +28,7 @@ use wusel_catalog::MissionTexts;
 use wusel_drawings::pointers::Sign;
 use wusel_formats::gfx::player_color;
 use wusel_match::cheats::Trick;
-use wusel_match::{GameId, Match, Order, Why, files};
+use wusel_match::{GameId, Match, Order, Why, files, lends};
 use wusel_play_s2::eyes::Among;
 use wusel_gpu::{Other, WorldView};
 use wusel_looks::guise::{self as looks, Guise};
@@ -74,6 +76,9 @@ pub struct Screen {
     solid_failed: bool,
     /// Seconds since then in which it was not there yet; whoever waits for longer than one is told.
     solid_waits: f32,
+    /// What is learnt here, and whether it goes on now.
+    lesson: Option<lesson::Lesson>,
+    learns: bool,
 }
 
 /// Settlers I or II.
@@ -102,7 +107,9 @@ pub(crate) fn open(
         (own, _) => own.context("the files of Settlers II are missing")?,
     };
     let options = options(state, game(m));
-    let files = Files { s2: own, s3: files::folder(GameId::S3), s4: files::folder(GameId::S4), s1: files::folder(GameId::S1) };
+    // (an incomplete copy has no texts, or not in this language)
+    let others = lends::copies_of(GameId::S2).into_iter().filter(|c| *c != own).collect();
+    let files = Files { s2: own, more: others, s3: files::folder(GameId::S3), s4: files::folder(GameId::S4), s1: files::folder(GameId::S1) };
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
     let landscape = m.scenery().landscape();
     let terrain = match m.scenery().triangles(state.world.size().count()) {
@@ -158,6 +165,13 @@ impl Screen {
             let mut texts = MissionTexts::new(files::folders(GameId::S2), catalog_language());
             table.mission_texts(state, Box::new(move |id| texts.get(&id.file(), id.number)));
         }
+        // (without them most buttons and windows are empty)
+        if game == GameId::S2
+            && !table.has_texts()
+            && let Some(what) = crate::home::gather::incomplete(game)
+        {
+            table.message(&what);
+        }
         let mut screen = Self {
             table,
             game,
@@ -176,6 +190,8 @@ impl Screen {
             solid: false,
             solid_failed: false,
             solid_waits: 0.0,
+            lesson: None,
+            learns: false,
         };
         screen.list_saves();
         screen.tell_solid();
@@ -280,6 +296,7 @@ impl Screen {
                 }
             }
             s2::Out::Answer { player, question, choice } => Out::Order(player + 1, crate::told::answer(question, choice)),
+            s2::Out::Lesson(way) => Out::Onward(self.lesson.as_ref()?.way(way)?),
             s2::Out::Pause(on) => Out::Pause(on),
             s2::Out::Speed(speed) => Out::Speed(speed),
             s2::Out::SkipMinute => Out::Skip(60_000.0),
@@ -459,6 +476,10 @@ impl Table for Screen {
         self.table.set_before(all);
     }
 
+    fn menu_signs(&self, seat: usize) -> Option<wusel_input::input::MenuSigns> {
+        self.table.menu_signs(seat)
+    }
+
     fn look_at(&mut self, seat: usize, camera: wusel_gpu::Camera) {
         self.table.look_at(seat, camera);
     }
@@ -506,10 +527,14 @@ impl Table for Screen {
         if self.table.solid() == Solid::Coming {
             self.solid_waits += dt;
         }
+        let learnt = self.learns && self.lesson.as_mut().is_some_and(|l| l.follow(&mut self.table, state, dt));
         self.table.client().compares = m.tells_all_numbers(self.alone);
         let wanted = self.table.frame(state, m.s2_news(self.seen), dt, part, size);
         self.seen = m.tick();
-        let out = wanted.into_iter().filter_map(|o| self.translate(o)).collect();
+        let mut out: Vec<Out> = wanted.into_iter().filter_map(|o| self.translate(o)).collect();
+        if learnt {
+            out.insert(0, Out::Learnt);
+        }
         self.levels_in -= dt;
         if self.levels_in <= 0.0 {
             self.levels();
@@ -587,8 +612,21 @@ impl Table for Screen {
         }
     }
 
+    fn lesson(&mut self, mission: Option<&(String, String)>) {
+        self.learns = mission.is_some();
+        let Some((campaign, mission)) = mission else {
+            self.table.client().lesson = None;
+            return;
+        };
+        if self.lesson.is_none() {
+            self.lesson = lesson::Lesson::new(campaign, mission);
+        }
+    }
+
     fn reset(&mut self, m: &Match) {
         self.seen = m.tick();
+        // (it finds out by itself how far this one is)
+        self.lesson = None;
         if let Some(state) = m.s2() {
             self.table.reset(state);
         }
@@ -804,7 +842,7 @@ pub(crate) fn styles(game: GameId) -> [Style; 6] {
 }
 
 /// The land is seen in 3D in a match with these games, not only now and then.
-fn shows_solid(games: &[GameId]) -> bool {
+pub(super) fn shows_solid(games: &[GameId]) -> bool {
     wants_solid() && on("view_3d") && crate::solid::suits(games)
 }
 
@@ -843,11 +881,12 @@ fn options(state: &wusel_s2::State, game: GameId) -> s2::Options {
         national_catapults: on("national_catapults"),
         smooth: on("smooth_pixels"),
         solid: shows_solid(&[game]),
-        sharpen: crate::options::sharpen(false),
+        days: on("view_3d_days"),
         soft_fog: on("soft_fog"),
         panel_size: crate::panel_size::percent(),
         zoom: if on("free_zoom") { (0.25, 4.0) } else { (1.0, 2.0) },
         free_zoom: on("free_zoom"),
+        zoom_to_pointer: on("zoom_to_pointer"),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },
         hide_dragging: crate::options::dragging() == crate::options::Dragging::Hidden,
         edge_scroll: on("edge_scroll"),

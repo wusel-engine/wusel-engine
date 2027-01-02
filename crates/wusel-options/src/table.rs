@@ -66,11 +66,8 @@ pub const QUIET: [&str; 9] = [
     "signals",
 ];
 
-/// The look of our own menu for all games, for whoever wants that one: a value of the option `menu`.
-pub const OUR_MENU: i32 = 4;
-
 /// Settled for everybody. Presets, files and codes still carry a value, but nobody asks for it, and nobody is offered it.
-pub const SETTLED: [&str; 2] = ["river_mouths", "priests_apart"];
+pub const SETTLED: [&str; 3] = ["river_mouths", "priests_apart", "replays"];
 
 /// Agreed for a match like its other rules, but chosen for each of them anew and seen on their own: a match
 /// with an hour of peace still has the rules of its preset.
@@ -215,30 +212,14 @@ pub const OPTIONS: &[Opt] = &[
     global("desktop_entry", Kind::Switch),
     global("show_changelog", Kind::Switch),
     global("crash_reports", Kind::Switch),
+    // how long matches stay, and how much room those of each game may take (the numbers: see the engine)
+    global("match_days", Kind::Choice(&[("7", "opt-match-days-7"), ("30", "opt-match-days-30"), ("90", "opt-match-days-90"), ("never", "opt-match-days-never")])),
+    global("match_room", Kind::Choice(&[("5", "opt-match-room-5"), ("10", "opt-match-room-10"), ("20", "opt-match-room-20"), ("50", "opt-match-room-50")])),
     // the platform's service for matches over the internet, where there is one: off means that nothing
     // is ever asked of it (the local network and addresses need none)
     global("online_service", Kind::Switch),
     global("offer_warpzone", Kind::Switch),
     global("join_copies", Kind::Switch),
-    // whose main menu: no preset has another one than the game's own, whoever wants ours says so
-    personal(
-        "menu",
-        C::Interface,
-        ALL,
-        Kind::Choice(&[
-            ORIGINAL,
-            ("living", "opt-menu-living"),
-            ("storybook", "opt-menu-storybook"),
-            ("toybox", "opt-menu-toybox"),
-            ("village", "opt-menu-village"),
-            ("oak", "opt-menu-oak"),
-            ("stone", "opt-menu-stone"),
-        ]),
-        [0, 0, 0],
-    ),
-    // … and what the first page of ours is: the entries of a game's own menu, or a village whose houses
-    // lead on
-    personal("front_page", C::Interface, ALL, Kind::Choice(&[("plain", "opt-front-page-plain"), ("village", "opt-front-page-village")]), [0, 0, 0]),
     // the menu of one original game also has what the others have (of this machine, so that nobody
     // needs a preset of their own to have friends over)
     global("guests", Kind::Switch),
@@ -247,25 +228,12 @@ pub const OPTIONS: &[Opt] = &[
     global("experimental", Kind::Switch),
     // the free game, an add-on: without this no list of games has it, whatever is here
     global("widelands", Kind::Switch),
-    // … and has few entries, all campaigns behind one button and all maps in one list, not everything
-    // where that game had it
-    personal("menus_tidy", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
-    // … and is drawn by us, alike for all games, not cut out of its files (also in Settlers IV)
-    personal("menus_drawn", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     // (it was a switch: "on" is the first of them)
     personal(
         "menu_match",
         C::Interface,
         ALL,
         Kind::Choice(&[("off", "opt-menu-match-off"), ("still", "opt-menu-match-still"), ("moving", "opt-menu-match-moving")]),
-        [0, 1, 1],
-    ),
-    // of the menus that are a painted scene
-    personal(
-        "menu_hour",
-        C::Interface,
-        ALL,
-        Kind::Choice(&[("day", "opt-menu-hour-day"), ("clock", "opt-menu-hour-clock"), ("evening", "opt-menu-hour-evening")]),
         [0, 1, 1],
     ),
     personal("resizable_window", C::Display, ALL, Kind::Switch, [0, 1, 1]),
@@ -292,7 +260,7 @@ pub const OPTIONS: &[Opt] = &[
         [0, 2, 2],
     ),
     // (it had kinds of its own once: they are those of the next one, see `text::one_ground`)
-    personal("hd_ground", C::Display, &[S4], Kind::Switch, [0, 0, 1]),
+    personal("hd_ground", C::Display, &[S4], Kind::Switch, [0, 1, 1]),
     // only seen: the installation's own two sets, and both together. Asked once, see the page `landscape`
     personal(
         "ground_set",
@@ -307,7 +275,7 @@ pub const OPTIONS: &[Opt] = &[
         [0, 0, 0],
     ),
     // what the player has handed over: other ground for II, winter for III
-    local("graphics_packs", C::Display, &[S2, S3], Kind::Switch, [0, 0, 1]),
+    local("graphics_packs", C::Display, &[S2, S3], Kind::Switch, [0, 1, 1]),
     // (each game has its own, see `APART`)
     local("look_buildings", C::Display, &[S2], LOOK, [0, 0, 0]),
     local("look_settlers", C::Display, &[S2], LOOK, [0, 0, 0]),
@@ -341,11 +309,11 @@ pub const OPTIONS: &[Opt] = &[
     local("look_amazons", C::Display, &[Widelands], PEOPLE, [0, 0, 0]),
     local("look_tribes", C::Display, &[S4], Kind::Choice(&[ORIGINAL, ("s3", "opt-look-s3")]), [0, 0, 0]),
     local("look_switch", C::Display, &[S1, S2, S3, S4, Widelands], Kind::Switch, [0, 1, 1]),
-    personal("view_3d", C::Display, &[S1, S2, S4], Kind::Switch, [0, 0, 0]),
+    personal("view_3d", C::Display, &[S1, S2, S3, S4], Kind::Switch, [0, 0, 0]),
     personal(
         "view_3d_detail",
         C::Display,
-        &[S1, S2, S4],
+        &[S1, S2, S3, S4],
         // (behind the first: the levels of `wusel_gpu3d::Care`)
         Kind::Choice(&[
             ("auto", "opt-view-3d-detail-auto"),
@@ -356,15 +324,17 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 0],
     ),
-    local("national_catapults", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
+    local("view_3d_days", C::Display, &[S1, S2, S3, S4], Kind::Switch, [0, 0, 1]),
+    local("national_catapults", C::Display, &[S2], Kind::Switch, [0, 1, 1]),
     local("smooth_pixels", C::Display, &[S1, S2, S3, Widelands], Kind::Switch, [0, 0, 0]),
-    local("soft_pictures", C::Display, &[S4], Kind::Switch, [0, 0, 1]),
+    local("soft_pictures", C::Display, &[S4], Kind::Switch, [0, 1, 1]),
     // (those of Romans and Vikings show five pictures in a second in the original)
     local("even_sails", C::Display, &[S4], Kind::Switch, [0, 0, 1]),
     local(
+        // (of IV alone: the pictures of the others are never sharpened, whatever somebody has chosen before)
         "sharpen",
         C::Display,
-        ALL,
+        &[S4],
         Kind::Choice(&[
             ("off", "opt-sharpen-off"),
             ("light", "opt-sharpen-light"),
@@ -373,14 +343,13 @@ pub const OPTIONS: &[Opt] = &[
             ("hd", "opt-sharpen-hd"),
             ("hd-strong", "opt-sharpen-hd-strong"),
         ]),
-        // (strong is too much for the small pictures of the older games)
-        [0, 3, 4],
+        [0, 4, 4],
     ),
-    local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
+    local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 1, 1]),
     local("stones_in_fog", C::Display, &[S4], Kind::Switch, [0, 0, 0]),
     local("free_zoom", C::Display, ALL, Kind::Switch, [0, 1, 1]),
-    // (those of the other games know nothing else)
-    local("zoom_to_pointer", C::Display, &[S4], Kind::Switch, [0, 1, 1]),
+    // (from the middle of the picture, unless somebody wants it otherwise)
+    local("zoom_to_pointer", C::Display, ALL, Kind::Switch, [0, 0, 0]),
     local("match_settings", C::Interface, &[S1, S2, S3, S4], Kind::Switch, [0, 1, 1]),
     local("chains_button", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("match_statistics", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
@@ -1180,6 +1149,7 @@ impl Group {
 
 pub const GENERAL: &str = "general";
 pub const SCREEN: &str = "screen";
+pub const SOUND: &str = "sound";
 pub const STEERING: &str = "steering";
 pub const MATCH: &str = "match";
 
@@ -1191,14 +1161,15 @@ const fn of(name: &'static str, first: &'static [(&'static str, &'static [&'stat
 /// all games may stand in the first groups and in those of games: in the menu of one game it is with that game, else with
 /// what is about all of them.
 pub const GROUPS: &[Group] = &[
-    of(GENERAL, &[("", &["language", "auto_updates", "test_versions", "widelands"])]),
-    of(SCREEN, &[("", &["fullscreen", "menu_size", "panel_size", "menu", "front_page", "relation_colours", "music_volume", "fx_volume"])]),
-    of(STEERING, &[("", &["keys", "wasd_scroll", "pointer_size"])]),
-    of("s1", &[("", &["look_s1", "menu", "panel_size", "relation_colours", "view_3d", "view_3d_detail"])]),
-    of("s2", &[("", &["look", "menu", "panel_size", "graphics_packs", "relation_colours", "cd_music", "view_3d", "view_3d_detail"])]),
-    of("s3", &[("", &["look_s3", "menu", "panel_size", "graphics_packs", "relation_colours"])]),
-    of("s4", &[("", &["overview", "menu", "panel_size", "ground_set", "hd_graphics", "relation_colours", "view_3d", "view_3d_detail"])]),
-    of("widelands", &[("", &["look_widelands", "menu", "panel_size", "smooth_pixels", "relation_colours"])]),
+    of(GENERAL, &[("", &["language", "auto_updates", "test_versions", "match_days", "match_room", "widelands"])]),
+    of(SCREEN, &[("", &["fullscreen", "menu_size", "panel_size", "relation_colours"])]),
+    of(SOUND, &[("", &["music_volume", "fx_volume"])]),
+    of(STEERING, &[("", &["keys", "zoom_to_pointer", "wasd_scroll", "pointer_size"])]),
+    of("s1", &[("", &["panel_size", "relation_colours", "view_3d", "view_3d_detail", "view_3d_days"])]),
+    of("s2", &[("", &["panel_size", "graphics_packs", "relation_colours", "cd_music", "view_3d", "view_3d_detail", "view_3d_days"])]),
+    of("s3", &[("", &["panel_size", "graphics_packs", "relation_colours", "view_3d", "view_3d_detail", "view_3d_days"])]),
+    of("s4", &[("", &["overview", "panel_size", "ground_set", "hd_graphics", "relation_colours", "unit_pictures", "view_3d", "view_3d_detail", "view_3d_days"])]),
+    of("widelands", &[("", &["panel_size", "smooth_pixels", "relation_colours"])]),
     Group {
         name: MATCH,
         first: &[

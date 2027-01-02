@@ -57,7 +57,7 @@ impl Config {
     /// `save`: the player's folder for this game.
     pub fn new(save: &Path) -> Config {
         Config {
-            folders: Folders { maps: save.join("library"), data: save.join("data") },
+            folders: Folders { maps: save.join("library"), data: save.join("data"), games: None },
             list: None,
             collections: Vec::new(),
             keys: Vec::new(),
@@ -214,6 +214,9 @@ struct Inner {
     jobs: Vec<Job>,
     next_job: u64,
     failed: HashMap<String, Error>,
+    /// What is to be removed, and whether somebody is at it.
+    going: Vec<Installed>,
+    removing: bool,
     added: VecDeque<Added>,
     pictures: Pictures,
 }
@@ -225,6 +228,8 @@ struct Shared {
     inner: Mutex<Inner>,
     /// Held while the file with the player's choices is written.
     writing: Mutex<()>,
+    /// Held while the disk is looked at: an older look never comes after a newer one.
+    looking: Mutex<()>,
     changes: AtomicU64,
 }
 
@@ -241,7 +246,7 @@ impl Library {
     /// network is not touched before [`Library::refresh`].
     pub fn start(config: Config) -> Library {
         let client = Client::new(&config.client_name);
-        let shared = Arc::new(Shared { config, client, inner: Mutex::default(), writing: Mutex::default(), changes: AtomicU64::new(0) });
+        let shared = Arc::new(Shared { config, client, inner: Mutex::default(), writing: Mutex::default(), looking: Mutex::default(), changes: AtomicU64::new(0) });
         shared.spawn("library", Shared::open);
         Library { shared, seen: 0 }
     }
@@ -385,15 +390,27 @@ impl Library {
 
     /// Of a campaign of single maps, all of them.
     pub fn remove(&self, id: &str, which: Versions) {
-        let inner = self.shared.lock();
+        let mut inner = self.shared.lock();
         let mut ids: Vec<String> = vec![id.to_string()];
         ids.extend(inner.entry(id).into_iter().flat_map(|e| e.missions.iter().filter_map(|m| m.map.clone())));
         let of = |i: &&Installed| ids.contains(&i.entry.id);
         let current = |i: &Installed| inner.current(&i.entry.id) == Some(&i.version);
         let gone: Vec<Installed> =
             inner.installed.iter().filter(of).filter(|i| which == Versions::All || !current(i)).cloned().collect();
-        drop(inner);
-        self.shared.spawn("library", move |s| s.remove(gone));
+        inner.going.extend(gone);
+        // (hundreds of maps of one source go one after the other, and the disk is looked at after many of them)
+        if !std::mem::replace(&mut inner.removing, true) {
+            drop(inner);
+            self.shared.spawn("library", Shared::remove_all);
+        }
+    }
+
+    /// Somebody else has changed what is installed.
+    pub fn look_again(&self) {
+        self.shared.spawn("library", |s| {
+            s.look_at_disk();
+            s.changed();
+        });
     }
 
     /// A map, an archive or a folder the player loaded with a browser or got
@@ -631,7 +648,7 @@ impl Inner {
             }
         });
         let kind = |w: &kept::Watched| match &*w.what {
-            kept::GRAPHICS | kept::MODELS | kept::NATURE => Some(Sort::Pictures),
+            kept::GRAPHICS | kept::MODELS | kept::NATURE | kept::DRAWINGS => Some(Sort::Pictures),
             kept::MUSIC | kept::INSTRUMENTS => Some(Sort::Sounds),
             _ => None,
         };
@@ -922,6 +939,7 @@ impl Shared {
 
     /// Reads anew what is installed.
     fn look_at_disk(&self) {
+        let _looking = self.looking.lock().unwrap_or_else(|e| e.into_inner());
         let kept = Kept::read(&self.config.folders);
         let mut installed = self.config.folders.scan();
         installed.extend(kept.watched.iter().filter(|w| w.what == kept::MAPS).map(hand::watched));
@@ -1050,7 +1068,7 @@ impl Shared {
         let hosts = &index.source(entry).ok_or(Error::OnlyOnPage)?.hosts;
         let folders = &self.config.folders;
         let limits = if entry.kind.is_files() { Limits::DATA } else { Limits::MAPS };
-        let work = folders.work(entry.kind)?;
+        let work = folders.work_for(entry)?;
         if !get.files.is_empty() {
             let content = self.load_files(entry, get, hosts, &work, watch)?;
             return self.finish(entry, work, content, watch.stop, stage);
@@ -1098,7 +1116,11 @@ impl Shared {
             } else {
                 let part = self.config.folders.part(entry.kind, &f.sha256)?;
                 download::load(&self.client, want, &part, &watch)?;
-                std::fs::rename(&part, &to)?;
+                // (it may be on another disk)
+                if std::fs::rename(&part, &to).is_err() {
+                    std::fs::copy(&part, &to)?;
+                    download::remove_part(&part);
+                }
             }
             before += f.bytes;
             files.push(Unpacked { name: f.name.clone(), was: f.name.clone(), bytes: f.bytes, sha256: f.sha256.clone() });
@@ -1134,7 +1156,20 @@ impl Shared {
         }
     }
 
-    fn remove(self: &Arc<Self>, gone: Vec<Installed>) {
+    fn remove_all(self: &Arc<Self>) {
+        loop {
+            let mut inner = self.lock();
+            let gone = std::mem::take(&mut inner.going);
+            if gone.is_empty() {
+                inner.removing = false;
+                return;
+            }
+            drop(inner);
+            self.remove(gone);
+        }
+    }
+
+    fn remove(&self, gone: Vec<Installed>) {
         let results: Vec<Result<()>> = gone.iter().map(|i| self.config.folders.remove(i)).collect();
         self.look_at_disk();
         let mut inner = self.lock();

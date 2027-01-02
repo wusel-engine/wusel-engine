@@ -9,6 +9,12 @@ use wusel_view_wl::scene::Land;
 /// Places to go back to.
 const REMEMBERED: usize = 20;
 
+/// The same place of the land, in the map.
+pub(crate) fn kept(land: &Land, center: [f32; 2]) -> [f32; 2] {
+    let whole = land.extent();
+    [0, 1].map(|i| center[i].rem_euclid(whole[i]))
+}
+
 #[derive(Clone, Debug)]
 pub struct Eye {
     /// Middle of the view in pixels of the land.
@@ -36,8 +42,7 @@ impl Eye {
     }
 
     fn keep(&mut self, land: &Land) {
-        let whole = land.extent();
-        self.center = [0, 1].map(|i| self.center[i].rem_euclid(whole[i]));
+        self.center = kept(land, self.center);
     }
 
     /// Moves the view by pixels of the screen.

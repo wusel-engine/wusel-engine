@@ -11,7 +11,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 use windows::Win32::Foundation::{HANDLE, HANDLE_FLAG_INHERIT, SetHandleInformation};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IPersistFile};
-use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Downloads, FOLDERID_LocalAppData, FOLDERID_Programs, IShellLinkW, KF_FLAG_CREATE, SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, ShellLink, SHGetKnownFolderPath};
+use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_LocalAppData, FOLDERID_Programs, IShellLinkW, KF_FLAG_CREATE, SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST, ShellLink, SHGetKnownFolderPath};
 use windows::core::{GUID, HSTRING, Interface};
 use winreg::{RegKey, enums::{HKEY_CURRENT_USER, KEY_ALL_ACCESS}};
 
@@ -27,6 +27,11 @@ pub fn usual_folder() -> PathBuf {
 /// Where browsers put what they load, also when somebody has moved it.
 pub fn downloads() -> Option<PathBuf> {
     known(&FOLDERID_Downloads)
+}
+
+/// Where many games keep what belongs to the player.
+pub fn documents() -> Option<PathBuf> {
+    known(&FOLDERID_Documents)
 }
 
 /// (people move their desktop to another disk, or into a cloud's folder)
@@ -89,10 +94,11 @@ pub(crate) fn renewed(_: &Installed) -> Vec<PathBuf> {
 
 /// Our files: how their names end, what Windows calls them itself, and what it shows as their type. Their
 /// symbols are in the program, in this order after its own (`packaging/windows/resources.rs`).
-const TYPES: [(&str, &str, &str); 3] = [
+const TYPES: [(&str, &str, &str); 4] = [
     (".wuselsave", "WuselEngine.Save", "Wusel Engine savegame"),
     (".wuselreplay", "WuselEngine.Replay", "Wusel Engine replay"),
     (".wuselmap", "WuselEngine.Map", "Wusel Engine map"),
+    (".wuselmatch", "WuselEngine.Match", "Wusel Engine match"),
 ];
 const CLASSES: &str = r"Software\Classes";
 
@@ -133,7 +139,8 @@ fn types_changed() {
 pub(crate) fn sign_up(of: &Installed) -> Result<()> {
     let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(KEY)?;
     let program = of.program();
-    let size = program.metadata().map_or(0, |m| m.len() / 1024);
+    // (in KB; of the program alone: the games and savegames are not a part of it, and stay unless somebody says otherwise)
+    let size = crate::size(&of.folder).div_ceil(1024);
     let shown = |p: &Path| p.display().to_string();
     let remove = format!("\"{}\" {REMOVE}", shown(&program));
     let silent = format!("{remove} --silent");

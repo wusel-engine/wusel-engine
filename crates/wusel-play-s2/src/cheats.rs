@@ -87,6 +87,7 @@ impl crate::Table {
             return Ok(());
         }
         self.shared.cheats = all;
+        let before: Vec<usize> = self.places.iter().map(|place| place.viewer).collect();
         for i in 0..self.places.len() {
             let player = self.places[i].seat.player;
             let sees = player.filter(|_| !self.shared.cheats_of(player).sight);
@@ -96,6 +97,7 @@ impl crate::Table {
                 self.shared.viewers[viewer].minis.forget();
             }
         }
+        crate::solid::hand_on(&mut self.shared, &before, &self.places);
         Ok(())
     }
 

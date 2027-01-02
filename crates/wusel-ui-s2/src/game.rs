@@ -6,11 +6,13 @@
 //! [`Action::is_command`] is true change the game and have to go through the
 //! network's lockstep, the others concern only this player's screen.
 
+use crate::{item::Act, look::Pic};
 use std::sync::Arc;
 use wusel_formats_s2::{Image, map::Resource};
+pub use crate::kinds::{Building, Good, Job};
 pub use wusel_formats_s2::{
     bob::Direction,
-    content::{Building, Good, Job, Nation, Size},
+    content::{Nation, Size},
 };
 
 pub type Color = [u8; 3];
@@ -40,9 +42,41 @@ pub trait Game {
     fn may_build(&self, _kind: Building) -> bool {
         true
     }
+    /// Whether a place has what this kind needs besides room, such as a tree.
+    fn fits(&self, _at: Point, _kind: Building) -> bool {
+        true
+    }
     /// What the match has beyond the original.
     fn rules(&self) -> Rules {
         Rules::default()
+    }
+    /// The buildings, goods and people of a match that has others than The Settlers II.
+    fn kinds(&self) -> Option<&Kinds> {
+        None
+    }
+    /// What a window shows that only the match knows.
+    fn extra(&self, _page: Extra) -> Option<Page> {
+        None
+    }
+    /// What the window of a building shows on its next pages.
+    fn more(&self, _at: Point) -> Vec<Page> {
+        Vec::new()
+    }
+    /// More that can be done with a flag or a road, beside the original's buttons for it.
+    fn besides(&self, _at: Point) -> Vec<Press> {
+        Vec::new()
+    }
+    /// Where the player can give up, a line of the game's menu. (Only with other [`Self::kinds`].)
+    fn gives_up(&self) -> Option<Entry> {
+        None
+    }
+    /// Where the soldiers for an attack are chosen one by one.
+    fn attackers(&self, _at: Point) -> Option<Entry> {
+        None
+    }
+    /// Some buildings stay whatever their owner wants. (The headquarters of The Settlers II always does.)
+    fn may_demolish(&self, _at: Point) -> bool {
+        true
     }
     /// The range of a building's people or soldiers on the map; 0: it has none.
     fn range(&self, _of: Building) -> u16 {
@@ -111,6 +145,10 @@ pub trait Game {
     fn asked(&self) -> Option<Asked> {
         None
     }
+    /// The lesson that is played.
+    fn lesson(&self) -> Option<Lesson> {
+        None
+    }
     fn saves(&self) -> Vec<Save>;
     /// A name for a new saved game that no other has; empty: the newest one's is used again.
     fn save_name(&self) -> String {
@@ -150,6 +188,101 @@ pub trait Game {
     fn everybody(&self, _of: Job) -> u32 {
         0
     }
+}
+
+/// What there is in a match with others than the buildings, goods and people of The Settlers II,
+/// in the order of the windows.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Kinds {
+    /// What can be built, by the room it needs.
+    pub huts: Vec<Building>,
+    pub houses: Vec<Building>,
+    pub castles: Vec<Building>,
+    pub harbors: Vec<Building>,
+    pub mines: Vec<Building>,
+    /// In the list of buildings, and those of them in the one of productivity.
+    pub buildings: Vec<Building>,
+    pub producers: Vec<Building>,
+    pub goods: Vec<Good>,
+    pub people: Vec<Kept>,
+    /// Instead of distribution, transport, tools and military.
+    pub adjust: [Entry; 4],
+}
+
+/// A button that opens a window only the match knows.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Entry {
+    /// Entry of the interface's archive.
+    pub pic: usize,
+    pub name: String,
+    pub page: Extra,
+}
+
+/// A window only the match knows: which one, and about what.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Extra {
+    pub kind: u16,
+    pub number: u32,
+    pub at: Point,
+}
+
+impl Extra {
+    /// The kinds from this one on are questions: they come on top of the window that asks, and have
+    /// to be answered first. Return is the first answer that closes the window and does something.
+    pub const QUESTION: u16 = 1 << 15;
+
+    pub fn is_question(self) -> bool {
+        self.kind >= Self::QUESTION
+    }
+}
+
+/// What such a window shows, one below the other.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Page {
+    pub title: String,
+    pub lines: Vec<Line>,
+}
+
+/// A picture with its name, what can be said about it, and buttons. A line with nothing but words
+/// is a headline.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Line {
+    pub pic: Option<Pic>,
+    pub name: String,
+    pub words: String,
+    pub tone: Tone,
+    /// A number with buttons for less and more: [`Act::Nothing`] where there is no less or no more.
+    pub count: Option<(String, Act, Act)>,
+    pub presses: Vec<Press>,
+    /// A field for a text, of which a window has no more than one: [`Self::words`] is what stands there first, what
+    /// somebody writes comes back with this order as [`Action::Named`]. `name` is that of its button.
+    pub write: Option<Order>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tone {
+    #[default]
+    Usual,
+    Good,
+    Middle,
+    Bad,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Press {
+    pub pic: Pic,
+    pub name: String,
+    pub on: bool,
+    pub act: Act,
+}
+
+/// An order that only the match knows, with the meaning of its numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Order {
+    pub kind: u16,
+    pub at: Point,
+    pub what: u32,
+    pub value: i32,
 }
 
 /// What the match has beyond the original, as far as the windows show it.
@@ -452,6 +585,8 @@ pub struct House {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Inside {
     Site { boards: Material, stones: Material },
+    /// A construction site of other goods than boards and stones.
+    Materials(Vec<(Good, Material)>),
     Work(Work),
     Soldiers(Garrison),
     /// Storehouse, headquarters and harbour.
@@ -478,6 +613,9 @@ pub struct Work {
     pub ships: Option<bool>,
     /// Temples can ask for one good.
     pub temple: Option<Wish>,
+    /// Who works there and what is made, in buildings of which only the match knows it.
+    pub worker: Option<Job>,
+    pub makes: Option<Good>,
 }
 
 /// What a temple asks for.
@@ -859,6 +997,30 @@ pub struct Asked {
     pub left: Option<u32>,
 }
 
+/// A lesson, with the words of the client: its tasks one after the other, and what the one of now is about.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Lesson {
+    /// Another one whenever there is something new to read.
+    pub id: u64,
+    pub title: String,
+    pub tasks: Vec<String>,
+    /// So many of them are done; all: the lesson is over.
+    pub done: usize,
+    /// Why and how.
+    pub text: String,
+    /// Where the task of now is done, and the name of the button that leads there.
+    pub at: Option<Point>,
+    pub show: String,
+    /// Where one can go from here when it is over: [`Action::Lesson`].
+    pub ways: Vec<String>,
+}
+
+impl Lesson {
+    pub fn is_over(&self) -> bool {
+        self.done >= self.tasks.len()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mission {
     pub text: String,
@@ -954,6 +1116,12 @@ pub enum Action {
     /// In the first game: one more or fewer in the castle.
     KeepKnights { more: bool },
     RelieveKnights,
+    /// What only the match knows.
+    Other(Order),
+    /// The same with what somebody has written in [`Line::write`].
+    Named(Order, String),
+    /// The same, but it only changes what its windows show.
+    Note(Order),
 
     // Only this player's screen.
     /// Shows this point in the middle of the view.
@@ -1010,6 +1178,8 @@ pub enum Action {
     EnterGate,
     /// One of the answers to a question: see [`Asked`].
     Answer { question: u64, choice: u8 },
+    /// One of the ways on from a lesson: index into [`Lesson::ways`].
+    Lesson(usize),
     /// A sound of the interface.
     Play(Click),
 }
@@ -1074,7 +1244,9 @@ impl Action {
             | UsualOrder { .. }
             | Garrison { .. }
             | KeepKnights { .. }
-            | RelieveKnights => true,
+            | RelieveKnights
+            | Other(_)
+            | Named(..) => true,
             _ => false,
         }
     }

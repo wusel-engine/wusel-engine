@@ -51,11 +51,12 @@ pub fn dress(f: Folk) -> u32 {
 
 /// Who tells the story of a campaign, by the names the catalogue gives them.
 /// What is not here gets the settler of its game.
-const TELLERS: [(&str, Folk, u32); 45] = [
+const TELLERS: [(&str, Folk, u32); 46] = [
     ("s1:missions", Folk::Settler, RED),
     ("s1:training", Folk::Builder, BLUE),
     ("s2:roman", Folk::Roman, WHITE),
     ("s2:world", Folk::Explorer, BLUE),
+    ("s2:tutorial", Folk::Builder, GREEN),
     ("s2:adventures", Folk::Nubian, ORANGE),
     ("s3:tutorial", Folk::Builder, YELLOW),
     ("s3:roman", Folk::Roman, RED),

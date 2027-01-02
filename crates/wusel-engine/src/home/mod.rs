@@ -17,6 +17,7 @@ pub(crate) mod chains;
 pub(crate) mod cheating;
 mod choosing;
 pub mod controls;
+pub(crate) mod drawings;
 mod drawn;
 mod first_day;
 pub mod folders;
@@ -30,6 +31,7 @@ pub(crate) mod leave;
 mod installing;
 pub(crate) mod into_3d;
 mod library;
+mod limits;
 pub(crate) mod look;
 pub(crate) mod lookup;
 mod matching;
@@ -58,6 +60,7 @@ pub(crate) mod saving;
 pub mod sources;
 pub mod window;
 mod tidying;
+pub(crate) mod tree;
 mod waiting;
 mod wrapping;
 
@@ -89,7 +92,7 @@ use wusel_menu::{BESIDE, Menu, words::Say};
 use wusel_net::msg::Stand;
 use wusel_ui::draw::{List, Pic};
 use wusel_ui::geom::Rect;
-use wusel_ui::node::{LIVE, id};
+use wusel_ui::node::{Id, LIVE, id};
 use wusel_ui::render::Renderer;
 use wusel_ui::screen::Screen;
 use wusel_ui::text::{Faces, Fonts};
@@ -102,6 +105,8 @@ pub enum Act {
     Watch(PathBuf),
     /// The same from this second on.
     WatchFrom(PathBuf, u32),
+    /// The same shortly before its end, where it stands still: they go back from there, and play on.
+    Earlier(PathBuf),
     /// A savegame that somebody plays alone.
     Load(PathBuf),
     /// The settings changed the window.
@@ -129,6 +134,8 @@ pub enum Act {
     Intro(GameId),
     /// This player has had enough of the match below.
     GiveUp(u8),
+    /// The match below has ended, and they play it once more.
+    Again,
     /// The match below has ended: away from it, or stay.
     Ended { leave: bool },
     /// The window with the statistics is small from now on (`world::Window::small`), or has to open at once.
@@ -225,10 +232,11 @@ pub struct Home {
     lands: lands::Lands,
     card: Gpu,
     clip: Clip,
-    /// Those of the look that the first page does not need.
-    later: Option<Receiver<drawn::Ready>>,
     /// Another look that is being drawn, and for how many pixels per unit.
     changing: Option<(Which, f32, Receiver<drawn::Drawn>)>,
+    /// For which page, which game and whether with all maps the pictures of the next pages were asked for, see
+    /// [`Self::look_ahead`].
+    ahead: Option<(Id, Option<GameId>, bool)>,
     /// Those that are made, for the renderer.
     fresh: std::collections::VecDeque<(Pic, Image)>,
     /// Until its first picture is on the screen.
@@ -294,6 +302,8 @@ pub struct Home {
     /// What the platform asks, and the last answer.
     question: Option<crate::menu::Question>,
     answer: Option<(&'static str, u8)>,
+    /// What is said about old matches before one begins.
+    old: limits::Old,
     /// The player's savegames elsewhere.
     remote_saves: Vec<crate::platform::RemoteSave>,
     /// So many savegames were written when they were read last, see [`Home::look_saves`].
@@ -340,8 +350,8 @@ pub struct Home {
     /// The game that is being set up, and why its finer pictures cannot be had.
     settling: Option<GameId>,
     finer_failed: Option<String>,
-    /// Pictures of menus that are being drawn.
-    previews: Vec<(Pic, std::sync::mpsc::Receiver<Image>)>,
+    /// When the pages were told how far that is.
+    got: Option<std::time::Instant>,
     /// Everything is being put into one folder or file, or back.
     wrapping: Option<wrapping::Work>,
     tidying: Option<tidying::Work>,
@@ -369,8 +379,8 @@ pub struct Home {
     untidy: f64,
     /// What the last picture of the pages covered.
     painted: Option<Rect>,
-    /// What is behind the pages until there is a match, see [`Home::stands_in`].
-    left: Option<StandIn>,
+    /// What is behind the pages until there is a match, see [`Home::last_behind`].
+    left: Option<Arc<Upscale>>,
     /// The last picture of the match that was left lies over everything, and so much of it is
     /// still to be seen (1: all).
     goes: Option<(Upscale, f32)>,
@@ -380,13 +390,6 @@ pub struct Home {
 fn is_alike((w, h): (u32, u32), size: (u32, u32)) -> bool {
     let (a, b) = (u64::from(w) * u64::from(size.1), u64::from(h) * u64::from(size.0));
     a.abs_diff(b) * 50 <= a
-}
-
-/// A picture behind the pages until the match there is loaded.
-struct StandIn {
-    picture: Arc<Upscale>,
-    /// Of that very match; else it is some land that we have drawn.
-    same: bool,
 }
 
 /// The texts of the pages come from this client's catalogues, which have those
@@ -452,6 +455,18 @@ fn last_setup() -> &'static Mutex<Option<Setup>> {
     LAST.get_or_init(Default::default)
 }
 
+/// Something else is played now that did not begin on the pages (a savegame, a replay, a map to try): "once more" would
+/// begin the match before it.
+pub(crate) fn forget_last() {
+    *last_setup().lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// The map of that match, if there is one.
+fn last_ground() -> Option<PathBuf> {
+    let known = last_setup().lock().unwrap_or_else(|e| e.into_inner()).is_some();
+    settings::get().last_map.filter(|_| known)
+}
+
 /// What the pages show, read from the disk, and the pictures of the skin: what takes
 /// longest before they can open.
 pub struct Prepared {
@@ -477,8 +492,8 @@ pub struct Prepared {
 impl Prepared {
     /// For a window that opens while a match goes on: nothing of this is left for its frames.
     fn small(self) -> Self {
-        let (which, unit) = self.look;
-        Self { small: true, letters: Some(Faces::read(which.skin(unit).fonts())), ..self }
+        let (which, _) = self.look;
+        Self { small: true, letters: Some(Faces::read(which.skin().fonts())), ..self }
     }
 
     /// For the start of the program: what is known about a newer version by now.
@@ -496,16 +511,10 @@ impl Prepared {
     }
 }
 
-/// The hour of the day the skins show.
+/// The hour of the day: the village of the setup shows it.
 fn hour() -> f32 {
-    match options::value("menu_hour") {
-        0 => 12.0,
-        2 => 21.0,
-        _ => {
-            let now = jiff::ZonedDateTime::now();
-            f32::from(now.hour()) + f32::from(now.minute()) / 60.0
-        }
-    }
+    let now = jiff::ZonedDateTime::now();
+    f32::from(now.hour()) + f32::from(now.minute()) / 60.0
 }
 
 impl Home {
@@ -549,9 +558,6 @@ impl Home {
         let tag = wusel_menu::world::tag(one);
         if settings::get().original.as_deref() != Some(tag) {
             settings::update(|s| s.original = Some(tag.into()));
-        }
-        if !options::forced_vanilla() && !options::own().custom && options::value("menu") != 0 {
-            _ = options::set("menu", 0).inspect_err(|e| log::warn!("the menu of the game: {e}"));
         }
         Some(one)
     }
@@ -687,6 +693,7 @@ impl Home {
         world.welcome = ["auto_updates", "desktop_entry", "show_changelog", "crash_reports"].map(String::from).into();
         let kept = settings::get();
         world.last_map = kept.last_map;
+        world.maps_folder = gather::own_maps().into_iter().next();
         world.last_tribe = kept.last_tribe.unwrap_or_default();
         world
     }
@@ -742,7 +749,6 @@ impl Home {
             lands: ready.lands,
             card: gpu.clone(),
             clip: Clip::default(),
-            later: pictures.later,
             changing: None,
             fresh: Default::default(),
             opened: Some(std::time::Instant::now()),
@@ -786,6 +792,7 @@ impl Home {
             size,
             question: None,
             answer: None,
+            old: Default::default(),
             remote_saves: Vec::new(),
             written: ready.of.0,
             saved: None,
@@ -812,7 +819,7 @@ impl Home {
             owning: None,
             settling: None,
             finer_failed: None,
-            previews: Vec::new(),
+            got: None,
             old_place: None,
             wrapping: None,
             tidying: None,
@@ -830,6 +837,7 @@ impl Home {
             painted: None,
             left: None,
             goes: None,
+            ahead: None,
         };
         // (the place that was free for the match before)
         let there = home.last_behind(size);
@@ -843,6 +851,7 @@ impl Home {
             home.fit();
         } else {
             home.menu.world.dresses = true;
+            home.menu.world.getting = home.getting();
             home.look_lands();
             match newest {
                 true => home.menu.open(&mut home.ui, "update"),
@@ -867,6 +876,7 @@ impl Home {
             _ if w.installing.is_some() => "setup",
             // nothing else makes sense without them, and whoever comes for the first
             // time hears why one of them cannot be played
+            _ if w.own_copies.is_some() && (w.have().is_empty() || w.first) => "bought",
             _ if w.have().is_empty() || w.first && w.games.iter().any(|g| g.problem.is_some()) => "files",
             _ if w.first => return self.menu.first_step(&mut self.ui),
             _ => self.menu.opening(),
@@ -893,41 +903,12 @@ impl Home {
         self.menu.grounds(&mut self.ui, now);
     }
 
-    /// A picture of the menu of a game, on a thread of its own.
-    fn draw_preview(&mut self, pic: Pic, game: &str, ours: bool) {
-        let Some(game) = gather::game_of(game) else { return };
-        let map = self.menu.world.maps.iter().filter(|m| m.game == game).find_map(|m| m.path().map(Into::into));
-        let (send, made) = std::sync::mpsc::channel();
-        let gpu = self.gpu.clone();
-        let work = move || match previews::menu(&gpu, game, ours, map) {
-            Ok(i) => _ = send.send(i),
-            Err(e) => log::warn!("no picture of the menu of {game:?}: {e:#}"),
-        };
-        match std::thread::Builder::new().name("menu".into()).spawn(work) {
-            Ok(_) => self.previews.push((pic, made)),
-            Err(e) => log::error!("no thread for the picture of a menu: {e}"),
-        }
-    }
-
-    fn take_previews(&mut self) {
-        let (ui, fresh, menu) = (&mut self.ui, &mut self.fresh, &mut self.menu);
-        self.previews.retain(|(pic, made)| match made.try_recv() {
-            Ok(i) => {
-                ui.lend(*pic, i.w as f32, i.h as f32);
-                fresh.push_back((*pic, i));
-                false
-            }
-            Err(std::sync::mpsc::TryRecvError::Empty) => true,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                menu.no_picture(ui, *pic);
-                false
-            }
-        });
-    }
-
     /// The window is to be seen: with sound and controllers from now on.
     pub fn wake(&mut self) {
-        self.awake = true;
+        if !std::mem::replace(&mut self.awake, true) {
+            // (before the next match somebody may be asked about the old ones)
+            crate::replay::space::look_ahead();
+        }
         self.input.devices.set_pads(settings::get().controller);
         self.sound_like_the_look();
     }
@@ -937,7 +918,7 @@ impl Home {
         if self.awake && !self.noise.as_ref().is_some_and(|n| n.fits(self.look.which)) {
             // (the old one ends first: there is one device)
             self.noise = None;
-            self.noise = Noise::of(self.look.which);
+            self.noise = Noise::of(self.look.which, self.menu.is_quiet());
         }
     }
 
@@ -1112,8 +1093,8 @@ impl Home {
     /// The game whose pointer the pages have.
     pub fn pointer(&self) -> Option<GameId> {
         match self.look.which {
-            Which::Original(g, ..) | Which::Drawn(g, ..) => Some(g),
-            Which::Ours(_) | Which::Stone(_) => None,
+            Which::Glass(g, _) => Some(g),
+            Which::Village | Which::Plain => None,
         }
     }
 
@@ -1186,6 +1167,9 @@ impl Home {
             *part -= dt.min(FRAME_AT_MOST) / GOES;
         }
         if let Some(n) = &mut self.noise {
+            if !self.menu.is_quiet() {
+                n.begin_music();
+            }
             n.keep_up();
         }
         self.hear_reader();
@@ -1234,6 +1218,7 @@ impl Home {
         self.go_on();
         // (another page may be open now)
         self.fit();
+        self.look_ahead();
         match self.shows_match() {
             // (its last picture is there; to read the match again would take the time of the first frames)
             Some(_) if self.is_coming() => {}
@@ -1269,7 +1254,6 @@ impl Home {
                 Some(Picture::Report) => self.report_picture(pic),
                 // (they are there before anybody can see them, and stay: see `lands::hand_over`)
                 Some(Picture::Ground(_)) => {}
-                Some(Picture::Menu(game, ours)) => self.draw_preview(pic, &game, ours),
                 Some(Picture::Land(_)) => {
                     if let Some(map) = &self.map {
                         let repeat = self.menu.world.setup.as_ref().map(|s| s.repeat.clone()).unwrap_or_default();
@@ -1293,6 +1277,21 @@ impl Home {
             self.click();
         }
         std::mem::take(&mut self.acts)
+    }
+
+    /// Asks for the pictures of the pages that somebody may open next, once for every page and game, and when the maps are
+    /// known.
+    fn look_ahead(&mut self) {
+        // (a small memory has no room for what may never be seen)
+        if self.changing.is_some() || !crate::memory::is_plenty() {
+            return;
+        }
+        let now = (self.menu.top(), self.menu.world.only, self.menu.world.maps_done);
+        if self.ahead != Some(now) {
+            self.ahead = Some(now);
+            let pics = self.menu.pictures_ahead();
+            self.ui.ahead(pics);
+        }
     }
 
     /// Seconds until the picture has to be drawn again; 0: now.
@@ -1349,7 +1348,7 @@ impl Home {
             self.paint.remove(LEFT);
         }
         self.sound_like_the_look();
-        (self.changing, self.later) = (None, drawn.later);
+        self.changing = None;
         self.ui.put_on(self.look.skin.clone(), drawn.now);
         for (name, large) in drawn.first {
             self.ui.give(&name, large);
@@ -1362,9 +1361,9 @@ impl Home {
         self.menu.refresh(&mut self.ui);
     }
 
-    /// Pictures of the look are still to come.
+    /// Another look is still to come.
     fn is_drawing(&self) -> bool {
-        self.changing.is_some() || self.later.is_some()
+        self.changing.is_some()
     }
 
     /// The page in the size it needs on this screen.
@@ -1455,14 +1454,6 @@ impl Home {
             self.ui.lend(pic, i.w as f32, i.h as f32);
             self.ui.land(pic, &i);
             self.fresh.push_back((pic, i));
-        }
-        self.take_previews();
-        while let Some(later) = &self.later {
-            match later.try_recv() {
-                Ok(all) => self.ui.bring(all, false),
-                Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.later = None,
-            }
         }
         if self.maps.poll() {
             let w = &mut self.menu.world;
@@ -1793,16 +1784,14 @@ impl Home {
         let seats = people.map(|p| table::Seat { player: p.place, name: p.name.clone(), device: device(p.local) }).collect();
         let mission = self.mission.take();
         (self.choosing, self.preparing) = (None, None);
-        if machine == 0 {
-            // (next time everybody chooses anew)
-            let kept = setup.filter(|s| !s.campaign && !testing).map(|mut s| {
-                if s.starts.choose {
-                    s.places.iter_mut().for_each(|p| p.at = None);
-                }
-                s
-            });
-            *last_setup().lock().unwrap_or_else(|e| e.into_inner()) = kept;
-        }
+        // (next time everybody chooses anew; the match of somebody else is theirs to begin again)
+        let kept = setup.filter(|s| machine == 0 && !s.campaign && !testing).map(|mut s| {
+            if s.starts.choose {
+                s.places.iter_mut().for_each(|p| p.at = None);
+            }
+            s
+        });
+        *last_setup().lock().unwrap_or_else(|e| e.into_inner()) = kept;
         self.acts.push(Act::Begin(Box::new(Begin { session, texture_set, title, map, seats, mission, trial: false })));
     }
 
@@ -1826,28 +1815,11 @@ impl Home {
         self.goes = Some((picture, 1.0));
     }
 
-    /// The program begins: this land was seen before the pages, in a window of this size.
-    pub(super) fn begin_over(&mut self, picture: Upscale, size: (u32, u32)) {
-        if options::on("menu_match") && picture.picture().is_some_and(|(_, own)| is_alike(own, size)) {
-            self.left = Some(StandIn { picture: Arc::new(picture), same: false });
-        }
-    }
-
     /// See [`shell::last_picture`]; for a window of another shape there is none.
     fn last_behind(&self, size: (u32, u32)) -> Option<(Arc<Upscale>, Option<(f32, f32)>)> {
         let (picture, at) = options::on("menu_match").then(|| shell::last_picture(self.menu.world.only))??;
         let (_, own) = picture.picture()?;
         is_alike(own, size).then_some((picture, at))
-    }
-
-    /// What is seen behind the pages until the match there is loaded: whoever comes back from a
-    /// match finds what was there before, everybody else some land.
-    fn stands_in(&self, gpu: &Gpu, size: (u32, u32)) -> Option<StandIn> {
-        if !options::on("menu_match") {
-            return None;
-        }
-        let same = self.last_behind(size).map(|(picture, _)| StandIn { picture, same: true });
-        same.or_else(|| leave::still_picture(gpu, self.format, size).map(|p| StandIn { picture: Arc::new(p), same: false }))
     }
 
     /// The same in a part of the picture (x, y, width and height).
@@ -1880,7 +1852,8 @@ impl Home {
             self.paint.remove(LEFT);
         }
         if self.left.is_none() && light < 1.0 && self.ui.live() && self.below.is_none() {
-            self.left = self.stands_in(gpu, size);
+            // (whoever comes back from a match finds what was there before)
+            self.left = self.last_behind(size).map(|(picture, _)| picture);
         }
         if !own && behind {
             let [r, g, b] = self.look.skin.dark();
@@ -1903,7 +1876,7 @@ impl Home {
             list.fill(Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32), 0.0, [r, g, b, dark]);
         }
         let all = Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32);
-        if let Some((view, (w, h))) = self.left.as_ref().and_then(|l| l.picture.picture()) {
+        if let Some((view, (w, h))) = self.left.as_ref().and_then(|l| l.picture()) {
             // it goes as the next one comes
             if !self.paint.knows(LEFT) {
                 self.paint.set_view(&gpu.device, LEFT, view, w, h);
@@ -1918,7 +1891,7 @@ impl Home {
         let calm = self.ui.calm;
         self.look.skin.behind(match () {
             // (for the look it is there already)
-            _ if self.left.as_ref().is_some_and(|l| l.same) => 1.0,
+            _ if self.left.is_some() => 1.0,
             _ if own => light,
             _ => behind as u8 as f32,
         });
@@ -2002,7 +1975,7 @@ fn maps_to_read() -> Request {
     let mut own_folders = gather::own_maps();
     let (more, without) = wusel_library::kept::map_places(&gather::library_folders());
     own_folders.extend(more);
-    Request { own_folders, without, cache: Some(crate::paths::user_dir().join("cache")), ..Request::new(gather::language()) }
+    Request { own_folders, without, cache: Some(wusel_formats::home::cache()), ..Request::new(gather::language()) }
 }
 
 /// The missions won so far, also those the older menu of Settlers IV knows.

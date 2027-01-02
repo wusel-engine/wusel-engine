@@ -17,6 +17,7 @@ use crate::scene::{Edges, Land, RoadKind, neighbour};
 use crate::view::Window;
 use bytemuck::{Pod, Zeroable};
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use wusel_formats_s2::bob::Direction;
 use wusel_formats_s2::terrain::Kind;
 use wusel_gpu::parts::{self, Parts};
@@ -76,8 +77,11 @@ pub(crate) struct GroundRenderer {
     tables: wgpu::Buffer,
     /// Texture, colours, what the texture's numbers look like.
     pictures: [wgpu::TextureView; 3],
+    /// Blends the colours of neighbours.
+    between: wgpu::Sampler,
     steps: u32,
-    /// 0: colours, 1: palette numbers and light table, 2: without the table.
+    /// 0: colours, 1: palette numbers and light table, 2: without the table, 3: colours for each
+    /// brightness.
     indexed: u32,
     srgb: bool,
     nodes: Option<Nodes>,
@@ -209,6 +213,43 @@ fn lit_colors(palettes: &[[[u8; 3]; 256]], shades: Option<&[u8]>) -> (u32, Vec<u
     (rows as u32, all.flat_map(|(p, row, n)| one(p, row, n)).collect())
 }
 
+/// The brightness of level land.
+const LEVEL: usize = 64;
+
+/// The most that [`lit_pictures`] may take, in bytes.
+const MOST_LIT: usize = 64 << 20;
+
+static LITTLE_MEMORY: AtomicBool = AtomicBool::new(false);
+
+/// This machine has little memory: the next grounds take less of it, and the card longer for them.
+pub fn save_memory(yes: bool) {
+    LITTLE_MEMORY.store(yes, Ordering::Relaxed);
+}
+
+/// The whole picture in each brightness, and then in that of level land once for each palette, so
+/// that a pixel of the land needs one look instead of five. Returns the number of pictures, too;
+/// none if colours move in other brightnesses (they do not in the light tables of the game).
+fn lit_pictures(pixels: &[u8], palettes: &[[[u8; 3]; 256]], shades: &[u8], most: u32) -> Option<(u32, Vec<u8>)> {
+    let rows = usize::from(BRIGHTEST) + 1;
+    let layers = rows + palettes.len();
+    if layers > most as usize || layers * pixels.len() * 4 > MOST_LIT {
+        return None;
+    }
+    let (_, colors) = lit_colors(palettes, Some(shades));
+    let row = |palette: usize, light: usize| &colors[(palette * rows + light) * 1024..][..1024];
+    let still = |light: usize| (1..palettes.len()).all(|p| row(p, light) == row(0, light));
+    if !(0..rows).filter(|light| *light != LEVEL).all(still) {
+        return None;
+    }
+    let mut all = Vec::with_capacity(layers * pixels.len() * 4);
+    let lit = (0..rows).map(|light| (0, light)).chain((0..palettes.len()).map(|p| (p, LEVEL)));
+    for (palette, light) in lit {
+        let (row, _) = row(palette, light).as_chunks::<4>();
+        all.extend(pixels.iter().flat_map(|&n| row[usize::from(n)]));
+    }
+    Some((layers as u32, all))
+}
+
 /// How often a texture of this size fits around the map, as texture pixels per
 /// land pixel.
 fn repetition(size: f32, scale: f32, map: f32) -> f32 {
@@ -269,13 +310,24 @@ impl GroundRenderer {
                 anyhow::ensure!(!palettes.is_empty(), "ground picture without palette");
                 anyhow::ensure!(shades.as_ref().is_none_or(|s| s.len() == 0x10000), "light table of wrong size");
                 let steps = palettes.len() as u32;
-                let kind = 2 - shades.is_some() as u32;
-                let (rows, colors) = lit_colors(palettes, shades.as_deref());
-                (steps, kind, [
-                    view(texture("ground", (w, h, 1), numbers, &with_neighbours(pixels, w as usize)), false),
-                    view(texture("ground colours", (1, 1, 1), color, &[0; 4]), true),
-                    view(texture("palettes", (256, rows, steps), color, &colors), true),
-                ])
+                let most = device.limits().max_texture_array_layers;
+                let room = !LITTLE_MEMORY.load(Ordering::Relaxed);
+                let lit = shades.as_ref().filter(|_| room).and_then(|shades| lit_pictures(pixels, palettes, shades, most));
+                if let Some((layers, all)) = lit {
+                    (steps, 3, [
+                        view(texture("ground", (1, 1, 1), numbers, &[0; 4]), false),
+                        view(texture("ground colours", (w, h, layers), color, &all), true),
+                        view(texture("palettes", (1, 1, 1), color, &[0; 4]), true),
+                    ])
+                } else {
+                    let kind = 2 - shades.is_some() as u32;
+                    let (rows, colors) = lit_colors(palettes, shades.as_deref());
+                    (steps, kind, [
+                        view(texture("ground", (w, h, 1), numbers, &with_neighbours(pixels, w as usize)), false),
+                        view(texture("ground colours", (1, 1, 1), color, &[0; 4]), true),
+                        view(texture("palettes", (256, rows, steps), color, &colors), true),
+                    ])
+                }
             }
             GroundPixels::Rgba(layers) => {
                 anyhow::ensure!(!layers.is_empty(), "ground without pictures");
@@ -318,8 +370,9 @@ impl GroundRenderer {
                 entry(1, uniform),
                 entry(2, picture(numbers, flat)),
                 entry(3, picture(numbers, flat)),
-                entry(4, picture(floats, wgpu::TextureViewDimension::D2Array)),
+                entry(4, picture(wgpu::TextureSampleType::Float { filterable: true }, wgpu::TextureViewDimension::D2Array)),
                 entry(5, picture(floats, wgpu::TextureViewDimension::D2Array)),
+                entry(6, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
             ],
         });
         let pipelines = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -329,9 +382,15 @@ impl GroundRenderer {
         });
         let part = [Some(parts::LAYOUT)];
         let repeats = ground.terrains.iter().any(|t| matches!(t.mapping, Mapping::Repeat { .. }));
-        let same = [("INDEXED", indexed as f64), ("REPEATS", repeats as u8 as f64), ("SRGB", format.is_srgb() as u8 as f64)];
+        let same = [
+            ("INDEXED", indexed as f64),
+            ("REPEATS", repeats as u8 as f64),
+            ("SRGB", format.is_srgb() as u8 as f64),
+            ("WIDTH", w as f64),
+            ("HEIGHT", h as f64),
+        ];
         let pipeline = |name: &str, buffers: &[Option<wgpu::VertexBufferLayout>], smaller: bool| {
-            let constants = [same[0], same[1], same[2], ("SMALLER", smaller as u8 as f64)];
+            let constants: Vec<_> = same.into_iter().chain([("SMALLER", smaller as u8 as f64)]).collect();
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(name),
                 layout: Some(&pipelines),
@@ -376,6 +435,12 @@ impl GroundRenderer {
             smaller: false,
             layout,
             frame: buffer("ground frame", size_of::<Frame>()),
+            between: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("ground"),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
             tables: buffer("ground tables", TERRAINS * size_of::<Terrain>() + 64),
             pictures,
             steps,
@@ -479,6 +544,7 @@ impl GroundRenderer {
             binding: i as u32 + 2,
             resource: wgpu::BindingResource::TextureView(view),
         }));
+        entries.push(wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(&self.between) });
         let bind = |device: &wgpu::Device| device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("ground"),
             layout: &self.layout,
@@ -660,6 +726,52 @@ mod tests {
         assert_eq!(parts([0, 0], [0, 0], [0, 0], 2 * 25), 0b100_000);
         // The Settlers I: a wave wherever one of the triangles is water.
         assert_eq!([[0, 9], [9, 3], [4, 4]].map(|own| more(None, own, [0, 0], [0, 0], 1)), [0b1001, 0b1001, 0b1000]);
+    }
+
+    #[test]
+    fn pictures_in_each_brightness() {
+        // Number 9 moves, and the light makes it 8 or 7 unless the land is level.
+        let palettes: Vec<[[u8; 3]; 256]> = (0..3u8)
+            .map(|step| std::array::from_fn(|n| if n == 9 { [100 + step; 3] } else { [n as u8; 3] }))
+            .collect();
+        let shade = |light: usize, n: usize| match n {
+            9 if light < LEVEL => 7,
+            9 if light > LEVEL => 8,
+            n => n as u8,
+        };
+        let shades: Vec<u8> = (0..0x10000).map(|i| shade(i / 256, i % 256)).collect();
+        let pixels = [0, 5, 9, 9];
+        let (layers, all) = lit_pictures(&pixels, &palettes, &shades, 256).unwrap();
+        assert_eq!((layers, all.len()), (132, 132 * 16));
+        let (_, old) = lit_colors(&palettes, Some(&shades));
+        for (light, step) in (0..=128).flat_map(|light| (0..3).map(move |step| (light, step))) {
+            // (as `ground.wgsl` looks for it)
+            let layer = if light == LEVEL { 129 + step } else { light };
+            for (i, n) in pixels.into_iter().enumerate() {
+                let before = &old[((step * 129 + light) * 256 + n as usize) * 4..][..4];
+                assert_eq!(&all[layer * 16 + i * 4..][..4], before, "{n} at {light}, step {step}");
+            }
+        }
+        // Too many, or one that moves in the dark.
+        assert!(lit_pictures(&pixels, &palettes, &shades, 131).is_none());
+        let moves: Vec<u8> = (0..0x10000).map(|i| (i % 256) as u8).collect();
+        assert!(lit_pictures(&pixels, &palettes, &moves, 256).is_none());
+    }
+
+    #[test]
+    fn the_short_way_to_light() {
+        // As in the shaders: every value of a picture comes back.
+        let short = |c: f32| {
+            c * (0.071287565 + c * (0.03982481 + c * (3.0246589 + c * (-5.5085583 + c * (5.2700582 - c * 1.899747)))))
+        };
+        let back = |v: f32| if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
+        for n in 0..=255u8 {
+            let value = back(short(n as f32 / 255.0)) * 255.0;
+            assert!((value - n as f32).abs() < 0.3, "{n}: {value}");
+        }
+        for shader in [include_str!("ground.wgsl"), include_str!("sprites.wgsl"), include_str!("masked.wgsl")] {
+            assert!(shader.contains("c * (0.071287565 + c * (0.03982481 + c * (3.0246589 + c * (-5.5085583 + c * (5.2700582 - c * 1.899747)))))"));
+        }
     }
 
     #[test]

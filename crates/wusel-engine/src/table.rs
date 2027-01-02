@@ -18,7 +18,8 @@ use crate::options::{on, value};
 use crate::pace;
 use crate::pencil::Lines;
 use crate::pulse::Pulse;
-use crate::replay::{Recorder, SeatInfo};
+use crate::replay::matches::Whole;
+use crate::replay::{Header, Recorder, SeatInfo};
 use crate::savegame::{self, Desk};
 use crate::scene::Scene;
 use crate::lab::{Aim, Aimed};
@@ -26,10 +27,11 @@ use crate::session::{Hearers, Session};
 use crate::signals::{self, Eye, Paint, Signals};
 use anyhow::Result;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 use wusel_drawings::pointers::Sign;
 use wusel_input::action::Context;
+use wusel_input::input::MenuSigns;
 use wusel_input::mapper::Act;
 use wusel_input::speed::{Pace, RANGE};
 use wusel_match::ai::Thought;
@@ -133,6 +135,8 @@ pub enum Out {
     Draw(usize, Option<[u16; 2]>),
     /// Somebody uses the bar of a replay with a controller ([`Table::before`]).
     Bar(usize, Act),
+    /// … or the choice of graphics or sizes, while it is open ([`Play::chooses`]).
+    Choose(Act),
     Say(String),
     /// … that is for some only, from this player (counted from 1).
     Tell(u8, Hearers, String),
@@ -176,6 +180,10 @@ pub enum Out {
     Report { player: Option<u8>, area: [u32; 4] },
     /// Put the system's pointer here, in pixels of the window.
     Pointer { x: f32, y: f32 },
+    /// All tasks of a lesson are done ([`Table::lesson`]).
+    Learnt,
+    /// From there to the next one, to the same again or to the menu.
+    Onward(crate::ui::lesson_window::Way),
     Leave,
     /// The same, but the client asks first ([`crate::home::saving::ask`]).
     AskToLeave,
@@ -272,8 +280,9 @@ pub trait Table {
     /// A line from the client: chat, somebody has left.
     fn message(&mut self, text: &str);
     /// Asks whether to load this savegame: the question, what it is about, and the keys for the
-    /// answer. Yes is [`Out::Load`]. False: it cannot ask.
-    fn ask_to_load(&mut self, _words: [String; 3]) -> bool {
+    /// answer. Yes is [`Out::Load`]. `kept`: the match that runs writes itself down. False: it does
+    /// not ask.
+    fn ask_to_load(&mut self, _words: [String; 3], _kept: bool) -> bool {
         false
     }
     /// It is no longer true.
@@ -377,6 +386,10 @@ pub trait Table {
     fn watch(&mut self, _gpu: &Gpu, _m: &Match, _players: &[Option<u8>], _open: bool) {}
     /// For each person: what the buttons of a controller mean before anything else ([`Out::Bar`]).
     fn before(&mut self, _all: Vec<&'static [Context]>) {}
+    /// What confirms and goes back in menus, for a person who uses a controller now.
+    fn menu_signs(&self, _seat: usize) -> Option<MenuSigns> {
+        None
+    }
     /// Moves the view of a seat; the camera as in [`Table::views`].
     fn look_at(&mut self, _seat: usize, _camera: Camera) {}
     /// Somebody writes.
@@ -387,6 +400,8 @@ pub trait Table {
     fn entry(&self) -> Option<wusel_input::entry::Field> {
         None
     }
+    /// Before each frame: the campaign and the mission that is played here now, for lessons with tasks.
+    fn lesson(&mut self, _mission: Option<&(String, String)>) {}
     /// A name for a new savegame, for a window that asks for one.
     fn save_name(&mut self, _name: String) {}
     /// What it remembers of the people here and is worth keeping in a savegame,
@@ -459,7 +474,7 @@ pub fn open_land(gpu: &Gpu, format: wgpu::TextureFormat, m: &Match, views: usize
     match m.games().first() {
         Some(GameId::S1 | GameId::S2) => Ok(Box::new(s2::open(gpu, format, m, &nobody, &BTreeMap::new())?)),
         Some(GameId::S3) => Ok(Box::new(s3::open(gpu, format, m, &nobody, &BTreeMap::new())?)),
-        Some(GameId::Wl) => Ok(Box::new(wl::open(gpu, format, m, &nobody, &BTreeMap::new())?)),
+        Some(GameId::Wl) => Ok(Box::new(wl::open(gpu, format, m, &nobody, &BTreeMap::new(), false)?)),
         game => anyhow::bail!("{} has no land yet", game.copied().unwrap_or_default().title()),
     }
 }
@@ -507,6 +522,10 @@ pub struct Play {
     /// Campaign and mission, for savegames.
     pub mission: Option<(String, String)>,
     replay: Option<Recorder>,
+    /// (else it is from the next tick on, when all there is to say of it is known)
+    recorded: bool,
+    /// How often the host had sent the match anew when its file heard of it last.
+    written: u32,
     /// The tick of the next autosave.
     autosave: Option<u32>,
     /// What the table was told last.
@@ -516,6 +535,12 @@ pub struct Play {
     /// The bar of somebody who watches a replay or somebody else's match, or who goes back in
     /// their own.
     pub(crate) playback: Option<Playback>,
+    /// What the bar has the controllers mean, for each person.
+    of_bar: Vec<&'static [Context]>,
+    /// The choice of graphics or sizes is open ([`crate::look_choice`]): controllers are for that.
+    pub(crate) chooses: bool,
+    /// Who uses one meanwhile.
+    choosers: Vec<bool>,
     /// Pages lie over the match.
     pub(crate) covered: bool,
     /// What the table shows: a player instead of the own ones, or those that the people here follow
@@ -592,7 +617,7 @@ impl Play {
         play.playback = play.session.timeline(&mut play.paused).is_some().then(|| Playback::new(gpu, format));
         play.tell_mode();
         play.remember();
-        play.record();
+        play.recorded = false;
         Ok(play)
     }
 
@@ -614,10 +639,13 @@ impl Play {
             by_itself: Default::default(),
             listened: None,
             resyncs: session.resyncs(),
-            banner: None, loads: None, title, words: String::new(), named: None, mission: None, replay, autosave,
+            banner: None, loads: None, title, words: String::new(), named: None, mission: None, replay, recorded: true, written: session.resyncs(), autosave,
             mode: None,
             options,
             playback: None,
+            of_bar: Vec::new(),
+            chooses: false,
+            choosers: Vec::new(),
             covered: false,
             view: (vec![0], false),
             looked: None,
@@ -754,31 +782,66 @@ impl Play {
 
     /// Up to which second there is a savegame of it.
     pub(crate) fn saved(&self) -> crate::home::saving::Saved {
-        crate::home::saving::Saved { by_hand: self.saved_at, by_itself: self.by_itself.at() }
+        crate::home::saving::Saved { by_hand: self.saved_at, by_itself: self.by_itself.at(), written: self.file().is_some() }
     }
 
-    /// Start the replay of this match, if it is to have one.
+    /// The match as it is now, for its file.
+    fn whole(&mut self) -> Whole {
+        let (kept, texture_set, desk) = self.kept();
+        Whole { kept, texture_set, desk, roster: self.session.roster() }
+    }
+
+    /// Somebody has gone back in the match and then on from there: its file follows.
+    fn turned(&mut self) {
+        let Some((tick, film)) = self.session.take_turned(&mut self.saved_at) else { return };
+        self.by_itself.back_to(self.session.running().seconds());
+        self.replay.iter_mut().for_each(|r| _ = r.turn(tick, &film));
+    }
+
+    /// Its file gets all of it as it is now.
+    pub(crate) fn write_down(&mut self) {
+        self.turned();
+        let Some(mut rec) = self.replay.take() else { return };
+        let (whole, sent) = (self.whole(), self.session.resyncs());
+        // (the host may have sent another state than the one that the file comes to)
+        match std::mem::replace(&mut self.written, sent) == sent {
+            true => rec.whole(whole),
+            false => rec.replaced(whole),
+        }
+        self.replay = Some(rec);
+    }
+
+    /// From now on this match is written down.
     fn record(&mut self) {
-        self.replay = None;
-        // the host's recording is also what spectators get
-        let stream = self.session.is_host();
-        let wanted = crate::options::on("replays") || (stream && crate::platform::get().replays().is_some());
-        if self.session.is_replay() || !crate::replay::recording() || !wanted {
+        (self.recorded, self.written) = (true, self.session.resyncs());
+        if self.session.is_replay() || !crate::replay::recording() {
             return;
         }
         let names = names(&self.session, &self.seats);
         let seat = |player: u8| (player, names.get(&player).cloned(), !names.contains_key(&player));
         let seats: Vec<SeatInfo> = (1..=self.session.running().players()).map(seat).collect();
         let network = self.session.is_multiplayer();
-        match Recorder::start(self.session.running(), network, self.texture_set, &self.title, &seats, stream) {
+        let header = Header::of(self.session.running(), network, self.texture_set, &self.title, &seats);
+        let whole = self.whole();
+        // (spectators get what the host writes)
+        match Recorder::of_match(header, whole, self.session.is_host()) {
             Ok(r) => self.replay = Some(r.of(self.session.token())),
-            Err(e) => log::warn!("no replay: {e:#}"),
+            Err(e) => log::warn!("the match is not written down: {e:#}"),
         }
+    }
+
+    /// The file that has all of the match.
+    pub(crate) fn file(&self) -> Option<&Path> {
+        self.replay.as_ref()?.file()
     }
 
     /// Where the match is being recorded.
     pub(crate) fn recording(&self) -> Option<PathBuf> {
         self.replay.as_ref().map(|r| r.path.clone())
+    }
+
+    pub(crate) fn recorder(&mut self) -> Option<&mut Recorder> {
+        self.replay.as_mut()
     }
 
     /// The match is over for the people here, and they want to see it again.
@@ -1060,10 +1123,12 @@ impl Play {
         let Some(mut time) = self.session.timeline(&mut self.paused) else {
             // (the option is off again)
             self.playback = None;
+            self.of_bar.clear();
             return self.table.before(Vec::new());
         };
         p.frame(&mut *time, dt, size);
-        self.table.before((0..self.seats.len()).map(|i| p.contexts(&*time, i)).collect());
+        self.of_bar = (0..self.seats.len()).map(|i| p.contexts(&*time, i)).collect();
+        self.table.before(self.of_bar.clone());
         let puts = p.take_puts();
         drop(time);
         for seat in puts {
@@ -1074,6 +1139,23 @@ impl Play {
         }
         self.tell_mode();
         self.look_along(dt);
+    }
+
+    /// While the choice of graphics is open the controllers of the people here are for that.
+    fn lend_controllers(&mut self) {
+        let choosers: Vec<bool> = (0..self.seats.len()).map(|i| self.chooses && self.table.menu_signs(i).is_some()).collect();
+        if choosers.contains(&true) || self.choosers.contains(&true) {
+            let menu: &'static [Context] = &[Context::Menu];
+            let of_bar = |i: usize| self.of_bar.get(i).copied().unwrap_or_default();
+            let all = choosers.iter().enumerate().map(|(i, chooses)| if *chooses { menu } else { of_bar(i) }).collect();
+            self.table.before(all);
+        }
+        self.choosers = choosers;
+    }
+
+    /// What confirms and goes back for whoever uses a controller here.
+    pub(crate) fn menu_signs(&self) -> Option<MenuSigns> {
+        (0..self.seats.len()).find_map(|i| self.table.menu_signs(i))
     }
 
     /// Everybody's view goes to the others who watch, and some see what one of those sees.
@@ -1183,11 +1265,12 @@ impl Play {
     }
 
     fn pass(&mut self, ms: f32) {
-        if let Some((tick, film)) = self.session.take_turned(&mut self.saved_at) {
-            self.by_itself.back_to(self.session.running().seconds());
-            if self.replay.as_mut().is_some_and(|r| !r.turn(tick, &film)) {
-                self.record();
-            }
+        self.turned();
+        if !self.recorded {
+            self.record();
+        }
+        if self.replay.is_some() && self.session.resyncs() != self.written {
+            self.write_down();
         }
         // (what was is in the recording already)
         let back = self.session.is_back();
@@ -1202,6 +1285,10 @@ impl Play {
         });
         if let Some(r) = &mut self.replay {
             self.session.serve_spectators(r);
+        }
+        let now = self.session.running().tick();
+        if !back && self.session.resyncs() == self.written && self.replay.as_ref().is_some_and(|r| r.wants(now)) {
+            self.write_down();
         }
     }
 
@@ -1256,11 +1343,13 @@ impl Play {
                 }
                 Out::Speed(_) | Out::Skip(_) => {}
                 Out::QuickLoad(path) => {
+                    let saved = self.saved();
+                    let kept = saved.written;
                     let words = match self.session.is_multiplayer() {
                         true => None,
-                        false => savegame::question(&path, self.session.live(), self.saved_at),
+                        false => savegame::question(&path, self.session.live(), saved),
                     };
-                    if !words.is_some_and(|w| self.table.ask_to_load(w)) {
+                    if !words.is_some_and(|w| self.table.ask_to_load(w, kept)) {
                         left.push(Out::Load(path));
                     }
                 }
@@ -1325,6 +1414,10 @@ impl Play {
         pulse.time = pulse.time.filter(|_| !self.playback.as_ref().is_some_and(Playback::tells_time));
         self.table.pulse(pulse);
         self.table.keep_below(self.playback.as_ref().map_or(0.0, Playback::lower));
+        self.lend_controllers();
+        let learns = !self.session.is_replay() && !self.session.is_back() && self.looked.is_none();
+        self.table.lesson(self.mission.as_ref().filter(|_| learns));
+        let m = self.session.running();
         let wishes = self.table.frame(m, dt, part, size);
         self.draw_with_fingers();
         self.look_for_signals(dt);
@@ -1334,6 +1427,7 @@ impl Play {
                 Out::Point(seat, signal, at) => self.point(seat, signal, at),
                 Out::Draw(seat, Some(at)) => self.draw_to(seat, at),
                 Out::Draw(seat, None) => self.lift_pencil(seat, true),
+                Out::Bar(seat, act) if self.choosers.get(seat) == Some(&true) => left.push(Out::Choose(act)),
                 Out::Bar(seat, act) => {
                     if let (Some(p), Some(mut time)) = (&mut self.playback, self.session.timeline(&mut self.paused)) {
                         p.pad(&mut *time, seat, &act);
@@ -1816,6 +1910,9 @@ impl Play {
 
     /// Another match in place of the running one (a savegame).
     pub fn replace(&mut self, saved: savegame::Loaded) -> bool {
+        // (the one before can be gone on with from here)
+        self.session.leave_past();
+        self.write_down();
         if !self.session.replace(saved) {
             return false;
         }
@@ -1827,7 +1924,8 @@ impl Play {
         self.looked = None;
         self.table.reset(self.session.running());
         self.remember();
-        self.record();
+        self.replay.take().into_iter().for_each(Recorder::let_go);
+        self.recorded = false;
         true
     }
 }

@@ -11,7 +11,7 @@ fn rules() -> std::sync::Arc<wusel_game::rules::Rules> {
 use wusel_game::game::{Command, Game};
 use wusel_match::setup::MapData;
 use wusel_match::Match;
-use wusel_net::lockstep::{GuestSession, Host, Line};
+use wusel_net::lockstep::{GuestSession, Host, Line, is_same_match};
 use wusel_net::transport::loopback::{Endpoint, Hub};
 
 #[test]
@@ -279,6 +279,8 @@ fn stalled_guest_detaches_and_reconnects_to_its_seat() {
     host.stall_detach = std::time::Duration::ZERO;
     hub.borrow_mut().join_as(1, 2, "alice");
     hub.borrow_mut().join_as(1, 3, "bob");
+    hub.borrow_mut().names = [(2, "Alice".to_string()), (3, "Bob".to_string())].into();
+    host.name = "Hanna".into();
     let mk = |id| {
         GuestSession::new(
             Endpoint {
@@ -328,9 +330,11 @@ fn stalled_guest_detaches_and_reconnects_to_its_seat() {
     assert!(guests[1].host_lost);
     assert_eq!(host.game.ai_level(bob), 2, "the computer plays for bob");
     hub.borrow_mut().cut.clear();
-    guests[1].transport.id = 7;
+    // (his program was started again, and the new connection does not say what he is called)
+    guests[1] = mk(7);
     hub.borrow_mut().join_as(1, 7, "bob");
     // a newcomer gets a fresh seat, not bob's
+    hub.borrow_mut().names.insert(8, "Carol".into());
     hub.borrow_mut().join_as(1, 8, "carol");
     guests.push(mk(8));
     step(&mut host, &mut guests, 5_000);
@@ -339,6 +343,14 @@ fn stalled_guest_detaches_and_reconnects_to_its_seat() {
     assert_eq!(host.game.ai_level(bob), 0, "bob plays again");
     assert_ne!(guests[2].player, bob);
     assert!(host.lagging().is_empty());
+    // everybody knows everybody's name, also who has just come back
+    assert_eq!(host.name_of(7, bob).as_deref(), Some("Bob"));
+    for g in &guests {
+        let names = g.names();
+        let of = |p: u8| names.get(&p).map(String::as_str);
+        assert_eq!((of(1), of(guests[0].player)), (Some("Hanna"), Some("Alice")));
+        assert_eq!((of(bob), of(guests[2].player)), (Some("Bob"), Some("Carol")));
+    }
     // settle and compare
     for _ in 0..200 {
         hub.borrow_mut().advance(10);
@@ -624,6 +636,8 @@ fn resume_saved_game() {
     assert_eq!(h.player, 2);
     assert_eq!(h.paused, 2);
     assert!(h.waiting_for_seats);
+    // another number, by which everybody knows the match all the same
+    assert!(h.token != roster.token && is_same_match(h.token, roster.token) && !is_same_match(h.token, !h.token));
     hub.borrow_mut().join_as(10, 11, "hostacc");
     hub.borrow_mut().join_as(10, 12, "stranger");
     let mk = |id| {
@@ -1112,13 +1126,13 @@ fn people_agree_on_cheats_everywhere() {
     let map = MapFile::open(&d.join("Map/Multiplayer/SixPack.map")).unwrap();
     let mut start: Match = Game::from_map(&map, rules()).unwrap().into();
     start.play_alone(false);
-    // (nobody but the two of them)
-    for p in 3..=start.players() {
+    // (nobody but the two of them; the third place is free, and nobody asks it)
+    for p in 4..=start.players() {
         let ai = wusel_match::ai::stand_in(start.tribe(p));
         start.set_computer(p, ai);
     }
     let hub = Hub::new(60);
-    let mut host = Host::new(Endpoint { id: 1, hub: hub.clone() }, start.clone(), 1, vec![2]);
+    let mut host = Host::new(Endpoint { id: 1, hub: hub.clone() }, start.clone(), 1, vec![2, 3]);
     hub.borrow_mut().join(1, 2);
     let mut guest = GuestSession::new(Endpoint { id: 2, hub: hub.clone() }, 1, "test", rules());
     let (mut acc, tick_ms) = (0.0, host.game.beat().length());
@@ -1136,7 +1150,11 @@ fn people_agree_on_cheats_everywhere() {
         match ms {
             3_000 => guest.command(cheat(Trick::Switch(true))),
             5_000 => guest.command(cheat(Trick::Ask)),
-            8_000 => assert!(!host.game.cheats().used() && host.game.asked_for_cheats().is_some_and(|a| a.by == 2)),
+            8_000 => {
+                assert!(!host.game.cheats().used());
+                let asked = host.game.asked_for_cheats().unwrap();
+                assert_eq!((asked.by, asked.people), (2, vec![(1, false), (2, true), (3, true)]));
+            }
             10_000 => host.command(cheat(Trick::Agree(true))),
             13_000 => guest.command(cheat(Trick::Switch(true))),
             15_000 => guest.command(cheat(Trick::Sight(true))),
@@ -1163,7 +1181,7 @@ fn people_agree_on_cheats_everywhere() {
         for t in 0..600 {
             m.step(&match t {
                 100 => vec![(2, cheat(Trick::Ask))],
-                300 => vec![(1, cheat(Trick::Agree(true)))],
+                300 => vec![(3, cheat(Trick::Agree(true))), (1, cheat(Trick::Agree(true)))],
                 400 => vec![(1, cheat(Trick::Switch(true)))],
                 _ => Vec::new(),
             });
@@ -1444,7 +1462,7 @@ fn stands_still(least_delay: u32) -> Option<u32> {
     let hub = Hub::new(40);
     let end = |id| Endpoint { id, hub: hub.clone() };
     let mut host = Host::new(end(1), Game::from_map(&map, rules()).unwrap(), 1, vec![2]);
-    host.least_delay = least_delay;
+    host.set_least_delay(least_delay);
     hub.borrow_mut().join(1, 2);
     let mut guest = GuestSession::new(end(2), 1, "test", rules());
     let (mut of_host, mut of_guest, mut stood) = (0, 0, 0);

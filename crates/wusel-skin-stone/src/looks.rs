@@ -9,11 +9,12 @@ use wusel_ui::{
 };
 
 /// Heads by the names the catalogue gives campaigns and games.
-const CAMPAIGNS: [(&str, &str); 50] = [
+const CAMPAIGNS: [(&str, &str); 51] = [
     ("s1:missions", "legion"),
     ("s1:training", "smith"),
     ("s2:roman", "roman3"),
     ("s2:world", "roman"),
+    ("s2:tutorial", "smith"),
     ("s2:adventures", "mayan"),
     ("s3:tutorial", "smith"),
     ("s3:roman", "roman3"),

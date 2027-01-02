@@ -8,12 +8,15 @@
 //! and the most important button stay; everything else is behind one button
 //! ([`behind`]`("*")`).
 
+pub mod begin;
+pub(crate) mod blocks;
 pub mod front;
 mod journey;
 mod newest;
+mod others;
 
 use crate::{
-    choice,
+    before, choice,
     menu::behind,
     pages::saving::{BESIDE, MAP_LIST},
 };
@@ -46,7 +49,8 @@ impl Skin for Usual {
 
     fn theme_of(&self, kind: &str) -> Option<&Theme> {
         match kind {
-            choice::KIND => Some(choice::theme()),
+            // (no game is open yet: they look the same whatever the menus look like)
+            _ if before::is(kind) => Some(before::theme()),
             STANDING => Some(standing_theme()),
             TIMELINE => Some(timeline_theme()),
             _ => self.0.theme_of(kind),
@@ -57,11 +61,16 @@ impl Skin for Usual {
         // (beside a window of the match every look has only its sheet and its buttons)
         match &*page.kind {
             crate::menu::BESIDE => return Some(space()),
-            // (it belongs to none of them)
-            choice::KIND => return Some(choice::arrange(page, room)),
+            // (they belong to none of them)
+            choice::KIND => return Some(before::games(page, room)),
+            before::KIND => return Some(before::arrange(page, room)),
+            before::ASKING => return Some(before::ask(page, room)),
+            crate::pages::which_ground::KIND => return before::settling(page, room),
+            before::NAMES => return Some(sheet(&Page { kind: "choose".into(), ..page.clone() }, room)),
             "house" => return Some(house(page, room)),
             "saving" => return Some(saving(page, room)),
             STANDING => return Some(standing(page, room)),
+            AFTER_IT => return Some(after_window(page, room, self.0.theme_of(&page.kind).unwrap_or(self.theme()))),
             TYPING => return Some(typing(page, room)),
             VOTING => return Some(voting(page, room)),
             CIRCLING => return Some(circling(page, room)),
@@ -100,10 +109,10 @@ impl Skin for Usual {
     }
 
     fn backdrop(&self, page: &Page) -> Backdrop {
-        if ["land", TIMELINE, "choosing", "saving", STANDING, HELPING, TYPING, VOTING, crate::menu::BESIDE].contains(&&*page.kind) {
+        if ["land", TIMELINE, "choosing", "saving", STANDING, AFTER_IT, HELPING, TYPING, VOTING, crate::menu::BESIDE].contains(&&*page.kind) {
             return Backdrop::Clear;
         }
-        if &*page.kind == choice::KIND {
+        if before::is(&page.kind) {
             return Backdrop::Picture(choice::ground().into());
         }
         self.0.backdrop(page)
@@ -158,8 +167,7 @@ impl Skin for Usual {
     }
 
     fn packed(&self) -> Vec<(Pic, Picture)> {
-        let own = self.1.as_ref().map_or_else(|| self.0.packed(), |kept| kept());
-        own.into_iter().chain(choice::boards()).collect()
+        self.1.as_ref().map_or_else(|| self.0.packed(), |kept| kept())
     }
 
     fn files(&self) -> Vec<(String, wusel_ui::files::Bytes)> {
@@ -167,7 +175,7 @@ impl Skin for Usual {
     }
 
     fn first(&self, page: &Page, room: &Room) -> Vec<String> {
-        if &*page.kind == choice::KIND {
+        if before::is(&page.kind) {
             return choice::first(page);
         }
         self.0.first(page, room)
@@ -207,11 +215,11 @@ pub fn forgotten(page: &Page, all: &Node) -> Vec<&'static str> {
         }
         match &p.body {
             // the list itself: it is shown as something of its own, such as a road
-            // (a bar with its words is nothing to press, so it may have no name)
+            // (a bar with its words is nothing to press, so it may have no name; nor is a line that says how it is with something)
             // (what cannot be done now is there only to keep its place beside a list)
             Body::Items(l) => {
                 let held = |i: &Item| i.locked && p.slot == "act" && i.rank != Rank::Main && i.help.is_empty() && page.is_steady();
-                there(l.id) || l.items.iter().all(|i| there(i.id) || held(i) || i.progress.is_some() && seen.texts.contains(&i.name))
+                there(l.id) || l.items.iter().all(|i| there(i.id) || held(i) || (i.progress.is_some() || p.slot == "rows") && seen.texts.contains(&i.name))
             }
             // (the maps stand beside their savegames, or here)
             Body::Pick(k) => there(k.id) || p.slot == "map" && there(MAP_LIST.into()),
@@ -230,7 +238,7 @@ pub fn forgotten(page: &Page, all: &Node) -> Vec<&'static str> {
         }
     };
     let mut lost: Vec<&str> = page.parts.iter().filter(|p| !part(p)).map(|p| p.slot).collect();
-    if page.back.is_some() && !there(BACK) && !["choose", "seat", "message", "behind"].contains(&&*page.kind) {
+    if page.back.is_some() && !there(BACK) && !["choose", "seat", "message", "behind", before::ASKING, before::NAMES].contains(&&*page.kind) {
         lost.push("back");
     }
     lost
@@ -412,7 +420,7 @@ fn steady_story((title, text, pic): (&Rc<str>, &Rc<str>, Option<wusel_ui::draw::
     let high = if low || roomy { story_high(room, room.h < 820.0) } else { 150.0 };
     let mut kids: Vec<Node> = Vec::new();
     match pic {
-        Some(p) => kids.push(picture(p, 420.0, high).fitted(if ["maps", "library", "campaign", "plans"].contains(&&*page.kind) { Fit::Land } else { Fit::Cover }).wide()),
+        Some(p) => kids.push(picture(p, 420.0, high).fitted(if ["maps", "library", "map-sources", "campaign", "plans"].contains(&&*page.kind) { Fit::Land } else { Fit::Cover }).wide()),
         None if page.is_pictured() => kids.push(space().height(Len::Units(high))),
         None => {}
     }
@@ -580,8 +588,10 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
 
 /// `apart`: where the button for what has no room goes, if it is not to stand on the page.
 fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<Node>>) -> Node {
+    let wide = room.w >= 1250.0 && room.h >= 640.0;
+    let of_blocks = wide && theme.drops && blocks::has(page);
     // (a briefing in several fields, for a look that has them: here it is one text)
-    let one = in_one_text(page);
+    let one = if of_blocks { None } else { in_one_text(page) };
     let page = one.as_ref().unwrap_or(page);
     match &*page.kind {
         "choose" | "seat" | "message" | "behind" => return sheet(page, room),
@@ -592,7 +602,6 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
     }
     // (that one stands beside the name, see `heading`)
     let mut parts = Parts(page.parts.iter().filter(|p| p.slot != TRIES).collect());
-    let wide = room.w >= 1250.0 && room.h >= 640.0;
     let quiet = !page.parts.iter().any(|p| ["list", "main", "people"].contains(&p.slot));
     // (these reckon with every unit: what the frame around a page takes is not theirs)
     let look = theme.look(Plate::Panel);
@@ -609,6 +618,7 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
     let whole = *room;
     let room = if &*page.kind == "result" { &Room { w: within.w, ..whole } } else { room };
     let roomy = match &*page.kind {
+        _ if of_blocks => None,
         "campaigns" if wide => journey::campaigns(page, &mut parts, &within, theme),
         "campaign" if wide => journey::campaign(page, &mut parts, &within, theme),
         "briefing" => journey::briefing(page, &mut parts, &within, theme),
@@ -616,6 +626,7 @@ fn arranged(page: &Page, room: &Room, theme: &Theme, apart: Option<&mut Option<N
     };
     let mut body = match &*page.kind {
         _ if roomy.is_some() => roomy.unwrap_or_default(),
+        _ if of_blocks => blocks::body(page, &mut parts, &within, theme),
         "profile" if wide && !page.aside.is_empty() => about_somebody(page, room),
         _ if quiet && &*page.kind != "free" => alone(page, &mut parts, room),
         // a table and all rules next to each other need more
@@ -1002,7 +1013,7 @@ fn broad(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option<
         }
         Body::Story { title, text, pic } if page.is_steady() => steady_story((title, text, *pic), page, room),
         // (a map with nothing cut off)
-        _ if ["maps", "library", "campaign"].contains(&&*page.kind) => {
+        _ if ["maps", "library", "map-sources", "campaign"].contains(&&*page.kind) => {
             let mut n = aside(p, room, low);
             if let Some(Kind::Picture { fit, .. }) = n.kids.first_mut().map(|k| &mut k.kind) {
                 *fit = Fit::Whole;
@@ -1407,7 +1418,10 @@ fn narrow(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option
             let n = press(behind("list"), row(vec![label(&name).wide(), sign(Sign::Down, 26.0)])).plate(Plate::Button).help(&name);
             out.insert(out.len().min(usize::from(named)), n);
         } else {
-            out.push(centre(p, page, room));
+            out.push(match &p.body {
+                Body::Options(all) if all.iter().any(|e| e.mute.is_some()) => with_mutes(centre(p, page, room), all).0,
+                _ => centre(p, page, room),
+            });
         }
     }
     if middle.is_empty() {
@@ -1423,6 +1437,29 @@ fn narrow(page: &Page, parts: &mut Parts, room: &Room, apart: Option<&mut Option
         out.push(skin::part(&h.body, room));
     }
     out
+}
+
+/// The lines of these settings, with what turns a sound off beside its control: each of the two is gone to by itself. And
+/// whether there was one.
+fn with_mutes(mut n: Node, all: &[Entry]) -> (Node, bool) {
+    let of = |k: &Node| all.iter().find(|e| e.id == k.id).filter(|_| matches!(k.kind, Kind::Slider { .. })).and_then(skin::mute_of);
+    let mut some = false;
+    let one = |k: Node| match of(&k) {
+        Some(off) => {
+            some = true;
+            let w = k.w;
+            // (without a width of its own it is as wide as a slider is)
+            row(vec![off, if matches!(w, Len::Fit) { k } else { k.wide() }]).gap(8.0).width(w)
+        }
+        None => {
+            let (k, found) = with_mutes(k, all);
+            some |= found;
+            k
+        }
+    };
+    n.kids = std::mem::take(&mut n.kids).into_iter().map(one).collect();
+    n.holds &= !some;
+    (n, some)
 }
 
 /// What a house needs and makes: small, beside its window in a match.
@@ -1529,6 +1566,37 @@ fn standing(page: &Page, room: &Room) -> Node {
     let (x, y) = page.spot.unwrap_or((0.5, 0.5));
     let y = if page.clear > 0.0 { (1.0 - page.clear * room.h / (room.h - CLOCK - h).max(1.0)).clamp(0.0, y) } else { y };
     let window = column(kids).gap(8.0).plate(Plate::Panel).width(Len::Units(w)).height(Len::Units(h)).id(WINDOW).anchor(x, y);
+    column(vec![space().height(Len::Units(CLOCK)), stack(vec![window]).fill()]).gap(0.0).fill()
+}
+
+/// The kind of the page about a match that is over, in our own menus for a game …
+pub(crate) const AFTER: &str = "after";
+/// … and of the same as a window over that match.
+pub(crate) const AFTER_IT: &str = "after-window";
+
+/// That window: made of the pieces of our own menus, and moved by the line with its name.
+fn after_window(page: &Page, room: &Room, theme: &Theme) -> Node {
+    let high = room.h - CLOCK;
+    // (what a finger can press is so high that there would be hardly any line of the table)
+    let low = room.h < (8.0 * room.finger).max(760.0);
+    let w = if room.w < 1400.0 { room.w - 16.0 } else { (room.w * 0.9).min(1700.0) };
+    let h = if low { high - 10.0 } else { (high * 0.88).min(1000.0) };
+    let look = theme.look(Plate::Panel);
+    let top = room.finger.max(62.0);
+    let inner = Room { w: w - 2.0 * look.pad_x, h: h - 2.0 * look.pad_y - top - 14.0, ..*room };
+    let named = vec![head(&page.title).lines(1).width(Len::Fit), note(&page.note).lines(1).wide().spare()];
+    let mut line = vec![row(named).gap(20.0).wide().height(Len::Fill(1.0)).id(HANDLE)];
+    if let Some(Body::Items(l)) = page.part("put-back") {
+        line.extend(l.items.iter().map(|i| icon_button(i.id, i.sign.unwrap_or(Sign::Undo), &i.name)));
+    }
+    line.push(icon_button(BACK, Sign::Cross, page.back.as_deref().unwrap_or_default()).key(Action::Back));
+    let line = row(line).gap(12.0).least(0.0, top).align(Align::Stretch, Align::Start);
+    // (its name and the way back are in that line already)
+    let own = Page { title: "".into(), note: "".into(), back: None, parts: page.parts.iter().filter(|p| p.slot != "put-back").cloned().collect(), ..page.clone() };
+    let mut parts = Parts(own.parts.iter().collect());
+    let body = if theme.drops && inner.w >= 1150.0 && inner.h >= 480.0 { blocks::body(&own, &mut parts, &inner, theme) } else { narrow(&own, &mut parts, &inner, None) };
+    let (x, y) = page.spot.unwrap_or((0.5, 0.5));
+    let window = column(vec![line, column(body).gap(12.0).fill()]).gap(14.0).plate(Plate::Panel).width(Len::Units(w)).height(Len::Units(h)).id(WINDOW).anchor(x, y);
     column(vec![space().height(Len::Units(CLOCK)), stack(vec![window]).fill()]).gap(0.0).fill()
 }
 

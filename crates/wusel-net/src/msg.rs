@@ -184,6 +184,10 @@ pub enum Msg {
         players: Vec<u8>,
         ms: u32,
     },
+    /// Host → guests, before the state and when somebody came or went: what the people of the match
+    /// are called, by player. Whoever comes back has not been in the room where they said so. (An
+    /// older release does not read it.)
+    Names(Vec<(u8, String)>),
     // New kinds go here, and nowhere else: see above.
 }
 
@@ -516,6 +520,7 @@ mod forms {
             ("talk", Msg::Talk { by: 1, from: text("a"), to: vec![2, 5], text: text("b") }),
             ("begins", Msg::Begins { ms: 3000 }),
             ("waits", Msg::Waits { players: vec![1, 3], ms: 90_000 }),
+            ("names", Msg::Names(vec![(1, text("a")), (3, text("b"))])),
         ];
         let wishes = [
             ("wish-join", Wish::Join { local: 1, name: text("n"), device: Device::Touch }),

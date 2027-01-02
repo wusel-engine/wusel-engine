@@ -42,6 +42,8 @@ pub fn game_menu(cx: &Ctx) -> Layout {
         }
     }
     let up = if small { 80 } else { 0 };
+    // Other rules' matches have no sounds of this game: the client's settings are for theirs.
+    let quiet = cx.game.kinds().is_some();
     for (y, pic, name, window) in [
         (108, io::NOTE, 182, Window::Keyboard),
         (148, io::NOTE, 251, Window::ReadMe),
@@ -54,28 +56,43 @@ pub fn game_menu(cx: &Ctx) -> Layout {
         let x = if pic == io::NOTE { 36 } else { 22 };
         g.add(text(rect(x, 1, w - 76, 36), cx.t(name).replace('\n', " "), Font::Medium).center());
     }
-    let effects = if sound.effects { io::SOUND_ON } else { io::SOUND_OFF };
-    let music = if sound.music { io::MUSIC_ON } else { io::MUSIC_OFF };
-    let g = l.group(16, 280 - up, 210, 36);
-    g.add(icon(rect(0, 0, 36, 36), Grey, effects, cx.t(220), game(Action::ToggleEffects)));
-    g.add(icon(rect(41, 0, 36, 36), Grey, music, cx.t(222), game(Action::ToggleMusic)));
-    // There is only one kind of music here; both lead to its window.
-    for (y, name) in [(0, 188), (18, 181)] {
-        let open = Act::Open(Window::Music);
-        g.add(words(rect(82, y, 128, 18), Grey, cx.t(name), Font::Medium, open));
+    if !quiet {
+        let effects = if sound.effects { io::SOUND_ON } else { io::SOUND_OFF };
+        let music = if sound.music { io::MUSIC_ON } else { io::MUSIC_OFF };
+        let g = l.group(16, 280 - up, 210, 36);
+        g.add(icon(rect(0, 0, 36, 36), Grey, effects, cx.t(220), game(Action::ToggleEffects)));
+        g.add(icon(rect(41, 0, 36, 36), Grey, music, cx.t(222), game(Action::ToggleMusic)));
+        // There is only one kind of music here; both lead to its window.
+        for (y, name) in [(0, 188), (18, 181)] {
+            let open = Act::Open(Window::Music);
+            g.add(words(rect(82, y, 128, 18), Grey, cx.t(name), Font::Medium, open));
+        }
+        for (y, tip, setting, value) in
+            [(330, 223, Setting::MusicVolume, sound.music_volume), (352, 221, Setting::EffectVolume, sound.effect_volume)]
+        {
+            let g = l.group(16, y - up, 211, 20);
+            let tip = cx.t(tip);
+            g.add(text(rect(1, 1, 120, 20), tip, Font::Medium).center());
+            let ends = (38, 39, tip, tip);
+            g.add(slider(cx, rect(121, 0, 90, 20), 0, ends, setting, value.min(100), 100));
+        }
     }
-    for (y, tip, setting, value) in
-        [(330, 223, Setting::MusicVolume, sound.music_volume), (352, 221, Setting::EffectVolume, sound.effect_volume)]
-    {
-        let g = l.group(16, y - up, 211, 20);
-        let tip = cx.t(tip);
-        g.add(text(rect(1, 1, 120, 20), tip, Font::Medium).center());
-        let ends = (38, 39, tip, tip);
-        g.add(slider(cx, rect(121, 0, 90, 20), 0, ends, setting, value.min(100), 100));
+    // (the room of the sounds is free for it)
+    let leaves = cx.game.gives_up().filter(|_| quiet);
+    let free = if leaves.is_some() { 105 - 44 } else { 105 };
+    if let Some(e) = leaves {
+        let g = l.group(16, 276 - up, w - 32, 36);
+        g.add(icon(rect(0, 0, 36, 36), Grey, e.pic, &e.name, Act::Open(Window::Extra(e.page))));
+        let name = cx.look.shorten(Font::Medium, &e.name, w - 76);
+        g.add(text(rect(40, 1, w - 76, 36), name, Font::Medium).center());
     }
+    let up = if quiet { up + free } else { up };
     let g = l.group(38, 385 - up, 168, 23);
     g.add(words(rect(0, 0, 168, 23), Red, cx.t(125), Font::Medium, Act::Open(Window::EndGame)));
     g.under = true;
+    if quiet {
+        l.size.1 -= free;
+    }
     l
 }
 

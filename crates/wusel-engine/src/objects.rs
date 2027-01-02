@@ -215,6 +215,8 @@ struct Known {
     stages: [Option<usize>; ROTTEN + 1],
     /// One of [`GO_ROUND`].
     goes_round: bool,
+    /// One of [`SWAY`].
+    sways: bool,
 }
 
 /// Looked up by name once: this is asked for everything on the land in every picture, and far
@@ -225,8 +227,9 @@ fn known(obj: u16) -> Option<&'static Known> {
         let of = |obj: u16| {
             let name = defines::name(MAP_OBJECT_TYPES, obj.into())?;
             let grown = named_job(name, "GROWNUP");
+            let sways = name.strip_prefix("OBJECT_").is_some_and(|name| SWAY.iter().any(|s| name.starts_with(s)));
             let stage = |stage: usize| if is_plant(obj) { stage_job(name, obj, stage as u8) } else { None };
-            Some(Known { grown, stages: std::array::from_fn(stage), goes_round: GO_ROUND.contains(&name) })
+            Some(Known { grown, stages: std::array::from_fn(stage), goes_round: GO_ROUND.contains(&name), sways })
         };
         let last = MAP_OBJECT_TYPES.iter().filter_map(|e| u16::try_from(e.0).ok()).max().unwrap_or(0);
         (0..=last).map(of).collect()
@@ -295,6 +298,10 @@ pub(crate) enum Shows {
     All(u32),
     /// The same forwards and then backwards; the first and the last one come once each time.
     ToAndFro(u32),
+    /// Like [`Shows::All`] by the clock of the wind, whatever the speed of the match: trees and corn.
+    InWind(u32),
+    /// Calmly to and fro in the wind, with rests: grass and bushes (`wusel_gpu::crowd::sways`).
+    Sways(u32),
     /// Once from the first to the last one, which stays ([`TreeFalls`]).
     Once,
     Last,
@@ -303,8 +310,9 @@ pub(crate) enum Shows {
 }
 
 impl Shows {
-    /// The picture of so many; `begun`: the tick at which something that comes [once](Shows::Once) began.
-    pub(crate) fn picture(self, tick: u32, frames: usize, begun: u32) -> usize {
+    /// The picture of so many; `wind`: the clock of the wind; `begun`: the tick at which something that comes
+    /// [once](Shows::Once) began.
+    pub(crate) fn picture(self, tick: u32, wind: u32, frames: usize, begun: u32) -> usize {
         let frames = frames.max(1);
         match self {
             Shows::All(ahead) => tick.wrapping_add(ahead) as usize % frames,
@@ -313,6 +321,8 @@ impl Shows {
                 let n = tick.wrapping_add(ahead) as usize % round;
                 n.min(round - n)
             }
+            Shows::InWind(ahead) => wind.wrapping_add(ahead) as usize % frames,
+            Shows::Sways(ahead) => wusel_gpu::crowd::sways(wind, ahead, frames),
             Shows::Once => (tick.wrapping_sub(begun) as usize).min(frames - 1),
             Shows::Last => frames - 1,
             Shows::This(n) => n.min(frames - 1),
@@ -326,12 +336,25 @@ impl Shows {
 const GO_ROUND: [&str; 7] =
     ["OBJECT_ALCHEMIST", "OBJECT_CASTLE", "OBJECT_COLOSSUS", "OBJECT_GATE", "OBJECT_MOAI02", "OBJECT_PHAROS", "OBJECT_POND"];
 
+/// How the names of the plants begin that stand in the wind, other than trees and what is sown. In the
+/// original they move as fast as the match, all without a rest.
+const SWAY: [&str; 9] = ["BUSH", "GRASS", "DARKBUSH", "DESERTBUSH", "REED", "REEVE", "SEEWEED", "SPECIAL_FLOWER", "PALMPLANT"];
+
 /// Which pictures something shows that is grown or never grows, in this cell: one a tick, and each
 /// cell begins with another one.
 pub(crate) fn moves(obj: u16, x: i32, y: i32) -> Shows {
     let ahead = (x * 7 + y * 13) as u32;
-    let round = wusel_game::nature::is_tree(obj) || is_plant(obj) || known(obj).is_none_or(|k| k.goes_round);
-    if round { Shows::All(ahead) } else { Shows::ToAndFro(ahead) }
+    if obj == wusel_game::ids::object::HIVE {
+        return Shows::All(ahead);
+    }
+    if wusel_game::nature::is_tree(obj) || is_plant(obj) {
+        return Shows::InWind(ahead);
+    }
+    match known(obj) {
+        Some(k) if k.sways => Shows::Sways(ahead),
+        Some(k) if !k.goes_round => Shows::ToAndFro(ahead),
+        _ => Shows::All(ahead),
+    }
 }
 
 /// How an object (its type and stage) in this cell looks: job, direction and which of its pictures.
@@ -375,7 +398,7 @@ const STAGE_DISAPPEAR: u8 = 10;
 
 /// Decoration objects (trees, stones, plants; `standing`: where any are) of the visible cells: rows
 /// `y0..y1`, and per row the columns `x0(y)..x0(y)+cols`. `anim_tick` drives
-/// the object animations (one frame per tick, phase-shifted per cell). `elsewhere`: what stands in
+/// the object animations (one frame per tick, phase-shifted per cell), `wind` those of plants. `elsewhere`: what stands in
 /// this cell is drawn by somebody else, or cannot be seen.
 #[allow(clippy::too_many_arguments)]
 pub fn deco_sprites(
@@ -389,6 +412,7 @@ pub fn deco_sprites(
     x0: impl Fn(i32) -> i32,
     cols: i32,
     anim_tick: u32,
+    wind: u32,
     falls: &mut TreeFalls,
     elsewhere: impl Fn(Pos, usize) -> bool,
     out: &mut Vec<PlacedSprite>,
@@ -412,7 +436,7 @@ pub fn deco_sprites(
             };
             let frames = gfx.frame_count(job, 0).max(1);
             let begun = if shows == Shows::Once { *falls.0.entry((i, stage)).or_insert(anim_tick) } else { 0 };
-            let frame = shows.picture(anim_tick, frames, begun);
+            let frame = shows.picture(anim_tick, wind, frames, begun);
             let Some(image) = gfx.frame(job, dir, frame) else {
                 continue;
             };
@@ -637,13 +661,13 @@ mod tests {
 
     #[test]
     fn decorations_go_to_and_fro() {
-        let row = |shows: Shows, frames: usize| (0..12).map(|t| shows.picture(t, frames, 3)).collect::<Vec<_>>();
+        let row = |shows: Shows, frames: usize| (0..12).map(|t| shows.picture(t, 90, frames, 3)).collect::<Vec<_>>();
         // the first and the last picture come once: a wave of twelve pictures is back after 22 ticks
         assert_eq!(row(Shows::ToAndFro(0), 5), [0, 1, 2, 3, 4, 3, 2, 1, 0, 1, 2, 3]);
         assert_eq!(row(Shows::ToAndFro(6), 5)[..4], [2, 1, 0, 1]);
         assert_eq!((row(Shows::ToAndFro(9), 1), row(Shows::ToAndFro(0), 0)), (vec![0; 12], vec![0; 12]));
         assert_eq!(row(Shows::ToAndFro(1), 2)[..4], [1, 0, 1, 0]);
-        let wave = |t: u32| Shows::ToAndFro(0).picture(t, 12, 0);
+        let wave = |t: u32| Shows::ToAndFro(0).picture(t, 90, 12, 0);
         assert!((0..100).all(|t| wave(t) == wave(t + 22)) && (0..22).any(|t| wave(t) != wave(t + 12)));
         assert_eq!(row(Shows::All(2), 5)[..5], [2, 3, 4, 0, 1]);
         assert_eq!(row(Shows::Once, 5)[3..9], [0, 1, 2, 3, 4, 4]);
@@ -651,12 +675,41 @@ mod tests {
         // who does so
         let of = |name: &str| moves(defines::value(MAP_OBJECT_TYPES, name).unwrap() as u16, 3, 2);
         let ahead = 3 * 7 + 2 * 13;
-        for name in ["OBJECT_BUSH1", "OBJECT_GRASS4", "OBJECT_REEVE1", "OBJECT_REED3", "OBJECT_FLAG01", "OBJECT_WAVE216X99", "OBJECT_DARKSPITTER"] {
+        for name in ["OBJECT_FLAG01", "OBJECT_WAVE216X99", "OBJECT_DARKSPITTER"] {
             assert_eq!(of(name), Shows::ToAndFro(ahead), "{name}");
         }
-        for name in GO_ROUND.into_iter().chain(["OBJECT_DARKTREE01A", "OBJECT_WHEAT1", "OBJECT_SUNFLOWER", "OBJECT_HIVE"]) {
+        for name in GO_ROUND.into_iter().chain(["OBJECT_HIVE"]) {
             assert_eq!(of(name), Shows::All(ahead), "{name}");
         }
+        for name in ["OBJECT_DARKTREE01A", "OBJECT_WHEAT1", "OBJECT_SUNFLOWER"] {
+            assert_eq!(of(name), Shows::InWind(ahead), "{name}");
+        }
+        for name in ["OBJECT_BUSH1", "OBJECT_GRASS4", "OBJECT_REEVE1", "OBJECT_REED3"] {
+            assert_eq!(of(name), Shows::Sways(ahead), "{name}");
+        }
+    }
+
+    #[test]
+    fn plants_are_calm_and_follow_the_wind() {
+        // whatever the match does, they have their own time
+        for plant in [Shows::InWind(5), Shows::Sways(5)] {
+            assert!((0..50).all(|tick| plant.picture(tick, 7, 8, 0) == plant.picture(0, 7, 8, 0)));
+            assert!((0..500).any(|wind| plant.picture(0, wind, 8, 0) != plant.picture(0, 0, 8, 0)));
+            assert_eq!((plant.picture(0, 9, 1, 0), plant.picture(0, 9, 0, 0)), (0, 0));
+        }
+        // grass: never more than one picture further, every third tick at most, and mostly it rests
+        for ahead in [0, 7, 13, 20, 82] {
+            let seen: Vec<usize> = (0..2000).map(|wind| Shows::Sways(ahead).picture(0, wind, 8, 0)).collect();
+            assert!(seen.windows(2).all(|w| w[0].abs_diff(w[1]) <= 1) && seen.contains(&7));
+            assert!(seen.windows(3).all(|w| w[0].abs_diff(w[2]) <= 1));
+            let longest = seen.split(|n| *n != 0).map(<[usize]>::len).max().unwrap();
+            assert!((28..=28 + 82 + 6).contains(&longest), "{ahead}: {longest}");
+        }
+        // and two beside each other do not stay in step
+        let begins = |ahead: u32| (1..2000).filter(|w| [w - 1, *w].map(|w| Shows::Sways(ahead).picture(0, w, 8, 0)) == [0, 1]).collect::<Vec<u32>>();
+        let (one, other) = (begins(0), begins(7));
+        let apart: std::collections::HashSet<i64> = one.iter().zip(&other).map(|(a, b)| i64::from(*a) - i64::from(*b)).collect();
+        assert!(apart.len() > 5, "{apart:?}");
     }
 
     #[test]

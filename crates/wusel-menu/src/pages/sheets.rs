@@ -216,6 +216,8 @@ impl Menu {
                     };
                     // (nobody shall take for finished what is still being tried out)
                     let trial = p.guise.is_some() || on_trial(s, t);
+                    // (our menus for the games say so beside every one of them)
+                    let note = if trial && note.is_empty() && self.is_ours() { self.t("experimental") } else { note };
                     let help = if trial && !help.is_empty() { format!("{help} ({})", self.t("experimental")) } else { help };
                     let item = Item { note: note.into(), help: help.into(), sign: trial.then_some(Sign::Trial), ..item };
                     let item = Item { badge: badge(tag(t.home().game)).into(), pic: self.pic(Picture::Tribe(*shown)), ..named(item, &self.tribe_name(t)) };
@@ -362,7 +364,7 @@ impl Menu {
         if cell == "seen-as" {
             return Some((self.t("seen-as"), self.seen_items()?));
         }
-        let own = cell.starts_with("balance:") || ["filter:group", "filter:show", "map-from", "library-group", "category", "group", "tribe", "compare:peoples"].contains(&cell);
+        let own = cell.starts_with("balance:") || ["filter:group", "filter:show", "map-from", "map-sea", "library-group", "library-players", "source-what", "category", "group", "tribe", "compare:peoples"].contains(&cell);
         let page = match self.list_on(cell) {
             Some(p) => p,
             None if !own => return None,
@@ -402,7 +404,7 @@ impl Menu {
             "show-door" => return self.show_door_chosen(ui, choice),
             "seen-as" => return self.seen_chosen(choice),
             // as if somebody had gone there with the arrows (on the page itself it need not stand)
-            "filter:group" | "filter:balance" | "filter:show" | "map-from" | "library-group" | "category" | "group" | "tribe" | "compare:peoples" | "opt:goal" | "wl-goal" => {
+            "filter:group" | "filter:balance" | "filter:show" | "map-from" | "map-sea" | "library-group" | "category" | "group" | "tribe" | "compare:peoples" | "opt:goal" | "wl-goal" => {
                 let e = Event { seat, page: id(self.page()), id: self.id(cell), index: 0, what: What::Choose(choice) };
                 return self.event(ui, &e);
             }
@@ -819,6 +821,12 @@ impl Menu {
                 _ => self.show_source(ui, source),
             };
         }
+        if let Then::Finer(_) | Then::FinerAgain = then {
+            if let (Then::Finer(Some(step)), true) = (&then, answer > 0) {
+                self.set_graphics(ui, *step);
+            }
+            return self.finer_answered(ui, answer > 0);
+        }
         if then == Then::Away {
             return self.out(Out::Away([Away::Stay, Away::Leave, Away::Save][answer.min(2)]));
         }
@@ -828,9 +836,14 @@ impl Menu {
         if then == Then::Read {
             return self.news_seen();
         }
-        if then == Then::Odd && answer == 0 {
-            self.at.files = format!("folder:{}", tag(GameId::S4));
-            return self.open(ui, "files");
+        if then == Then::Odd {
+            return self.odd_answered(ui, answer);
+        }
+        if let Then::Shorter(folder) = then {
+            return self.out(match answer {
+                0 => Out::Installing(SetupStep::Choose),
+                _ => Out::Folder { tag: "setup".into(), folder },
+            });
         }
         if then == Then::StartOver {
             return self.out(Out::StartOver);
@@ -840,17 +853,8 @@ impl Menu {
         }
         let typed = text.trim().to_string();
         match then {
-            Then::Client | Then::Nothing | Then::Away | Then::Cheats | Then::Solid | Then::Buy(..) | Then::Read | Then::StartOver | Then::Desktop => {}
-            Then::Shop(pages) => {
-                if let Some(page) = answer.checked_sub(1).and_then(|n| pages.get(n)) {
-                    self.out(Out::Web(page.to_string()));
-                }
-            }
+            Then::Client | Then::Nothing | Then::Away | Then::Cheats | Then::Solid | Then::Buy(..) | Then::Finer(_) | Then::FinerAgain | Then::Read | Then::StartOver | Then::Desktop | Then::Odd | Then::Shorter(_) => {}
             Then::Do(all) => all.into_iter().for_each(|o| self.out(o)),
-            Then::Odd => {
-                self.world.odd = None;
-                self.out(Out::OddTold(true));
-            }
             Then::OddMaps => self.out(Out::AskReport),
             Then::Wrong(text) => self.report_wrong(ui, &text),
             Then::Source(id) => self.show_source(ui, &id),
@@ -858,7 +862,6 @@ impl Menu {
             Then::Offer => self.offer_answered(ui, answer),
             Then::Experiments(wanted) => self.show_experiments(ui, wanted),
             Then::OpenAnyway(campaign, mission) => self.open_anyway(ui, &campaign, &mission, answer == 1),
-            Then::Remove => self.out(Out::Installing(SetupStep::Remove { all: answer == 1 })),
             Then::Leave => {
                 self.at.leaving = true;
                 if answer > 1 {
