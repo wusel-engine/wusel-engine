@@ -108,6 +108,8 @@ pub struct TextRenderer {
     /// Pixels of the screen for one here: the letters of an enlarged interface are made as large
     /// as they are seen, on the same places.
     pub dense: f32,
+    /// Instead of the colour of a template, until it is taken back.
+    pub instead: Option<[u8; 3]>,
 }
 
 #[derive(Clone, Copy)]
@@ -135,6 +137,7 @@ impl TextRenderer {
             widths: HashMap::default(),
             edge: false,
             dense: 1.0,
+            instead: None,
         })
     }
 
@@ -251,6 +254,7 @@ impl TextRenderer {
         dim: bool,
     ) {
         let (px0, bold, mut color, shadow) = TEMPLATES[template as usize % TEMPLATES.len()];
+        color = self.instead.unwrap_or(color);
         if dim {
             color = color.map(|c| (c as f32 * 0.6) as u8);
         }

@@ -346,6 +346,7 @@ action-match-s4-players-back = Списки игроков: назад
 action-match-s4-players-next = Списки игроков: дальше
 action-match-s4-settings = Настройки
 action-match-s4-manual = Руководство
+action-match-s4-report = Сообщить об ошибке
 action-match-s4-debug-build = Бесплатные пробные здания
 action-match-s4-build-basic = Здания: сырьё
 action-match-s4-build-metal = Здания: металл

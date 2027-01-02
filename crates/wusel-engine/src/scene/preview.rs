@@ -7,6 +7,7 @@
 use wusel_game::game::Game;
 use wusel_game::grid::{Pos, Spiral};
 
+use super::alike::{Alike, Fit};
 use super::guise::{self, Brush, Spot, Whose};
 use super::{Draw, Gpu, Scene, landscape, look};
 use crate::options;
@@ -97,7 +98,6 @@ impl Scene {
         let tribe = g.tribe_of(self.player);
         let look = look(tribe, p.btype);
         let Some(gfx) = self.sets.get(10 + u32::from(look.tribe)) else { return };
-        let Some(layers) = gfx.building_layers(look.btype.into()) else { return };
         let at = landscape::point_pos(p.at.x as u32, p.at.y as u32, g.world.height[g.world.idx(p.at)]);
         // before what the original puts above the land
         let order = (u32::MAX, 0);
@@ -112,9 +112,15 @@ impl Scene {
                 return;
             }
         }
+        let rules = g.rules();
+        let alike = if whose.get(self.player).is_none() { Alike::now() } else { Alike::NONE };
+        let other = alike.house(&rules.data, &mut self.sets, tribe, p.btype);
+        let (set, fit) = other.map_or((look.tribe, Fit::OWN), |o| (o.tribe, o.fit));
+        let Some(gfx) = self.sets.get(10 + u32::from(set)) else { return };
+        let Some(layers) = gfx.building_layers(look.btype.into()) else { return };
         let picture = gfx.layer_frames(layers.start + 1).map(|(i, _)| i);
         if let Some(sprite) = picture.and_then(|i| self.sprites.get(&gpu.device, &gpu.queue, gfx, i, 0)) {
-            out.push(Draw { sprite, at, order, fraction: 1.0, tint });
+            out.push(Draw { sprite: fit.sized(sprite), at: fit.place(at), order, fraction: 1.0, tint });
         }
     }
 }

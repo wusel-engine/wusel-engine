@@ -7,6 +7,8 @@
 #[path = "../examples/pictures/desk.rs"]
 #[allow(dead_code)]
 mod desk;
+#[path = "../examples/pictures/windows.rs"]
+mod windows;
 
 use desk::{Desk, LANGUAGES, every_size};
 use std::collections::{HashMap, HashSet};
@@ -297,4 +299,48 @@ fn a_new_map_stays_in_sight() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The windows over a match of Settlers IV with our own interface: for 24 players nothing is cut on any screen, a controller
+/// gets everywhere, and there is always a way back.
+#[test]
+fn the_windows_of_a_match_fit() {
+    let mut wrong = every_size(|size, screen| {
+        let mut out = Vec::new();
+        for (window, language) in windows::WINDOWS.iter().flat_map(|w| LANGUAGES.map(|l| (*w, l))) {
+            let mut d = windows::open(window, language, screen);
+            let mut found = d.ui.problems();
+            d.plug_pad(1);
+            d.push(1, B::Down);
+            d.wait(0.5);
+            found.extend(d.ui.problems());
+            found.extend(d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")));
+            if window.starts_with("statistics") && d.menu.statistics_window(&d.ui).is_none() {
+                found.push("no window".into());
+            }
+            out.extend(found.into_iter().map(|p| format!("{window} {size} {language}: {p}")));
+        }
+        out
+    });
+    wrong.dedup();
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
+}
+
+/// What goes on beside the match has the colours of the menu there, and the letters and sizes it has over every game.
+#[test]
+fn over_a_match_it_wears_the_same() {
+    use wusel_ui::{skin::Skin, theme::{Plate, contrast}};
+    let look = windows::look("en");
+    let menu = look.theme();
+    for kind in ["standing", usual::TIMELINE] {
+        let t = look.theme_of(kind).unwrap();
+        for p in [Plate::Panel, Plate::Button, Plate::Main, Plate::Bubble] {
+            let (a, b) = (t.look(p), menu.look(p));
+            assert!(a.fill == b.fill && a.ink == b.ink && a.radius == b.radius, "{kind} {p:?}");
+            assert!(contrast(a.fill, a.ink) >= 3.0, "{kind} {p:?}");
+        }
+        assert_eq!(t.chosen, menu.chosen, "{kind}");
+    }
+    // (over the matches of other games it stays as it was)
+    assert!(wusel_skin_glass::Glass::new(GameId::S4, std::path::Path::new(""), "en").theme_of("standing").is_none());
 }

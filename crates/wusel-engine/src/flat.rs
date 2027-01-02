@@ -3,9 +3,14 @@
 //! The one look of what lies over a match: a dark ground through which the land shows a little, a thin line around it,
 //! round corners and light letters, as in the window with the statistics. Labels let more of the land through than
 //! signs and windows, but their letters never do.
+//!
+//! In a match of Settlers IV with our own interface all of it has the colours of our menus instead ([`of`]): they are
+//! read from the theme of those, so that both look alike whatever changes there.
 
 use crate::sprite::{Atlas, Batch, SpriteRef};
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::LazyLock};
+use wusel_match::GameId;
+use wusel_ui::theme::{Plate, Theme};
 
 /// As in `statistics.theme` of `wusel-menu` (a test compares them).
 pub(crate) const GROUND: [u8; 4] = [0x16, 0x1b, 0x13, 0xf6];
@@ -42,6 +47,150 @@ pub(crate) const TIP: Look = (8, 1, [LABEL[0], LABEL[1], LABEL[2], DARK], AROUND
 pub(crate) const BUTTON: Look = (8, 1, [0x3d, 0x45, 0x29, 0xe8], [0x5d, 0x67, 0x40, 0xff]);
 pub(crate) const OVER: Look = (8, 1, [0x55, 0x60, 0x3a, 0xff], [0xff, 0xd7, 0x6a, 0xff]);
 pub(crate) const CHOSEN: Look = (8, 1, [0x5a, 0x54, 0x23, 0xf0], [0xc9, 0x8f, 0x2e, 0xff]);
+
+/// What one writes in, and the rail.
+pub(crate) const DEEP: [u8; 4] = [0x0b, 0x0e, 0x09, 0xb0];
+
+/// All colours there are, and the boxes made of them.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Coat {
+    pub ground: [u8; 4],
+    pub around: [u8; 4],
+    pub ink: [u8; 3],
+    pub quiet: [u8; 3],
+    /// The name of a thing, and the letters on what is chosen.
+    pub name: [u8; 3],
+    /// What one should notice.
+    pub notice: [u8; 3],
+    /// Words that differ from the others without being a warning: what it is now.
+    pub mark: [u8; 3],
+    /// The signs on buttons, and the one under the pointer.
+    pub sign_ink: [u8; 3],
+    pub sign_lit: [u8; 3],
+    pub sign: Look,
+    pub tip: Look,
+    pub button: Look,
+    pub over: Look,
+    pub chosen: Look,
+    pub deep: [u8; 4],
+    /// What grows or moves in that.
+    pub level: [u8; 4],
+    pub grip: [u8; 4],
+    /// A handle that is held, and the field somebody writes in.
+    pub lit: [u8; 4],
+    /// The open one of several lists, and behind how much is new in another.
+    pub open: [u8; 4],
+    pub new: [u8; 4],
+    /// The letters of the messages: what somebody says, what the game tells, what matters less, the time, what
+    /// stands in the field until somebody writes, and that a line is for everybody.
+    pub said: [u8; 3],
+    pub told: [u8; 3],
+    pub plain: [u8; 3],
+    pub when: [u8; 3],
+    pub waits: [u8; 3],
+    pub to_all: [u8; 3],
+    /// It is that of our menus.
+    pub ours: bool,
+}
+
+/// Over every match but those of Settlers IV, and there with the interface of the original.
+pub(crate) const USUAL: Coat = Coat {
+    ground: GROUND,
+    around: AROUND,
+    ink: INK,
+    quiet: QUIET,
+    name: NAME,
+    notice: NOTICE,
+    mark: NAME,
+    sign_ink: [226, 170, 52],
+    sign_lit: [255, 232, 140],
+    sign: SIGN,
+    tip: TIP,
+    button: BUTTON,
+    over: OVER,
+    chosen: CHOSEN,
+    deep: DEEP,
+    level: [NOTICE[0], NOTICE[1], NOTICE[2], 0xff],
+    grip: [0x5f, 0x56, 0x36, 0xff],
+    lit: AROUND,
+    open: [0x3a, 0x38, 0x20, 0xff],
+    new: [0x2d, 0x4a, 0x34, 0xff],
+    said: [0xe6, 0xe2, 0xd4],
+    told: [0xd8, 0xd1, 0xb4],
+    plain: [0xb9, 0xbd, 0xb8],
+    when: [0xa5, 0xa0, 0x8b],
+    waits: [0x8f, 0x90, 0x88],
+    to_all: [0xa9, 0xa2, 0x84],
+    ours: false,
+};
+
+/// That of our menus for Settlers IV.
+static OURS: LazyLock<Coat> = LazyLock::new(|| {
+    let mut theme = Theme::default();
+    // (our own file belongs to the program: a mistake shows in the tests)
+    if let Err(e) = theme.read(&wusel_skin_glass::coat::theme(GameId::S4)) {
+        log::error!("our theme over a match, {e}");
+    }
+    Coat::of(&theme)
+});
+
+/// That of a match of this game.
+pub(crate) fn of(game: Option<GameId>) -> &'static Coat {
+    if game == Some(GameId::S4) && is_ours() { &OURS } else { &USUAL }
+}
+
+/// Settlers IV has our own interface, and not that of the original.
+pub(crate) fn is_ours() -> bool {
+    crate::options::value("overview") != 0
+}
+
+fn rgb(c: [u8; 4]) -> [u8; 3] {
+    [c[0], c[1], c[2]]
+}
+
+/// Light between two colours.
+fn between(a: [u8; 3], b: [u8; 3]) -> [u8; 3] {
+    std::array::from_fn(|i| ((u16::from(a[i]) + u16::from(b[i])) / 2) as u8)
+}
+
+impl Coat {
+    fn of(theme: &Theme) -> Coat {
+        let [panel, bubble, button, field] = [Plate::Panel, Plate::Bubble, Plate::Button, Plate::Field].map(|p| theme.look(p));
+        let (ink, quiet) = (rgb(panel.ink), rgb(panel.note));
+        let own = theme.chosen.fill.unwrap_or(button.fill);
+        let edge = theme.chosen.line_color.unwrap_or(button.line_color);
+        let (dim, accent) = (between(quiet, rgb(panel.fill)), rgb(theme.accent));
+        Coat {
+            ground: panel.fill,
+            around: panel.line_color,
+            ink,
+            quiet,
+            name: theme.chosen.ink.map_or(ink, rgb),
+            notice: rgb(theme.warn),
+            mark: accent,
+            sign_ink: ink,
+            sign_lit: accent,
+            sign: (SIGN.0, 1, panel.fill, panel.line_color),
+            tip: (TIP.0, 1, [bubble.fill[0], bubble.fill[1], bubble.fill[2], DARK], bubble.line_color),
+            button: (BUTTON.0, 1, button.fill, button.line_color),
+            over: (OVER.0, 1, button.fill, theme.ring_color),
+            chosen: (CHOSEN.0, 1, own, edge),
+            deep: field.fill,
+            level: own,
+            grip: theme.look(Plate::Grip).fill,
+            lit: theme.ring_color,
+            open: own,
+            new: own,
+            said: ink,
+            told: between(ink, quiet),
+            plain: quiet,
+            when: between(quiet, dim),
+            waits: between(quiet, dim),
+            to_all: quiet,
+            ours: true,
+        }
+    }
+}
 
 /// The same where everything is so many times as large.
 pub(crate) fn larger((round, thick, ground, around): Look, k: f32) -> Look {
@@ -123,6 +272,42 @@ mod tests {
         has("chosen.line_color", &CHOSEN.3[..3]);
         has("accent", &NOTICE);
         assert!(theme.lines().any(|l| l.starts_with("bubble.fill ") && l.contains(&LABEL.map(|v| format!("{v:02x}")).concat())));
+    }
+
+    /// A match of Settlers IV looks like our menus with our interface, and like before with that of the original; the
+    /// other games never do.
+    #[test]
+    fn only_our_interface_has_the_colours_of_our_menus() {
+        for game in [None, Some(GameId::S1), Some(GameId::S2), Some(GameId::S3), Some(GameId::Wl)] {
+            assert_eq!(*of(game), USUAL, "{game:?}");
+        }
+        let four = of(Some(GameId::S4));
+        assert_eq!((four.ours, *four == USUAL), (is_ours(), !is_ours()));
+        let mut theme = Theme::default();
+        theme.read(&wusel_skin_glass::coat::theme(GameId::S4)).unwrap();
+        assert_eq!((OURS.ground, OURS.ink), (theme.look(Plate::Panel).fill, rgb(theme.look(Plate::Panel).ink)));
+        assert_eq!(Some(OURS.chosen.2), theme.chosen.fill);
+    }
+
+    /// Letters can be read on whatever they stand on.
+    #[test]
+    fn letters_can_be_read_in_both() {
+        use wusel_ui::theme::contrast;
+        for c in [&USUAL, &*OURS] {
+            let opaque = |c: [u8; 4]| [c[0], c[1], c[2], 255];
+            let see = |ground: [u8; 4], ink: [u8; 3], least: f32| {
+                let has = contrast(opaque(ground), [ink[0], ink[1], ink[2], 255]);
+                assert!(has >= least, "{} {ink:?} on {ground:?}: {has:.1}", c.ours);
+            };
+            for ink in [c.ink, c.quiet, c.name, c.notice, c.mark, c.said, c.told, c.plain, c.when] {
+                see(c.ground, ink, 4.5);
+            }
+            for look in [c.button, c.over, c.tip] {
+                [c.ink, c.name].iter().for_each(|ink| see(look.2, *ink, 4.5));
+            }
+            [c.chosen.2, c.open].iter().for_each(|ground| see(*ground, c.name, 4.0));
+            see(c.deep, c.waits, 3.0);
+        }
     }
 
     /// The pieces lie side by side without a gap, whatever size a box has and wherever it hangs.

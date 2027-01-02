@@ -742,6 +742,7 @@ fn own_place(ui: &Ui, e: &Extra) -> Option<(&'static str, usize)> {
         Local::Saves { .. } => "savegames",
         Local::Options => "settings in the panel",
         Local::HelpLine => "help in words",
+        Local::Chains => "production chains",
         Local::AskToLeave => "ask to leave",
         Local::SwitchLook => "other graphics",
         Local::Fine => "HD",
@@ -884,8 +885,8 @@ fn fewer_pages_have_all_buttons() {
     crate::options::EVERY.set(None);
 }
 
-/// In the modern interface the tab with the statistics asks for the large window and leaves the panel alone; in the
-/// original's it opens the page, which stays when the large window is asked for.
+/// The tab with the statistics opens its page in the panel, in our own interface, too; the large window is there for
+/// whoever asks for it.
 #[test]
 fn the_tab_with_the_statistics() {
     let Some(dir) = wusel_formats::install::find() else { return };
@@ -896,18 +897,15 @@ fn the_tab_with_the_statistics() {
         crate::options::EVERY.set(Some(every));
         let mut ui = Ui::new(&dir, 0, g.rules().names()).unwrap();
         ui.update(&g, 1, &crate::audio::Settings::default());
-        let before: Vec<usize> = ui.open.iter().map(|d| d.container).collect();
         let tab = ui.by_tip(0, "GUI_MAIN_STAT_TT").unwrap();
         ui.action(0, &tab);
-        let now: Vec<usize> = ui.open.iter().map(|d| d.container).collect();
-        assert_eq!(ui.take_standing(), every == 1);
-        assert_eq!(before == now, every == 1, "{before:?}, {now:?}");
-        assert_eq!(ui.is_open(28), every == 0);
-        // (the same for more about a good, and the window knows which one)
+        assert!(!ui.take_standing() && ui.is_open(28), "{every}");
+        ui.update(&g, 1, &crate::audio::Settings::default());
+        // (and above it is the button for the large one)
+        assert_eq!(ui.extras.iter().any(|e| e.local == Some(Local::Standing)), every == 1);
+        // (the same for more about a good)
         ui.open_ware(wusel_game::ids::good::BOARD);
-        assert_eq!(ui.take_standing(), every == 1);
-        assert_eq!(ui.take_asked_good(), (every == 1).then_some(wusel_game::ids::good::BOARD));
-        assert_eq!(ui.take_asked_good(), None);
+        assert!(!ui.take_standing() && ui.take_asked_good().is_none() && ui.is_open(76), "{every}");
     }
     crate::options::EVERY.set(None);
 }

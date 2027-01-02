@@ -28,30 +28,46 @@ pub fn kept(text: &str) -> String {
     text[..end].to_owned()
 }
 
-/// The line for the news, if the map says anything and they want to hear it.
-pub fn news(map: &str, text: &str) -> Option<String> {
+/// Where all of a longer text is.
+enum Rest {
+    Nowhere,
+    /// In the help, by this key if they have one for it.
+    Help(Option<String>),
+    /// In the menu of the match, with its task.
+    Task,
+}
+
+/// The line for the news, if the map says anything and they want to hear it. `four`: for the interface of Settlers
+/// IV; ours has no help in words.
+pub fn news(map: &str, text: &str, four: bool) -> Option<String> {
     if !crate::options::may_say_map_words() {
         return None;
     }
-    let help = crate::options::may_open_help().then(|| {
-        let keys = crate::keys::Keys::new(crate::keys::Rules::now(true), &crate::home::controls::read());
-        keys.called(crate::keys::Own::Manual).filter(|_| !crate::touch::is_phone())
-    });
-    line(map, text, help)
+    let rest = match crate::options::may_open_help() {
+        _ if four && crate::flat::is_ours() => Rest::Task,
+        false => Rest::Nowhere,
+        true => {
+            // (also for the other games, whatever the interface of IV is)
+            let rules = crate::keys::Rules { ours: false, ..crate::keys::Rules::now(true) };
+            let keys = crate::keys::Keys::new(rules, &crate::home::controls::read());
+            Rest::Help(keys.called(crate::keys::Own::Manual).filter(|_| !crate::touch::is_phone()))
+        }
+    };
+    line(map, text, rest)
 }
 
-/// `help`: whether there is a page with all of it, and by which key.
-fn line(map: &str, text: &str, help: Option<Option<String>>) -> Option<String> {
+fn line(map: &str, text: &str, rest: Rest) -> Option<String> {
     let (text, whole) = beginning(text);
     if text.is_empty() {
         return None;
     }
     let said = if map.trim().is_empty() { text } else { tr!("ui-map-says", map = map.trim(), text = text.as_str()) };
-    let more = match help {
+    let more = match rest {
         _ if whole => return Some(said),
-        None => return Some(said),
-        Some(Some(key)) => tr!("ui-map-says-more", help = key.as_str()),
-        Some(None) => tr!("ui-map-says-rest"),
+        Rest::Nowhere => return Some(said),
+        Rest::Help(Some(key)) => tr!("ui-map-says-more", help = key.as_str()),
+        Rest::Help(None) => tr!("ui-map-says-rest"),
+        Rest::Task => tr!("ui-map-says-task"),
     };
     Some(format!("{said} {more}"))
 }
@@ -119,14 +135,15 @@ mod tests {
     #[test]
     fn the_rest_is_in_the_help() {
         let long = "Drive the northern settlers out of the valley. ".repeat(9);
-        let said = |text: &str, help| line("The Bay", text, help).unwrap_or_default();
+        let said = |text: &str, rest| line("The Bay", text, rest).unwrap_or_default();
         let ends = |line: String, with: String| assert!(line.ends_with(&with), "{line}");
-        assert_eq!(line("The Bay", " \n", Some(None)), None);
-        assert_eq!(said("Find gold.", Some(None)), tr!("ui-map-says", map = "The Bay", text = "Find gold."));
-        ends(said(&long, Some(Some("F1".into()))), format!("valley. {}", tr!("ui-map-says-more", help = "F1")));
-        ends(said(&long, Some(None)), format!("valley. {}", tr!("ui-map-says-rest")));
-        ends(said(&long, None), "valley.".into());
-        assert_eq!(line(" ", "Find gold.", None).as_deref(), Some("Find gold."));
+        assert_eq!(line("The Bay", " \n", Rest::Help(None)), None);
+        assert_eq!(said("Find gold.", Rest::Help(None)), tr!("ui-map-says", map = "The Bay", text = "Find gold."));
+        ends(said(&long, Rest::Help(Some("F1".into()))), format!("valley. {}", tr!("ui-map-says-more", help = "F1")));
+        ends(said(&long, Rest::Help(None)), format!("valley. {}", tr!("ui-map-says-rest")));
+        ends(said(&long, Rest::Task), format!("valley. {}", tr!("ui-map-says-task")));
+        ends(said(&long, Rest::Nowhere), "valley.".into());
+        assert_eq!(line(" ", "Find gold.", Rest::Nowhere).as_deref(), Some("Find gold."));
     }
 
     #[test]

@@ -116,9 +116,10 @@ impl Ui {
     /// What the button and its tab say.
     pub(super) fn name_match_buttons(&mut self) {
         let ours = on();
+        let about = || if crate::flat::is_ours() { tr!("ui-menu-about-match") } else { tr!("ui-menu-about") };
         let names = [
-            (0, MENU, tr!("ui-menu"), tr!("ui-menu-about")),
-            (BAR, TAB, tr!("ui-menu"), tr!("ui-menu-about")),
+            (0, MENU, tr!("ui-menu"), about()),
+            (BAR, TAB, tr!("ui-menu"), about()),
         ];
         for (c, tip, name, about) in names {
             let Some(k) = self.by_tip(c, tip) else { continue };
@@ -176,7 +177,8 @@ impl Ui {
     /// Whether there is a tab for the task, also while another row of tabs is open: an economic contest has its
     /// goods there, and with fewer pages the task and the players have one tab.
     pub(super) fn has_task_tab(&self) -> bool {
-        self.is_modern() || self.economy || self.script.briefing.as_ref().is_some_and(|b| !b.1.trim().is_empty())
+        let said = self.script.briefing.as_ref().is_some_and(|b| !b.1.trim().is_empty());
+        self.is_modern() || self.economy || said || crate::flat::is_ours() && self.script.to_win.is_some()
     }
 
     /// The letters of the buttons of a page: those of the game's own pages, if all of them have room like that (a
@@ -211,10 +213,13 @@ impl Ui {
         self.help_key.as_ref()?.1.clone()
     }
 
-    /// The list.
+    /// The list. With our interface it has only what belongs to the match, between the tabs for its task and its
+    /// players: the settings have the other button beside the small map. Only the production chains, which the help
+    /// of the original leads to, are there for fingers and controllers: both have no key for them.
     pub(super) fn fill_menu(&mut self) {
         // (what is pressed there needs the place of the title)
         self.set_text(PAGE, TITLE, if self.touch { String::new() } else { tr!("ui-menu") });
+        let ours = crate::flat::is_ours();
         let help = match self.help_key().filter(|_| !self.touch) {
             None => tr!("ui-menu-help"),
             Some(key) => tr!("ui-menu-help-key", key = key.as_str()),
@@ -222,8 +227,9 @@ impl Ui {
         let lines = [
             (self.ways.save, tr!("ui-save-now"), Local::SaveNow),
             (true, tr!("ui-menu-saves"), Local::Saves { load: false }),
-            (true, tr!("ui-menu-settings"), Local::Options),
-            (crate::options::may_ask_for_help(), help, Local::HelpLine),
+            (!ours, tr!("ui-menu-settings"), Local::Options),
+            (crate::options::four_has_help(), help, Local::HelpLine),
+            (ours && (self.touch || self.pad) && crate::options::may_open_chains(), tr!("ui-chains"), Local::Chains),
             (true, tr!("ui-menu-leave"), Local::AskToLeave),
             (self.tries, tr!("ui-simulation"), Local::TryThings),
         ];
@@ -292,6 +298,7 @@ impl Ui {
 
 #[cfg(test)]
 mod tests {
+    use super::super::modern::TRIED;
     use super::*;
 
     const SETTINGS: &str = "GUI_MAIN_OPT_TT";
@@ -386,6 +393,43 @@ mod tests {
                     }
                 }
             }
+        }
+        crate::options::EVERY.set(None);
+    }
+
+    /// Our interface has the settings at the one button and the match at the other, and no help in words; that of
+    /// the original has all of it in the list.
+    #[test]
+    fn the_match_is_apart_from_the_settings() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        for touch in [false, true] {
+            let mut ui = Ui::new(&dir, 0, rules.names()).unwrap();
+            ui.ways = crate::home::saving::Ways { save: true, load: true, shared: false };
+            ui.touch = touch;
+            crate::options::EVERY.set(Some(1));
+            ui.fill_menu();
+            let listed: Vec<Local> = ui.extras.iter().filter_map(|e| e.local).collect();
+            match touch {
+                false => assert!(matches!(listed[..], [Local::SaveNow, Local::Saves { load: false }, Local::AskToLeave])),
+                true => assert!(matches!(listed[..], [Local::SaveNow, Local::Saves { load: false }, Local::Chains, Local::AskToLeave])),
+            }
+            // (a controller has no key for the chains either)
+            (ui.touch, ui.pad) = (false, true);
+            ui.extras.clear();
+            ui.fill_menu();
+            assert!(ui.extras.iter().any(|e| e.local == Some(Local::Chains)));
+            (ui.touch, ui.pad) = (touch, false);
+            ui.extras.clear();
+            ui.help_button();
+            assert!(ui.extras.is_empty(), "no question mark");
+            // what wins is told even if the map says nothing
+            TRIED.set(false);
+            assert!(!ui.has_task_tab());
+            ui.script.to_win = Some("The last one left wins.".into());
+            assert!(ui.has_task_tab() && ui.task_lines(7, 176.0).concat().contains("wins"));
+            crate::options::EVERY.set(Some(0));
+            assert!(!ui.has_task_tab() && ui.task_lines(7, 176.0).is_empty(), "the original's page is as it was");
         }
         crate::options::EVERY.set(None);
     }
