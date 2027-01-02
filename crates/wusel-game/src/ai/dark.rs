@@ -16,6 +16,8 @@ use crate::world::flag;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+mod full;
+
 /// Ticks between two decisions at levels 1, 2, 3.
 const PERIOD: [u32; 3] = [70, 28, 28];
 /// Farms it has at most: at the start, more with every hour, and in the end.
@@ -90,28 +92,16 @@ impl DarkAi {
         }
         let level = usize::from(pa.level.clamp(1, 3)) - 1;
         self.next = g.tick + PERIOD[level];
+        if g.dark_full(player) {
+            return self.reign(g, player, pa, level);
+        }
         let (mana, total) = {
             let p = &g.players[usize::from(player) - 1];
             (p.mana, p.mana_total)
         };
         let alarm = self.alarm(g, player);
         let wish = self.wish(g, player, pa, level);
-        let share = if alarm {
-            SHARE_ALARM
-        } else if wish.is_some() {
-            // (whoever steers it says how much is for the army)
-            let army = (100 - SHARE) * pa.dial(super::steer::dial::WAR_GOODS).unwrap_or(100) as u32 / 100;
-            100 - army.min(100 - SHARE_ALARM)
-        } else {
-            0
-        };
-        self.purse += total.saturating_sub(self.income) * share / 100;
-        self.income = total;
-        if wish.is_none() {
-            // nothing to build: the army has it
-            self.purse = 0;
-        }
-        self.purse = self.purse.min(mana);
+        self.share_out(pa, (mana, total), alarm, wish.is_some());
         if let Some((btype, price)) = wish
             && self.purse >= price
             && mana >= price
@@ -122,7 +112,7 @@ impl DarkAi {
                     self.purse -= price;
                 }
                 None => {
-                    self.no_place.insert(btype, g.tick + NO_PLACE);
+                    self.no_place.insert(btype, again_at(g));
                 }
             }
         }
@@ -131,6 +121,26 @@ impl DarkAi {
             self.shamans = g.tick + 20 * TICKS_PER_SECOND;
             Self::lead_shamans(g, player);
         }
+    }
+
+    /// What has come in goes into the two purses.
+    fn share_out(&mut self, pa: &PlayerAi, (mana, total): (u32, u32), alarm: bool, wishes: bool) {
+        let share = if alarm {
+            SHARE_ALARM
+        } else if wishes {
+            // (whoever steers it says how much is for the army)
+            let army = (100 - SHARE) * pa.dial(super::steer::dial::WAR_GOODS).unwrap_or(100) as u32 / 100;
+            100 - army.min(100 - SHARE_ALARM)
+        } else {
+            0
+        };
+        self.purse += total.saturating_sub(self.income) * share / 100;
+        self.income = total;
+        if !wishes {
+            // nothing to build: the army has it
+            self.purse = 0;
+        }
+        self.purse = self.purse.min(mana);
     }
 
     /// Enemies near one of the towers.
@@ -420,6 +430,11 @@ impl DarkAi {
             }
         }
     }
+}
+
+/// Until when it does not look again for a place it has not found.
+fn again_at(g: &Game) -> u32 {
+    g.tick + NO_PLACE
 }
 
 /// Land without an owner a small tower would bring, in cells (estimated).

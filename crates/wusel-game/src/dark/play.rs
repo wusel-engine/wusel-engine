@@ -519,7 +519,7 @@ impl Game {
     // ------------------------------------------------------------ land
 
     /// Green land of `player` that can turn dark.
-    pub(super) fn dark_could(&self, player: u8, c: Pos) -> bool {
+    pub(crate) fn dark_could(&self, player: u8, c: Pos) -> bool {
         if self.dark_full(player) {
             return self.dark_free(player, c);
         }

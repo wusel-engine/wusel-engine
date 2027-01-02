@@ -539,6 +539,48 @@ fn the_others_win_with_gardeners() {
     assert!(g.defeated(DARK) && !g.defeated(ROMANS));
 }
 
+/// A computer plays it as a tribe of its own: farms with slaves, more land and an army, and none of the houses of before.
+#[test]
+fn a_computer_plays_it() {
+    let Some(rules) = rules() else { return };
+    let Some(mut g) = free_game(rules, &[3, 0], 3, true) else { return };
+    let before = g.dark_player_ref(DARK).unwrap().land;
+    run(&mut g, 14 * 60 * 25);
+    let n = |t| people(&g, DARK, t).len();
+    let farms = houses(&g, DARK, bt::MUSHROOM_FARM).into_iter().filter(|&f| g.entities.building(f).is_some_and(|b| b.site.is_none())).count();
+    let (slaves, gardeners, fighters) = (n(dark::SLAVE), n(dark::DARK_GARDENER), n(dark::SWORDSMAN) + n(dark::BOWMAN));
+    let land = g.dark_player_ref(DARK).unwrap().land;
+    let all = format!("{farms} farms, {slaves} slaves, {gardeners} gardeners, {fighters} fighters, land {before} then {land}");
+    println!("{all}");
+    assert!(farms >= 4 && slaves >= 2 * farms && gardeners >= 2 && fighters > 25 && land > before, "{all}");
+    assert!([set::TOWER, set::FORTRESS, set::TEMPLE, set::CAMP].iter().all(|&h| houses(&g, DARK, h).is_empty()));
+}
+
+/// A computer of another tribe knows how to beat it: its army goes for the farms and then for the temple, and its gardeners
+/// come and make the land green.
+#[test]
+fn a_computer_beats_it_with_gardeners() {
+    let Some(rules) = rules() else { return };
+    let Some(mut g) = free_game(rules, &[3, 0], 1, true) else { return };
+    let home = g.free_cell_near(g.players[usize::from(ROMANS) - 1].start).unwrap();
+    let cells = cells_around(&g, home, 10, 24);
+    for (k, &c) in cells.iter().step_by((cells.len() / 66).max(1)).take(66).enumerate() {
+        let stype = if k < 6 { dark::GARDENER } else { [31, 31, 34][k % 3] };
+        let id = g.spawn_settler(ROMANS, stype, c).unwrap();
+        if k >= 6 {
+            g.make_unit(id);
+        }
+    }
+    g.set_ai(ROMANS, 3);
+    // (after one minute, and with fewer than it would want)
+    g.ai_set_var(ROMANS, "AttackDelay", [1; 3]);
+    g.ai_set_var(ROMANS, "AttackThresholdPartial", [50; 3]);
+    g.ai_set_var(ROMANS, "AttackThresholdTotal", [50; 3]);
+    let how = |g: &Game| format!("{} gardeners, {} farms of the other", people(g, ROMANS, dark::GARDENER).len(), houses(g, DARK, bt::MUSHROOM_FARM).len());
+    assert!(until(&mut g, 14 * 60 * 30, |g| g.farms_destroyed(ROMANS) > 0), "the farm stands: {}", how(&g));
+    assert!(until(&mut g, 14 * 60 * 30, |g| g.defeated(DARK)), "the temple stands: {}", how(&g));
+}
+
 /// An ally's gardeners leave its land as it is.
 #[test]
 fn allies_do_not_make_its_land_green() {

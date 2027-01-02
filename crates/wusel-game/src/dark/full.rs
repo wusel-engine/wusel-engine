@@ -329,6 +329,21 @@ impl Game {
         e.alive && b.site.is_none() && super::is_dark_temple(e.tribe, b.btype) && self.dark_full(e.owner)
     }
 
+    /// All temples and fortresses of players with these rules, by number: what there is to go for besides towers.
+    pub(crate) fn dark_strongholds(&self) -> Vec<(Id, u32)> {
+        if !self.any_dark_full() {
+            return Vec::new();
+        }
+        let all = self.dark.buildings.iter().map(|(&id, &uid)| (id, uid));
+        all.filter(|&(id, uid)| self.dark_trains(id) && self.entities.get(id).is_some_and(|e| e.uid == uid)).collect()
+    }
+
+    /// A finished temple, fortress or farm of a player with these rules: what his soldiers have to guard.
+    pub(crate) fn dark_stands(&self, id: Id) -> bool {
+        let farm = || self.entities.building(id).is_some_and(|b| b.btype == bt::MUSHROOM_FARM && b.site.is_none());
+        self.entities.get(id).is_some_and(|e| e.alive && self.dark_full(e.owner)) && (self.dark_trains(id) || farm())
+    }
+
     /// Where those go who are done here, if somebody has said it (the order that moves a working area).
     pub fn dark_rally(&self, seat: Id) -> Option<Pos> {
         let e = self.entities.get(seat)?;

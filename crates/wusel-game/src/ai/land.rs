@@ -275,7 +275,7 @@ impl EcoAi {
     }
 
     /// One more specialist, if more than `keeps` of his tools are there; else one of them is made.
-    fn call(g: &Game, player: u8, pa: &PlayerAi, stype: u16, tool: u8, keeps: u32, orders: &mut Vec<Command>) {
+    pub(super) fn call(g: &Game, player: u8, pa: &PlayerAi, stype: u16, tool: u8, keeps: u32, orders: &mut Vec<Command>) {
         let p = &g.players[usize::from(player) - 1];
         let called = p.want_special[usize::from(stype - SABOTEUR)];
         if called > 0 {
