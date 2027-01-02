@@ -214,9 +214,12 @@ pub fn as_it_comes<T>(own: bool, what: impl FnOnce() -> T) -> T {
     what()
 }
 
+/// Whose look the tribes of The Settlers IV have.
+const TRIBES: [&str; 4] = ["look_romans_s4", "look_vikings_s4", "look_mayans_s4", "look_trojans_s4"];
+
 /// An option that gives a game other pictures than its own.
 fn is_guise(key: &str) -> bool {
-    is_land(key) || PEOPLES.contains(&key) || matches!(key, "look_tribes" | "graphics_packs" | "ground_set")
+    is_land(key) || PEOPLES.contains(&key) || TRIBES.contains(&key) || matches!(key, "look_tribes" | "graphics_packs" | "ground_set")
 }
 
 /// Raised when values may have changed, see [`version`].
@@ -1244,7 +1247,7 @@ mod tests {
     #[test]
     fn as_it_comes_a_game_has_its_own_pictures_whatever_is_chosen() {
         EVERY.set(Some(1));
-        let guises: Vec<&str> = Pictures::Lands.keys().chain(["look_tribes", "graphics_packs", "ground_set"]).collect();
+        let guises: Vec<&str> = Pictures::Lands.keys().chain(TRIBES).chain(["look_tribes", "graphics_packs", "ground_set"]).collect();
         let chosen = || guises.iter().filter(|key| value(key) != 0).count();
         assert_eq!(chosen(), guises.len());
         as_it_comes(true, || {

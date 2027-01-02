@@ -11,6 +11,7 @@ use crate::session::Session;
 use wusel_gpu::Other as _;
 use wusel_gpu::stays::Stays;
 use crate::sprite::{Batch, SpritePipeline, SpriteRef};
+use self::alike::{Alike, Fit};
 use anyhow::{Context, Result};
 use wusel_formats::install;
 use wusel_formats::map::{Landscape, Tile};
@@ -23,6 +24,7 @@ use wusel_input::speed::{self, Pace, RANGE};
 use wusel_match::{GameId, Match};
 use wusel_players::sites::{self, Palette};
 
+mod alike;
 mod along;
 mod ahead_of_need;
 mod area;
@@ -359,7 +361,8 @@ fn worker_patch(
 /// Overlays of a finished building: soldiers seated on a military
 /// building, then the mini flag (civil, animated) or the standard with
 /// the owner's emblem (military buildings and castles). `people`: whose
-/// pictures of Settlers III it has; then only goods and worker are left to do.
+/// pictures of Settlers III it has; then only goods and worker are left to do. `alike`: whose
+/// look the tribes have otherwise.
 #[allow(clippy::too_many_arguments)]
 fn building_overlays(
     sprites: &mut SpriteCache,
@@ -373,6 +376,7 @@ fn building_overlays(
     tint: [u8; 4],
     selected: bool,
     people: Option<wusel_formats_s3::contents::People>,
+    alike: Alike,
     moving: &crate::moving::Moving,
     out: &mut Vec<Draw>,
     worker_slots: &mut Vec<WorkerSlot>,
@@ -396,11 +400,15 @@ fn building_overlays(
     let tower = g.mil.towers.get(&e.id);
     // parts of the house that move
     let mut patch_sprites: Vec<(i32, SpriteRef)> = Vec::new();
-    let set = look(e.tribe, b.btype).tribe;
+    let rules = g.rules();
+    let other = if people.is_none() { alike.house(&rules.data, sets, e.tribe, b.btype) } else { None };
+    let shown = other.as_ref().map_or(&info, |o| o.info);
+    let fit = other.as_ref().map_or(Fit::OWN, |o| o.fit);
+    let set = other.as_ref().map_or_else(|| look(e.tribe, b.btype).tribe, |o| o.tribe);
     if let (None, Some(gfx)) = (people, sets.get(10 + u32::from(set))) {
         let mut show = |slot: i32, picture: usize| {
             if let Some(sp) = sprites.get(&gpu.device, &gpu.queue, gfx, picture, e.owner.saturating_sub(1)) {
-                patch_sprites.push((slot, sp));
+                patch_sprites.push((slot, fit.sized(sp)));
             }
         };
         let layer = |job: i32| gfx.layer_frames(usize::try_from(job).ok()?);
@@ -422,7 +430,9 @@ fn building_overlays(
         } else {
             let mut frames = |job: i32| layer(job).map_or(1, |l| l.1);
             let evenly = b.btype == wusel_game::ids::building::MILL;
-            let parts = if evenly {
+            let parts = if other.is_some() {
+                moving.alike(e, b, &info, shown, set, g.tick, &mut frames)
+            } else if evenly {
                 moving.evenly(e, b, &info, set, g.tick, &mut frames)
             } else {
                 moving.parts(e, b, &info, set, g.tick, &mut frames)
@@ -436,7 +446,7 @@ fn building_overlays(
     }
     patch_sprites.sort_by_key(|(slot, _)| *slot);
     for (_, sp) in patch_sprites.iter().filter(|(slot, _)| (0..=3).contains(slot)) {
-        push(*sp, (0, 0));
+        push(*sp, fit.at((0, 0)));
     }
     // pile patches: goods on the building's `patch` piles
     if let Some(gfx) = sets.get(3) {
@@ -479,11 +489,12 @@ fn building_overlays(
             if sid == 0 || sid == t.guard {
                 continue;
             }
-            let (Some(se), Some(spot)) = (g.entities.get(sid), info.soldiers.get(i)) else {
+            let (Some(se), Some(spot)) = (g.entities.get(sid), shown.soldiers.get(i).or(info.soldiers.get(i))) else {
                 continue;
             };
             let Kind::Settler(st) = &se.kind else { continue };
-            let Some(gfx) = sets.get(20 + u32::from(wusel_game::folk::kin(se.tribe))) else { continue };
+            let like = alike.soldier(sets, se.tribe, st.stype);
+            let Some(gfx) = sets.get(20 + u32::from(like)) else { continue };
             let shooting = (st.anim > 0).then_some((usize::from(st.anim), usize::from(st.dir)));
             let (job, dir, frame) = match shooting.filter(|&(job, dir)| gfx.first_frame(job, dir).is_some()) {
                 Some((job, dir)) => (job, dir, g.tick.saturating_sub(st.anim_start) as usize % gfx.frame_count(job, dir).max(1)),
@@ -497,12 +508,12 @@ fn building_overlays(
             };
             let Some(image) = gfx.frame(job, dir, frame) else { continue };
             if let Some(sp) = sprites.get(&gpu.device, &gpu.queue, gfx, image, e.owner.saturating_sub(1)) {
-                push(sp, spot.offset);
+                push(sp, fit.at(spot.offset));
             }
         }
     }
     for (_, sp) in patch_sprites.iter().filter(|(slot, _)| *slot >= 5) {
-        push(*sp, (0, 0));
+        push(*sp, fit.at((0, 0)));
     }
     // patch 4 is the footbridge of a port or shipyard: it lies farther down than the house
     let later: Vec<SpriteRef> = patch_sprites
@@ -530,12 +541,17 @@ fn building_overlays(
             && !matches!(b.role, RoleState::NeedWorker | RoleState::WorkerComing)
     };
     if inhabited && people.is_none() {
-        draw_flag(sprites, sets, gpu, g, e, b, military, info.miniflag, &mut push);
+        draw_flag(sprites, sets, gpu, g, e, b, military, fit.at(shown.miniflag), &mut push);
     }
     // smoke over the chimney, steam over the oven
     if let (None, Some(gfx)) = (people, sets.effects(false)) {
         let way = |job| (0..gfx.directions()).find(|&d| gfx.first_frame(job, d).is_some()).unwrap_or(0);
-        if let Some((job, frame, off)) = moving.smoke(e, g.tick, |job| gfx.frame_count(job, way(job)))
+        let frames = |job| gfx.frame_count(job, way(job));
+        let smoke = match &other {
+            Some(o) => moving.smoke_alike(&rules.data, e, o.tribe, g.tick, frames).map(|(job, frame, off)| (job, frame, fit.at(off))),
+            None => moving.smoke(e, g.tick, frames),
+        };
+        if let Some((job, frame, off)) = smoke
             && let Some(image) = gfx.frame(job, way(job), frame)
             && let Some(sp) = sprites.get(&gpu.device, &gpu.queue, gfx, image, 0)
         {
@@ -549,7 +565,7 @@ fn building_overlays(
     for sp in later {
         out.push(Draw {
             sprite: sp,
-            at,
+            at: fit.place(at),
             order: on_bridge,
             fraction: 1.0,
             tint,
@@ -2279,6 +2295,7 @@ impl Scene {
         self.depth.begin();
         self.hulls.clear();
         self.damage.tidy(g);
+        let (alike, rules) = (Alike::now(), g.rules());
         let mil = &self.mil;
         let player = self.player;
         let viewer = self.viewer();
@@ -2330,7 +2347,9 @@ impl Scene {
                     let role = disguise::role(g, e, s, viewer);
                     let (colour, tribe, stype, carrying) =
                         role.map_or((e.owner, e.tribe, s.stype, s.carrying), |r| (r.owner, r.tribe, r.stype, r.carrying));
-                    let Some(gfx) = self.sets.get(20 + u32::from(wusel_game::folk::person(tribe, stype))) else {
+                    let own = wusel_game::folk::person(tribe, stype);
+                    let like = if whose.get(colour).is_some() { own } else { alike.person(&mut self.sets, tribe, stype) };
+                    let Some(gfx) = self.sets.get(20 + u32::from(like)) else {
                         continue;
                     };
                     let dir = s.dir as usize;
@@ -2342,6 +2361,8 @@ impl Scene {
                         objects::group_job(gfx, wusel_game::folk::moves_like(stype) as usize, dir)
                     };
                     let Some(job) = job else { continue };
+                    // (the tribe he looks like may not know this work)
+                    let known = like == own || job == anim as usize;
                     let moving = (tick_f - s.step_start as f32) < s.step_ticks as f32;
                     let frames = gfx.frame_count(job, dir).max(1);
                     let step = work::Step::of(g, e.tribe, s);
@@ -2351,6 +2372,7 @@ impl Scene {
                     let job = if rests && gfx.first_frame(DONKEY_STANDS, dir).is_some() { DONKEY_STANDS } else { job };
                     // (nobody walks on the spot)
                     let anim_job = anim > 0
+                        && known
                         && !work::walks(anim)
                         && step.is_none_or(work::Step::works)
                         && (pastime.is_some()
@@ -2363,7 +2385,7 @@ impl Scene {
                     let age = (tick_f - anim_start as f32).max(0.0) as usize;
                     let frame = if moving {
                         walk_frame(age, frames)
-                    } else if role.is_some_and(|r| r.busy) {
+                    } else if known && role.is_some_and(|r| r.busy) {
                         let own = g.rules().frames(e.tribe, i32::from(s.anim), i32::from(s.dir)).max(1) as usize;
                         disguise::in_the_middle(age % own, own, frames)
                     } else if anim_job {
@@ -2461,7 +2483,10 @@ impl Scene {
                 Kind::Building(b) => {
                     // (the Dark Tribe borrows some houses)
                     let look = look(e.tribe, b.btype);
-                    let Some(gfx) = self.sets.get(10 + look.tribe as u32) else {
+                    let dressed = whose.of_house(e.owner, e.tribe);
+                    let other = if dressed.is_none() { alike.house(&rules.data, &mut self.sets, e.tribe, b.btype) } else { None };
+                    let fit = other.as_ref().map_or(Fit::OWN, |o| o.fit);
+                    let Some(gfx) = self.sets.get(10 + u32::from(other.as_ref().map_or(look.tribe, |o| o.tribe))) else {
                         continue;
                     };
                     let Some(layers) = gfx.building_layers(look.btype as usize) else {
@@ -2475,7 +2500,7 @@ impl Scene {
                     let order = (e.pos.y as u32 * 4 + 2, e.pos.x as u32);
                     self.depth.house(e.pos, (e.tribe, b.btype), || g.building_info(e.tribe, b.btype).map(|i| i.block.cells(i.hotspot).collect()).unwrap_or_default());
                     let chosen = selected_building == Some(e.id);
-                    if let Some(people) = whose.of_house(e.owner, e.tribe) {
+                    if let Some(people) = dressed {
                         let spot = Spot { at, order, tint, color: e.owner.saturating_sub(1) };
                         let first = out.len();
                         let brush = Brush::new(&mut self.sprites, gpu, &mut out);
@@ -2493,6 +2518,7 @@ impl Scene {
                                     tint,
                                     chosen,
                                     Some(people),
+                                    alike,
                                     &self.mil.moving,
                                     &mut out,
                                     &mut worker_slots,
@@ -2512,15 +2538,15 @@ impl Scene {
                     match &b.site {
                         None => {
                             let first = out.len();
-                            let body = g
-                                .building_info(e.tribe, b.btype)
+                            let info = rules.data.buildings.get(usize::from(e.tribe)).and_then(|m| m.get(&b.btype.into()));
+                            let body = other.as_ref().map(|o| o.info).or(info)
                                 .and_then(|info| castle::body(info.house_kind, &info.patches, layers.start))
                                 .and_then(|layer| gfx.layer_frames(layer))
                                 .and_then(|(i, _)| self.sprites.get(&gpu.device, &gpu.queue, gfx, i, 0));
                             if let Some(sprite) = body.or(finished) {
                                 out.push(Draw {
-                                    sprite,
-                                    at,
+                                    sprite: fit.sized(sprite),
+                                    at: fit.place(at),
                                     order,
                                     fraction: 1.0,
                                     tint,
@@ -2538,12 +2564,13 @@ impl Scene {
                                 own_tint,
                                 chosen,
                                 None,
+                                alike,
                                 &self.mil.moving,
                                 &mut out,
                                 &mut worker_slots,
                             );
                             if fv < 3 {
-                                self.damage.draw((&mut self.sprites, &mut self.sets, gpu), g, e, at, order, true, first, &mut out);
+                                self.damage.draw((&mut self.sprites, &mut self.sets, gpu), g, e, at, order, other.is_none(), first, &mut out);
                             }
                         }
                         Some(site) => {
@@ -2560,7 +2587,7 @@ impl Scene {
                                         break;
                                     }
                                 };
-                                out.extend(sprite.map(|sprite| Draw { sprite, at, order, fraction, tint }));
+                                out.extend(sprite.map(|sprite| Draw { sprite: fit.sized(sprite), at: fit.place(at), order, fraction, tint }));
                             }
                         }
                     }
@@ -2962,11 +2989,12 @@ impl Scene {
                 continue;
             }
             let tribe = g.tribe_of(an.owner);
-            let Some(gfx) = self.sets.get(20 + u32::from(wusel_game::folk::kin(tribe))) else {
-                continue;
-            };
             // SETTLER_ANGEL_01..03 = 57..59 (only direction 2 exists)
             let stype = 56 + an.angel as usize;
+            let like = Alike::now().soldier(&mut self.sets, tribe, stype as u16);
+            let Some(gfx) = self.sets.get(20 + u32::from(like)) else {
+                continue;
+            };
             let Some(job) = objects::group_job(gfx, stype, 2) else {
                 continue;
             };
