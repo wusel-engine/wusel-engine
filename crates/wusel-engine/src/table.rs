@@ -18,7 +18,8 @@ use crate::options::{on, value};
 use crate::pace;
 use crate::pencil::Lines;
 use crate::pulse::Pulse;
-use crate::replay::{Recorder, SeatInfo};
+use crate::replay::matches::Whole;
+use crate::replay::{Header, Recorder, SeatInfo};
 use crate::savegame::{self, Desk};
 use crate::scene::Scene;
 use crate::lab::{Aim, Aimed};
@@ -507,6 +508,10 @@ pub struct Play {
     /// Campaign and mission, for savegames.
     pub mission: Option<(String, String)>,
     replay: Option<Recorder>,
+    /// (else it is from the next tick on, when all there is to say of it is known)
+    recorded: bool,
+    /// How often the host had sent the match anew when its file heard of it last.
+    written: u32,
     /// The tick of the next autosave.
     autosave: Option<u32>,
     /// What the table was told last.
@@ -592,7 +597,7 @@ impl Play {
         play.playback = play.session.timeline(&mut play.paused).is_some().then(|| Playback::new(gpu, format));
         play.tell_mode();
         play.remember();
-        play.record();
+        play.recorded = false;
         Ok(play)
     }
 
@@ -614,7 +619,7 @@ impl Play {
             by_itself: Default::default(),
             listened: None,
             resyncs: session.resyncs(),
-            banner: None, loads: None, title, words: String::new(), named: None, mission: None, replay, autosave,
+            banner: None, loads: None, title, words: String::new(), named: None, mission: None, replay, recorded: true, written: session.resyncs(), autosave,
             mode: None,
             options,
             playback: None,
@@ -757,28 +762,58 @@ impl Play {
         crate::home::saving::Saved { by_hand: self.saved_at, by_itself: self.by_itself.at() }
     }
 
-    /// Start the replay of this match, if it is to have one.
+    /// The match as it is now, for its file.
+    fn whole(&mut self) -> Whole {
+        let (kept, texture_set, desk) = self.kept();
+        Whole { kept, texture_set, desk, roster: self.session.roster() }
+    }
+
+    /// Somebody has gone back in the match and then on from there: its file follows.
+    fn turned(&mut self) {
+        let Some((tick, film)) = self.session.take_turned(&mut self.saved_at) else { return };
+        self.by_itself.back_to(self.session.running().seconds());
+        self.replay.iter_mut().for_each(|r| _ = r.turn(tick, &film));
+    }
+
+    /// Its file gets all of it as it is now.
+    pub(crate) fn write_down(&mut self) {
+        self.turned();
+        let Some(mut rec) = self.replay.take() else { return };
+        let (whole, sent) = (self.whole(), self.session.resyncs());
+        // (the host may have sent another state than the one that the file comes to)
+        match std::mem::replace(&mut self.written, sent) == sent {
+            true => rec.whole(whole),
+            false => rec.replaced(whole),
+        }
+        self.replay = Some(rec);
+    }
+
+    /// From now on this match is written down.
     fn record(&mut self) {
-        self.replay = None;
-        // the host's recording is also what spectators get
-        let stream = self.session.is_host();
-        let wanted = crate::options::on("replays") || (stream && crate::platform::get().replays().is_some());
-        if self.session.is_replay() || !crate::replay::recording() || !wanted {
+        (self.recorded, self.written) = (true, self.session.resyncs());
+        if self.session.is_replay() || !crate::replay::recording() {
             return;
         }
         let names = names(&self.session, &self.seats);
         let seat = |player: u8| (player, names.get(&player).cloned(), !names.contains_key(&player));
         let seats: Vec<SeatInfo> = (1..=self.session.running().players()).map(seat).collect();
         let network = self.session.is_multiplayer();
-        match Recorder::start(self.session.running(), network, self.texture_set, &self.title, &seats, stream) {
+        let header = Header::of(self.session.running(), network, self.texture_set, &self.title, &seats);
+        let whole = self.whole();
+        // (spectators get what the host writes)
+        match Recorder::of_match(header, whole, self.session.is_host()) {
             Ok(r) => self.replay = Some(r.of(self.session.token())),
-            Err(e) => log::warn!("no replay: {e:#}"),
+            Err(e) => log::warn!("the match is not written down: {e:#}"),
         }
     }
 
     /// Where the match is being recorded.
     pub(crate) fn recording(&self) -> Option<PathBuf> {
         self.replay.as_ref().map(|r| r.path.clone())
+    }
+
+    pub(crate) fn recorder(&mut self) -> Option<&mut Recorder> {
+        self.replay.as_mut()
     }
 
     /// The match is over for the people here, and they want to see it again.
@@ -1183,11 +1218,12 @@ impl Play {
     }
 
     fn pass(&mut self, ms: f32) {
-        if let Some((tick, film)) = self.session.take_turned(&mut self.saved_at) {
-            self.by_itself.back_to(self.session.running().seconds());
-            if self.replay.as_mut().is_some_and(|r| !r.turn(tick, &film)) {
-                self.record();
-            }
+        self.turned();
+        if !self.recorded {
+            self.record();
+        }
+        if self.replay.is_some() && self.session.resyncs() != self.written {
+            self.write_down();
         }
         // (what was is in the recording already)
         let back = self.session.is_back();
@@ -1202,6 +1238,10 @@ impl Play {
         });
         if let Some(r) = &mut self.replay {
             self.session.serve_spectators(r);
+        }
+        let now = self.session.running().tick();
+        if !back && self.session.resyncs() == self.written && self.replay.as_ref().is_some_and(|r| r.wants(now)) {
+            self.write_down();
         }
     }
 
@@ -1816,6 +1856,9 @@ impl Play {
 
     /// Another match in place of the running one (a savegame).
     pub fn replace(&mut self, saved: savegame::Loaded) -> bool {
+        // (the one before can be gone on with from here)
+        self.session.leave_past();
+        self.write_down();
         if !self.session.replace(saved) {
             return false;
         }
@@ -1827,7 +1870,8 @@ impl Play {
         self.looked = None;
         self.table.reset(self.session.running());
         self.remember();
-        self.record();
+        self.replay.take().into_iter().for_each(Recorder::let_go);
+        self.recorded = false;
         true
     }
 }

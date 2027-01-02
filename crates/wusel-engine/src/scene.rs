@@ -1390,23 +1390,53 @@ impl Scene {
         Ok((session, Parts { player, data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, damage, guests }))
     }
 
-    /// Start recording the game (once; again after a resync).
+    /// The match as it is now, for its file.
+    fn whole(&self, desk: crate::savegame::Desk) -> crate::replay::matches::Whole {
+        crate::replay::matches::Whole { kept: self.session.kept(), texture_set: self.texture_set, desk, roster: self.session.roster() }
+    }
+
+    /// Another match has come into the place of this one: it has its own file.
+    pub(crate) fn record_anew(&mut self) {
+        self.replay_rec.take().into_iter().for_each(crate::replay::Recorder::let_go);
+        self.rec_started = false;
+    }
+
+    /// It is time for [`Scene::write_down`].
+    pub(crate) fn wants_whole(&self) -> bool {
+        let known = !self.session.is_back() && self.session.resyncs() == self.rec_resyncs;
+        known && self.replay_rec.as_ref().is_some_and(|r| r.wants(self.session.running().tick()))
+    }
+
+    /// The file of the match gets all of it as it is now.
+    pub(crate) fn write_down(&mut self, desk: crate::savegame::Desk) {
+        self.turned();
+        let Some(mut rec) = self.replay_rec.take() else { return };
+        let (whole, sent) = (self.whole(desk), self.session.resyncs());
+        // (the host may have sent another state than the one that the file comes to)
+        match std::mem::replace(&mut self.rec_resyncs, sent) == sent {
+            true => rec.whole(whole),
+            false => rec.replaced(whole),
+        }
+        self.replay_rec = Some(rec);
+    }
+
+    /// Somebody has gone back in the match and then on from there: its file follows.
+    fn turned(&mut self) {
+        let Some((tick, film)) = self.session.take_turned(&mut self.saved_at) else { return };
+        self.by_itself.back_to(self.session.running().seconds());
+        self.replay_rec.iter_mut().for_each(|r| _ = r.turn(tick, &film));
+    }
+
+    /// Every match is written down from its beginning on.
     fn ensure_recording(&mut self) {
-        if self.session.resyncs() != self.rec_resyncs {
-            self.rec_resyncs = self.session.resyncs();
-            self.replay_rec = None;
-            self.rec_started = false;
+        if self.replay_rec.is_some() && self.session.resyncs() != self.rec_resyncs {
+            self.write_down(self.desk());
         }
         if self.rec_started || self.session.is_replay() || self.hold || self.frozen {
             return;
         }
-        self.rec_started = true;
-        // the host's recording is also the spectators' stream
-        let stream = self.session.is_host();
-        // replays are an option; a platform with spectators still records
-        // what it streams to them
-        let wanted = crate::options::on("replays") || (stream && crate::platform::get().replays().is_some());
-        if !crate::replay::recording() || !wanted {
+        (self.rec_started, self.rec_resyncs) = (true, self.session.resyncs());
+        if !crate::replay::recording() {
             return;
         }
         let g = self.session.game();
@@ -1431,9 +1461,13 @@ impl Scene {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| self.flow.info.title.clone());
         let network = self.session.is_multiplayer();
-        match crate::replay::Recorder::start(self.session.running(), network, self.texture_set, &map, &seats, stream) {
+        let header = crate::replay::Header::of(m, network, self.texture_set, &map, &seats);
+        let mut desk = self.desk();
+        desk.people.extend(self.company.iter().cloned());
+        // (spectators get what the host writes)
+        match crate::replay::Recorder::of_match(header, self.whole(desk), self.session.is_host()) {
             Ok(r) => self.replay_rec = Some(r.of(self.session.token())),
-            Err(e) => log::warn!("no replay: {e:#}"),
+            Err(e) => log::warn!("the match is not written down: {e:#}"),
         }
     }
 
@@ -1721,12 +1755,7 @@ impl Scene {
         }
         let speed = if self.ahead.is_some() { 1.0 } else { self.game_speed() };
         let ms = if self.hold || paused { 0.0 } else { ms * speed };
-        if let Some((tick, film)) = self.session.take_turned(&mut self.saved_at) {
-            self.by_itself.back_to(self.session.running().seconds());
-            if self.replay_rec.as_mut().is_some_and(|r| !r.turn(tick, &film)) {
-                (self.replay_rec, self.rec_started) = (None, false);
-            }
-        }
+        self.turned();
         self.ensure_recording();
         // (what was is in the recording already)
         let back = self.session.is_back();

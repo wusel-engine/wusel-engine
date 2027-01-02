@@ -77,6 +77,32 @@ fn look_at_now(r: &mut Running) {
     }
 }
 
+/// The file of the match gets all of it as it is now, packed on a thread of its own.
+pub(crate) fn write_down(r: &mut Running) {
+    if let Some(t) = r.table.as_mut() {
+        t.write_down();
+    } else if let Some(sc) = r.scene.as_mut() {
+        let desk = crate::split::desk(sc, &r.views, r.beside.as_mut());
+        sc.write_down(desk);
+    }
+}
+
+/// Waits until that is written: the system may end the program at any time now.
+pub(crate) fn settle(r: &mut Running) {
+    let recorder = match (r.table.as_mut(), r.scene.as_mut()) {
+        (Some(t), _) => t.recorder(),
+        (None, scene) => scene.and_then(|sc| sc.replay_rec.as_mut()),
+    };
+    recorder.into_iter().for_each(replay::Recorder::settle);
+}
+
+/// Whoever leaves the match finds it as it is now. Nobody waits for that.
+pub(crate) fn let_go(r: &mut Running) {
+    write_down(r);
+    let recorder = r.table.as_mut().and_then(table::Play::take_recorder).or_else(|| r.scene.as_mut()?.replay_rec.take());
+    recorder.into_iter().for_each(replay::Recorder::let_go);
+}
+
 /// So many seconds of the match nobody has saved, if they are worth a word.
 fn lost(m: &Match, saved: u64) -> Option<u64> {
     Some(m.seconds().saturating_sub(saved)).filter(|s| *s > savegame::SHORT)
@@ -223,6 +249,7 @@ pub(crate) fn away_from(r: &mut Running) {
         t.session.leave_ranked();
     }
     let outcome = window::outcome(r);
+    let_go(r);
     let table = r.table.take();
     leave::begin(r, leave::Old { table, ..Default::default() }, None, outcome);
 }

@@ -46,8 +46,6 @@ pub(crate) mod onward;
 use behind::{Behind, Pack, Tick};
 use matches::Whole;
 
-/// Replays kept on this machine; older ones are deleted when a game starts.
-pub const KEEP: usize = 40;
 /// Ticks per second of Settlers IV.
 pub const TICK_RATE: u32 = BEAT.per_second();
 /// Keyframes every two minutes of game time (whole game states: megabytes
@@ -454,6 +452,8 @@ pub struct Recorder {
     /// Others take part, and nobody is to see what it shows before the match is over.
     secret: Option<secret::Guard>,
     over: bool,
+    /// Whoever falls over from now on is not asked about this match.
+    well: bool,
 }
 
 /// What the file of a match needs besides.
@@ -489,7 +489,7 @@ impl Recorder {
         let path = writer.path().to_path_buf();
         log::info!("the match is written to {}", path.display());
         let own = Own { folder: folder.into(), header, due, stream: None, streams: false };
-        Ok(Recorder { writer: Some(Box::new(writer)), path, own: Some(own), secret: None, over: false })
+        Ok(Recorder { writer: Some(Box::new(writer)), path, own: Some(own), secret: None, over: false, well: false })
     }
 
     /// A recording alone, into `store`.
@@ -500,7 +500,7 @@ impl Recorder {
         let path = writer.path().to_path_buf();
         log::info!("recording the game to {}", path.display());
         crate::report::crashed::records(Some(path.clone()));
-        Ok(Recorder { writer: Some(writer), path, own: None, secret: None, over: false })
+        Ok(Recorder { writer: Some(writer), path, own: None, secret: None, over: false, well: false })
     }
 
     /// It is of a network match with this number.
@@ -562,6 +562,18 @@ impl Recorder {
         }
     }
 
+    /// The match is another one now, as its host has sent it anew: the file goes on from there.
+    pub fn replaced(&mut self, whole: Whole) {
+        let Some(own) = &mut self.own else { return };
+        own.due = next_state(&whole);
+        if let Some(Err(e)) = self.writer.take().map(|mut w| w.finish()) {
+            log::warn!("{}: {e:#}", self.path.display());
+        }
+        if let Err(e) = self.again(whole) {
+            self.stops(e);
+        }
+    }
+
     /// It could not be written, and perhaps it can now.
     fn again(&mut self, whole: Whole) -> Result<()> {
         let Some(own) = &self.own else { return Ok(()) };
@@ -613,8 +625,22 @@ impl Recorder {
         writer.map(|w| w.as_any_mut())
     }
 
+    /// The match is left. What is still to be written of it takes a while, and nobody waits for that.
+    pub fn let_go(mut self) {
+        self.is_well();
+        crate::savegame::in_background(move || self.finish());
+    }
+
+    fn is_well(&mut self) {
+        // (whoever falls over is asked about the match: it is still the last one then)
+        if !std::thread::panicking() && !std::mem::replace(&mut self.well, true) {
+            crate::report::crashed::records(None);
+        }
+    }
+
     /// Close the file (also on drop).
     pub fn finish(&mut self) {
+        self.is_well();
         if let Some(s) = self.secret.take().filter(|_| self.over) {
             s.over();
         }
@@ -622,10 +648,6 @@ impl Recorder {
             end_stream(stream);
         }
         if let Some(mut w) = self.writer.take() {
-            // (whoever falls over is asked about the match: it is still the last one then)
-            if !std::thread::panicking() {
-                crate::report::crashed::records(None);
-            }
             match w.finish() {
                 Ok(t) => log::info!("replay saved: {} ({t} ticks)", self.path.display()),
                 Err(e) => log::warn!("replay {}: {e:#}", self.path.display()),
@@ -730,18 +752,11 @@ impl FileStore {
         v
     }
 
-    /// Keep the newest `KEEP - 1` replays (one is about to be written).
-    fn prune(&self) {
-        for old in self.files().into_iter().filter(|p| !is_kept(p)).skip(KEEP - 1) {
-            let _ = std::fs::remove_file(old);
-        }
-    }
 }
 
 impl Store for FileStore {
     fn create(&self, header: Header, game: &Match, _stream: bool) -> Result<Box<dyn Writer>> {
         std::fs::create_dir_all(&self.dir).with_context(|| format!("creating {}", self.dir.display()))?;
-        self.prune();
         let kind = if header.multiplayer { "mp" } else { "sp" };
         let name = |n: u32| {
             let n = if n == 0 { String::new() } else { n.to_string() };

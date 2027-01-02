@@ -22,7 +22,7 @@ use warpzone_kit::replay::{
 };
 use warpzone_kit::spectate::{SPECTATOR_CHANNEL, SpectatorFeed, SpectatorReceiver};
 use wusel_engine::replay::behind::{Behind, Pack, Tick};
-use wusel_engine::replay::{EXTENSION, Entry, FileStore, Header, KEEP, KEYFRAME_TICKS, Parent, Recording, SHELF, Sim, Source, Store, TICK_RATE, Viewer, Writer, tick_bytes};
+use wusel_engine::replay::{EXTENSION, Entry, FileStore, Header, KEYFRAME_TICKS, Parent, Recording, SHELF, Sim, Source, Store, TICK_RATE, Viewer, Writer, tick_bytes};
 use wusel_engine::session::Session;
 use wusel_match::{Match, Order, Rulebook};
 use wusel_net::msg;
@@ -226,9 +226,6 @@ impl Pack for KitPack {
 impl Store for KitStore {
     fn create(&self, h: Header, game: &Match, stream: bool) -> Result<Box<dyn Writer>> {
         let dir = dir();
-        for old in files().into_iter().filter(|p| !wusel_engine::replay::is_kept(p)).skip(KEEP - 1) {
-            let _ = std::fs::remove_file(old);
-        }
         let header = ReplayHeader {
             game: GAME_ID.into(),
             game_version: env!("CARGO_PKG_VERSION").into(),

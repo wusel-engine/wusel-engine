@@ -23,6 +23,7 @@ use crate::session::Kept;
 use anyhow::{Context, Result, ensure};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -185,24 +186,35 @@ pub fn is_open(path: &Path) -> bool {
     here().contains(path) || File::open(lock_of(path)).is_ok_and(locked)
 }
 
+/// Whoever goes on with the match they have just left waits for what is still being written of it.
+fn settled(path: &Path) {
+    let left = here().contains(path);
+    if left {
+        savegame::finish();
+    }
+}
+
 // ------------------------------------------------------------------------ writing
 
-/// The file that the next match goes on with, and the tick it was loaded at.
-static NEXT: Mutex<Option<(PathBuf, u32)>> = Mutex::new(None);
+thread_local! {
+    /// The file that the next match goes on with, and the tick it was loaded at. (Other threads have matches, too:
+    /// the one behind the menu.)
+    static NEXT: RefCell<Option<(PathBuf, u32)>> = const { RefCell::new(None) };
+}
 
 /// The match that is played from now on, at this tick, comes from this file, or from none.
 pub(crate) fn goes_on(path: Option<PathBuf>, tick: u32) {
-    *NEXT.lock().unwrap_or_else(|e| e.into_inner()) = path.map(|p| (p, tick));
+    NEXT.set(path.map(|p| (p, tick)));
 }
 
 /// The file for a match that is at this tick, once.
 pub(super) fn next(tick: u32) -> Option<PathBuf> {
-    NEXT.lock().unwrap_or_else(|e| e.into_inner()).take().filter(|n| n.1 == tick).map(|n| n.0)
+    NEXT.take().filter(|n| n.1 == tick).map(|n| n.0)
 }
 
 /// Begins to write a match down: in the file it was loaded from, else in a new one in `folder`.
 pub(super) fn begin(folder: &Path, from: Option<PathBuf>, header: Header, whole: Whole) -> Result<MatchWriter> {
-    let again = from.filter(|p| glance(p).is_some()).and_then(|p| Some((Open::of(&p)?, p)));
+    let again = from.inspect(|p| settled(p)).filter(|p| glance(p).is_some()).and_then(|p| Some((Open::of(&p)?, p)));
     if let Some((open, path)) = again {
         // (whether anybody may write there is found out here)
         match File::options().read(true).write(true).open(&path) {
@@ -611,6 +623,7 @@ impl Found {
 
 /// To be watched.
 pub(super) fn open(path: &Path) -> Result<Recording> {
+    settled(path);
     let Found { chapter, mut states, first, orders, checksums, end } = Found::read(path)?;
     let start = states.all[first].tick;
     let begin = file::section(states.raw(first)?, MATCH).map(compress).context("the match is missing")?;
@@ -630,6 +643,7 @@ pub(super) fn open(path: &Path) -> Result<Recording> {
 
 /// To go on with: from its last whole state, with the seats if others take part.
 pub(crate) fn load(path: &Path) -> Result<(Loaded, Option<Roster>)> {
+    settled(path);
     let Found { chapter, mut states, end, .. } = Found::read(path)?;
     let header = &chapter.header;
     let book = rulebook(header)?;
@@ -944,6 +958,27 @@ mod tests {
         assert_eq!((&all[0].path, &*all[1].name), (&path, "Meadow (2)"));
         assert_eq!(all[0].about.chapter.id, all[1].about.chapter.id);
         assert_eq!(watched(&open(&all[1].path).unwrap()).state_hash(), old.state_hash());
+    }
+
+    /// The host has sent the match anew: the same file goes on from there, and is watched from there.
+    #[test]
+    fn a_match_that_was_sent_anew_stays_in_its_file() {
+        let folder = Folder::new("anew");
+        let mut game = meadow();
+        let mut rec = start(&folder.0, None, &game);
+        play(&mut rec, &mut game, 40);
+        (0..500).for_each(|_| game.step(&[]));
+        rec.replaced(whole(&game));
+        let sent = game.tick();
+        play(&mut rec, &mut game, 60);
+        // (whoever goes on with a match they have just left waits until it is written)
+        let path = rec.path.clone();
+        rec.let_go();
+        let r = open(&path).unwrap();
+        assert_eq!((r.film.start, r.film.end), (sent, game.tick()));
+        assert_eq!(watched(&r).state_hash(), game.state_hash());
+        assert_eq!(load(&path).unwrap().0.game.tick(), sent);
+        assert_eq!(list_in(&folder.0).len(), 1);
     }
 
     /// The seats of a match with others are in it, and somebody has to host it again.

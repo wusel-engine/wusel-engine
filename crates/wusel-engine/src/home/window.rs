@@ -254,6 +254,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
             t.words = words;
             map_words::news(&title, &t.words).iter().for_each(|line| t.message(line));
         }
+        super::saving::let_go(r);
         r.views.clear();
         (r.table, r.scene, r.beside) = (Some(t), None, None);
         r.over = None;
@@ -293,6 +294,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
             }
             r.pad.seat(devices);
         }
+        super::saving::let_go(r);
         (r.scene, r.views, r.beside, r.table) = (Some(scene), views, beside, None);
         r.bar = bar;
         r.over = None;
@@ -324,6 +326,7 @@ pub(super) fn rewatch(r: &mut Running, args: &Args, second: u32) -> Result<()> {
         v.show_second(second);
         return Ok(());
     }
+    super::saving::write_down(r);
     let recorder = r.table.as_mut().and_then(table::Play::take_recorder).or_else(|| r.scene.as_mut().and_then(|s| s.replay_rec.take()));
     let mut recorder = recorder.context("this match has not been recorded")?;
     recorder.finish();
