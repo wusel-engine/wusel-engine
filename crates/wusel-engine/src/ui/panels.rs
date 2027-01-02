@@ -680,6 +680,7 @@ impl Ui {
         // (the arrow of the overview lies on the frame of the next box)
         self.show_army();
         self.show_overview(g, &stats, player);
+        self.tell_facts(g);
     }
 
     /// The ways to all settings and to the makers of the program, from `y` on.

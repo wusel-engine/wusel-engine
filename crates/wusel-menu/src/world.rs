@@ -592,6 +592,8 @@ pub struct GameFiles {
     pub tag: String,
     /// "History Edition", if somebody knows.
     pub edition: String,
+    /// Whether its last patch is in it, ready to read; empty if nobody knows.
+    pub patch: String,
     pub folder: Option<PathBuf>,
     /// Why it cannot be played although it is there, ready to read.
     pub problem: Option<String>,

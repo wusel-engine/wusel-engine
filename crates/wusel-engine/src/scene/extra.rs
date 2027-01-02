@@ -132,6 +132,29 @@ impl Scene {
         true
     }
 
+    /// A button on the panel of a building, and then the next building that is as this one was before.
+    pub(super) fn press_and_go_on(&mut self, button: &str) -> Option<UiEvent> {
+        let event = self.ui.press_on_panel(&[button])?;
+        self.next_same(false);
+        Some(event)
+    }
+
+    /// To a building of this kind, or to the next one if its panel is open already. Building sites only if
+    /// none is finished.
+    pub(super) fn go_to_workshop(&mut self, name: &str) -> bool {
+        let g = self.session.game();
+        let number = u16::try_from(g.rules().names().g(&format!("BUILDING_{name}"))).ok().filter(|b| *b > 0);
+        let Some(btype) = number.and_then(|b| wusel_game::folk::own_building(self.ui.tribe(), b)) else { return false };
+        let finished = |id: Id| g.entities.building(id).is_some_and(|b| b.site.is_none());
+        let mut all = alike(g, self.player, btype);
+        if all.iter().any(|e| finished(e.1)) {
+            all.retain(|e| finished(e.1));
+        }
+        let open = self.ui.building_shown();
+        let from = all.iter().find(|e| Some(e.1) == open).map_or(0, |e| e.0);
+        self.go_on_from(from, btype, all, false)
+    }
+
     /// Begin to place a building, by its number.
     pub(super) fn place_house(&mut self, btype: u16) -> Option<UiEvent> {
         let own = wusel_game::folk::own_building(self.ui.tribe(), btype)?;

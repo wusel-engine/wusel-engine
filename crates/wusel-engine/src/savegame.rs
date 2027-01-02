@@ -1,6 +1,8 @@
 //! Savegames: a compressed snapshot of the whole game state (the same data
 //! multiplayer uses for resyncs), with the rules hash and texture set.
 
+pub mod older;
+
 use anyhow::{Context, Result, bail};
 use std::io::{Read, Seek, SeekFrom};
 use wusel_game::rules::Rules;
@@ -1126,7 +1128,7 @@ mod tests {
     /// States written by older releases (`<version>[-f<format>]-<map>.bin` in
     /// `WUSEL_SAVE_FIXTURES`, default `.state/save-fixtures`: uncompressed
     /// bincode made by that release's own code), and the rules.
-    fn states_of_releases() -> Option<(Arc<Rules>, Vec<std::path::PathBuf>)> {
+    pub(super) fn states_of_releases() -> Option<(Arc<Rules>, Vec<std::path::PathBuf>)> {
         let d = wusel_formats::install::find()?;
         let dir = std::env::var_os("WUSEL_SAVE_FIXTURES").map(std::path::PathBuf::from).unwrap_or_else(|| {
             std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.state/save-fixtures")

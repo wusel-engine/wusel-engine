@@ -19,7 +19,7 @@ const S3: [&str; 28] = [
     "stock", "tools", "shares", "transport", "population", "professions",
     "soldiers", "production",
 ];
-const S4: [&str; 73] = [
+const S4: [&str; 102] = [
     "alike", "all_alike", "straight", "patrol", "wounded", "healthy", "group_0", "make_group_0", "add_group_0",
     "add_group_1", "add_group_2", "add_group_3", "add_group_4", "add_group_5", "add_group_6", "add_group_7",
     "add_group_8", "add_group_9", "last_place", "next_place", "clock", "players", "settings", "manual", "debug_build",
@@ -29,6 +29,10 @@ const S4: [&str; 73] = [
     "idle", "next_site", "previous_site", "all_sites", "only_land", "next_same", "previous_same", "priority",
     "priority_kind", "no_priority", "fill_tower", "empty_tower", "unload", "clear_chat", "copy_way", "paste_way",
     "hurt", "level_1", "level_2", "level_3", "swords", "bows", "specials", "next_needy",
+    "stop_next", "priority_next", "go_toolsmith", "go_weaponsmith", "go_vehicles", "go_barracks", "go_shipyard",
+    "less_5", "less_1", "more_1", "more_5", "no_end", "nothing", "ornaments", "next_ornament", "previous_ornament",
+    "nth_1", "nth_2", "nth_3", "nth_4", "nth_5", "nth_6", "nth_7", "nth_8", "nth_9", "nth_10", "statistics_land",
+    "statistics_goods", "task",
 ];
 const WL: [&str; 14] = [
     "last_place", "main_menu", "names", "status", "levels", "wares", "buildings", "soldiers", "objectives", "players",
