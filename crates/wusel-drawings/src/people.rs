@@ -19,6 +19,7 @@
 //! assert!(person(Job::Hunter, Tribe::S4Romans).is_none()); // that game has its own
 //! ```
 
+use crate::pack::{File, there};
 use crate::people_table;
 use crate::sheet::Sheet;
 
@@ -170,11 +171,11 @@ pub struct Act {
 impl Act {
     pub(crate) const fn new(
         what: Move,
-        file: &'static [u8],
+        file: File,
         cells: [u8; 2],
         origin: [i32; 2],
     ) -> Self {
-        Self { what, sheet: Sheet::new(file, cells, origin) }
+        Self { what, sheet: Sheet::packed(file, cells, origin) }
     }
 
     pub const fn rows(&self) -> usize {
@@ -209,14 +210,15 @@ impl Person {
     }
 }
 
-/// All there are.
+/// All there are. Whether their pictures are here says [`crate::pack::there`].
 pub fn all() -> &'static [Person] {
     &people_table::ALL
 }
 
-/// `None`: the tribe has somebody of its own for this, or nobody has drawn him yet.
+/// `None`: the tribe has somebody of its own for this, nobody has drawn him yet, or his pictures
+/// are not here.
 pub fn person(job: Job, tribe: Tribe) -> Option<&'static Person> {
-    all().iter().find(|p| p.job == job && p.tribe == tribe)
+    all().iter().find(|p| p.job == job && p.tribe == tribe).filter(|_| there())
 }
 
 #[cfg(test)]

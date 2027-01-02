@@ -123,6 +123,8 @@ pub const INSTRUMENTS: &str = "instruments";
 pub const MODELS: &str = "models";
 /// Trees, stones and ground for the view in 3D.
 pub const NATURE: &str = "nature";
+/// Our own pictures for mixed games.
+pub const DRAWINGS: &str = "drawings";
 
 /// Folders of a pack that stay out: in it, or in the one folder it consists of.
 fn left_out(known: &Known, folder: &Path) -> Vec<PathBuf> {

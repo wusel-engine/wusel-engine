@@ -55,7 +55,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-ui-s2`, `wusel-ui-s3` | The original interfaces of Settlers II and III |
 | `wusel-play-s2`, `-s3`, `-wl` | Rules, view, interface and input of one game put together, for one to twelve people at one screen |
 | `wusel-looks` | The graphics of one game for the rules of another |
-| `wusel-drawings` | Our own pictures of what a game does not have, and the mouse pointers of all games (`pointers`), made by the programs in `art/` |
+| `wusel-drawings` | Our own pictures of what a game does not have, and the mouse pointers of all games (`pointers`), made by the programs in `art/`. Those only seen when games are mixed (`packed!`) can lie in a pack that is loaded when needed (`pack.rs`, feature `pack`, `art/on-demand.py`); without it the match shows other pictures, so nothing but pictures may be in it |
 | `wusel-sound` | Sound and music of all games; `instruments/general.sf3` plays the notes of I and II (made by `make.py` there: commit it again only if it has to change, it is 5 MB) |
 | **Menus and settings** | |
 | `wusel-menu` | All pages outside a match, without a window, a file or a network: the client puts what there is into a `World` and carries out the `Out`s it gets back |
@@ -71,6 +71,7 @@ Every crate describes itself at the top of its `src/lib.rs`: read that before yo
 | `wusel-net` | Lockstep multiplayer and its UDP transport |
 | `wusel-engine` | The game client. `src/home/` connects the menus, `src/table/` the matches of Settlers I to III and Widelands; Settlers IV is drawn here |
 | `wusel-setup` | What the program needs to install and remove itself on Windows and Linux |
+| `wusel-patch` | What has changed between two packages of the program, and the new one out of the old one and that: for the updater |
 | `wusel-tool` | Inspects and exports the files of Settlers IV; a download of its own (`wusel-tool-<version>-windows.zip`, `-linux.tar.gz`), in none of the players' packages |
 
 Besides: `android/` is the app around the client, `warpzone/` the layer for warpzone.gg
@@ -683,6 +684,10 @@ distribution:
   invitation. The option `auto_updates` has the other ways, `test_versions` says which versions count
   (below, "Test versions"). To try it with releases of your own:
   `WUSEL_RELEASES=http://127.0.0.1:<port>`, `.github/scripts/made-up-release.py`;
+- beside its packages a release has patches from the one before it, `wusel-engine-<new>-from-<old>-<system>.patch`
+  (`.github/scripts/patches.sh`, made with `wusel-tool patch <old> <new> <out>`). The updater takes one, or a few in a
+  row, where the program is exactly the one it was made from, and the whole package in all other cases; the crate
+  `wusel-patch` says what is in them. An AppImage and the app for Android are always loaded as a whole;
 - a package that updates the engine itself builds it with
   `WUSEL_UPDATES=off` (or its platform answers `manages_updates`);
 - a build without any online play tells of Warpzone with one small button where one

@@ -5,5 +5,10 @@ edition.workspace = true
 license.workspace = true
 description = "Our own pictures of buildings that a tribe of the original games does not have"
 
+[features]
+# The pictures that only mixed games need are loaded when somebody mixes them: see `src/pack.rs`. Only once the
+# pack is in the list of the library (`art/on-demand.py`).
+pack = []
+
 [dependencies]
 png.workspace = true

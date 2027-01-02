@@ -631,7 +631,7 @@ impl Inner {
             }
         });
         let kind = |w: &kept::Watched| match &*w.what {
-            kept::GRAPHICS | kept::MODELS | kept::NATURE => Some(Sort::Pictures),
+            kept::GRAPHICS | kept::MODELS | kept::NATURE | kept::DRAWINGS => Some(Sort::Pictures),
             kept::MUSIC | kept::INSTRUMENTS => Some(Sort::Sounds),
             _ => None,
         };
