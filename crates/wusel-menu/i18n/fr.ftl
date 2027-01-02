@@ -563,6 +563,7 @@ page-rules-of-match = La partie
 page-rules-tribes = Peuples
 page-rules-first = À côté des joueurs
 page-rules-around = Autour de la partie
+page-rules-else = Ce qui change encore
 page-goal-chosen = choisi
 page-goal-choose = Choisir
 page-people-roman = Romains

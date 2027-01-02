@@ -561,6 +561,7 @@ page-rules-of-match = Die Partie
 page-rules-tribes = Völker
 page-rules-first = Neben den Spielern
 page-rules-around = Rund um die Partie
+page-rules-else = Was sonst anders ist
 page-goal-chosen = gewählt
 page-goal-choose = Wählen
 page-people-roman = Römer

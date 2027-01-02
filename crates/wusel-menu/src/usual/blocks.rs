@@ -248,7 +248,9 @@ impl<'a> Blocks<'a> {
         let set = Len::Units(SET.min(self.room.w * 0.42));
         let n = match &e.value {
             Value::Press(says) => {
-                kids.push(row(vec![label(says).lines(1).right().wide(), sign(Sign::Right, 20.0)]).gap(10.0).width(set));
+                // (only to be read: it leads nowhere)
+                let leads = (!e.off).then(|| sign(Sign::Right, 20.0));
+                kids.push(row([label(says).lines(1).right().wide()].into_iter().chain(leads).collect()).gap(10.0).width(set));
                 press(e.id, row(kids))
             }
             // (the switch stands at the right edge of the field it would be)

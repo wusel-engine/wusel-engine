@@ -294,6 +294,29 @@ impl Menu {
         self.other_rules(s, p).into_iter().map(line).chain(self.other_numbers(s, p, back)).collect()
     }
 
+    /// For whoever only reads the rules of a match: what is not as usual and has no line of its own on the page of all rules,
+    /// with the numbers of buildings and soldiers.
+    pub(super) fn rules_without_line(&self, s: &Setup, groups: &[(String, Vec<Entry>)]) -> Vec<Entry> {
+        let Some(usual) = self.compared_with(&s.called).filter(|_| !s.campaign) else { return Vec::new() };
+        // (these stand beside the players)
+        let has = |o: &Opt| {
+            let id = self.id(&format!("opt:{}", o.key));
+            ["goal", "goal_time", "peace_time"].contains(&o.key.as_str()) || groups.iter().flat_map(|g| &g.1).any(|e| e.id == id)
+        };
+        let line = |o: &Opt| {
+            let value = Self::rule_in(s, o).unwrap_or(0);
+            let says = Value::Press(self.value_name(o, value).trim().into());
+            Entry { off: true, changed: true, ..Entry::new(self.id(&format!("opt:{}", o.key)), &self.option_name(o), &self.option_help(o, value), says) }
+        };
+        // ("Swordsman, strength: 10 → *12*")
+        let number = |(n, says): (usize, String)| {
+            let (name, value) = says.rsplit_once(": ").unwrap_or((says.as_str(), ""));
+            Entry { off: true, changed: true, ..Entry::new(self.id(&format!("number:{n}")), name, "", Value::Press(value.replace('*', "").into())) }
+        };
+        let others = self.other_rules(s, &usual).into_iter().filter(|o| !has(o)).map(line);
+        others.chain(self.other_numbers(s, &usual, false).into_iter().enumerate().map(number)).collect()
+    }
+
     /// One of the player's own with a name, not only a changed version of a built-in one.
     fn is_named(p: &Preset) -> bool {
         !p.built_in && working(&p.id).is_none()

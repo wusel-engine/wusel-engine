@@ -554,6 +554,7 @@ page-rules-of-match = 本局
 page-rules-tribes = 部族
 page-rules-first = 玩家旁边
 page-rules-around = 对局相关
+page-rules-else = 其他不同之处
 page-goal-chosen = 已选
 page-goal-choose = 选择
 page-people-roman = 罗马人

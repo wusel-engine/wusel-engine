@@ -568,6 +568,7 @@ page-rules-of-match = Rozgrywka
 page-rules-tribes = Plemiona
 page-rules-first = Obok graczy
 page-rules-around = Wokół rozgrywki
+page-rules-else = Co jeszcze jest inne
 page-goal-chosen = wybrane
 page-goal-choose = Wybierz
 page-people-roman = Rzymianie

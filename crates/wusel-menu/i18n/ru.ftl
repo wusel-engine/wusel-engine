@@ -567,6 +567,7 @@ page-rules-of-match = Партия
 page-rules-tribes = Народы
 page-rules-first = Рядом с игроками
 page-rules-around = Вокруг партии
+page-rules-else = Что ещё отличается
 page-goal-chosen = выбрано
 page-goal-choose = Выбрать
 page-people-roman = Римляне

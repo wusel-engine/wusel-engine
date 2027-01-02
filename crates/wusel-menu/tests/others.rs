@@ -409,3 +409,61 @@ fn maps_with_a_sea_a_star_or_no_future() {
     d.click("answer:1");
     assert_eq!(asked(&d), 1);
 }
+
+/// The page of all rules of a match on the first map of a game, in our menus.
+fn rules_of_a_match(game: GameId, guest: bool) -> Desk {
+    let mut w = sample::drawn(sample::original(game), true);
+    w.options.extend([
+        Opt { rule: true, lobby: true, ..option("match_speed", &[], OptKind::Switch, Some([0, 0, 0]), 0) },
+        Opt { rule: true, ..option("quiet_rule", &[], OptKind::Switch, Some([0, 0, 0]), 0) },
+    ]);
+    let map = w.maps.iter().find(|m| m.game == game && m.needs.is_none()).expect("a map").clone();
+    let mut s = sample::setup(&map);
+    s.set_options(vec![("match_speed".into(), 1), ("quiet_rule".into(), 1)]);
+    s.called = wusel_match::setup::RulesName { id: wusel_options::BUILTIN[wusel_options::RECOMMENDED].into(), name: String::new(), changed: true };
+    (w.setup, w.machine) = (Some(s), guest.into());
+    let mut d = desk(w);
+    d.show("match-rules");
+    d.wait(0.5);
+    d
+}
+
+/// Whoever joins reads what the match is like, with what has no line on the host's page, and can change nothing of it.
+#[test]
+fn guests_read_the_rules() {
+    for game in [GameId::S1, GameId::S2, GameId::S3, GameId::S4] {
+        let mut d = rules_of_a_match(game, true);
+        let all = entries(&d);
+        for name in ["opt:match_speed", "opt:quiet_rule"] {
+            let e = line(&d, name);
+            assert!(e.off && e.changed, "{game:?}: {name}");
+        }
+        assert!(d.menu.shown().part("act").is_none(), "{game:?}: there is nothing to take over");
+        let open = ["starts", "repeat", "modes", "people", "online", "duel"];
+        let wrong: Vec<_> = all.iter().filter(|e| !e.off && !matches!(e.value, Value::Head) && !open.contains(&&*d.menu.name_of(e.id))).map(|e| e.name.to_string()).collect();
+        assert!(wrong.is_empty(), "{game:?}: {wrong:?}");
+        let before = d.menu.world.setup.clone();
+        d.say("opt:quiet_rule", What::Press);
+        d.say("opt:match_speed", What::Switch(false));
+        assert!(d.menu.world.setup == before, "{game:?}");
+    }
+    // the host's page stays as short as it is
+    let d = rules_of_a_match(GameId::S4, false);
+    assert!(!names(&d).contains(&"opt:quiet_rule".to_owned()), "{:?}", names(&d));
+}
+
+/// In our menus nothing says that what is being tried out is hidden: the economy of Widelands stands among the rules of a match
+/// of Settlers II, and that several people lead one side is there for each of the older games as soon as somebody joins.
+#[test]
+fn rules_that_others_have_too() {
+    for game in [GameId::S1, GameId::S2, GameId::S3] {
+        let mut d = rules_of_a_match(game, false);
+        d.menu.world.options.push(option("experimental", &[], OptKind::Switch, None, 0));
+        d.menu.world.people.extend(sample::room_world().people.into_iter().take(2));
+        d.menu.refresh(&mut d.ui);
+        d.wait(0.3);
+        let all = names(&d);
+        assert!(all.contains(&"shared".to_owned()), "{game:?}: {all:?}");
+        assert_eq!(all.contains(&"economy".to_owned()), game == GameId::S2, "{game:?}: {all:?}");
+    }
+}
