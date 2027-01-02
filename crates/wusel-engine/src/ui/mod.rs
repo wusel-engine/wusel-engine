@@ -546,6 +546,8 @@ pub struct Ui {
     pub watches: bool,
     /// The numbers of the others are no secret for him ([`wusel_match::Match::tells_all_numbers`]).
     pub numbers_open: bool,
+    /// The players of all people at this screen: each of them can read the panels of the others.
+    pub at_screen: Vec<u8>,
     /// Somebody wants the large window with the statistics, see [`Self::take_standing`].
     standing: bool,
     /// What whoever leaves now has not saved.
@@ -827,6 +829,7 @@ impl Ui {
             economy: false,
             watches: false,
             numbers_open: false,
+            at_screen: Vec::new(),
             standing: false,
             leaving: Default::default(),
             ways: Default::default(),

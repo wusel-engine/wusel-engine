@@ -2349,7 +2349,8 @@ impl Ui {
         // (a guest from another game has next to nothing in these numbers, so the sum would be the others')
         let is_out = |at: usize| g.defeated(at as u8 + 1) || g.is_guest(at as u8 + 1);
         let team = |at: usize| crate::flat::is_ours().then(|| g.alliance(at as u8 + 1));
-        compared(&self.seated, team, |at| self.may_see(g, at), is_out)
+        let known = |at: usize| self.may_see(g, at) || self.at_screen.contains(&(at as u8 + 1));
+        compared(&self.seated, team, known, is_out)
     }
 
     /// Statistics pages 28/75/76: the history chart.

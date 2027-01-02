@@ -334,6 +334,10 @@ impl Screen {
         };
         let company = seats.iter().filter(|s| s.player.is_some_and(|p| p != scene.player)).filter_map(|s| Some((s.player?, s.name.clone())));
         scene.company = if alone { Vec::new() } else { company.collect() };
+        let here: Vec<u8> = seats.iter().filter_map(|s| s.player).chain(scene.session.local_players()).collect();
+        for s in std::iter::once(&mut scene).chain(views.iter_mut().map(|v| &mut v.scene)) {
+            s.ui.at_screen.clone_from(&here);
+        }
         scene.session.keep_past();
         let bar = scene.session.timeline(&mut scene.net.local_paused).is_some().then(|| Playback::new(gpu, format));
         if let Session::Replay(v) = &mut scene.session {
