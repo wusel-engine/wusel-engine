@@ -260,7 +260,7 @@ impl Home {
                 let w = &mut self.menu.world;
                 (w.saves, w.replays, w.last) = (saves, replays, None);
                 gather::previews(w);
-                w.last = gather::last(&w.saves);
+                w.last = gather::last(&w.saves, w.only);
                 self.saved = None;
                 true
             }
@@ -283,7 +283,7 @@ impl Home {
         let w = &mut self.menu.world;
         w.saves = gather::saves(&self.remote_saves);
         gather::previews(w);
-        w.last = gather::last(&w.saves);
+        w.last = gather::last(&w.saves, w.only);
         self.menu.refresh(&mut self.ui);
     }
 
@@ -329,7 +329,7 @@ mod tests {
     #[test]
     fn continue_means_a_savegame_that_is_here() {
         let save = |id: &str, elsewhere| Save { id: id.into(), elsewhere, ..Save::default() };
-        assert_eq!(gather::last(&[save("a", true), save("b", false)]).and_then(|l| l.save).as_deref(), Some("b"));
-        assert_eq!(gather::last(&[save("a", true)]), None);
+        assert_eq!(gather::last(&[save("a", true), save("b", false)], None).and_then(|l| l.save).as_deref(), Some("b"));
+        assert_eq!(gather::last(&[save("a", true)], None), None);
     }
 }
