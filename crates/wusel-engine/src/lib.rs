@@ -2289,11 +2289,7 @@ impl ApplicationHandler for App {
         {
             match press {
                 debug_view::Press::Look { back } => look_further(r, back),
-                debug_view::Press::Aid { lab } => {
-                    if let Some(s) = r.table.as_mut().map(|t| &mut t.session).or(r.scene.as_mut().map(|s| &mut s.session)) {
-                        s.turn_aid(lab);
-                    }
-                }
+                debug_view::Press::Bar => open_bar(r),
                 debug_view::Press::Done => {}
             }
             r.window.request_redraw();
@@ -2663,6 +2659,19 @@ fn draw_whole_match(r: &mut Running, view: &wgpu::TextureView) {
     }
 }
 
+/// The bar of the time opens, also where somebody has put it away.
+fn open_bar(r: &mut Running) {
+    let (session, bar, paused) = match (&mut r.table, &mut r.scene) {
+        (Some(t), _) => t.bar(),
+        (_, Some(sc)) => (&mut sc.session, r.bar.as_mut(), &mut sc.net.local_paused),
+        _ => return,
+    };
+    session.open_bar();
+    if let (Some(bar), Some(mut time)) = (bar, session.timeline(paused)) {
+        bar.press(&mut *time, "bar", None);
+    }
+}
+
 /// An event of the window for the bar of the time. False: it is for the match.
 fn bar_event(r: &mut Running, event: &WindowEvent) -> bool {
     let (Some(sc), Some(bar)) = (r.scene.as_mut(), r.bar.as_mut()) else { return false };
@@ -2749,10 +2758,10 @@ fn looked_at() -> Option<u8> {
 /// Whom the people at this screen look at with the debug view.
 fn looks(r: &Running) -> debug_view::Looks {
     match (&r.table, &r.scene) {
-        (Some(t), _) => debug_view::Looks { may: t.may_look(), at: t.looks_at(), plays: !t.session.is_replay(), speed: t.speed_now(), aids: t.session.aids() },
+        (Some(t), _) => debug_view::Looks { may: t.may_look(), at: t.looks_at(), plays: !t.session.is_replay(), speed: t.speed_now(), aids: t.session.can_try_things() },
         (_, Some(sc)) => {
             let (may, plays) = (sc.may_look() && !r.is_split(), !sc.session.is_replay());
-            debug_view::Looks { may, at: sc.looks_at(), plays, speed: sc.speed_now(), aids: sc.session.aids() }
+            debug_view::Looks { may, at: sc.looks_at(), plays, speed: sc.speed_now(), aids: sc.session.can_try_things() }
         }
         _ => debug_view::Looks::default(),
     }
@@ -2798,19 +2807,19 @@ fn draw_debug(r: &mut Running, view: &wgpu::TextureView) {
         s.has_strip(shown);
     }
     let bar = r.table.as_ref().map_or(r.bar.as_ref(), |t| t.playback.as_ref());
-    let (top, right) = (bar.map_or(0.0, |b| b.lower()), bar.and_then(|b| b.side()));
+    let (top, right, bar) = (bar.map_or(0.0, |b| b.lower()), bar.and_then(|b| b.side()), bar.is_some_and(|b| b.is_shown()));
     if let Some(t) = &r.table {
         let games = t.session.running().games();
         let at = t.node_at(0, r.mouse.0 as f32, r.mouse.1 as f32);
         let under = games.first().zip(at).map(|(&game, at)| debug_view::Under { game, at });
-        let beside = debug_view::Beside { top, left: left_of(&t.session, size), right, ..debug_view::Beside::NOTHING };
+        let beside = debug_view::Beside { top, left: left_of(&t.session, size), right, bar, ..debug_view::Beside::NOTHING };
         r.debug.draw(&r.gpu, r.format, view, size, &t.session, || under, looks, beside);
         look_choice::draw(r, view, top);
     } else if let Some(sc) = &r.scene {
         let times = if r.is_split() { 1.0 } else { upscale::factor(size.1).max(1.0) };
         // (nor over how long the peace lasts)
         let top = top.max(sc.ui.peace_reaches() * sc.enlarged * times);
-        let beside = debug_view::Beside { top, left: ui::PANEL_WIDTH * sc.enlarged * times, right, names: &|word| sc.ui.called(word) };
+        let beside = debug_view::Beside { top, left: ui::PANEL_WIDTH * sc.enlarged * times, right, bar, names: &|word| sc.ui.called(word) };
         r.debug.draw(&r.gpu, r.format, view, size, &sc.session, || debug_view::Under::of_scene(sc, r.cursor), looks, beside);
         look_choice::draw(r, view, top);
     }
@@ -3333,7 +3342,7 @@ fn without_window(args: Args) -> Result<()> {
                 let games = t.session.running().games();
                 let at = t.node_at(0, w as f32 / 2.0, h as f32 / 2.0);
                 let under = games.first().zip(at).map(|(&game, at)| debug_view::Under { game, at });
-                debug.draw(&gpu, format, view, (w, h), &t.session, || under, debug_view::Looks { may: t.may_look(), at: t.looks_at(), plays: true, speed: t.speed_now(), aids: t.session.aids() }, debug_view::Beside { left: left_of(&t.session, (w, h)), ..debug_view::Beside::NOTHING });
+                debug.draw(&gpu, format, view, (w, h), &t.session, || under, debug_view::Looks { may: t.may_look(), at: t.looks_at(), plays: true, speed: t.speed_now(), aids: t.session.can_try_things() }, debug_view::Beside { left: left_of(&t.session, (w, h)), ..debug_view::Beside::NOTHING });
             });
         }
         let mut debug = debug_view::DebugView::for_picture();
@@ -3758,7 +3767,7 @@ fn without_window(args: Args) -> Result<()> {
                 scene.loading()
             });
             let middle = (f64::from(w) / 2.0, f64::from(h) / 2.0);
-            let looks = debug_view::Looks { may: scene.may_look(), at: scene.looks_at(), plays: true, speed: scene.speed_now(), aids: scene.session.aids() };
+            let looks = debug_view::Looks { may: scene.may_look(), at: scene.looks_at(), plays: true, speed: scene.speed_now(), aids: scene.session.can_try_things() };
             debug.draw(&gpu, format, view, (w, h), &scene.session, || debug_view::Under::of_scene(&scene, middle), looks, debug_view::Beside { top: scene.ui.peace_reaches() * scene.enlarged, left: ui::PANEL_WIDTH * scene.enlarged, names: &|word| scene.ui.called(word), ..debug_view::Beside::NOTHING });
             if cursor::painted() {
                 let id = Some(cursor::choose(&scene, cursor::Input { scrolling: scene.scrolling, ..Default::default() }));

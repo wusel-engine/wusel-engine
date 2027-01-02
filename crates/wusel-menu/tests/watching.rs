@@ -118,15 +118,14 @@ fn all() -> Vec<(&'static str, bool, Page)> {
 
 /// What opens over it.
 fn opened() -> Vec<(&'static str, Page)> {
-    let cheats = named(&["Win at once", "Give up", "See everything", "Placer marchandises et colons"]);
     let whose = |n| running().with("whose", people("whose", n));
-    vec![("cheats", running().with("menu", items("menu", cheats))), ("two players", whose(2)), ("eight players", whose(8)), ("24 players", whose(24)), ("many players", whose(120))]
+    vec![("two players", whose(2)), ("eight players", whose(8)), ("24 players", whose(24)), ("many players", whose(120))]
 }
 
 /// The panel beside the bar, for whoever tries things in a match of their own.
 fn trying() -> Page {
     let signs = |slot: &str, chosen: usize| {
-        let all = [("Let it run", Sign::Play), ("Change things by hand", Sign::Brush), ("Players", Sign::Person), ("Compare", Sign::Layers)];
+        let all = [("Fast forward", Sign::Faster), ("Change things by hand", Sign::Brush), ("Players", Sign::Person), ("Compare", Sign::Layers), ("Cheats", Sign::Star)];
         let one = |(n, (name, sign)): (usize, (&str, Sign))| Item { sign: Some(sign), ..Item::new(id(slot).at(n), name) };
         Body::Items(Items { chosen: Some(chosen), ..Items::new(slot, all.into_iter().enumerate().map(one).collect()) })
     };
@@ -134,7 +133,7 @@ fn trying() -> Page {
     let set = Entry::new(id("far"), "How far around", "", slider);
     // (the longest in any language, too)
     let acts = items("act", named(&["Go on until 1:06:40", "Until a house is finished", "Jusqu’à ce qu’une ressource manque"]));
-    let words = Body::Story { title: "Simulation".into(), text: "Now click on the map: large residence".into(), pic: None };
+    let words = Body::Story { title: "Symulacja i oszustwa".into(), text: "Now click on the map: large residence".into(), pic: None };
     let page = running().with("drawer", signs("part", 1)).with("owner", people("owner", 8)).with("drawer", signs("what", 0));
     page.with("set", Body::Options([set].into())).with("act", acts).with("beside", words)
 }

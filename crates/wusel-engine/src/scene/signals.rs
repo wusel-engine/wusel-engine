@@ -140,7 +140,7 @@ impl Scene {
 
     /// One step back in the panel for trying things. False: it is not open.
     pub fn leave_things(&mut self) -> bool {
-        let there = self.session.aids().is_some_and(|a| a.lab);
+        let there = self.session.is_trying();
         there && self.session.timeline(&mut self.net.local_paused).is_some_and(|mut time| time.step_back())
     }
 
