@@ -627,8 +627,10 @@ impl Menu {
         let items = self.map_items();
         let Some(m) = self.chosen_row(&items, &self.at.maps.list).and_then(|n| self.map_named(&n)) else { return };
         if let Some(what) = &m.needs {
+            // (nothing to try once more or to report: the files are what is missing)
+            let (title, source) = (self.cat(&m.name), tag(m.game));
             let text = self.tw("map-needs", &[("what", what)]);
-            return self.error(ui, &text);
+            return self.no_files(ui, &title, text, source);
         }
         let Some(path) = m.path().map(PathBuf::from) else {
             let game = m.game;

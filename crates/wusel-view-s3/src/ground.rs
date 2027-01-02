@@ -9,6 +9,7 @@
 //! and fog are in a texture and never touch the triangles.
 
 use crate::{
+    enlarged::{Enlarged, Place},
     grid,
     land::{Changes, Tracker},
     look::{Ground, GroundTriangle, Look},
@@ -18,6 +19,7 @@ use anyhow::{Result, ensure};
 use bytemuck::{Pod, Zeroable};
 use std::time::Instant;
 use wusel_formats_s3::contents::Landscape;
+use wusel_gpu::Camera;
 
 /// Points along a side of a chunk.
 const CHUNK: u32 = 32;
@@ -68,6 +70,9 @@ pub struct GroundRenderer {
     chunks: Vec<Option<wgpu::Buffer>>,
     visible: Vec<usize>,
     smooth: bool,
+    /// The picture that is enlarged, and whether it is.
+    enlarged: Enlarged,
+    near: bool,
     /// Smooth near as well.
     pub soft: bool,
 }
@@ -210,6 +215,8 @@ impl GroundRenderer {
             chunks: Vec::new(),
             visible: Vec::new(),
             smooth: false,
+            enlarged: Enlarged::new(device, format),
+            near: false,
             soft: false,
         })
     }
@@ -231,6 +238,10 @@ impl GroundRenderer {
         until: Option<Instant>,
     ) -> bool {
         self.visible.clear();
+        self.near = false;
+        if changes.all || changes.rows.is_some() || !changes.landscape.is_empty() || self.size != land.size() || until.is_some() {
+            self.enlarged.forget();
+        }
         if changes.all || self.size != land.size() {
             self.start(device, land);
             self.write_points(queue, land, 0..land.size().1);
@@ -242,12 +253,17 @@ impl GroundRenderer {
             return true;
         }
         self.replace(queue, look, land, &changes.landscape);
+        let soft = self.soft && zoom > 1.0;
+        let most = device.limits().max_texture_dimension_2d;
+        let place = Place::around(area, zoom);
+        let near = soft && until.is_none() && place.size.0.max(place.size.1) <= most && one_for_one(look);
+        let wanted = if near { place.area() } else { area };
         let columns = width.div_ceil(CHUNK);
         let (mut made, mut all) = (0, true);
         for index in 0..self.chunks.len() {
             let (cx, cy) = (index as u32 % columns, index as u32 / columns);
             let rows = cy as usize * CHUNK as usize..(cy as usize + 1) * CHUNK as usize + 1;
-            if !touches(area, chunk_area(cx, cy, land.top_of(rows))) {
+            if !touches(wanted, chunk_area(cx, cy, land.top_of(rows))) {
                 continue;
             }
             if self.chunks[index].is_none() {
@@ -269,18 +285,42 @@ impl GroundRenderer {
             }
             self.visible.push(index);
         }
-        self.smooth = zoom < 1.0 || self.soft && zoom > 1.0;
+        self.smooth = zoom < 1.0 || soft && !near;
+        let sheet = if near { self.enlarged.show(device, queue, place, area, zoom) } else { None };
         let globals = Globals {
-            view,
+            view: if near { own_size(&place) } else { view },
             size: [width as i32, height as i32],
             texel: self.side.map(|s| 1.0 / s as f32),
             step: [land.step(); 4],
         };
         queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
+        if let Some(sheet) = sheet {
+            let mut enc = device.create_command_encoder(&Default::default());
+            self.triangles(&mut enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("ground at its own size"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &sheet,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                ..Default::default()
+            }));
+            queue.submit([enc.finish()]);
+        }
+        self.near = near;
         all
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if self.near {
+            self.enlarged.put(pass);
+        } else {
+            self.triangles(pass);
+        }
+    }
+
+    fn triangles(&self, pass: &mut wgpu::RenderPass<'_>) {
         let Some(points) = &self.points else { return };
         if self.visible.is_empty() {
             return;
@@ -454,6 +494,20 @@ impl GroundRenderer {
         }
         vertices
     }
+}
+
+/// Whether a pixel of the look's textures is as wide as one of the land: with finer ones the ground
+/// would lose something at its own size.
+fn one_for_one(look: &dyn Look) -> bool {
+    let grass = GroundTriangle { x: 0, y: 0, up: true, corners: [Landscape::Grass; 3] };
+    look.ground_part(&grass).is_some_and(|p| (p.at[2][0] - p.at[1][0]).abs() <= grid::POINT_WIDTH)
+}
+
+/// The view that shows these pixels of the land, each as one.
+fn own_size(place: &Place) -> [[f32; 4]; 4] {
+    let (width, height) = place.size;
+    let center = [place.from[0] as f32 + width as f32 / 2.0, place.from[1] as f32 + height as f32 / 2.0];
+    Camera { center, zoom: 1.0 }.matrix(width, height)
 }
 
 /// Where a chunk can appear: left, top, right, bottom.

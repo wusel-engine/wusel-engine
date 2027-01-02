@@ -287,8 +287,10 @@ fn wave(@builtin(vertex_index) vertex: u32, @location(0) part: u32) -> Wave {
     return o;
 }
 
+// From the values of pictures to light. As the usual formula: no value of a picture comes out as
+// another one. (`pow` takes a tablet longer than all the rest of a pixel.)
 fn to_linear(c: vec3<f32>) -> vec3<f32> {
-    return select(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, c <= vec3(0.04045));
+    return c * (0.071287565 + c * (0.03982481 + c * (3.0246589 + c * (-5.5085583 + c * (5.2700582 - c * 1.899747)))));
 }
 
 // A pixel of a tile. Alpha is 1 within the mask, else 0.

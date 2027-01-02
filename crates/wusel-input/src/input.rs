@@ -11,10 +11,19 @@ use crate::{
     feel::{Pointer, PointerFeel, Rect},
     hints::{HintTracker, Hints, Using},
     key::{Key, Mods},
+    kind::PadKind,
     mapper::{Act, Mapper, POINTER, PadFeel, swap_confirm},
     seat::{KeyboardMouse, MAX_SEATS, SeatEvent, Seats},
     touch::{Gesture, Touch},
 };
+
+/// The buttons of the controller somebody uses that confirm and go back in menus, for pictures of them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MenuSigns {
+    pub kind: PadKind,
+    pub take: Option<Chord>,
+    pub back: Option<Chord>,
+}
 
 /// One player's part of the window for this frame.
 #[derive(Clone, Debug, Default)]
@@ -179,6 +188,13 @@ impl Input {
             Hints::Pad(_) => Slot::Pad,
         };
         self.players[seat].bindings.hint(c, a, slot).map(|chord| self.printed(seat, c, chord))
+    }
+
+    /// What confirms and goes back in menus, if this player uses a controller now.
+    pub fn menu_signs(&self, seat: usize) -> Option<MenuSigns> {
+        let Hints::Pad(kind) = self.players.get(seat)?.shown else { return None };
+        let of = |a| self.hint(seat, Context::Menu, a);
+        Some(MenuSigns { kind, take: of(Action::Confirm), back: of(Action::Back) })
     }
 
     /// The key or mouse button for an action for somebody at a desk, who sees no pictures of

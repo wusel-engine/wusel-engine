@@ -112,7 +112,7 @@ impl Ui {
     }
 
     /// Vehicle under construction of a workshop: (id, type, built %).
-    fn workshop_current(g: &Game, id: Id) -> Option<(Id, u8, i32)> {
+    pub(super) fn workshop_current(g: &Game, id: Id) -> Option<(Id, u8, i32)> {
         let w = g.workshop(id)?;
         let e = g
             .entities

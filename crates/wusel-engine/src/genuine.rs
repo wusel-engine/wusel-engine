@@ -30,7 +30,7 @@ const KNOWN: &str = include_str!("genuine.txt");
 /// The same with the game in front of each line.
 const OTHERS: &str = include_str!("genuine-1-3.txt");
 /// Counted up when a list or what is made of it changes.
-const FORM: u32 = 2;
+const FORM: u32 = 3;
 
 /// What is not as in any edition we know.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -143,7 +143,41 @@ fn look(game: GameId, root: &Path, history: bool) -> Odd {
     }
     let maps = known(game).filter(|k| k.0 == "map" || history && k.0 == "map-he").map(|k| k.2);
     odd.maps = maps.filter(|m| place(game, root, m).is_none()).map(String::from).collect();
+    if game == GameId::S3 && !history {
+        named_otherwise(root, &mut odd.maps);
+    }
     odd
+}
+
+/// The names on the list are those of the History Edition; the shops sold III in other languages, too, with other names of
+/// the same maps. There a folder that has at least as many maps not on the list as it lacks is whole. One or two missing
+/// maps are no other language, whatever maps of their own the players have put there.
+fn named_otherwise(root: &Path, missing: &mut Vec<String>) {
+    let all: Vec<String> = known(GameId::S3).filter(|k| k.0 == "map").map(|k| k.2.to_string()).collect();
+    let of = |files: &[String], folder: &str| files.iter().filter(|m| folder_of(m) == folder).count();
+    let mut whole: Vec<String> = missing.iter().map(|m| folder_of(m).to_string()).collect();
+    whole.dedup();
+    whole.retain(|f| others(root, f).len() >= of(missing, f));
+    if !whole.iter().any(|f| of(missing, f) * 4 >= of(&all, f)) {
+        return;
+    }
+    for f in whole {
+        log::info!("{}: {} maps in {f} are not there by the names we know, and as many others are", GameId::S3.title(), of(missing, &f));
+        missing.retain(|m| folder_of(m) != f);
+    }
+}
+
+fn folder_of(file: &str) -> &str {
+    file.rsplit_once('/').map_or("", |f| f.0)
+}
+
+/// The maps of III in this folder that are not on the list, in order.
+fn others(root: &Path, folder: &str) -> Vec<String> {
+    let all = copies::at(root, folder).and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten();
+    let names = all.map(|e| format!("{folder}/{}", e.file_name().to_string_lossy()));
+    let mut names: Vec<String> = names.filter(|n| n.to_lowercase().ends_with(".map") && !known(GameId::S3).any(|k| k.2.eq_ignore_ascii_case(n))).collect();
+    names.sort();
+    names
 }
 
 /// What was found the last time, as long as nobody has touched a file since.
@@ -161,6 +195,12 @@ fn state(game: GameId, root: &Path, history: bool) -> String {
     for file in known(game).map(|k| place(game, root, k.2)).chain([program]) {
         let about = file.and_then(|f| std::fs::metadata(f).ok()).map(|m| (m.len(), m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos())));
         sum.update(format!("|{about:?}"));
+    }
+    // (those count, too: `named_otherwise`)
+    if game == GameId::S3 && !history {
+        let mut folders: Vec<&str> = known(game).filter(|k| k.0 == "map").map(|k| folder_of(k.2)).collect();
+        folders.dedup();
+        folders.iter().for_each(|f| sum.update(format!("|{:?}", others(root, f))));
     }
     hex::encode(sum.finalize())
 }
@@ -232,6 +272,36 @@ mod tests {
             assert!(look_with(game, &root, &kept.join(tag(game))).is_none_or(|o| o.is_none()), "nothing to say about {}", root.display());
         }
         _ = std::fs::remove_dir_all(&kept);
+    }
+
+    /// III as it was sold in another language: nobody is told that maps are missing which only have another name.
+    #[test]
+    fn maps_with_other_names() {
+        let d = std::env::temp_dir().join(format!("wusel-genuine-names-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&d);
+        let (single, multi) = (d.join("map/Single"), d.join("map/Multi"));
+        std::fs::create_dir_all(&single).unwrap();
+        std::fs::create_dir_all(&multi).unwrap();
+        let all: Vec<&str> = known(GameId::S3).filter(|k| k.0 == "map").map(|k| k.2).collect();
+        let singles = all.iter().filter(|m| m.starts_with("Map/SINGLE/")).count();
+        for n in 0..singles {
+            std::fs::write(single.join(format!("Anfänger {n}.MAP")), "x").unwrap();
+        }
+        // one is not enough for a whole folder, and a text is no map
+        std::fs::write(multi.join("Insel.map"), "x").unwrap();
+        std::fs::write(multi.join("Liste.txt"), "x").unwrap();
+        let maps = |history| look(GameId::S3, &d, history).maps;
+        assert_eq!(maps(false).len(), all.len() - singles);
+        assert!(maps(false).iter().all(|m| m.starts_with("Map/MULTI/")));
+        assert_eq!(maps(true).len(), all.len(), "there the names are known");
+        let before = state(GameId::S3, &d, false);
+        std::fs::remove_file(single.join("Anfänger 0.MAP")).unwrap();
+        assert_eq!(maps(false).len(), all.len(), "one is missing: all are named");
+        assert!(state(GameId::S3, &d, false) != before, "looked at again");
+        // the names we know, one missing, and maps of the player
+        all.iter().skip(1).for_each(|m| std::fs::write(d.join(m.replace("SINGLE", "Single").replace("MULTI", "Multi").replace("Map/", "map/")), "x").unwrap());
+        assert_eq!(maps(false), [all[0]], "a map of one's own is not the missing one");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     /// Without it people would read that something is missing which works, or the other way round.

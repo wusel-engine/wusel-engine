@@ -557,6 +557,17 @@ pub fn plain(yes: bool) {
     PLAIN.store(yes, Ordering::Relaxed);
 }
 
+/// A picture that is drawn smaller is the mean of its pixels: so many of them each way are read for one of the screen
+/// (`PLACES` in soft.wgsl). Up to there all of them are, one more each way where they begin in the middle of one.
+fn places(small: bool, card: wgpu::DeviceType) -> u32 {
+    match card {
+        _ if small => 2,
+        wgpu::DeviceType::DiscreteGpu => 4,
+        wgpu::DeviceType::Cpu | wgpu::DeviceType::VirtualGpu => 2,
+        _ => 3,
+    }
+}
+
 pub struct SpritePipeline {
     pipeline: wgpu::RenderPipeline,
     /// With soft pixels: for a view that enlarges nothing, which is drawn to the last pixel as without them.
@@ -651,6 +662,9 @@ impl SpritePipeline {
             Some(_) => concat!(include_str!("fine.wgsl"), include_str!("soft.wgsl")),
             None => concat!(include_str!("sprite.wgsl"), include_str!("soft.wgsl")),
         };
+        let card = device.adapter_info();
+        let places = places(cfg!(target_os = "android") || card.backend == wgpu::Backend::Gl, card.device_type);
+        let source = format!("{source}\nconst PLACES: f32 = {places}.0;\n");
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("sprites"), source: wgpu::ShaderSource::Wgsl(source.into()) });
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("sprite globals"),
@@ -802,7 +816,8 @@ mod tests {
             pipe.seen_at(k);
             let mut batch = Batch::default();
             batch.push(&sprite, [0.0; 2], [255; 4]);
-            let view = crate::camera::Camera { center: [w as f32 / k / 2.0 - room, 2.0], zoom: k }.matrix(w, h);
+            // (from afar its first row is that of the picture, too)
+            let view = crate::camera::Camera { center: [w as f32 / k / 2.0 - room, (h as f32 / k / 2.0).max(2.0)], zoom: k }.matrix(w, h);
             pipe.prepare(&gpu.device, &gpu.queue, &batch, view);
             let mut enc = gpu.device.create_command_encoder(&Default::default());
             {
@@ -881,6 +896,47 @@ mod tests {
         assert!(red[..18].iter().all(|r| *r == 0) && red[22..34].iter().all(|r| *r == 255), "{red:?}");
         assert!(red[18..22].windows(2).all(|p| p[0] < p[1]) && red[34..38].windows(2).all(|p| p[0] > p[1]), "{red:?}");
         assert_eq!(red[38..], [0, 0], "{red:?}");
+    }
+
+    fn strong() -> bool {
+        Gpu::new(None, Gpu::instance(None)).is_ok_and(|gpu| {
+            let card = gpu.device.adapter_info();
+            places(card.backend == wgpu::Backend::Gl, card.device_type) >= 4
+        })
+    }
+
+    #[test]
+    fn weak_cards_read_less() {
+        use wgpu::DeviceType::{Cpu, DiscreteGpu, IntegratedGpu, Other};
+        assert_eq!([DiscreteGpu, IntegratedGpu, Other, Cpu].map(|card| places(false, card)), [4, 3, 3, 2]);
+        assert_eq!([DiscreteGpu, IntegratedGpu, Other, Cpu].map(|card| places(true, card)), [2; 4]);
+    }
+
+    #[test]
+    fn from_afar_a_picture_is_the_mean_of_itself() {
+        let _alone = ALONE.lock();
+        let finer = |device: &wgpu::Device| Atlas::with_fine(device, 1 << 24);
+        for pixels in [Pixels::Hard, Pixels::Even, Pixels::Soft] {
+            for k in [0.5, 0.25] {
+                let Some(all) = enlarged(k, pixels) else {
+                    eprintln!("no graphics adapter: skipped");
+                    return;
+                };
+                // (so far out only a strong card reads every pixel)
+                if k < 0.5 && !strong() {
+                    continue;
+                }
+                // as many white columns as black ones: half of the light, everywhere
+                assert!(all.len() == (8.0 * k) as usize && all.iter().all(|p| (185..=191).contains(p)), "{pixels:?} {k}: {all:?}");
+                assert_eq!(Some(all), enlarged_from(k, pixels, finer), "{pixels:?} {k}");
+            }
+            // three columns of nothing, though it has a colour, and five red ones
+            let rgba: Vec<u8> = (0..32).flat_map(|i| if i % 8 < 3 { [0, 254, 0, 0] } else { [255, 0, 0, 255] }).collect();
+            let row = drawn(0.5, pixels, &rgba, 0.0, Atlas::new).unwrap();
+            assert!(row.iter().all(|p| p[1] == 0 && p[2] == 0), "{pixels:?}: {row:?}");
+            let red: Vec<u8> = row.iter().map(|p| p[0]).collect();
+            assert!(red[0] == 0 && (185..=191).contains(&red[1]) && red[2] >= 254 && red[3] >= 254, "{pixels:?}: {red:?}");
+        }
     }
 
     #[test]

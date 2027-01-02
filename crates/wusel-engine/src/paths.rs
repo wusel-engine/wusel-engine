@@ -21,6 +21,16 @@ fn argument(all: impl Iterator<Item = std::ffi::OsString>) -> Option<PathBuf> {
     all.skip_while(|a| a != "--home").nth(1).filter(|f| !f.is_empty()).map(PathBuf::from)
 }
 
+/// A folder with what the player has set: settings, keys, presets. Tests have an empty one of their
+/// own: they expect the usual settings and English, whatever whoever runs them plays with, and
+/// change nothing of theirs.
+pub fn set_in(folder: PathBuf) -> PathBuf {
+    if cfg!(test) && std::env::var_os("WUSEL_HOME").is_none_or(|h| h.is_empty()) {
+        return std::env::temp_dir().join(format!("wusel-engine-tests-{}", std::process::id()));
+    }
+    folder
+}
+
 /// What a settings file says; nothing if there is none. One wrong byte does not cost the rest.
 pub fn text_of(path: &Path) -> String {
     std::fs::read(path).map_or(String::new(), |b| String::from_utf8_lossy(&b).into_owned())
@@ -55,6 +65,16 @@ pub fn saves_dir() -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    /// A computer on which somebody plays in German gives the same as an empty one.
+    #[test]
+    fn tests_have_settings_of_their_own() {
+        let theirs = super::user_dir();
+        if std::env::var_os("WUSEL_HOME").is_none_or(|h| h.is_empty()) {
+            assert_ne!(super::set_in(theirs.clone()), theirs);
+            assert!(!crate::home::controls::file().starts_with(&theirs) && !crate::options::store().dir.starts_with(&theirs));
+        }
+    }
+
     #[test]
     fn the_argument() {
         let of = |line: &[&str]| super::argument(line.iter().map(|a| a.into())).map(|p| p.display().to_string());

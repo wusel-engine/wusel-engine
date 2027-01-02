@@ -8,6 +8,7 @@ use wusel_game::entity::Id;
 use wusel_game::game::Game;
 use wusel_game::grid::Pos;
 use wusel_game::military::Unit;
+use wusel_game::orders::mv;
 use wusel_game::path::{WalkerKind, coarse_path};
 
 /// Whoever has his goals so near to those of another (steps) goes with him.
@@ -46,6 +47,38 @@ struct Group {
 pub(super) struct Known {
     ways: HashMap<(Pos, Pos), Vec<Pos>>,
     since: u32,
+    sent: Sent,
+}
+
+/// Who got an order that has not happened yet: the flags stand where it was given.
+type Sent = HashMap<Id, Await>;
+
+struct Await {
+    /// His goals before it, …
+    before: Option<(Vec<Pos>, bool)>,
+    /// … and himself after it.
+    after: Unit,
+    /// If nothing has happened by this tick, it was refused.
+    until: u32,
+}
+
+impl Await {
+    fn goes_on(&self, g: &Game, u: &Unit) -> bool {
+        g.tick < self.until && goals(u) == self.before
+    }
+}
+
+/// How the order to go `to` a place ([`wusel_game::game::Command::MoveUnits`]) changes the goals of one who is `at` another.
+fn ordered(mut u: Unit, at: Pos, to: Pos, flags: u8) -> Unit {
+    u.building = 0;
+    if flags & mv::APPEND != 0 && u.dest.is_some() {
+        u.queue.push_back(to);
+    } else {
+        u.queue.clear();
+        u.dest = Some(to);
+    }
+    u.patrol = (flags & mv::PATROL != 0).then_some(at);
+    u
 }
 
 /// The goals of one of them, and whether he goes to and fro. `None`: he has none.
@@ -59,10 +92,12 @@ fn goals(u: &Unit) -> Option<(Vec<Pos>, bool)> {
     Some((std::iter::once(first).chain(u.queue.iter().copied()).collect(), false))
 }
 
-fn groups(g: &Game, units: &[Id]) -> Vec<Group> {
+fn groups(g: &Game, units: &[Id], sent: &Sent) -> Vec<Group> {
     let mut all: Vec<Group> = Vec::new();
     for &id in units {
-        let (Some(e), Some((stops, to_and_fro))) = (g.entities.get(id), g.unit(id).and_then(goals)) else { continue };
+        let Some(u) = g.unit(id) else { continue };
+        let u = sent.get(&id).filter(|s| s.goes_on(g, u)).map_or(u, |s| &s.after);
+        let (Some(e), Some((stops, to_and_fro))) = (g.entities.get(id), goals(u)) else { continue };
         let near = |x: &Group| x.stops.len() == stops.len() && x.stops.iter().zip(&stops).all(|(a, b)| a.dist(*b) <= TOGETHER);
         match all.iter_mut().find(|x| x.to_and_fro == to_and_fro && near(x)) {
             Some(group) => group.them.push((e.pos, stops)),
@@ -80,11 +115,26 @@ fn middle(all: impl Iterator<Item = Pos> + Clone) -> Option<Pos> {
 }
 
 impl Known {
+    /// These people are told to go there, and it takes less than `ticks` until that happens.
+    pub fn note(&mut self, g: &Game, ids: &[Id], (to, flags): (Pos, u8), ticks: u32) {
+        self.sent.retain(|_, s| g.tick < s.until);
+        for &id in ids {
+            let (Some(e), Some(u)) = (g.entities.get(id), g.unit(id)) else { continue };
+            // (they do not hear it)
+            if u.inside || u.guard || u.recruit.is_some() || u.spell.is_some() {
+                continue;
+            }
+            let last = self.sent.get(&id).filter(|s| s.goes_on(g, u)).map_or(u, |s| &s.after);
+            let after = ordered(last.clone(), e.pos, to, flags);
+            self.sent.insert(id, Await { before: goals(u), after, until: g.tick + ticks });
+        }
+    }
+
     pub fn ways(&mut self, g: &Game, units: &[Id]) -> Vec<Way> {
         if units.is_empty() || !(self.since..self.since + FRESH).contains(&g.tick) {
             (self.since, self.ways) = (g.tick, HashMap::new());
         }
-        let groups = groups(g, units);
+        let groups = groups(g, units, &self.sent);
         groups.iter().filter_map(|group| self.way(g, group)).collect()
     }
 
@@ -248,6 +298,20 @@ mod tests {
         assert_eq!(goals(&u), Some((vec![A, B], true)), "the same on the way back");
         u.building = 3;
         assert_eq!(goals(&u), None, "on the way into a tower");
+    }
+
+    #[test]
+    fn an_order_on_its_way_shows_where_it_leads() {
+        let after = |u: &Unit, flags| goals(&ordered(u.clone(), A, B, flags));
+        let mut u = Unit::new(1);
+        assert_eq!(after(&u, 0), Some((vec![B], false)));
+        assert_eq!(after(&u, mv::APPEND), Some((vec![B], false)), "he has nothing else to do");
+        assert_eq!(after(&u, mv::PATROL), Some((vec![A, B], true)));
+        u.dest = Some(Pos::new(70, 70));
+        assert_eq!(after(&u, 0), Some((vec![B], false)));
+        assert_eq!(after(&u, mv::APPEND), Some((vec![Pos::new(70, 70), B], false)));
+        u.building = 3;
+        assert_eq!(after(&u, mv::FORCED), Some((vec![B], false)), "he turns round");
     }
 
     #[test]

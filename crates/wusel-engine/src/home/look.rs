@@ -5,8 +5,9 @@
 use super::{drawn, gather, matching, seen};
 use crate::{options, settings};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::PathBuf;
 use std::rc::Rc;
-use wusel_match::{GameId, files};
+use wusel_match::{GameId, files, lends};
 use wusel_menu::{usual::Usual, world::tag};
 use wusel_skin_living::Living;
 use wusel_skin_oak::Oak;
@@ -89,6 +90,11 @@ pub fn form() -> i32 {
     if is_settled() { 0 } else { options::value("menu") }
 }
 
+/// The copy of a game from whose files its name comes: another one if the one in use lacks it.
+pub(super) fn with_name(g: GameId, language: &str) -> Option<PathBuf> {
+    wusel_skin_original::with_name(g, &lends::copies_of(g), language).cloned()
+}
+
 /// This game can lend its menu: ours for it needs nothing of its files, not even its name.
 fn lends(g: GameId) -> bool {
     files::folder(g).is_some_and(|f| drawn() || Original::is_there(g, &f))
@@ -151,6 +157,12 @@ impl Asked {
     }
 }
 
+/// A copy, and what of it may come later: a look that lacked something is not kept for good.
+fn made_of(g: GameId, copy: Option<PathBuf>) -> (Option<PathBuf>, u64) {
+    let stamp = copy.as_ref().map_or(0, |c| wusel_skin_original::name_stamp(g, c));
+    (copy, stamp)
+}
+
 impl Which {
     /// The menu of this game, ours for it or the one it had, whatever the player has chosen.
     pub(super) fn of_game(g: GameId, ours: bool) -> Which {
@@ -180,12 +192,12 @@ impl Which {
             Which::Stone(folk) => folk.into(),
             Which::Original(g, language, fine) => {
                 let mut h = DefaultHasher::new();
-                files::folder(g).hash(&mut h);
+                made_of(g, files::folder(g)).hash(&mut h);
                 format!("{}{language}{}{:x}", tag(g), if fine { "-fine-" } else { "" }, h.finish() as u32)
             }
             Which::Drawn(g, language, fine) => {
                 let mut h = DefaultHasher::new();
-                files::folder(g).hash(&mut h);
+                made_of(g, with_name(g, language)).hash(&mut h);
                 format!("drawn-{}{language}{}{:x}", tag(g), if fine { "-fine-" } else { "" }, h.finish() as u32)
             }
         }
@@ -212,7 +224,7 @@ impl Which {
                 }
             }
             // (it needs nothing of what an old menu was made of)
-            Which::Drawn(g, language, fine) => match files::folder(g).map(|f| Original::with(g, &f, language, "")) {
+            Which::Drawn(g, language, fine) => match with_name(g, language).map(|f| Original::with(g, &f, language, "")) {
                 Some(o) => Rc::new(o.fine(fine).keeping(seen::name_or_make).drawn()),
                 None => Which::Ours(0).skin(unit),
             },

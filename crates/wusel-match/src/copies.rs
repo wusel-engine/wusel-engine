@@ -79,7 +79,12 @@ fn languages(game: GameId, folder: &Path) -> Vec<&'static str> {
             // the older editions name the language in the ending
             let texts = at(folder, "DATA/TXT");
             let ends = |end: &str| texts.as_ref().is_some_and(|t| entry(t, |n| n.to_ascii_uppercase().ends_with(end)).is_some());
-            [("en", ".ENG"), ("de", ".GER"), ("fr", ".FRE")].into_iter().filter(|l| ends(l.1)).map(|l| l.0).collect()
+            let found: Vec<_> = [("en", ".ENG"), ("de", ".GER"), ("fr", ".FRE")].into_iter().filter(|l| ends(l.1)).map(|l| l.0).collect();
+            if !found.is_empty() {
+                return found;
+            }
+            let own = wusel_formats_s2::text::own_language(folder);
+            [("pl", "POL"), ("it", "ITA"), ("es", "SPA")].into_iter().filter(|l| own.as_deref() == Some(l.1)).map(|l| l.0).collect()
         }
         // (`DATA.DAT` is the language of the shop it was sold in)
         GameId::S3 if at(folder, "DATA_EN.DAT").is_some() => any(&[("en", &["DATA_EN.DAT"]), ("de", &["DATA.DAT"]), ("fr", &["DATA_FR.DAT"])]),
@@ -270,6 +275,7 @@ mod tests {
             "he/Gfx/2.gfx", "he/Map/x", "he/Snd/x", "he/GameData/x", "he/txt/s4_texts.dat1", "he/txt/s4_texts.dat16", "he/S4_Main.exe", "he/uplay_install.state",
             "gold/Gfx/2.gfx", "gold/Map/x", "gold/game.lib", "gold/Exe/S4_Main.exe", "gold/Snd/x",
             "half/Gfx/2.gfx", "half/Map/x", "gog/data/map_0_z.lst", "gog/goggame-1.info", "gog/goggame-1.ico", "gog/DATA/TXT/a.GER", "gog/WORLDS/x",
+            "pol/DATA/MAP_0_Z.LST", "pol/DATA/TXT/ONGAME.POL",
         ] {
             let p = dir.join(f);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -285,6 +291,7 @@ mod tests {
         let gog = of(GameId::S2, "gog");
         assert_eq!(gog.edition, Edition::Gog);
         assert!(gog.lacks.contains(&"DATA/MISSIONS") && !gog.lacks.contains(&"WORLDS"));
+        assert_eq!(of(GameId::S2, "pol").languages, ["pl"]);
         let read = |game, f: &str| needed(game, &dir.join(f)).iter().map(|p| p.display().to_string().replace('\\', "/")).collect::<Vec<_>>();
         assert_eq!(read(GameId::S4, "he"), ["GameData", "Gfx", "Map", "S4_Main.exe", "Snd", "txt", "uplay_install.state"]);
         assert_eq!(read(GameId::S4, "gold"), ["Exe/S4_Main.exe", "Gfx", "Map", "Snd", "game.lib"]);

@@ -57,8 +57,8 @@ pub struct Options {
     pub zoom: (f32, f32),
     /// Mouse wheel, stick and fingers zoom.
     pub free_zoom: bool,
-    /// How much sharper the land is drawn, in percent.
-    pub sharpen: i32,
+    /// The mouse wheel zooms towards the pointer, not from the middle of the picture.
+    pub zoom_to_pointer: bool,
     /// Enlarged pictures show no pixels.
     pub smooth: bool,
     pub drag: Drag,
@@ -119,7 +119,7 @@ impl Options {
             panel_size: 100,
             zoom: (1.0, 1.0),
             free_zoom: false,
-            sharpen: 0,
+            zoom_to_pointer: false,
             smooth: false,
             drag: Drag::View,
             hide_dragging: false,
@@ -150,7 +150,6 @@ impl Options {
             ui: wusel_ui_s3::Options::plus(),
             zoom: (0.125, 3.0),
             free_zoom: true,
-            sharpen: 0,
             more_keys: true,
             numbers: Numbers::Alike,
             button_hints: true,

@@ -167,8 +167,16 @@ fn missing(game: GameId) -> Option<(PathBuf, Vec<lends::Files>)> {
     let mut all = left_out(game, &copy);
     let mut more = lends::files_for(game, &copy);
     more.iter_mut().for_each(|m| m.names.retain(|n| !all.iter().any(|a| a.to == m.to && a.names.contains(n))));
-    all.extend(more.into_iter().filter(|m| !m.names.is_empty()));
+    all.extend(more);
+    without_gone(game, &copy, &mut all);
     (!all.is_empty()).then_some((copy, all))
+}
+
+/// A map that the player has thrown away in our copy does not come again, from wherever. Another one of the same name does.
+fn without_gone(game: GameId, copy: &Path, all: &mut Vec<lends::Files>) {
+    let gone = carry::away(copy);
+    all.iter_mut().for_each(|f| f.names.retain(|n| !lends::is_own_map(game, &f.to.join(n)) || !gone.has(&f.to.join(n), &f.from.join(n))));
+    all.retain(|f| !f.names.is_empty());
 }
 
 /// Nothing if that game is not here now.
@@ -527,7 +535,8 @@ fn modern(game: GameId, copy: &Path, may: bool, watch: &Watch, tell: &dyn Fn(u64
     if may && form < carry::FORM && renew(game, copy, &sources(game, copy), &[], watch, tell)? {
         return Ok(true);
     }
-    let maps = giver(game, copy, files::folders(game)).map_or_else(Vec::new, |f| lends::own_maps(game, copy, &f));
+    let mut maps = giver(game, copy, files::folders(game)).map_or_else(Vec::new, |f| lends::own_maps(game, copy, &f));
+    without_gone(game, copy, &mut maps);
     if maps.is_empty() {
         return Ok(false);
     }
@@ -1190,19 +1199,43 @@ mod tests {
         assert!(faults(GameId::S2, &copy, &watch).unwrap().is_empty());
         assert_eq!(read(&copy, "Worlds/a.swd").unwrap(), "better");
         assert_eq!(carry::sums(&copy).len(), 3);
+        // what was thrown away stays away, a new one comes; one that they have worked on may be thrown away later
+        let lacks = || {
+            let mut all = lends::own_maps(GameId::S2, &copy, &from);
+            without_gone(GameId::S2, &copy, &mut all);
+            let mut names: Vec<_> = all.into_iter().flat_map(|f| f.names).collect();
+            names.sort();
+            names
+        };
+        assert!(lacks().is_empty());
+        write(&from, &["Worlds/c.swd"]);
+        std::fs::remove_file(copy.join("Worlds/a.swd")).unwrap();
+        assert!(faults(GameId::S2, &copy, &watch).unwrap().is_empty());
+        assert_eq!(lacks(), paths(&["c.swd"]));
+        // they have made another one of that name in the game since
+        std::fs::write(from.join("Worlds/b.swd"), "a new one").unwrap();
+        assert_eq!(lacks(), paths(&["b.swd", "c.swd"]));
         assert!(lends::is_own_map(GameId::S4, Path::new("Map/user/x.map")) && !lends::is_own_map(GameId::S4, Path::new("Map/Multiplayer/x.map")) && !lends::is_own_map(GameId::S2, Path::new("WORLDS")));
-        // made anew: both are there
+        // made anew, and a second time: the same
+        for _ in 0..2 {
+            keep_maps(GameId::S2, &copy, &from, &[], &watch).unwrap();
+            edition::game_plan(GameId::S2, &from, &[]).anew(&copies, "II", &copy, &watch).unwrap();
+            assert!(!copy.join("Worlds/a.swd").exists() && copy.join("Worlds/c.swd").is_file() && lacks().is_empty());
+            assert_eq!(read(&copy, "Worlds/b.swd").unwrap(), "a new one");
+        }
+        // one that they have worked on is there once, as they left it
+        carry::unlock(&copy.join("Worlds/b.swd"));
+        std::fs::write(copy.join("Worlds/b.swd"), "better").unwrap();
+        assert!(faults(GameId::S2, &copy, &watch).unwrap().is_empty());
         edition::game_plan(GameId::S2, &from, &[]).anew(&copies, "II", &copy, &watch).unwrap();
-        assert_eq!((read(&copy, "Worlds/a.swd").unwrap(), read(&copy, "Worlds/a (2).swd").unwrap()), ("Worlds/a.swd".to_owned(), "better".to_owned()));
-        // a second time, and the same file is not kept twice
-        edition::game_plan(GameId::S2, &from, &[]).anew(&copies, "II", &copy, &watch).unwrap();
-        assert!(copy.join("Worlds/a (2).swd").is_file() && !copy.join("Worlds/a (3).swd").exists() && !copy.join("Worlds/a (2) (2).swd").exists());
+        assert_eq!(read(&copy, "Worlds/b.swd").unwrap(), "better");
+        assert!(!copy.join("Worlds/b (2).swd").exists());
         // the game has lost one since: nothing but the copy has it
-        std::fs::remove_file(from.join("Worlds/b.swd")).unwrap();
+        std::fs::remove_file(from.join("Worlds/c.swd")).unwrap();
         keep_maps(GameId::S2, &copy, &from, &[], &watch).unwrap();
         edition::game_plan(GameId::S2, &from, &[]).anew(&copies, "II", &copy, &watch).unwrap();
-        assert_eq!(read(&copy, "Worlds/b.swd").unwrap(), "Worlds/b.swd");
-        assert!(!carry::is_locked(&copy.join("Worlds/b.swd")) && carry::is_locked(&copy.join("Worlds/a.swd")));
+        assert_eq!(read(&copy, "Worlds/c.swd").unwrap(), "Worlds/c.swd");
+        assert!(!carry::is_locked(&copy.join("Worlds/c.swd")) && carry::is_locked(&copy.join("GFX/PALETTE/x")));
         carry::unlock_all(&top);
         std::fs::remove_dir_all(&top).unwrap();
     }

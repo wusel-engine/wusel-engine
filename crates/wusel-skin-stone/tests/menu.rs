@@ -126,7 +126,7 @@ fn a_game_on_trial_fits_on_the_card_of_the_map() {
         for language in LANGUAGES {
             let mut world = sample::room_world();
             let map = &mut world.setup.as_mut().expect("a match").map;
-            (map.game, map.name) = (GameId::S2, "The green island beyond".into());
+            (map.game, map.name) = (GameId::Wl, "The green island beyond".into());
             let mut d = Desk::new(None, language, screen, world);
             d.show("free");
             let flask = d.menu.shown().parts.iter().any(|p| p.slot == "map" && matches!(&p.body, Body::Items(l) if l.items.iter().any(|i| i.sign.is_some())));

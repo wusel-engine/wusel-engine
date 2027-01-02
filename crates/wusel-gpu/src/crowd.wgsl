@@ -4,7 +4,9 @@ struct Globals {
     /// Pixels of the screen for one of the land.
     zoom: f32,
     tick: u32,
-    pad: vec2<u32>,
+    /// The clock of what the wind moves, see `sways` in crowd.rs.
+    wind: u32,
+    pad: u32,
 };
 @group(0) @binding(0) var<uniform> g: Globals;
 /// Two texels for each picture: where it is on the sheet (left, top, width and height) and how it
@@ -15,6 +17,7 @@ struct Globals {
 
 const ONCE: u32 = 0x80000000u;
 const TO_AND_FRO: u32 = 0x40000000u;
+const IN_WIND: u32 = 0x20000000u;
 /// Pixels of the land for one of the sheet.
 const SMALLER: f32 = 4.0;
 
@@ -29,11 +32,17 @@ struct VsOut {
 @vertex
 fn vs(@builtin(vertex_index) vi: u32, @location(0) place: vec2<f32>, @location(1) tint: vec4<f32>,
       @location(2) pictures: u32, @location(3) since: u32) -> VsOut {
-    let count = max((pictures >> 16u) & 0x3fffu, 1u);
-    var n = (g.tick + since) % count;
+    let count = max((pictures >> 16u) & 0x1fffu, 1u);
+    let in_wind = (pictures & IN_WIND) != 0u;
+    var n = (select(g.tick, g.wind, in_wind) + since) % count;
     if ((pictures & TO_AND_FRO) != 0u) {
         let round = max(2u * count - 2u, 1u);
-        n = (g.tick + since) % round;
+        if (in_wind) {
+            // (the same as `sways`)
+            n = min((g.wind + since * 17u) % (round * 3u + 28u + since % 83u) / 3u, round);
+        } else {
+            n = (g.tick + since) % round;
+        }
         n = min(n, round - n);
     }
     if ((pictures & ONCE) != 0u) {

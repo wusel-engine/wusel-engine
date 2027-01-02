@@ -2,7 +2,7 @@
   <a href="https://wusel.warpzone.gg"><img src="https://raw.githubusercontent.com/wusel-engine/media/main/brand/banner.webp" width="100%" alt="Wusel Engine: settlers put up the golden letters of the name in their village"></a>
 </p>
 
-<h3 align="center">The Settlers IV on today's computers, phones and handhelds.<br>Free and open source. With a preview of Settlers III, and Settlers I and II as experiments.</h3>
+<h3 align="center">The Settlers I, II, III and IV on today's computers, phones and handhelds.<br>One program for all four. Free and open source.</h3>
 
 <p align="center">
   <a href="https://github.com/wusel-engine/wusel-engine/releases/latest"><img src="https://img.shields.io/github/v/release/wusel-engine/wusel-engine?label=release&color=b45309" alt="Latest release"></a>
@@ -128,9 +128,11 @@ One of them is enough.
 | Game, and what you can play today | Where to get it |
 |---|---|
 | **The&nbsp;Settlers&nbsp;IV**<br>All tribes, campaigns, add-ons, free and network games | [Gold&nbsp;Edition](https://www.gog.com/en/game/the_settlers_4_gold_edition) (GOG)<br>[History&nbsp;Edition](https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition) (Ubisoft) |
-| **The&nbsp;Settlers&nbsp;III** (Preview)<br>Free games and missions, all four tribes, magic, machines of war, computer players, the original interface | [Ultimate&nbsp;Collection](https://www.gog.com/en/game/the_settlers_3_ultimate_collection) (GOG)<br>[History&nbsp;Edition](https://www.ubisoft.com/en-gb/games/the-settlers-iii-history-edition) (Ubisoft) |
-| **The&nbsp;Settlers&nbsp;II** (Experimental)<br>Free games and all campaigns, war, seafaring, trade, computer players, the original interface | [Gold&nbsp;Edition](https://www.gog.com/en/game/the_settlers_2_gold_edition) (GOG)<br>[History&nbsp;Edition](https://www.ubisoft.com/en-gb/games/the-settlers-ii-veni-vidi-vici-history-edition) (Ubisoft) |
-| **The&nbsp;Settlers (I)** (Experimental)<br>Every world by its number, the 30 missions and the training games, computer players, the original interface | [History&nbsp;Edition](https://www.ubisoft.com/en-gb/games/the-settlers-history-edition) (Ubisoft) |
+| **The&nbsp;Settlers&nbsp;III**<br>Free games and missions, all four tribes, magic, machines of war, computer players, the original interface | [Ultimate&nbsp;Collection](https://www.gog.com/en/game/the_settlers_3_ultimate_collection) (GOG)<br>[History&nbsp;Edition](https://www.ubisoft.com/en-gb/games/the-settlers-iii-history-edition) (Ubisoft) |
+| **The&nbsp;Settlers&nbsp;II**<br>Free games and all campaigns, war, seafaring, trade, computer players, the original interface | [Gold&nbsp;Edition](https://www.gog.com/en/game/the_settlers_2_gold_edition) (GOG)<br>[History&nbsp;Edition](https://www.ubisoft.com/en-gb/games/the-settlers-ii-veni-vidi-vici-history-edition) (Ubisoft) |
+| **The&nbsp;Settlers (I)**<br>Every world by its number, the 30 missions and the training games, computer players, the original interface | [History&nbsp;Edition](https://www.ubisoft.com/en-gb/games/the-settlers-history-edition) (Ubisoft) |
+
+In I, II and III some details still differ from the original: if you find one, please tell us.
 
 All of them together: [The Settlers History Collection](https://www.ubisoft.com/en-gb/games/the-settlers-history-collection)
 at Ubisoft, the [Settlers Bundle](https://www.gog.com/en/game/settlers_bundle) at GOG. These are
@@ -222,13 +224,12 @@ handhelds, and environment variables that name a folder.
 - Mouse and keyboard, **touch**, and **game controllers**, also on the Steam Deck.
 - **The same keys in every game**, or those of each original, and all of them can be changed.
 - English, German, French, Spanish, Polish, Russian and Chinese.
-- **Automatic updates** with a short summary of what is new.
+- **Automatic updates**, and a list of what is new for each game, inside the program.
 
 ## Also in the works (Experimental)
 
 You can play all of this today, but expect rough edges:
 
-- **The Settlers I and II** as whole games, each with its original interface.
 - **Tribes of one game in another**: Settlers II, III and IV on one map, each with their own economy
   and rules. III and IV can lend each other their tribes, and the **Dark Tribe** can be played.
 - **One game with the graphics of another**, and back again in the middle of a match.

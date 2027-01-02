@@ -37,7 +37,6 @@ jobs:
           printf 'version=%s\ncode=%s\n' "$v" "$code" | tee -a "$GITHUB_OUTPUT"
       - run: .github/scripts/release-notes.sh --test > notes.md && cat notes.md
       - env:
-          GH_TOKEN: ${{ github.token }}
           V: ${{ steps.v.outputs.version }}
         run: .github/scripts/history.sh "$V" notes.md > history.json && jq length history.json
       - name: Savegames and messages of all versions stay readable

@@ -309,7 +309,7 @@ impl Ui {
 
     /// How large a control is in the game's files.
     pub(super) fn file_size(&self, c: usize, k: &Control) -> [u16; 2] {
-        self.modern.laid.get(&c).and_then(|l| l.sizes.get(&k.id).copied()).unwrap_or([k.width, k.height])
+        self.modern.laid.get(&c).and_then(|l| l.sizes.get(&k.id).copied()).unwrap_or_else(|| super::units::size_in_file(c, k))
     }
 
     /// The button that a finger beside it means.

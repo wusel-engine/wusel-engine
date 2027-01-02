@@ -4618,12 +4618,12 @@ fn only_the_tribes_of_the_map() {
     assert!(!told(&d));
 }
 
-/// Settlers I, II and Widelands are still being tried out as a whole: that stands in the room and at
-/// their tribes, and nothing has to be turned on for them.
+/// Widelands is still being tried out as a whole: that stands in the room and at its tribes, and nothing
+/// has to be turned on for it. Nothing of the kind stands at the four games of The Settlers.
 #[test]
 fn whole_games_on_trial() {
-    assert_eq!(GameId::ALL.map(is_on_trial), GameId::ALL.map(|g| ![GameId::S3, GameId::S4].contains(&g)));
-    for game in [GameId::S2, GameId::S4] {
+    assert_eq!(GameId::ALL.map(is_on_trial), GameId::ALL.map(|g| g == GameId::Wl));
+    for (game, rules) in [(GameId::S2, GameId::S2), (GameId::S4, GameId::S4), (GameId::S2, GameId::Wl)] {
         let mut w = sample::full();
         let like = w.options.iter().find(|o| o.key == "guests").cloned().unwrap();
         w.options.push(Opt { key: "experimental".into(), value: 0, ..like });
@@ -4634,15 +4634,18 @@ fn whole_games_on_trial() {
         d.say(&format!("map:{path}"), What::Press);
         d.say(&format!("map:{path}"), What::Press);
         d.wait(0.5);
-        let s = d.menu.world.setup.as_ref().unwrap();
+        let s = d.menu.world.setup.as_mut().unwrap();
+        assert!(s.set_rules(rules));
         let first = s.all_tribes(1)[0];
-        assert_eq!(first.game, game);
+        assert_eq!(first.game, rules);
+        d.menu.refresh(&mut d.ui);
+        d.wait(0.3);
         // (beside the button for what is experimental)
-        assert_eq!(d.texts().iter().any(|t| t.contains("Experimental") && !t.contains("Experimental:")), game == GameId::S2, "{game:?}: the map");
+        assert_eq!(d.texts().iter().any(|t| t.contains("Experimental") && !t.contains("Experimental:")), rules == GameId::Wl, "{rules:?}: the map");
         assert!(d.menu.world.setup.as_mut().unwrap().apply(0, Wish::Tribe { local: 0, tribe: Some(first) }));
         d.menu.refresh(&mut d.ui);
         d.wait(0.3);
-        assert_eq!(d.texts().iter().any(|t| t == "Experimental"), game == GameId::S2, "{game:?}: the line");
+        assert_eq!(d.texts().iter().any(|t| t == "Experimental"), rules == GameId::Wl, "{rules:?}: the line");
     }
 }
 
@@ -4985,12 +4988,12 @@ fn a_random_map_with_what_its_match_needs() {
         _ => panic!("no story"),
     };
     assert_eq!(mode(&d), "HGHG");
-    d.say("key-goods", What::Choose(1));
+    d.say("key-goods", What::Choose(3));
     assert_eq!(mode(&d), "HGMG");
     d.say("key-minerals", What::Choose(0));
     assert_eq!(mode(&d), "LGMG");
     d.say("key-minerals", What::Choose(2));
-    d.say("key-goods", What::Choose(0));
+    d.say("key-goods", What::Choose(2));
     assert_eq!(mode(&d), "HGLG", "many ores, few goods to begin with");
     // the land is seen, but for whoever does not want that
     let seen = |d: &Desk| matches!(d.menu.shown().part("story"), Some(Body::Story { pic: Some(_), .. }));
@@ -5002,7 +5005,7 @@ fn a_random_map_with_what_its_match_needs() {
     d.show("maps");
     d.say("folders", What::Choose(2));
     assert!(seen(&d), "it is there again the next time");
-    d.say("key-goods", What::Choose(0));
+    d.say("key-goods", What::Choose(2));
     d.click("take");
     assert_eq!(d.menu.page(), "free");
     let setup = d.menu.world.setup.clone().expect("its map is there");
@@ -5031,7 +5034,7 @@ fn a_random_map_with_what_its_match_needs() {
     };
     assert_eq!(ores(&d).as_deref(), Some("Large"));
     d.say("dial:richness", What::Choose(0));
-    d.say("key-goods", What::Choose(1));
+    d.say("key-goods", What::Choose(3));
     assert_eq!((ores(&d).as_deref(), mode(&d)), (Some("Small"), "LGMG".to_string()));
 }
 

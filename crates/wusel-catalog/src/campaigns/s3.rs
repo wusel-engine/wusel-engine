@@ -4,6 +4,7 @@
 
 use super::{Campaign, Difficulty, Kind, Mission, game, map_file, missing, mission};
 use crate::{Language, Text, files::Files, texts::S3Texts};
+use std::path::PathBuf;
 use wusel_match::GameId;
 
 struct Row {
@@ -37,15 +38,21 @@ const ROWS: [Row; 8] = [
 ];
 
 impl Row {
-    /// The file with the briefing of mission `i` read aloud: German beside the others, English for everybody else.
-    fn speech(&self, i: usize, language: Language) -> Option<String> {
+    /// The file with the briefing of mission `i` read aloud: the player's language first, English for everybody else,
+    /// then what the plain folder has. That is German in the History Edition, with the others in folders of their own:
+    /// nobody else hears it. In an edition with one language, as GOG's, it is that one.
+    fn speech(&self, i: usize, language: Language, files: &mut Files) -> Option<PathBuf> {
         let [folder, name] = self.voice?;
-        let language = match language {
-            Language::German => "",
-            Language::French => "FR/",
-            _ => "EN/",
+        let mut has = |beside: &str| files.find(&format!("{folder}/{beside}")).is_some();
+        let german = has("EN") && !has("DE");
+        let places: &[&str] = match language {
+            Language::German => &["DE/", ""],
+            Language::French if german => &["FR/", "EN/"],
+            Language::French => &["FR/", "EN/", ""],
+            _ if german => &["EN/"],
+            _ => &["EN/", ""],
         };
-        Some(format!("{folder}/{language}{name}{i:02}.WAV"))
+        places.iter().find_map(|place| files.find(&format!("{folder}/{place}{name}{i:02}.WAV")))
     }
 }
 
@@ -97,7 +104,7 @@ pub fn campaigns(mut files: Option<&mut Files>, language: Language) -> Vec<Campa
                 m.story = Some(Text::Game(b.story)).filter(|t| *t != Text::Game(String::new()));
             }
             m.tips = game(texts.and_then(|t| t.tips(entry + TIPS)));
-            m.speech = row.speech(i, language).and_then(|name| files.as_mut()?.find(&name));
+            m.speech = files.as_mut().and_then(|f| row.speech(i, language, f));
             let letters = row.tribes.as_bytes();
             m.tribe = Some(tribe(letters[(i - 1) % letters.len()]).into());
             m
@@ -124,10 +131,33 @@ mod tests {
     /// A voice that is not on the list would be missing in every copy that the program makes of the game.
     #[test]
     fn copies_have_all_voices() {
-        let all: Vec<String> = ROWS.iter().flat_map(|r| [Language::German, Language::English, Language::French].into_iter().filter_map(|l| r.speech(1, l))).collect();
-        assert_eq!(all.len(), 15);
-        for name in &all {
-            assert!(wusel_match::copies::is_needed(GameId::S3, name), "{name}");
+        let voices: Vec<_> = ROWS.iter().filter_map(|r| r.voice).collect();
+        assert_eq!(voices.len(), 5);
+        for name in voices.iter().flat_map(|[folder, name]| ["", "DE/", "EN/", "FR/"].map(|l| format!("{folder}/{l}{name}01.WAV"))) {
+            assert!(wusel_match::copies::is_needed(GameId::S3, &name), "{name}");
         }
+    }
+
+    /// The History Edition, one with a single language, and our copy of both.
+    #[test]
+    fn voices_of_every_edition() {
+        let dir = std::env::temp_dir().join(format!("wusel-voices-3-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&dir);
+        for f in ["he", "he/EN", "he/FR", "gog", "ours", "ours/DE", "ours/FR"] {
+            let (copy, beside) = f.split_once('/').unwrap_or((f, ""));
+            let folder = dir.join(copy).join("S3/MIS_V/R").join(beside);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("SRGS01.WAV"), b"").unwrap();
+        }
+        let of = |copy: &str, language| {
+            let found = ROWS[0].speech(1, language, &mut Files::new(&dir.join(copy))).unwrap();
+            found.parent().unwrap().file_name().unwrap().to_str().unwrap().to_owned()
+        };
+        let all = |copy| [Language::German, Language::English, Language::French, Language::Polish].map(|l| of(copy, l));
+        assert_eq!(all("he"), ["R", "EN", "FR", "EN"]);
+        assert_eq!(all("gog"), ["R"; 4]);
+        assert_eq!(all("ours"), ["DE", "R", "FR", "R"]);
+        assert_eq!(ROWS[3].speech(1, Language::German, &mut Files::new(&dir.join("he"))), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

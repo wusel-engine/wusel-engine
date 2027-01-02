@@ -35,7 +35,8 @@ impl Menu {
     /// Before the page is shown: a game that is there but cannot be played is
     /// what people want to know about.
     pub(crate) fn first_game(&mut self) {
-        let broken = self.world.games.iter().find(|g| g.problem.is_some() && self.world.offers(&g.tag));
+        let of = |bad: fn(&GameFiles) -> bool| self.world.games.iter().find(|g| bad(g) && self.world.offers(&g.tag));
+        let broken = of(|g| g.problem.is_some()).or_else(|| of(|g| g.incomplete.is_some()));
         self.at.files = broken.map_or_else(String::new, |g| format!("folder:{}", g.tag));
     }
 
@@ -70,6 +71,7 @@ impl Menu {
         let mut progress = None;
         let (note, sign) = match (&g.problem, &g.folder, free) {
             (Some(_), ..) => (self.t(if g.broken { "files-broken" } else { "files-problem" }), Sign::Cross),
+            (None, Some(_), _) if g.incomplete.is_some() => (self.t("files-problem"), Sign::Check),
             (None, Some(_), _) => (self.t("files-found"), Sign::Check),
             (.., Some(OfferState::Loading(part))) => {
                 progress = Some(*part);
@@ -104,7 +106,7 @@ impl Menu {
             return (self.t("files-ready"), plain(&text));
         };
         let mut lines = Vec::new();
-        if let Some(why) = &g.problem {
+        if let Some(why) = g.problem.as_ref().or(g.incomplete.as_ref()) {
             lines.extend([plain(why), String::new()]);
         }
         if let Some(folder) = &g.folder {

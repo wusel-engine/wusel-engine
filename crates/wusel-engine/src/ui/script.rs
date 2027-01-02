@@ -93,8 +93,6 @@ pub struct ScriptUi {
     pub tutorial_game: bool,
     /// Game tick (for the clock).
     pub tick: u32,
-    /// The windows as they are in the files, as those on the screen are made wider.
-    pub(super) windows: std::collections::HashMap<usize, wusel_formats::guidat::Container>,
     /// How old the log is, in seconds, and when that was counted.
     age: f64,
     counted: Option<Instant>,

@@ -16,6 +16,7 @@ mod among;
 mod cost;
 mod far;
 mod far_ground;
+mod foam;
 pub mod again;
 mod along;
 mod moments;
@@ -1671,6 +1672,7 @@ impl App {
         if r.scene.is_some() {
             hands::keys(r);
         }
+        look_choice::lend_pads(r, 1);
         let known = std::mem::take(&mut r.known);
         let actions = r.pad.poll((r.config.width, r.config.height), known.keys().filter(|_| r.scene.is_some()));
         r.known = known;
@@ -1762,6 +1764,7 @@ impl App {
         let scenes = r.scene.iter().chain(r.views.iter().map(|v| &v.scene));
         r.pad.ringing = scenes.map(|s| s.rings_with_pad()).collect();
         hands::keys(r);
+        look_choice::lend_pads(r, sizes.len());
         let known = std::mem::take(&mut r.known);
         let actions = known.keys().map_or_else(Vec::new, |keys| r.pad.poll_split(&sizes, others, keys));
         r.known = known;
@@ -2275,7 +2278,7 @@ impl ApplicationHandler for App {
             return;
         }
         let event = if self.from_pad || self.of_finger || self.in_view { event } else { entering::on_match(r, event) };
-        if (r.table.is_some() || r.scene.is_some()) && !home::over::is_open(r) && !self.of_finger && look_choice::event(r, &event) {
+        if (r.table.is_some() || r.scene.is_some()) && !home::over::is_open(r) && !self.of_finger && !self.in_view && look_choice::event(r, &event) {
             r.window.request_redraw();
             return;
         }
@@ -2666,9 +2669,12 @@ fn bar_event(r: &mut Running, event: &WindowEvent) -> bool {
     bar.window_event(&mut *time, event, typing)
 }
 
-/// Somebody uses it with a controller.
+/// Somebody uses it with a controller, or the choice of graphics before it.
 #[cfg(not(target_os = "android"))]
 fn bar_act(r: &mut Running, seat: usize, act: &wusel_input::mapper::Act) {
+    if act.context == wusel_input::action::Context::Menu && look_choice::takes_pads(r, fade::Who::Scene) {
+        return look_choice::pad(r, act);
+    }
     let (Some(sc), Some(bar)) = (r.scene.as_mut(), r.bar.as_mut()) else { return };
     if let Some(mut time) = sc.session.timeline(&mut sc.net.local_paused) {
         bar.pad(&mut *time, seat, act);
@@ -2897,8 +2903,10 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
             let interval = now - r.last_frame;
             r.last_frame = now;
             let covered = home::over::is_open(r) || r.asides.has_ended();
+            let chooses = look_choice::takes_pads(r, fade::Who::Table);
             let Some(t) = r.table.as_mut() else { return };
             t.covered = covered || r.asides.fills(&t.session);
+            t.chooses = chooses;
             let wishes = t.frame(interval.as_secs_f32(), size);
             let sim = now.elapsed();
             for w in wishes {
@@ -3001,6 +3009,7 @@ fn table_wish(r: &mut Running, wish: table::Out) {
         table::Out::Saves { load } => return home::saving::open(r, load),
         table::Out::SwitchLook => return look_choice::next(r, fade::Who::Table),
         table::Out::Display(action) => return look_choice::act(r, fade::Who::Table, action),
+        table::Out::Choose(act) => return look_choice::pad(r, &act),
         table::Out::RelationColours => match table::turn_colors() {
             Some(text) => Ok(text),
             None => return,
@@ -3043,8 +3052,9 @@ fn table_wish(r: &mut Running, wish: table::Out) {
 /// One frame of the table beside the scene, and what its people want.
 fn beside_frame(r: &mut Running, dt: f32) {
     let size = (r.config.width, r.config.height);
-    let area = r.layout().table;
+    let (area, chooses) = (r.layout().table, look_choice::takes_pads(r, fade::Who::Beside));
     let (Some(sc), Some(b), Some(area)) = (r.scene.as_mut(), r.beside.as_mut(), area) else { return };
+    b.play.chooses = chooses;
     for wish in b.frame(sc, dt, size, area) {
         beside_wish(r, wish);
     }
@@ -3095,6 +3105,7 @@ fn beside_wish(r: &mut Running, wish: table::Out) {
         table::Out::Saves { load } => return home::saving::open(r, load),
         table::Out::SwitchLook => return look_choice::next(r, fade::Who::Beside),
         table::Out::Display(action) => return look_choice::act(r, fade::Who::Beside, action),
+        table::Out::Choose(act) => return look_choice::pad(r, &act),
         table::Out::RelationColours => match table::turn_colors() {
             Some(text) => text,
             None => return,
@@ -3849,6 +3860,7 @@ fn without_window(args: Args) -> Result<()> {
 
 /// Open the game window and run until it closes.
 pub fn run_window(el: EventLoop<()>, args: Args) -> Result<()> {
+    wusel_view_s2::save_memory(memory::is_little());
     let session = if args.explicit {
         match make_session(&args) {
             Ok(s) => Some(s),
@@ -4548,7 +4560,7 @@ fn debug_ui_event(scene: &mut Scene, ev: Option<ui::UiEvent>) {
         Some(ui::UiEvent::SwitchLook) => {
             // (no window: nobody could choose)
             if let Some(all) = pictures::of_four(&scene.session.running().games())
-                && let Some(look) = all.next()
+                && let Some(look) = all.after(all.now).map(|n| all.all[n].0)
             {
                 pictures::show(look);
                 scene.ui.push_state(tr!("look-now-other", game = all.name(look)));
