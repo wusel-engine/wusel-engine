@@ -23,8 +23,9 @@ const FILES: usize = 64;
 const PIECE: usize = 64 << 10;
 
 /// Build the new package, unpacked into one `.tar`, and write it to `to`. `open` opens an old file by its
-/// path in the program's folder (with `/`). Returns the SHA-256 of what it has written. An error says that this cannot be done here, because
-/// another version lies there, somebody has changed it or the disk is full; then nothing is left of `to`.
+/// path in the program's folder (with `/`). Returns the SHA-256 of what it has written. An error says that
+/// this cannot be done here, because another version lies there, somebody has changed it or the disk is
+/// full; then nothing is left of `to`.
 pub fn apply(patch: &Path, open: &mut dyn FnMut(&str) -> io::Result<Box<dyn Source>>, to: &Path) -> Result<String> {
     let made = (|| -> Result<String> {
         let mut file = BufWriter::new(File::create(to)?);
