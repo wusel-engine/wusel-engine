@@ -51,7 +51,7 @@ pub fn serve(files: &[PathBuf], wish: Wish, rules: Option<&Arc<Rules>>) -> usize
 
 /// A damaged file may make a mistake of ours out of what it says: that one stays as it is, and the others go on.
 fn each(files: &[PathBuf], one: impl Fn(&PathBuf) -> Result<()>) -> usize {
-    let try_one = |path| catch_unwind(AssertUnwindSafe(|| one(path))).unwrap_or_else(|_| Err(anyhow::anyhow!("the file is damaged")));
+    let try_one = |path: &PathBuf| catch_unwind(AssertUnwindSafe(|| one(path))).unwrap_or_else(|_| Err(anyhow::anyhow!("the file is damaged")));
     let done = |path: &&PathBuf| try_one(*path).inspect_err(|e| log::warn!("{} stays as it is: {e:#}", path.display())).is_ok();
     files.iter().filter(done).count()
 }
