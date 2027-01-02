@@ -24,7 +24,12 @@ const ODD: usize = 6;
 impl Menu {
     /// The files of a free game among the things to load.
     fn free_data(&self, t: &str) -> Option<&Offer> {
-        self.world.library.iter().find(|o| o.kind == OfferKind::Data && o.tag == t).filter(|_| self.world.can.library)
+        self.world.library.iter().find(|o| o.kind == OfferKind::Data && o.tag == t).filter(|_| self.world.can.library && !self.lacks_second(t))
+    }
+
+    /// Widelands comes as an add-on to Settlers II and not without it. (Whoever has its files already keeps them.)
+    fn lacks_second(&self, t: &str) -> bool {
+        t == "wl" && !self.world.installed("s2")
     }
 
     pub(super) fn game_files(&self, t: &str) -> GameFiles {
@@ -59,12 +64,6 @@ impl Menu {
         Items { chosen, ..Items::new("file-list", self.tags().map(|t| self.game_row(t)).collect()) }
     }
 
-    /// What this is about, as long as there is no game.
-    fn hello(&self) -> String {
-        let free = self.world.offers("wl").then(|| self.t("files-hello-free"));
-        [self.t("files-hello")].into_iter().chain(free).collect::<Vec<_>>().join(" ")
-    }
-
     /// How it is with one game.
     pub(super) fn game_row(&self, t: &str) -> Item {
         let g = self.game_files(t);
@@ -79,6 +78,7 @@ impl Menu {
                 (self.tw("loading-part", &[("part", &format!("{:.0}", part * 100.0))]), Sign::Down)
             }
             (.., Some(_)) => (self.t("files-free"), Sign::Down),
+            _ if self.lacks_second(t) => (self.t("files-needs-s2"), Sign::Lock),
             _ => (self.t("files-lacking"), Sign::Lock),
         };
         let name = self.t(&format!("game-{t}"));
@@ -101,7 +101,7 @@ impl Menu {
         let Some(g) = shown else {
             let have: Vec<String> = self.world.have().into_iter().map(|g| self.t(&format!("game-{}", tag(g)))).collect();
             if have.is_empty() {
-                return (self.t("files-which"), format!("{}\n\n{}", plain(&self.hello()), plain(&self.way())));
+                return (self.t("files-which"), format!("{}\n\n{}", plain(&self.t("files-hello")), plain(&self.way())));
             }
             let text = format!("{}\n\n{}", self.tw("files-have", &[("games", &have.join(", "))]), self.t("files-more"));
             return (self.t("files-ready"), plain(&text));
@@ -128,7 +128,7 @@ impl Menu {
         } else {
             lines.push(plain(&self.t(&format!("files-text-{}", g.tag))));
             lines.push(String::new());
-            lines.push(plain(&self.way()));
+            lines.push(plain(&if self.lacks_second(&g.tag) { self.t("files-needs-s2") } else { self.way() }));
         }
         // a game nobody knows the edition of
         if lines.first().is_some_and(String::is_empty) {
@@ -280,9 +280,6 @@ impl Menu {
                 act.push(choose(main, "type", Some(Sign::Keyboard)));
             }
         }
-        // nobody has to buy anything first
-        let free = self.free_data("wl").filter(|o| w.offers("wl") && shown.is_none() && w.have().is_empty() && !matches!(o.state, OfferState::Loading(_)));
-        act.extend(free.map(|o| self.get(o)));
         if let Some(g) = shown.filter(|g| !here || g.broken) {
             for (n, (_, shop, _)) in SHOPS.iter().enumerate().filter(|(_, s)| s.0 == g.tag) {
                 let name = if short || g.tag == "wl" { shop.to_string() } else { self.tw("files-buy", &[("shop", shop)]) };
@@ -351,8 +348,7 @@ impl Menu {
                 self.ask_drop(ui, &g);
             }
             "get" => {
-                let tag = if tag.is_empty() { "wl" } else { &tag };
-                let Some(id) = self.free_data(tag).map(|o| o.id.clone()) else { return };
+                let Some(id) = self.free_data(&tag).map(|o| o.id.clone()) else { return };
                 self.at.files = format!("folder:{tag}");
                 // the page shows it at once
                 if let Some(o) = self.world.library.iter_mut().find(|o| o.id == id) {

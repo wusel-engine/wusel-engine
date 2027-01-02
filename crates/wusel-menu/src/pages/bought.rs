@@ -61,6 +61,26 @@ impl Menu {
         self.tw("bought-size", &[("size", &self.decimal(&format!("{:.1}", bytes as f64 / 1e9)))])
     }
 
+    /// Games that were said yes to, whose copy neither is there nor comes: somebody has stopped it, or it went wrong.
+    fn stopped(&self) -> Vec<GameId> {
+        let (w, got) = (&self.world, &self.world.getting);
+        let comes = |t: &str| got.done.iter().chain(&got.waits).any(|x| x == t) || w.own_copies.iter().flat_map(|c| &c.now).any(|n| n.0 == t);
+        // (one with changed files says so itself)
+        let odd = |t: &str| w.odd.as_ref().is_some_and(|o| o.tag == t);
+        let all = [GameId::S1, GameId::S2, GameId::S3, GameId::S4].into_iter().filter(|g| w.own_copies.is_some() && w.installed(tag(*g)));
+        all.filter(|g| !comes(tag(*g)) && !odd(tag(*g)) && !w.to_confirm.contains(g)).collect()
+    }
+
+    /// Our copies of these are made, or what is missing of them.
+    fn copy_these(&mut self, games: Vec<GameId>) {
+        let tags: Vec<String> = games.iter().map(|g| tag(*g).to_string()).collect();
+        let new = |all: &[String]| tags.iter().filter(|t| !all.contains(t)).cloned().collect::<Vec<_>>();
+        let (begun, waits) = (new(&self.at.bought.begun), new(&self.world.getting.waits));
+        self.at.bought.begun.extend(begun);
+        self.world.getting.waits.extend(waits);
+        self.out(Out::Confirmed(games));
+    }
+
     /// How it is with a game and our copy of it.
     pub(crate) fn copy_line(&self, t: &str) -> Item {
         let (g, got, copies) = (self.game_files(t), &self.world.getting, self.world.own_copies.as_ref());
@@ -82,7 +102,7 @@ impl Menu {
             (self.t("bought-odd"), Some(Sign::Cross))
         } else if has(&got.waits) {
             (self.t("bought-waits"), None)
-        } else if has(&self.at.bought.begun) && copies.is_some_and(|c| c.failed.is_some()) {
+        } else if self.stopped().iter().any(|g| tag(*g) == t) {
             (self.t("bought-failed"), Some(Sign::Cross))
         } else {
             (if g.edition.is_empty() { self.t("bought-there") } else { g.edition.to_string() }, Some(Sign::Check))
@@ -232,6 +252,7 @@ impl Menu {
                 let bar = Item { progress: Some(self.whole_part()), locked: true, name: self.whole_says().into(), ..self.main("bought-ok", "settle-ok", None) };
                 vec![self.small("bought-on", "bought-on", None), bar]
             }
+            _ if !self.stopped().is_empty() => vec![self.small("bought-again", "own-go-on", None), self.main("bought-ok", "settle-ok", None)],
             _ => vec![self.main("bought-ok", "settle-ok", None)],
         };
         let mut p = Page::new(KIND, KIND, &self.t("bought"))
@@ -260,12 +281,7 @@ impl Menu {
                 }
                 // (said of these, and not of those that are found later)
                 let games = std::mem::take(&mut self.world.to_confirm);
-                let tags: Vec<String> = games.iter().map(|g| tag(*g).to_string()).collect();
-                let new = |all: &[String]| tags.iter().filter(|t| !all.contains(t)).cloned().collect::<Vec<_>>();
-                let (begun, waits) = (new(&self.at.bought.begun), new(&self.world.getting.waits));
-                self.at.bought.begun.extend(begun);
-                self.world.getting.waits.extend(waits);
-                self.out(Out::Confirmed(games));
+                self.copy_these(games);
                 if self.world.installed("s4") && self.world.getting.finer == Some(Fetch::Away) && self.at.bought.finer.is_none() {
                     self.ask_finer(ui);
                 }
@@ -273,6 +289,10 @@ impl Menu {
             }
             (What::Press, "bought-ok") if self.world.getting.is_busy() => {}
             (What::Press, "bought-ok" | "bought-on" | "bought-later") => self.put_off(ui),
+            (What::Press, "bought-again") => {
+                self.copy_these(self.stopped());
+                self.refresh(ui);
+            }
             (What::Press, "bought-more") => self.open(ui, "files"),
             (What::Press, "finer-load") => self.finer_answered(ui, true),
             (What::Press, _) => _ = self.way_taken(ui, name),
