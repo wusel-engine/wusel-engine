@@ -642,9 +642,10 @@ pub(super) mod tests {
         assert_eq!(press(3, CTRL, true, &g), sorted(&[bad, little]));
         let healthy = press(3, none, false, &g);
         assert!(healthy.len() == 8 && !healthy.contains(&bad) && !healthy.contains(&little));
-        // the original knows the badly wounded only
-        assert_eq!(press(0, CTRL, true, &g), [bad]);
-        assert_eq!(press(0, none, false, &g).len(), 10);
+        // no option is asked for this: it is the same for whoever has all of them off
+        assert_eq!(press(0, none, true, &g), [bad]);
+        assert_eq!(press(0, CTRL, true, &g), sorted(&[bad, little]));
+        assert_eq!(press(0, none, false, &g), healthy);
         // nobody is badly wounded: with Ctrl the button still finds the other one
         let whole = g.entities.get(swords[1]).unwrap().health;
         g.entities.get_mut(bad).unwrap().health = whole;

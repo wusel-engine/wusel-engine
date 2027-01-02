@@ -1013,8 +1013,8 @@ mod tests {
         ]);
         // (that of Widelands has another key for it)
         assert!(of(Layout::default())[0].starts_with("F11 ("), "{:?}", of(Layout::default()));
-        // Where the letters move the map, walking has another key, and the texts say so
-        for (same, walk) in [(false, "Shift + W (IV: Ctrl + W)"), (true, "Ctrl + W")] {
+        // Where the letters move the map, walking has another key, and the texts say so (III and IV have one with Ctrl)
+        for (same, walk) in [(false, "Shift + W (III, IV: Ctrl + W)"), (true, "Ctrl + W")] {
             assert_eq!(of(Layout { same, wasd: true })[8], walk);
         }
     }

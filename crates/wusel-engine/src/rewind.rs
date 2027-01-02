@@ -744,7 +744,7 @@ impl Timeline for Hand<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::gpu::Gpu;
     use crate::home::playback::{Playback, Watched};
@@ -755,7 +755,7 @@ mod tests {
     use wusel_game::game::{Command, Game};
 
     /// The smallest match there is, or nothing without the game.
-    fn small() -> Option<Match> {
+    pub(crate) fn small() -> Option<Match> {
         let data = wusel_formats::install::find()?;
         let folder = wusel_formats::text::find_ci(&data.join("Map"), "Multiplayer")?;
         let maps = std::fs::read_dir(folder).ok()?.flatten().map(|e| e.path());
@@ -912,7 +912,9 @@ mod tests {
         for _ in 0..3 {
             session.advance_with(200.0, &mut acc, |_, _| {});
         }
-        assert!(session.running().won(1) && session.running().cheats().used());
+        // (Settlers IV has a word of its own for who has won)
+        let won = |session: &Session| session.running().s4().is_some_and(|g| g.mil.winner == Some(g.alliance(1)));
+        assert!(won(&session) && session.running().cheats().used());
         // whoever wants to try things next time does not find the cheats there
         press(&mut session, &mut paused, Control::Cheats);
         session.try_things(false);
