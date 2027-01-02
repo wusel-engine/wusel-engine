@@ -120,6 +120,8 @@ While a match is played there is a file with the ending `.open` beside it, which
 and nobody deletes it.
 
 Matches are in `matches` beside the savegames: `<started>-<sp or mp><texture set>-<name>.wuselmatch`.
+So whatever is done with the folder of the savegames is done with them: they stay when the program is removed, unless
+everything is to go, and come along into a folder or ZIP file with everything.
 
 ## In the lists
 

@@ -14,6 +14,7 @@
 //!
 //! The player's own folders are only read. The page is `home/edition.rs`.
 
+use crate::replay::matches;
 use crate::{hd, paths, platform, settings, updater};
 use std::collections::HashSet;
 use std::fs::File;
@@ -50,7 +51,7 @@ const PROGRESS: [&str; 3] = ["campaigns.json", "campaigns.old.json", "progress.c
 const LEFT_OUT: [&str; 6] = ["player-id", wusel_setup::MAP_COPIES, "shared", "release-notes.json", "whats-new.json", "campaigns.damaged.json"];
 
 /// These are packed already.
-const PACKED: [&str; 12] = ["png", "jpg", "jpeg", "ogg", "mp3", "flac", "zip", "7z", "gz", "webm", "mp4", "bik"];
+const PACKED: [&str; 13] = ["png", "jpg", "jpeg", "ogg", "mp3", "flac", "zip", "7z", "gz", "webm", "mp4", "bik", matches::EXTENSION];
 
 pub fn hd_plan(from: &Path) -> Plan {
     let parts = HD_PARTS.map(|p| wusel_formats::text::find_ci(from, p).and_then(|p| Some(p.strip_prefix(from).ok()?.to_path_buf())));
@@ -300,7 +301,7 @@ impl Goods {
 /// Only the savegames, those of matches with others too, into one ZIP file. `false`: there are none,
 /// and no file.
 pub fn pack_saves(saves: &Path, zip: &Path) -> Result<bool> {
-    let all: Vec<PathBuf> = updater::walk(saves).into_iter().filter(|f| !wusel_files::unfinished(f)).collect();
+    let all: Vec<PathBuf> = updater::walk(saves).into_iter().filter(|f| !wusel_files::unfinished(f) && !matches::is_lock(f)).collect();
     if all.is_empty() {
         return Ok(false);
     }
@@ -574,16 +575,20 @@ mod tests {
     #[test]
     fn back_to_a_computer_where_somebody_has_played() {
         let top = folder("back");
-        let g = goods(&top);
+        goods(&top);
         let (games, data) = (top.join("installed/games"), top.join("usual"));
-        write(&data, &["saves/Herbst.sav", "options.cfg"]);
-        std::fs::write(data.join("saves/Herbst.sav"), "from here").unwrap();
+        write(&data, &["saves/Herbst.sav", "saves/matches/1-sp0-Tal.wuselmatch", "options.cfg"]);
+        write(&top.join("ours"), &["saves/matches/1-sp0-Tal.wuselmatch"]);
+        for file in ["saves/Herbst.sav", "saves/matches/1-sp0-Tal.wuselmatch"] {
+            std::fs::write(data.join(file), "from here").unwrap();
+        }
+        let g = goods_again(&top);
         // (a game that somebody has put there is theirs)
         write(&games, &["The Settlers II/DATA/theirs"]);
         g.bring(&wanted(&["s2", SETTINGS, SAVES]), &games, &data, true, &Watch::default()).unwrap();
         assert_eq!(there(&games), ["The Settlers II/DATA/theirs"]);
         let saves = there(&data.join("saves"));
-        assert_eq!(saves, ["Herbst (2).sav", "Herbst.sav"], "none is lost");
+        assert_eq!(saves, ["Herbst (2).sav", "Herbst.sav", "matches/1-sp0-Tal (2).wuselmatch", "matches/1-sp0-Tal.wuselmatch"], "none is lost");
         assert!(paths::text_of(&data.join("settings.cfg")).contains(&format!("folder_s2 = {DISK}/old/place\n")));
         std::fs::remove_dir_all(&top).unwrap();
     }
@@ -601,14 +606,15 @@ mod tests {
         let top = folder("saves");
         let (saves, down) = (top.join("saves"), top.join("Downloads"));
         assert!(!pack_saves(&saves, &down.join("a.zip")).unwrap() && !down.exists(), "there are none: no file");
-        write(&saves, &["Herbst.s4save", "Größe 2.wsave", "online/room.wsave"]);
+        // (of a match that is being played only the match)
+        write(&saves, &["Herbst.s4save", "Größe 2.wsave", "online/room.wsave", "matches/1-sp0-Tal.wuselmatch", "matches/1-sp0-Tal.open"]);
         let first = free_zip(&down, "saves");
         assert!(pack_saves(&saves, &first).unwrap());
         assert_eq!((there(&down), free_zip(&down, "saves")), (vec!["saves.zip".to_string()], down.join("saves 2.zip")));
         let mut zip = zip::ZipArchive::new(File::open(&first).unwrap()).unwrap();
         let mut names: Vec<String> = zip.file_names().map(Into::into).collect();
         names.sort();
-        assert_eq!(names, ["Wusel Engine/saves/Größe 2.wsave", "Wusel Engine/saves/Herbst.s4save", "Wusel Engine/saves/online/room.wsave"]);
+        assert_eq!(names, ["Größe 2.wsave", "Herbst.s4save", "matches/1-sp0-Tal.wuselmatch", "online/room.wsave"].map(|f| format!("Wusel Engine/saves/{f}")));
         let mut text = String::new();
         zip.by_name("Wusel Engine/saves/Herbst.s4save").unwrap().read_to_string(&mut text).unwrap();
         assert_eq!(text, "Herbst.s4save");

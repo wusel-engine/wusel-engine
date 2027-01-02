@@ -157,8 +157,15 @@ struct Open {
     lock: Option<File>,
 }
 
+/// The ending of the empty file beside a match that somebody plays. (It is locked, and not to be copied.)
+const LOCK: &str = "open";
+
 fn lock_of(path: &Path) -> PathBuf {
-    path.with_extension("open")
+    path.with_extension(LOCK)
+}
+
+pub fn is_lock(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e == LOCK)
 }
 
 impl Open {
