@@ -8,7 +8,7 @@
 use super::{aside, window};
 use crate::scene::Scene;
 use crate::ui::{goods, lesson_window::Way};
-use crate::{Running, options, session::Session, table};
+use crate::{Running, options, savegame, session::Session, table};
 use std::{
     collections::{BTreeMap, BTreeSet},
     time::{Duration, Instant},
@@ -18,11 +18,15 @@ use wusel_menu::world::{Contender, Ended, More, Outcome};
 
 /// So long the match goes on before the question: something burns, a sign says who has won.
 const MOMENT: Duration = Duration::from_secs(3);
+/// So long somebody may read in that window without having played on.
+const READING: Duration = Duration::from_secs(180);
 
 #[derive(Default)]
 pub struct After {
     /// How it has ended, and when that was seen.
     seen: Option<(bool, Instant)>,
+    /// The second of the match at which that was, or at which the window that tells it was closed.
+    at: u64,
     asked: bool,
     /// They have been told that the match in the network goes on without them.
     pub(super) cut: bool,
@@ -92,6 +96,20 @@ pub(super) fn has_ended(r: &Running) -> bool {
     verdict_here(r).is_some()
 }
 
+/// They have won and have played on since then, for so long that it is worth a word.
+pub(super) fn has_played_on(r: &Running) -> bool {
+    r.after.seen.is_some_and(|(won, _)| is_played_on(won, r.after.at, second(r)))
+}
+
+fn is_played_on(won: bool, since: u64, now: u64) -> bool {
+    won && now.saturating_sub(since) > savegame::SHORT
+}
+
+fn second(r: &Running) -> u64 {
+    let session = r.table.as_ref().map(|t| &t.session).or(r.scene.as_ref().map(|s| &s.session));
+    session.map_or(0, |s| s.live().seconds())
+}
+
 /// Before each frame of a match.
 pub(super) fn look(r: &mut Running) {
     let now = verdict_here(r);
@@ -100,11 +118,15 @@ pub(super) fn look(r: &mut Running) {
         (None, _) => r.after = After { cut: r.after.cut, ..After::default() },
         (Some(won), Some((before, _))) if won == before => {}
         (Some(won), _) => {
-            r.after = After { seen: Some((won, Instant::now())), asked: false, cut: r.after.cut };
+            r.after = After { seen: Some((won, Instant::now())), at: second(r), asked: false, cut: r.after.cut };
         }
     }
     window::follow(r);
     let since = r.after.seen.map_or(Duration::ZERO, |(_, since)| since.elapsed());
+    // (who still waits for the window or reads in it how it went has not played on; but it can be moved aside, too)
+    if since < MOMENT || since < READING && r.asides.has_ended() && !has_played_on(r) {
+        r.after.at = second(r);
+    }
     // (a match that has just begun may look like a lost one until everybody has a house)
     let open = since >= Duration::from_secs(1) && now.is_some_and(|won| may_open(r, won));
     open_land(r, open || sees_by_cheat(r));
@@ -410,6 +432,13 @@ mod tests {
         let teams = match_of(true, &[3]);
         assert_eq!([&[1][..], &[2], &[3]].map(|p| verdict(&teams, p)), [Some(true), Some(true), Some(false)]);
         assert_eq!(verdict(&match_of(true, &[1]), &[1]), Some(false));
+    }
+
+    #[test]
+    fn who_plays_on_after_a_victory_has_something_to_lose() {
+        assert!(!is_played_on(true, 1000, 1000 + savegame::SHORT) && is_played_on(true, 1000, 1001 + savegame::SHORT));
+        assert!(!is_played_on(false, 1000, 9000), "who has lost only looks on");
+        assert!(!is_played_on(true, 1000, 10), "another match");
     }
 
     #[test]

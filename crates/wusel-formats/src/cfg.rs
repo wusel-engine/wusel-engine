@@ -72,7 +72,8 @@ impl Config {
             let Some(eq) = line.find('=') else { continue };
             let name_full = line[..eq].split([' ', '\t']).next().unwrap_or("");
             let value = line[eq + 1..].trim_matches([' ', '\t']);
-            let entry = if let (Some(a), Some(b)) = (name_full.find('['), name_full.find(']')) {
+            let bounds = name_full.find('[').zip(name_full.find(']')).filter(|(a, b)| a < b);
+            let entry = if let Some((a, b)) = bounds {
                 let n = atoi(&name_full[a + 1..b]).clamp(0, 255) as usize;
                 let mut items: Vec<i32> = Vec::new();
                 let mut rest = value.to_string();
@@ -143,5 +144,14 @@ mod tests {
         let int = |name| c.int("ANIMALS", name, 7);
         assert_eq!((int("MANY"), int("FISH"), int("FLOWERS"), int("COLD"), int("NONE")), (1000, 3, 20, -2, 0));
         assert_eq!(c.get("ANIMALS", "HALF"), Some(&Value::Float(0.5)));
+    }
+
+    #[test]
+    fn brackets_the_wrong_way_round() {
+        let mut c = Config::default();
+        let text = "]a[\n[ANIMALS]\n{\n\t]MANY[ = 1\n\t]FEW[ = 1, 2,\n\tFISH = 3\n\tBIRDS[2] = 4, 5,\n}\n";
+        c.load_str(text, &Names::default(), None);
+        assert_eq!(c.int("ANIMALS", "FISH", 7), 3);
+        assert_eq!(c.get("ANIMALS", "BIRDS"), Some(&Value::Array(vec![4, 5])));
     }
 }

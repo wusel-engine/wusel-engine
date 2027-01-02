@@ -159,7 +159,7 @@ impl Word {
             Economy => ["Economic progress", "Wirtschaftsfortschritt", "Progrès économique"],
             TimeLeft => ["Time left:", "Restzeit:", "Temps restant :"],
             TeamTotal => ["Team", "Team", "Équipe"],
-            Mine => ["You", "Du", "Vous"],
+            Mine => ["You", "Du", "Toi"],
             EconomyHelp => [
                 "Whoever has the most of these goods wins. Tools in the hands of workers count, and so do the weapons and the beer of soldiers. What the others have is shown at the end.",
                 "Wer am meisten von diesen Waren hat, gewinnt. Werkzeuge in den Händen der Arbeiter zählen mit, ebenso Waffen und Bier der Soldaten. Was die anderen haben, zeigt sich am Ende.",
@@ -197,7 +197,7 @@ impl Word {
             StatisticsNote => [
                 "What is there and what is made: goods, buildings, settlers, and how you stand against the others.",
                 "Was da ist und was gemacht wird: Waren, Gebäude, Siedler, und wie du gegen die anderen stehst.",
-                "Ce qu'il y a et ce qui est produit : marchandises, bâtiments, habitants, et votre place face aux autres.",
+                "Ce qu'il y a et ce qui est produit : marchandises, bâtiments, habitants, et ta place face aux autres.",
             ],
             SettingsButton => ["Settings", "Einstellungen", "Paramètres"],
             SettingsNote => [

@@ -256,10 +256,15 @@ pub(crate) fn ask(r: &mut Running) -> bool {
     true
 }
 
+/// It has ended, and nobody has played on since.
+fn is_through(r: &Running) -> bool {
+    after::has_ended(r) && !after::has_played_on(r)
+}
+
 /// The window is about to close. True: they are asked. Whoever closes it once more means it, and so
 /// does whoever closes it instead of answering whether to leave.
 pub(crate) fn ask_closing(r: &mut Running) -> bool {
-    if !asks() || r.leaving.is_some() || r.exiting.is_some() || after::has_ended(r) {
+    if !asks() || r.leaving.is_some() || r.exiting.is_some() || is_through(r) {
         return false;
     }
     if r.over.as_ref().is_some_and(over::Over::is_closing) || is_asked(r) {
@@ -309,7 +314,7 @@ pub(crate) fn away_from(r: &mut Running) {
 /// The match is left without saving it: it can still be found, until the next one of its game is
 /// left like that.
 pub(crate) fn keep(r: &mut Running) {
-    if !asks() || after::has_ended(r) {
+    if !asks() || is_through(r) {
         return;
     }
     look_at_now(r);

@@ -127,7 +127,9 @@ impl Goods {
             let names: Vec<String> = std::fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|e| e.file_name().into_string().ok()).collect();
             for tag in [FETCHED, SETTINGS, SAVES] {
                 let places: Vec<PathBuf> = names.iter().filter(|n| group(n) == Some(tag)).flat_map(|n| without(folder, n.into(), &used)).collect();
-                pieces.push(Piece { tag, plan: Plan::new(folder, &places), of: Of::Ours });
+                // (of a match that is being played only the match)
+                let plan = Plan::new(folder, &places).except(|f| wusel_files::unfinished(f) || tag == SAVES && matches::is_lock(f));
+                pieces.push(Piece { tag, plan, of: Of::Ours });
             }
         }
         pieces.retain(|p| !p.plan.is_empty());
@@ -578,7 +580,7 @@ mod tests {
         goods(&top);
         let (games, data) = (top.join("installed/games"), top.join("usual"));
         write(&data, &["saves/Herbst.sav", "saves/matches/1-sp0-Tal.wuselmatch", "options.cfg"]);
-        write(&top.join("ours"), &["saves/matches/1-sp0-Tal.wuselmatch"]);
+        write(&top.join("ours"), &["saves/matches/1-sp0-Tal.wuselmatch", "saves/matches/1-sp0-Tal.open"]);
         for file in ["saves/Herbst.sav", "saves/matches/1-sp0-Tal.wuselmatch"] {
             std::fs::write(data.join(file), "from here").unwrap();
         }

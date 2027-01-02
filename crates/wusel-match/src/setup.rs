@@ -2082,6 +2082,8 @@ impl Setup {
             game.tweaks.sturdy_computers = false;
             game.tweaks.quarter_strength = false;
         }
+        // (a lesson has the numbers it was written for)
+        game.tweaks.quarter_strength &= !game.script.setup.tutorial;
         // (missions are as they are, and Settlers IV by itself has all it needs)
         let stone_mine = game.tweaks.stone_mine && !self.campaign && others.contains(&GameId::S3);
         if stone_mine {

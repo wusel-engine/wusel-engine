@@ -652,13 +652,13 @@ impl Ui {
                             }
                         }
                         None if ours => {
-                            let gives_up = !self.watches && !crate::options::campaign() && !g.defeated(player) && g.mil.winner.is_none();
+                            let gives_up = !self.watches && !self.cut_off && !crate::options::campaign() && !g.defeated(player) && g.mil.winner.is_none();
                             self.fill_answers(gives_up);
                         }
                         None => {
                             // (below its question whether to leave; each button has one place: those that
                             // have nothing to do with leaving are on the pages of the settings)
-                            let gives_up = !self.watches && !crate::options::campaign() && !g.defeated(player) && g.mil.winner.is_none();
+                            let gives_up = !self.watches && !self.cut_off && !crate::options::campaign() && !g.defeated(player) && g.mil.winner.is_none();
                             let all = [
                                 (three, tr!("ui-play-on")),
                                 (three, tr!("ui-leave")),

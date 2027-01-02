@@ -530,6 +530,11 @@ pub fn no_memory(need: u32, have: u32) -> String {
     tr!("page-repeat-memory", need = &gigabytes(need), name = &tr!("page-this-device"), have = &gigabytes(have))
 }
 
+/// A lesson of Settlers IV: its map lies in the folder with them.
+fn is_lesson(path: &Path) -> bool {
+    path.parent().and_then(|p| p.file_name()).is_some_and(|n| n.eq_ignore_ascii_case("tutorial"))
+}
+
 pub fn is_repeated() -> bool {
     let (across, down, _) = *REPEAT.lock().unwrap_or_else(|e| e.into_inner());
     across.max(1) * down.max(1) > 1
@@ -652,8 +657,8 @@ impl HostMap {
                 g.tweaks = crate::options::tweaks();
                 if is_campaign_map(&self.path) {
                     g.tweaks.agreed = Default::default();
-                    g.tweaks.quarter_strength = false;
                 }
+                g.tweaks.quarter_strength &= !is_campaign_map(&self.path) && !is_lesson(&self.path);
                 let mut m = Match::from(g);
                 m.agree_on_cheats(wusel_options::value_in(&crate::options::rules(&[GameId::S4]), "cheats") != 0);
                 m

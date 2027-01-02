@@ -55,7 +55,7 @@ impl Word {
             Aid => ["Building help", "Bauhilfe", "Aide"],
             Tabs => ["Pages", "Seiten", "Pages"],
             Giveup => ["Give up", "Abbrechen", "Annuler"],
-            PressToPlay => ["Press a button to play", "Zum Mitspielen eine Taste drücken", "Appuyez sur un bouton"],
+            PressToPlay => ["Press a button to play", "Zum Mitspielen eine Taste drücken", "Appuie sur un bouton"],
             LostDevice => ["Controller is gone", "Controller nicht verbunden", "Manette absente"],
             Paused => ["Pause", "Pause", "Pause"],
             Chat => ["To all:", "An alle:", "À tous :"],
@@ -72,7 +72,7 @@ impl Word {
             ReadAgain => [
                 "To read your task again: the post office, button with the note.",
                 "Den Auftrag nachlesen: im Postamt, Knopf mit dem Notizblatt.",
-                "Relire votre mission : à la poste, bouton avec la note.",
+                "Relire ta mission : à la poste, bouton avec la note.",
             ],
             StillMissing => ["Still missing:", "Es fehlen noch:", "Il manque encore :"],
         };
@@ -107,8 +107,8 @@ pub fn contest(goods: &[&str], minutes: Option<u32>, language: Language) -> (&'s
         Language::French => {
             let end = minutes.map_or(String::new(), |n| format!("\n\nLa partie se termine après {n} minutes."));
             let text = format!(
-                "Amassez autant que possible de ces biens : {goods}.\n\nGagne celui qui en possède le plus pour la plupart \
-                 d'entre eux. Les outils que tiennent vos gens comptent aussi, de même que les armes et la bière de vos soldats.{end}"
+                "Amasse autant que possible de ces biens : {goods}.\n\nGagne celui qui en possède le plus pour la plupart \
+                 d'entre eux. Les outils que tiennent tes gens comptent aussi, de même que les armes et la bière de tes soldats.{end}"
             );
             ("Partie au plus grand nombre de biens", text)
         }
@@ -118,7 +118,7 @@ pub fn contest(goods: &[&str], minutes: Option<u32>, language: Language) -> (&'s
 /// Why an order was refused, for the person who gave it.
 pub fn refused(why: Refused, language: Language) -> &'static str {
     let [en, de, fr] = match why {
-        Refused::Player => ["You cannot do anything any more.", "Ihr könnt nichts mehr tun.", "Vous ne pouvez plus rien faire."],
+        Refused::Player => ["You cannot do anything any more.", "Ihr könnt nichts mehr tun.", "Tu ne peux plus rien faire."],
         Refused::NothingThere => ["There is nothing like that here.", "Hier ist nichts dergleichen.", "Rien de tel ici."],
         Refused::NotYours => ["That belongs to somebody else.", "Das gehört jemand anderem.", "Cela appartient à un autre."],
         Refused::Place => ["There is no room for it here.", "Hier ist kein Platz dafür.", "Pas de place ici."],
