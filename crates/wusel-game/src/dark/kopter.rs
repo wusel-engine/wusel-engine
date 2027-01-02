@@ -189,7 +189,9 @@ impl Game {
             self.world.map_obj[i] = 0;
         }
         let stype = self.entities.settler(id).map_or(0, |s| s.stype);
-        if matches!(stype, SLAVE | DARK_GARDENER) {
+        // (the gardeners of the campaigns and of the matches before go on as they always did)
+        let full = self.entities.get(kopter).is_some_and(|e| self.dark_full(e.owner));
+        if stype == SLAVE || full && stype == DARK_GARDENER {
             // parked: a record with task `Inside` (not updated until unloaded)
             if let Some(r) = self.dark.workers.get_mut(&id) {
                 if r.reserved {
@@ -285,7 +287,7 @@ impl Game {
                     .workers
                     .insert(p, super::Worker::new(uid, Task::Search));
             }
-            if self.entities.settler(p).is_some_and(|s| s.stype == DARK_GARDENER) {
+            if full && self.entities.settler(p).is_some_and(|s| s.stype == DARK_GARDENER) {
                 self.dark_goes_on(p);
             }
             self.sched.register(p, 1 + self.rng.modulo(4));

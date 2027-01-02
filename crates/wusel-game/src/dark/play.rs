@@ -452,7 +452,7 @@ impl Game {
             || self.entities.of(player).any(|e| {
                 e.alive && e.owner == player && matches!(&e.kind, Kind::Building(b) if b.btype == set::FARM)
             })
-            || !self.dark_houses(player).iter().any(|h| crate::military::bt::is_tower(h.1) || super::is_dark_temple(DARK_TRIBE, h.1))
+            || !self.dark_houses(player).iter().any(|h| if self.dark_full(player) { super::is_dark_temple(DARK_TRIBE, h.1) } else { crate::military::bt::is_tower(h.1) })
         {
             return;
         }

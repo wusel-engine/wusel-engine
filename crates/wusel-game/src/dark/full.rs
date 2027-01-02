@@ -93,7 +93,7 @@ impl Game {
     pub fn dark_price(&self, player: u8, btype: u16) -> u32 {
         let n = &self.numbers().dark;
         match btype {
-            _ if !self.dark_full(player) => set::house(btype).map_or(0, |h| h.mana),
+            _ if !self.dark_full(player) => set::HOUSES.iter().find(|h| h.id == btype).map_or(0, |h| h.mana),
             bt::MUSHROOM_FARM => mana(n.farm),
             bt::KOPTER_HALL => mana(n.hall),
             bt::FORTRESS => mana(n.fortress),
