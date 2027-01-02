@@ -1605,6 +1605,7 @@ impl Scene {
             false => Default::default(),
         };
         self.ui.ways = crate::home::saving::ways(&self.session);
+        self.ui.saved = self.saved().written.then(|| self.session.running().seconds());
         self.mil.critters.center = self.ui.view_center;
         let m = self.session.running();
         if m.race().is_some() || m.scripts().is_some() {

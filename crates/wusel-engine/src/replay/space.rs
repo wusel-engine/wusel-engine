@@ -10,6 +10,7 @@ use crate::settings::{self, Settings};
 use anyhow::{Context, Result, ensure};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use wusel_match::GameId;
 
 /// The option `match_days`: older ones go; 0: none does for that reason.
@@ -140,6 +141,8 @@ pub fn tidy() {
 }
 
 fn tidy_in(folder: &Path, limits: Option<Limits>, now: i64) {
+    // (another program may be copying now)
+    matches::drop_halves(folder, now - DAY);
     let mut all = matches_in(folder);
     limits.into_iter().for_each(|l| wait(folder, &mut all, l, now));
     for one in going(&all, limits, now) {
@@ -167,13 +170,31 @@ pub struct Asked {
     pub oldest: i64,
 }
 
-/// Nobody has said so yet, and for the first time there is something that would go.
-pub fn asks() -> Option<Asked> {
+/// What [`look_ahead`] has found.
+static FOUND: Mutex<Option<Asked>> = Mutex::new(None);
+
+/// Looks whether there is something to ask. That reads from all files of matches: nobody waits for it, and whoever is
+/// faster than that is asked before the next match.
+pub fn look_ahead() {
     let s = settings::now();
     if s.match_days.is_some() {
+        return;
+    }
+    let look = move || {
+        let found = asks_in(&matches::folder(), Limits::of(&s), matches::now());
+        *FOUND.lock().unwrap_or_else(|e| e.into_inner()) = found;
+    };
+    if let Err(e) = std::thread::Builder::new().name("old matches".into()).spawn(look) {
+        log::warn!("nobody looks for old matches: {e}");
+    }
+}
+
+/// Nobody has said so yet, and there is something that would go, as far as anybody has looked.
+pub fn asks() -> Option<Asked> {
+    if settings::now().match_days.is_some() {
         return None;
     }
-    asks_in(&matches::folder(), Limits::of(&s), matches::now())
+    *FOUND.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 fn asks_in(folder: &Path, limits: Limits, now: i64) -> Option<Asked> {

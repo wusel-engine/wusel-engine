@@ -7,7 +7,7 @@
 
 use super::{aside, window};
 use crate::scene::Scene;
-use crate::ui::goods;
+use crate::ui::{goods, lesson_window::Way};
 use crate::{Running, options, session::Session, table};
 use std::time::{Duration, Instant};
 use wusel_match::{GameId, Match};
@@ -317,6 +317,19 @@ pub(super) fn leave(r: &mut Running) {
         return;
     }
     let outcome = mission.then(|| window::outcome(r)).flatten();
+    leave_table(r, outcome);
+}
+
+/// They play it once more. The menu has nothing to tell about what they have seen, it only begins the match.
+pub(super) fn again(r: &mut Running) {
+    r.onward = Some(Way::Again);
+    match r.scene.as_mut() {
+        Some(sc) => (sc.flow.exit, sc.flow.told) = (true, true),
+        None => leave_table(r, None),
+    }
+}
+
+fn leave_table(r: &mut Running, outcome: Option<Outcome>) {
     if let Some(t) = r.table.as_mut() {
         t.session.leave_ranked();
     }
