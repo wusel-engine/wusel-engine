@@ -131,6 +131,14 @@ fn nothing_is_cut_or_covered_beside_a_match() {
                     d.show(kind);
                     told(&d, kind);
                 }
+                // (and what is behind "More …" of a savegame and of a recording)
+                for (kind, rest) in [("saves", "behind:save-rest"), ("replays", "behind:replay-rest")] {
+                    d.show(kind);
+                    told(&d, kind);
+                    d.say(rest, What::Press);
+                    d.wait(0.5);
+                    told(&d, rest);
+                }
                 d.show("profile");
                 for tab in 1..3 {
                     d.say("profile-tab", What::Choose(tab));
