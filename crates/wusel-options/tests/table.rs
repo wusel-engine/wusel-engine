@@ -127,6 +127,8 @@ fn shared_or_personal() {
         "peaceful",
         // what people agree on before a match
         "peace_time",
+        "peace_wall",
+        "peace_machines",
         "peace_axis",
         "same_tribes",
         "allied_ferries",

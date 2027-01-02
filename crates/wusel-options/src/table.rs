@@ -71,8 +71,19 @@ pub const SETTLED: [&str; 4] = ["river_mouths", "priests_apart", "replays", "uni
 
 /// Agreed for a match like its other rules, but chosen for each of them anew and seen on their own: a match
 /// with an hour of peace still has the rules of its preset.
-pub const BESIDE: [&str; 9] =
-    ["start_kind", "start_choose", "start_time", "start_apart", "start_secret", "repeat_map", "peace_time", "same_tribes", "more_tribes"];
+pub const BESIDE: [&str; 11] = [
+    "start_kind",
+    "start_choose",
+    "start_time",
+    "start_apart",
+    "start_secret",
+    "repeat_map",
+    "peace_time",
+    "peace_wall",
+    "peace_machines",
+    "same_tribes",
+    "more_tribes",
+];
 
 /// What is decided for every new match of a game, in "Original" as in "Wusel": nobody is asked for it and nobody finds it
 /// there. Presets, files and codes still carry a value, other games have the option as before, and a match that has begun
@@ -113,6 +124,8 @@ pub const DECIDED: &[(Game, &[(&str, i32)])] = &[(
         ("unload_there", 1),
         ("paths_planted", 0),
         ("same_tribes", 0),
+        // (the wall, `peace_wall`, is the same rule, and people see it)
+        ("peace_axis", 0),
         // (whoever plays alone sees all of them, whatever is agreed)
         ("statistics_of_others", 1),
         // (nobody chooses a place on the land any more: those of the map count, or what the host sets on its picture)
@@ -162,7 +175,6 @@ pub const SOUGHT: &[(Game, &[&str])] = &[(
         "pioneers_allies",
         "allied_ferries",
         "peaceful",
-        "peace_axis",
         "handicap",
         "giving_up",
     ],
@@ -838,6 +850,21 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 0],
     ),
+    // (both only count where there is a peace)
+    rule(
+        "peace_wall",
+        C::Gameplay,
+        &[S4],
+        Kind::Choice(&[("off", "sp-off"), ("teams", "opt-peace-wall-teams"), ("own", "opt-peace-wall-own")]),
+        [0, 0, 1],
+    ),
+    rule(
+        "peace_machines",
+        C::Gameplay,
+        &[S4],
+        Kind::Choice(&[("at-once", "opt-peace-machines-at-once"), ("15", "opt-peace-machines-15"), ("30", "opt-peace-machines-30")]),
+        [0, 0, 1],
+    ),
     rule("peace_axis", C::Gameplay, &[S3, S4], Kind::Switch, [0, 0, 0]),
     // (only what a new match proposes: the match has it in `peace_time`)
     local("random_peace", C::Gameplay, &[S1, S2, S3, S4], Kind::Switch, [0, 0, 1]),
@@ -1281,7 +1308,7 @@ pub const GROUPS: &[Group] = &[
         first: &[
             ("start", &["start_kind", "start_choose", "usual_goods"]),
             ("goal", &["goal", "goal_time"]),
-            ("peace", &["peace_time", "match_speed"]),
+            ("peace", &["peace_time", "peace_wall", "peace_machines", "match_speed"]),
             ("players", &["guests", "dark_tribe", "more_tribes", "same_tribes", "cheats"]),
         ],
         more: &[
