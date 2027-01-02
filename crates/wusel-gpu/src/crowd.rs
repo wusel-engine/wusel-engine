@@ -557,18 +557,18 @@ mod tests {
         // forwards and then backwards: red, green, blue, green
         places.set(0, vec![One::to_and_fro([0.0, 0.0], white, series, 0), One::to_and_fro([16.0, 0.0], white, series, 1)]);
         places.send(&gpu.device, &gpu.queue);
-        let both = |tick: u32| {
-            let at = drawn(&gpu, &crowd, &places, tick, 0..18);
+        let both = |places: &Places, tick: u32| {
+            let at = drawn(&gpu, &crowd, places, tick, 0..18);
             [at(1, 0), at(9, 1)].map(|c| c.map(|v| u8::from(v > 128)))
         };
-        assert_eq!([0, 1, 2, 3, 4].map(both), [[r, g], [g, b], [b, g], [g, r], [r, g]]);
+        assert_eq!([0, 1, 2, 3, 4].map(|tick| both(&places, tick)), [[r, g], [g, b], [b, g], [g, r], [r, g]]);
 
         // the wind has a clock of its own, here one ahead of the ticks, and grass rests in between
         places.set(0, vec![One::moving([0.0, 0.0], white, series, 0).in_wind(), One::to_and_fro([16.0, 0.0], white, series, 5).in_wind()]);
         places.send(&gpu.device, &gpu.queue);
         for tick in 0..60 {
             let of = |n: usize| [r, g, b][n];
-            assert_eq!(both(tick), [of((tick as usize + 1) % 3), of(sways(tick + 1, 5, 3))], "{tick}");
+            assert_eq!(both(&places, tick), [of((tick as usize + 1) % 3), of(sways(tick + 1, 5, 3))], "{tick}");
         }
 
         // half of these two is empty: one is as pale as it is small, the other is a mark
