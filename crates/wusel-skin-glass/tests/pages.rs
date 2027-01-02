@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! All pages of the menu in the look of every original game whose files are here (`WUSEL_DATA`,
+//! All pages of our menu as every game shows it whose files are here (`WUSEL_DATA`,
 //! `WUSEL_DATA_S1` …; the others are skipped), with a lot of data, with nearly none and in a room
 //! with guests, on every screen: nothing is cut or forgotten, everything can be reached, and every
 //! picture a page names is made.
@@ -14,16 +14,15 @@ use wusel_input::device::PadButton as B;
 use wusel_match::GameId;
 use wusel_menu::{
     KINDS, choice, sample, usual,
-    world::{Named, Opt, OptKind, World},
+    world::World,
 };
-use wusel_skin_original::GAMES;
+use wusel_skin_glass::GAMES;
 use wusel_ui::{
     draw::Pic,
     geom::Rect,
-    node::{Id, Node, id},
+    node::id,
     page::{Body, Item, Rank},
     screen::Screen,
-    ui::What,
 };
 
 fn world(name: &str, game: GameId) -> World {
@@ -32,10 +31,9 @@ fn world(name: &str, game: GameId) -> World {
         "first" => sample::first("found"),
         "room" => sample::room_world(),
         "many" => sample::many(),
-        "untidy" => sample::untidy(game),
         _ => sample::original(game),
     };
-    sample::drawn(World { only: Some(game), ..world }, desk::drawn())
+    World { only: Some(game), ..world }
 }
 
 fn kinds(world: &str) -> Vec<&'static str> {
@@ -43,12 +41,10 @@ fn kinds(world: &str) -> Vec<&'static str> {
         "room" => ["free", "people"].contains(k),
         "first" => ["files", "welcome", "games"].contains(k),
         "many" => ["options", "preset", "presets"].contains(k),
-        "untidy" => ["start", "campaigns", "maps"].contains(k),
         _ => *k != "mind",
     };
-    let single = ["full", "untidy"].contains(&world).then_some("single");
-    let maps = if world == "full" { &["random", "dials"][..] } else { &[] };
-    KINDS.into_iter().filter(of).chain(single).chain(maps.iter().copied()).collect()
+    let more = if world == "full" { &["single", "random", "dials"][..] } else { &[] };
+    KINDS.into_iter().filter(of).chain(more.iter().copied()).collect()
 }
 
 /// Which page it is.
@@ -77,7 +73,7 @@ fn everywhere(worlds: &[&str]) {
         let mut made = HashMap::new();
         for language in ["en", "de"].into_iter().filter(|_| worlds.contains(&"full")) {
             let all: HashSet<Pic> = desk::sizes(game, &folder, language).iter().map(|p| p.0).collect();
-            assert!(all.len() > if desk::drawn() { 8 } else { 20 }, "{game:?}: {}", all.len());
+            assert!(all.len() > 8, "{game:?}: {}", all.len());
             made.insert(language, all);
         }
         wrong.extend(every_size(|size, screen| {
@@ -113,7 +109,7 @@ fn asked(d: &mut Desk, of: Of, known: &mut Known) -> Vec<String> {
     if of.world == "full" && ALONE.contains(&of.kind) && d.menu.shown().part("game").is_some() {
         out.push("asks for a game".into());
     }
-    if ["full", "untidy"].contains(&of.world) && ["start", "single"].contains(&of.kind) && ["de", "fr", "ru"].contains(&of.language) {
+    if of.world == "full" && ["start", "single"].contains(&of.kind) && ["de", "fr", "ru"].contains(&of.language) {
         out.extend(covered(d));
     }
     if ["de", "zh-Hans"].contains(&of.language) {
@@ -156,9 +152,8 @@ fn goes_on(d: &mut Desk) -> Vec<String> {
 /// Every part of the page is there or behind a button.
 fn forgotten(d: &Desk) -> Vec<String> {
     let all = d.menu.shown();
-    // (our own menus arrange most pages as all our looks do)
-    let usual = || desk::drawn().then(|| usual::arrange(&all, &d.ui.room(), d.skin.theme()));
-    let Some(n) = d.skin.arrange(&all, &d.ui.room()).or_else(usual) else { return vec!["not arranged".into()] };
+    // (most pages are arranged as in all our looks)
+    let n = d.skin.arrange(&all, &d.ui.room()).unwrap_or_else(|| usual::arrange(&all, &d.ui.room(), d.skin.theme()));
     usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}")).collect()
 }
 
@@ -179,10 +174,6 @@ fn covered(d: &mut Desk) -> Vec<String> {
 /// On a phone all ways into a match are in view at once, with and without a last match.
 #[test]
 fn a_phone_shows_every_way_into_a_match() {
-    if !desk::drawn() {
-        // (the originals' own pages have other places for them)
-        return;
-    }
     let screen = desk::screens().into_iter().find(|s| s.0 == "phone").unwrap().1;
     let mut wrong = Vec::new();
     for (game, last, others) in GAMES.into_iter().flat_map(|g| [(g, true, true), (g, true, false), (g, false, true), (g, false, false)]) {
@@ -238,7 +229,7 @@ fn whole_where_there_is_much() {
 
 #[test]
 fn whole_where_there_is_very_much() {
-    everywhere(&["many", "untidy"]);
+    everywhere(&["many"]);
 }
 
 #[test]
@@ -301,56 +292,6 @@ fn a_new_map_stays_in_sight() {
                     if !seen.is_some_and(|(part, at)| part > 0.98 && at.h > h * 0.14) {
                         wrong.push(format!("{game:?} {page:?} {w} × {h} {language}: {seen:?}"));
                     }
-                }
-            }
-        }
-    }
-    assert!(wrong.is_empty(), "{wrong:#?}");
-}
-
-fn found(n: &Node, of: Id) -> Option<&Node> {
-    if n.id == of { Some(n) } else { n.kids.iter().find_map(|k| found(k, of)) }
-}
-
-/// The page of the random maps as Settlers IV has it, with all that is chosen there: nothing is cut in any language, and
-/// the dice, a button that is only a picture, is as wide as it is high. (It has a key, whose sign takes no room from it.)
-#[test]
-fn the_dice_is_whole() {
-    // (our own look for that game arranges the page as all the others)
-    let Some(folder) = desk::folder(GameId::S4).filter(|_| !desk::drawn()) else { return };
-    let of = |key: &str, any: &Opt| {
-        let kind = OptKind::Choice(["original", "one"].map(|w| Named::key(w, w)).into());
-        Opt { key: key.into(), kind, value: 0, rule: true, off: None, ..any.clone() }
-    };
-    let mut wrong = Vec::new();
-    for (w, h) in [(1920.0, 1080.0), (1440.0, 1080.0), (2560.0, 1080.0)] {
-        for language in LANGUAGES {
-            let mut world = World { only: Some(GameId::S4), ..sample::maps_world() };
-            let any = world.options[0].clone();
-            world.options.retain(|o| !["goal", "peace_time"].contains(&&*o.key));
-            world.options.extend(["goal", "peace_time"].map(|key| of(key, &any)));
-            let mut d = Desk::new(GameId::S4, &folder, language, Screen::new(w, h), world);
-            d.show("maps");
-            // (which of the tabs it is depends on what else there is)
-            let there = (0..6).any(|n| {
-                d.say("folders", What::Choose(n));
-                ["map-key", "generator"].contains(&d.menu.page())
-            });
-            assert!(there, "no page of random maps");
-            d.wait(1.0);
-            let button = d.ui.rect(id("reseed")).expect("the dice");
-            let on = |r: &Rect| button.contains(r.center().0, r.center().1);
-            let pictures: Vec<Rect> = d.ui.boxes().into_iter().filter(|(what, r)| what == "Picture" && on(r)).map(|b| b.1).collect();
-            if !matches!(pictures[..], [p] if (p.w - p.h).abs() <= 1.0 && p.w > button.w * 0.8) {
-                wrong.push(format!("{w} × {h} {language}: {pictures:?} on {button:?}"));
-            }
-            wrong.extend(stands(&d).into_iter().map(|p| format!("{w} × {h} {language}: {p}")));
-            // (a sign is no picture, so the arrow beside it is asked how it is made)
-            let all = d.skin.arrange(&d.menu.shown(), &d.ui.room()).expect("a page of its own");
-            for name in ["reseed", "undo"] {
-                let n = found(&all, id(name)).unwrap_or_else(|| panic!("no {name}"));
-                if n.key.is_some() && !n.hint_over {
-                    wrong.push(format!("{w} × {h} {language}: the sign of its key takes room from {name}"));
                 }
             }
         }

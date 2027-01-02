@@ -4,7 +4,7 @@
 //! a wreath, a line below), and large enough for a screen of today. They are small and hard pixels: made larger the usual way
 //! they are blurred or have steps, so their contours are made steep along their own direction afterwards.
 
-use crate::{art, i, ii, iii, iv};
+use crate::{art, s1, s2, s3, s4};
 use std::path::Path;
 use wusel_input::draw::Image;
 use wusel_match::GameId;
@@ -22,13 +22,13 @@ pub type Keep = fn(&str, &dyn Fn() -> Image) -> Image;
 /// The name of this game in our menu. German has its own, all others the English one.
 pub fn of(game: GameId, folder: &Path, language: &str, keep: Keep) -> Result<Image, String> {
     // (not every copy of the second game has its German name)
-    let german = language == "de" && (game != GameId::S2 || ii::name_in(folder, "de") == Some(ii::NAMES[0]));
+    let german = language == "de" && (game != GameId::S2 || s2::name_in(folder, "de") == Some(s2::NAMES[0]));
     let own = if german { "de" } else { "en" };
     let raw = match game {
-        GameId::S1 => i::raw_name(folder, own)?,
-        GameId::S2 => ii::logo(folder, own)?,
-        GameId::S3 => iii::raw_name(folder, german)?,
-        GameId::S4 => iv::raw_name(folder, german)?,
+        GameId::S1 => s1::raw_name(folder, own)?,
+        GameId::S2 => s2::logo(folder, own)?,
+        GameId::S3 => s3::raw_name(folder, german)?,
+        GameId::S4 => s4::raw_name(folder, german)?,
         GameId::Wl => return Err("it has none of these".into()),
     };
     let sum = raw.rgba.iter().fold(0xcbf2_9ce4_8422_2325_u64, |s, b| (s ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3));

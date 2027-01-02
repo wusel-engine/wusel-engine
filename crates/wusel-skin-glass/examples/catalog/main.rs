@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The catalogue of the interface: one page with every building block of the menus and every page, in
-//! the look of each original game that is here (`WUSEL_DATA`, `WUSEL_DATA_S1` …), and how to add one:
-//! `cargo run --release -p wusel-skin-original --example catalog -- <folder> [s4 s3 …] [de]`, then open
+//! the look of our menu for each game that is here (`WUSEL_DATA`, `WUSEL_DATA_S1` …), and how to add one:
+//! `cargo run --release -p wusel-skin-glass --example catalog -- <folder> [s4 s3 …] [de]`, then open
 //! `<folder>/index.html`.
 //!
 //! Nothing in it is kept by hand: blocks come from `wusel_ui::examples`, plates, letters and signs from the
@@ -15,7 +15,6 @@
 mod desk;
 #[path = "../pictures/studio.rs"]
 mod studio;
-mod original;
 mod walk;
 
 use desk::{Desk, LANGUAGES};
@@ -35,9 +34,8 @@ use wusel_input::{
 };
 use wusel_match::GameId;
 use wusel_menu::{KINDS, sample, world::tag};
-use wusel_skin_original::GAMES;
+use wusel_skin_glass::GAMES;
 use wusel_ui::{
-    skin::Skin,
     examples::{BLOCKS, Example, PARTS, PICTURE, USED, VALUES},
     geom::Rect,
     node::{Align, Id, Kind, Len, Node, SIGNS, column, id, label, note, press, row, sign, space, text},
@@ -88,17 +86,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     let language = wanted.iter().find(|w| LANGUAGES.contains(&w.as_str())).map_or("en", String::as_str).to_string();
     let games: Vec<&str> = wanted.iter().map(String::as_str).filter(|w| !LANGUAGES.contains(w)).collect();
     fs::create_dir_all(&out)?;
-    if wanted.iter().any(|w| w == "assets") {
-        let all = original::all_pictures(&desk::folder(GameId::S4).ok_or("no files of Settlers IV")?);
-        fs::create_dir_all(out.join("assets"))?;
-        std::thread::scope(|s| all.chunks(all.len().div_ceil(8).max(1)).for_each(|part| _ = s.spawn(|| part.iter().for_each(|(set, n, i)| _ = save(&out.join(format!("assets/{set}-{n}.png")), (i.w, i.h), &i.rgba)))));
-        fs::write(out.join("assets/list.js"), format!("const assets = [{}];\n", all.iter().map(|(set, n, i)| format!("[{set},{n},{},{}]", i.w, i.h)).collect::<Vec<_>>().join(",")))?;
-        println!("{} pictures", all.len());
-        return Ok(());
-    }
-    if wanted.iter().any(|w| w == "pieces") {
-        return pieces(&out);
-    }
     let (files, came) = mpsc::channel::<File>();
     let to = out.clone();
     // (packing a picture takes as long as drawing it)
@@ -137,30 +124,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     writer.join().map_err(|_| "nobody writes the pictures")??;
     fs::write(out.join("index.html"), include_str!("page.html").replace("/*DATA*/", &data(&looks, &all, &walks)))?;
     println!("{}", out.join("index.html").display());
-    Ok(())
-}
-
-/// Only what drafts of new pages of Settlers IV are made of: the original's pieces (`FINE=1`: those of the
-/// HD patch, too) and `original.js`, which says where they stand. A few at once: packing takes longest.
-fn pieces(out: &Path) -> Result<(), Box<dyn Error>> {
-    let folder = desk::folder(GameId::S4).ok_or("no files of Settlers IV")?;
-    let books = original::books(&folder);
-    let mut all: Vec<(String, Image)> = books.iter().flat_map(|b| b.pieces()).collect();
-    if desk::fine() {
-        all.extend(books.iter().flat_map(|b| b.fine(&folder)));
-    }
-    // (the board as wide as any screen and what stands on it, as the menu has them now)
-    for (kind, fine) in [("piece", false), ("fine", true)] {
-        let look = wusel_skin_original::Original::with(GameId::S4, &folder, "de", "").fine(fine);
-        all.extend(look.pictures().into_iter().filter(|(name, _)| !name.starts_with("iv.menu.") && !name.starts_with("iv.sign.")).map(|(name, i)| (format!("{kind}-{}", &name[3..]), i)));
-    }
-    fs::create_dir_all(out.join("s4"))?;
-    std::thread::scope(|s| {
-        let parts: Vec<_> = all.chunks(all.len().div_ceil(8).max(1)).map(|part| s.spawn(move || part.iter().try_for_each(|(name, i)| save(&out.join(format!("s4/{name}.png")), (i.w, i.h), &i.rgba)))).collect();
-        parts.into_iter().try_for_each(|p| p.join().unwrap_or(Ok(())))
-    })?;
-    fs::write(out.join("s4/original.js"), format!("const original = {{{}}};\n", books.iter().map(|b| b.places()).collect::<Vec<_>>().join(",\n")))?;
-    println!("{} pieces", all.len());
     Ok(())
 }
 
@@ -304,7 +267,7 @@ impl Catalog {
             let make = || column(vec![label("Name"), note("and a note")]).look(&name).width(Len::Units(300.0)).least(0.0, 60.0);
             self.block(&mut d, game, ("looks", &name), &["usual"], make)?;
             if let Some(e) = self.entry("looks", &name) {
-                e.place = line_of(&format!("crates/wusel-skin-original/src/{}.theme", desk::theme_file(game)), "", &[format!("look.{name}")]);
+                e.place = line_of("crates/wusel-skin-glass/src/coat.theme", "", &[format!("look.{name}")]);
             }
         }
         for (role, name) in ROLES {
@@ -344,14 +307,6 @@ impl Catalog {
             let i = self.s.shoot(&mut d)?;
             self.count(&d.ui, kind);
             self.keep(game, "pages", kind, "usual", i)?;
-        }
-        if game == GameId::S4 {
-            for p in original::books(folder).iter().flat_map(|b| b.pages()) {
-                self.keep(game, "original", &p.name, "usual", p.picture)?;
-                if let Some(e) = self.entry("original", &p.name) {
-                    e.place = format!("{} places for texts", p.texts);
-                }
-            }
         }
         let stops = walk::walk(&new);
         let mut told = Vec::new();

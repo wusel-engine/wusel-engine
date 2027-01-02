@@ -16,7 +16,7 @@ use wusel_match::setup::Tribe;
 use wusel_match::stats::Subject;
 use wusel_menu::world::{Picture, is_on_trial, tag};
 use wusel_portraits::{Portrait, Portraits, Thing, Worn};
-use wusel_skin_original::Paintings;
+use wusel_skin_glass::Paintings;
 use wusel_ui::draw::Pic;
 
 /// Pixels of a map's preview, at most.
@@ -181,14 +181,13 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
             }
             What::World(won, or) => {
                 let folder = wusel_match::files::folder(GameId::S2).ok_or_else(|| "not installed".to_string());
-                let made = folder.and_then(|f| wusel_skin_original::world(&f, wusel_catalog::campaigns::WORLD, &won)).inspect_err(|e| log::info!("no picture of the world: {e}"));
+                let made = folder.and_then(|f| wusel_skin_glass::world(&f, wusel_catalog::campaigns::WORLD, &won)).inspect_err(|e| log::info!("no picture of the world: {e}"));
                 made.ok().or_else(|| or.and_then(|p| preview(&p, MAP)))
             }
             What::Emblem(name) => emblem(name),
             What::Painting(campaign, name) => {
-                // (the HD patch has its pages arranged in another way: parts of them show their edges)
                 if paintings.is_none() {
-                    paintings = wusel_match::files::folder(GameId::S4).map(|f| Paintings::new(&f, false));
+                    paintings = wusel_match::files::folder(GameId::S4).map(|f| Paintings::new(&f));
                 }
                 let made = paintings.as_mut().and_then(|p| p.get(&campaign).inspect_err(|e| log::info!("no painting of {campaign}: {e}")).ok());
                 made.or_else(|| emblem(name))
@@ -203,8 +202,8 @@ fn make(asked: &Receiver<(Pic, What)>, send: &Sender<(Pic, Image)>) {
                     let folder = super::look::with_name(game, language);
                     // (Widelands has only the one)
                     let made = folder.and_then(|f| {
-                        let name = wusel_skin_original::name(game, &f, language, super::seen::name_or_make);
-                        name.or_else(|| wusel_skin_original::logo(game, &f, language, false))
+                        let name = wusel_skin_glass::name(game, &f, language, super::seen::name_or_make);
+                        name.or_else(|| wusel_skin_glass::logo(game, &f, language))
                     });
                     let made = made.map(|i| match trial {
                         Some(gpu) => super::previews::on_trial(&gpu, &i),
@@ -301,7 +300,7 @@ impl Pictures {
             }
             Picture::Drag(with) => Some(What::Drag(*with)),
             Picture::Sign(game, here) => Some(What::Sign(game.clone(), *here)),
-            Picture::Game(game) => GameId::ALL.into_iter().find(|g| tag(*g) == game).map(|g| What::Game(g, wusel_skin_original::language_of(&crate::tr::language()), is_on_trial(g).then(|| gpu.clone()))),
+            Picture::Game(game) => GameId::ALL.into_iter().find(|g| tag(*g) == game).map(|g| What::Game(g, wusel_skin_glass::language_of(&crate::tr::language()), is_on_trial(g).then(|| gpu.clone()))),
             _ => None,
         };
         if let Some(what) = what {

@@ -42,8 +42,8 @@ pub(super) fn speaks(which: Which) -> bool {
 /// Whose sounds the pages have.
 fn heard(which: Which) -> GameId {
     match which {
-        Which::Original(g, ..) | Which::Drawn(g, ..) => g,
-        Which::Ours(_) | Which::Stone(_) => GameId::S4,
+        Which::Glass(g, _) => g,
+        Which::Village | Which::Plain => GameId::S4,
     }
 }
 

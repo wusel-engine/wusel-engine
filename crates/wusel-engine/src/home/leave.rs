@@ -7,8 +7,7 @@
 //! Out of a match there is one step only: its last picture fades from the pages, which are there at
 //! once with what was behind them before ([`super::shell`]). For that they are read as soon as the
 //! match asks whether to leave ([`expect`]), and the match is taken down in the background. Only
-//! who has to wait for longer than [`PATIENT`] is told so, before the land that will be behind the
-//! pages. The program begins with a picture of its menu, or with that land.
+//! who has to wait for longer than [`PATIENT`] is told so.
 
 use super::{Home, Prepared, window};
 use crate::gpu::Gpu;
@@ -20,8 +19,6 @@ use crate::split::{Beside, View};
 use crate::upscale::Upscale;
 use crate::{Running, launch, options, scene::Scene, table};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::sync::{Mutex, PoisonError};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use winit::event::{DeviceId, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
@@ -95,8 +92,6 @@ pub struct Ahead {
     of: ((u32, u32), u32),
 }
 
-/// What lies over the picture behind a text.
-const AT_FIRST: [u8; 4] = [10, 16, 21, 70];
 /// So long nobody is told that the menu is still coming: they see the match as they left it.
 const PATIENT: Duration = Duration::from_millis(400);
 
@@ -119,53 +114,6 @@ fn last_picture(r: &mut Running, old: &mut Old) -> Option<Upscale> {
     }
     swap(r, old);
     there.then_some(picture)
-}
-
-/// The first page of our menu from far away, for the start.
-fn first_picture(r: &Running) -> Option<Upscale> {
-    if crate::setup::wanted() {
-        return None;
-    }
-    first_picture_of(&r.gpu, r.format, (r.config.width, r.config.height))
-}
-
-/// Whether the first page is that of our own menu, with its own picture.
-fn is_our_menu() -> bool {
-    super::look::form() == super::look::VILLAGE && crate::settings::first_launch_done()
-}
-
-fn first_picture_of(gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u32)) -> Option<Upscale> {
-    if !is_our_menu() {
-        return still_picture(gpu, format, size);
-    }
-    let (w, h, rgba) = wusel_skin_village::from_afar(size, super::folders::phone())?;
-    let mut picture = Upscale::new(gpu, format);
-    picture.show(gpu, (w, h), &rgba);
-    Some(picture)
-}
-
-/// The land for [`still_picture`], read while the window opens: nobody waits for it then.
-static LAND: Mutex<Option<JoinHandle<Option<(u32, u32, Vec<u8>)>>>> = Mutex::new(None);
-
-/// The program begins with its pages.
-pub(crate) fn read_ahead() {
-    if options::on("menu_match") && !is_our_menu() && !super::look::drawn() && !crate::setup::wanted() {
-        *LAND.lock().unwrap_or_else(PoisonError::into_inner) = Some(std::thread::spawn(wusel_menu::choice::land));
-    }
-}
-
-/// What is behind the pages until there is a match: land that we have drawn. `None`: nobody wants one there.
-pub(super) fn still_picture(gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u32)) -> Option<Upscale> {
-    // (our menus for the games have a dark ground there, in their own colour)
-    if !options::on("menu_match") || super::look::form() == 0 && super::look::drawn() {
-        return None;
-    }
-    let read = LAND.lock().unwrap_or_else(PoisonError::into_inner).take();
-    let land = read.and_then(|t| t.join().ok()).unwrap_or_else(wusel_menu::choice::land)?;
-    let (w, h, rgba) = wusel_ui::files::cut_pixels(&land, size);
-    let mut picture = Upscale::new(gpu, format);
-    picture.show(gpu, (w, h), &rgba);
-    Some(picture)
 }
 
 /// Leave `old`; the menu opens as soon as it is ready.
@@ -213,8 +161,7 @@ pub(crate) fn expect(r: &mut Running) {
 
 /// The program begins: its name, until the menu is ready.
 pub(crate) fn start(r: &mut Running, intent: Option<LaunchIntent>) {
-    let first = first_picture(r).map(|p| (p, AT_FIRST));
-    wait(r, Old::default(), true, To::Begin(intent), first);
+    wait(r, Old::default(), true, To::Begin(intent), None);
 }
 
 /// `named`: with the name of the program. `behind`: what is seen behind it, and what lies over that.
@@ -251,7 +198,6 @@ pub(crate) fn event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
         WindowEvent::CloseRequested => crate::request_exit(r, el),
         WindowEvent::Resized(s) => {
             crate::resized(r, s);
-            cut_anew(r);
             r.window.request_redraw();
         }
         WindowEvent::RedrawRequested => {
@@ -266,20 +212,6 @@ pub(crate) fn event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
             step(r, el);
         }
         _ => {}
-    }
-}
-
-/// The window has another shape than when its first picture was cut: that is what a desktop under Linux does with a window that
-/// has just opened. The picture is cut once more, as it would only be stretched, and jump when the menu comes.
-fn cut_anew(r: &mut Running) {
-    let size = (r.config.width, r.config.height);
-    let begins = r.leaving.as_ref().filter(|l| matches!(l.to, To::Begin(_))).and_then(|l| l.notice.as_ref()?.behind.as_ref()?.0.picture());
-    if begins.is_none_or(|(_, own)| super::is_alike(own, size)) {
-        return;
-    }
-    let behind = first_picture(r).map(|p| (p, AT_FIRST));
-    if let Some(n) = r.leaving.as_mut().and_then(|l| l.notice.as_mut()) {
-        n.behind = behind;
     }
 }
 
@@ -318,16 +250,15 @@ fn step(r: &mut Running, el: &ActiveEventLoop) {
     }
 }
 
-/// Whoever waits for longer is told so, before what will be behind the pages.
+/// Whoever waits for longer is told so.
 fn be_patient(r: &mut Running) {
-    let size = (r.config.width, r.config.height);
     let Some(l) = r.leaving.as_mut().filter(|l| l.since.elapsed() > PATIENT) else { return };
     let Some(text) = l.patience.take() else { return };
     // (there is time now, and memory is needed)
     l.old.take().into_iter().for_each(Old::take_down);
     if let Some(n) = &mut l.notice {
         n.lines = vec![text];
-        n.behind = first_picture_of(&r.gpu, r.format, size).map(|p| (p, AT_FIRST));
+        n.behind = None;
     }
     r.window.request_redraw();
 }
@@ -347,11 +278,6 @@ fn finish(r: &mut Running, el: &ActiveEventLoop, pages: Option<Prepared>) {
             if let Err(e) = crate::first_pages(r, intent.as_ref()) {
                 r.failed = Some(e);
                 return el.exit();
-            }
-            // (what was seen behind the name stays there until the match behind the pages has come)
-            let behind = l.notice.as_mut().filter(|_| !is_our_menu()).and_then(|n| n.behind.take());
-            if let (Some((picture, _)), Some(h)) = (behind, r.home.as_mut()) {
-                h.begin_over(picture, (r.config.width, r.config.height));
             }
             log::info!("the menu is open after {:?}, {ready:?} of it for what it shows", l.since.elapsed());
             // (a mouse that rests since before does not say where it is, and the first click would go nowhere)

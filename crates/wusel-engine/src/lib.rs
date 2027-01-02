@@ -1286,9 +1286,6 @@ fn fitting((w, h): (u32, u32), screen: winit::dpi::PhysicalSize<u32>) -> (u32, u
 
 impl App {
     fn start(&mut self, el: &ActiveEventLoop) -> Result<()> {
-        if self.session.is_none() && !platform::get().start_hidden() {
-            home::leave::read_ahead();
-        }
         if self.session.is_some() {
             home::sources::know_packs_without_menu();
         }

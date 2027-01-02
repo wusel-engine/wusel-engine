@@ -161,19 +161,6 @@ fn land_around(desk: &Layout, name: &str, x: f32, size: (f32, f32)) -> Layout {
     l
 }
 
-/// The start page as from far away: a few pixels (width, height, RGBA) that become a blurred picture
-/// in a window of this size, for the time until the pages are ready. `touch`: for fingers.
-pub fn from_afar((w, h): (u32, u32), touch: bool) -> Option<(u32, u32, Vec<u8>)> {
-    let shape = w as f32 / h.max(1) as f32;
-    let name = match touch {
-        true => "start-phone.tiny",
-        false if shape > 2.0 => "start-wide.tiny",
-        false => "start-tall.tiny",
-    };
-    let file = pictures::LARGE.iter().find(|f| f.0 == name)?.1;
-    wusel_ui::files::cut(file, (w, h))
-}
-
 /// Names and sizes of the frames, without reading them: for tests at which
 /// nobody looks.
 pub fn frame_sizes() -> Vec<(String, u32, u32)> {
@@ -260,20 +247,6 @@ impl Skin for Village {
 mod tests {
     use super::*;
     use wusel_ui::theme::Plate;
-
-    /// The program begins with a picture in the shape of its window.
-    #[test]
-    fn the_start_is_seen_from_afar() {
-        for (size, touch) in [((1920, 1080), false), ((3440, 1440), false), ((1280, 1024), false), ((2400, 1080), true), ((1080, 2400), true), ((1, 1), false)] {
-            let (w, h, rgba) = from_afar(size, touch).unwrap();
-            assert_eq!(rgba.len() as u32, w * h * 4, "{size:?}");
-            let shape = |w: u32, h: u32| w as f32 / h as f32;
-            assert!((shape(w, h) / shape(size.0, size.1) - 1.0).abs() < 0.1, "{size:?}: {w}x{h}");
-            // (nobody takes it for black)
-            let bright = rgba.chunks_exact(4).map(|p| u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2])).sum::<u32>() / (w * h * 3);
-            assert!(bright > 40, "{size:?}: {bright}");
-        }
-    }
 
     #[test]
     fn the_data_has_no_mistakes() {

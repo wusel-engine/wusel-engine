@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The pages of the menu in the look of one original game, at a desk with simulated devices and a
+//! The pages of our menu in the look of one game, at a desk with simulated devices and a
 //! client that answers at once: for the pictures and the tests.
 
 use std::{
@@ -26,7 +26,7 @@ use wusel_menu::{
     usual::Usual,
     world::{Generator, Picture, World, tag},
 };
-use wusel_skin_original::{Original, Paintings, emblem, theme_of};
+use wusel_skin_glass::{Glass, Paintings};
 use wusel_ui::{
     draw::Pic,
     geom::Sides,
@@ -62,7 +62,7 @@ pub fn folder(game: GameId) -> Option<PathBuf> {
     };
     let all = std::env::var_os(variable)?;
     // (the folder itself may have a colon in it on Windows)
-    std::env::split_paths(&all).find(|f| if drawn() { f.is_dir() } else { Original::new(game, f, "en").is_some() })
+    std::env::split_paths(&all).find(|f| f.is_dir())
 }
 
 /// The menu of a game that has all others as guests.
@@ -73,40 +73,14 @@ pub fn with_guests(game: GameId) -> World {
     w
 }
 
-/// The pictures of the HD patch are asked for: `FINE=1`.
-pub fn fine() -> bool {
-    std::env::var("FINE").is_ok_and(|v| v == "1")
+/// The look of our menu for it.
+pub fn look(game: GameId, folder: &Path, language: &str) -> Glass {
+    Glass::new(game, folder, language)
 }
 
-/// The look; `THEME=<file>` tries another theme.
-pub fn look(game: GameId, folder: &Path, language: &str) -> Original {
-    let theme = std::env::var("THEME").ok().and_then(|f| std::fs::read_to_string(f).ok());
-    let look = Original::with(game, folder, language, theme.as_deref().unwrap_or(theme_of(game))).fine(fine());
-    if drawn() { look.drawn() } else { look }
-}
-
-/// The boxes a look has besides the usual ones, by their names in its theme; its own pictures as such
-/// are left out.
+/// The boxes a look has besides the usual ones, by their names in its theme.
 pub fn look_names(game: GameId, folder: &Path, language: &str) -> Vec<String> {
-    let look = look(game, folder, language);
-    let own: Vec<&str> = theme_of(game).lines().filter_map(|l| l.trim().strip_prefix("look.")?.split(['.', ' ', '=']).next()).collect();
-    look.theme().named.iter().map(|l| l.0.clone()).filter(|n| own.contains(&n.as_str())).collect()
-}
-
-/// The name of the file its theme is in.
-pub fn theme_file(game: GameId) -> &'static str {
-    match game {
-        GameId::S1 => "i",
-        GameId::S2 => "ii",
-        GameId::S3 => "iii",
-        GameId::S4 => "iv",
-        GameId::Wl => "wl",
-    }
-}
-
-/// Our own menus for the games: `DRAWN=1`, and in the tests of this name.
-pub fn drawn() -> bool {
-    module_path!().starts_with("drawn") || std::env::var("DRAWN").is_ok_and(|v| v == "1")
+    look(game, folder, language).theme().named.iter().map(|l| l.0.clone()).collect()
 }
 
 /// The names of the pictures of a look and how large they are.
@@ -360,10 +334,11 @@ pub fn picture(d: &Desk, pic: Pic) -> Option<Image> {
     if let Picture::Game(t) = &p {
         // the real one, if this game is here
         let g = GameId::ALL.into_iter().find(|g| tag(*g) == &**t)?;
-        return emblem(g, &[folder(g)?], "en", fine());
+        let folder = folder(g)?;
+        return wusel_skin_glass::name(g, &folder, "en", |_, make| make()).or_else(|| wusel_skin_glass::logo(g, &folder, "en"));
     }
     if let Picture::Painting(campaign, _) = &p
-        && let Some(Ok(i)) = folder(GameId::S4).map(|f| Paintings::new(&f, fine()).get(campaign))
+        && let Some(Ok(i)) = folder(GameId::S4).map(|f| Paintings::new(&f).get(campaign))
     {
         return Some(i);
     }

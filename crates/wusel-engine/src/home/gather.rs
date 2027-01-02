@@ -180,7 +180,7 @@ pub fn games() -> Vec<GameFiles> {
 
 /// The original games whose menus are made, whether they are here or not.
 pub fn originals() -> Vec<GameId> {
-    let mut all = wusel_skin_original::GAMES.to_vec();
+    let mut all = wusel_skin_glass::GAMES.to_vec();
     all.sort_by_key(|g| tag(*g));
     all
 }
@@ -279,7 +279,7 @@ pub fn options() -> Vec<Opt> {
             },
         },
         presets: decides(o).then(|| o.presets.map(|v| shown(o, v))),
-        value: if o.key == "menus_drawn" { super::look::drawn().into() } else { shown(o, options::set_to(o.key)) },
+        value: shown(o, options::set_to(o.key)),
         rule: o.scope == Scope::Rule,
         lobby: o.scope == Scope::Rule,
         restart: o.key == "graphics",

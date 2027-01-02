@@ -312,7 +312,7 @@ impl Cursors {
                 (self.mark, self.marked) = (mark, None);
                 all.into_iter().map(|(id, p)| (Shown::Four(id), p)).collect()
             }
-            _ => wusel_skin_original::pointer(game, &folder).map(|p| (Shown::Of(game), Picture { size: (p.image.w, p.image.h), hot: p.at, rgba: p.image.rgba })).into_iter().collect(),
+            _ => wusel_skin_glass::pointer(game, &folder).map(|p| (Shown::Of(game), Picture { size: (p.image.w, p.image.h), hot: p.at, rgba: p.image.rgba })).into_iter().collect(),
         };
         match there.len() {
             0 => log::warn!("no pointers in the files of {game:?}"),
