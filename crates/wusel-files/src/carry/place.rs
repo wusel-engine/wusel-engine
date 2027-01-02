@@ -335,12 +335,13 @@ pub fn tidy(copies: &Path, goes_on: &dyn Fn(&str) -> bool) {
     _ = std::fs::remove_dir(&begun);
 }
 
-/// Deletes what is not complete.
-pub fn clear(copies: &Path) -> Result<()> {
-    tidy(copies, &|_| false);
+/// Deletes what is not complete. `goes_on`: but for these.
+pub fn clear(copies: &Path, goes_on: &dyn Fn(&str) -> bool) -> Result<()> {
+    tidy(copies, goes_on);
     _ = std::fs::remove_dir(copies);
     let begun = copies.join(UNFINISHED);
-    if begun.exists() { Err(Error::new(ErrorKind::PermissionDenied, begun.display().to_string())) } else { Ok(()) }
+    let left = std::fs::read_dir(&begun).into_iter().flatten().flatten().any(|e| !goes_on(&e.file_name().to_string_lossy()));
+    if left { Err(Error::new(ErrorKind::PermissionDenied, begun.display().to_string())) } else { Ok(()) }
 }
 
 #[cfg(test)]

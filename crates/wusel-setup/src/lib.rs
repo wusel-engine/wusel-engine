@@ -260,7 +260,7 @@ pub fn remove(there: &Installed, data: &Path, all: bool) -> Result<bool, Trouble
     }
     let own = take_program(there)?;
     for copies in [there.folder.join("games"), home::usual_copies()] {
-        _ = carry::clear(&copies);
+        _ = carry::clear(&copies, &|_| false);
         for (copy, _) in carry::all(&copies).iter().filter(|_| all) {
             _ = carry::remove(&copies, copy);
         }

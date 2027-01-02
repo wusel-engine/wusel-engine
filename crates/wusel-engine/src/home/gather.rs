@@ -161,11 +161,13 @@ pub fn originals() -> Vec<GameId> {
     all
 }
 
-/// Where downloaded maps and data of free games are.
+/// Where downloaded maps and data of free games are, and the games that some of it belongs to.
 pub fn library_folders() -> wusel_library::store::Folders {
     wusel_library::store::Folders {
         maps: crate::platform::get().save_dir().join("library"),
         data: crate::paths::user_dir().join("data"),
+        // (a phone has one place for everything, and no copies of ours)
+        games: (!cfg!(target_os = "android")).then(wusel_formats::home::copies),
     }
 }
 

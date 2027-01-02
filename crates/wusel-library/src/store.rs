@@ -62,7 +62,7 @@ pub struct Folders {
 /// The place of the finer pictures for IV, as seen from the folder for the games.
 const HD: [&str; 3] = ["The Settlers IV", "Plugins", "HDPatch"];
 /// What somebody can have besides II, each in a folder of its own.
-const ADD_ONS: [&str; 2] = ["The Settlers II", "Add-ons"];
+pub const ADD_ONS: [&str; 2] = ["The Settlers II", "Add-ons"];
 pub const TENTH: &str = "10th Anniversary";
 pub const WIDELANDS: &str = "Widelands";
 
@@ -217,6 +217,7 @@ impl Folders {
         let Some(games) = &self.games else { return Ok(false) };
         let mut some = false;
         for (old, place) in self.strays().into_iter().filter(|(_, place)| carry::origin(place).is_none()) {
+            note_version(&old.folder, &old.version).map_err(std::io::Error::other)?;
             let plan = carry::Plan::new(&old.folder, &["".into()]);
             if carry::room(games).is_some_and(|free| free < plan.bytes() + SPARE) {
                 log::warn!("no room for {} bytes: {} stays where it is", plan.bytes(), old.folder.display());
@@ -246,6 +247,11 @@ impl Folders {
             }
         }
         out
+    }
+
+    /// Something is to be brought over, or has never been looked at as a whole ([`carry::seal`]).
+    pub fn has_work(&self) -> bool {
+        self.strays().iter().any(|(_, place)| carry::origin(place).is_none()) || self.places().iter().any(|p| carry::origin(p).is_some() && !carry::is_sealed(p))
     }
 
     /// The names of what [`Folders::bring_over`] goes on with, where unfinished copies are.
@@ -344,7 +350,7 @@ impl Folders {
     }
 
     /// What came from here and lies in the folder of a game.
-    fn places(&self) -> Vec<PathBuf> {
+    pub fn places(&self) -> Vec<PathBuf> {
         let Some(games) = &self.games else { return Vec::new() };
         let add_ons: PathBuf = ADD_ONS.iter().collect();
         let all = [HD.iter().collect(), add_ons.join(TENTH), add_ons.join(WIDELANDS)];
@@ -713,4 +719,138 @@ fn source_text(entry: &Entry) -> String {
         None => "These are copies of files that the player gave to Wusel Engine; they are unchanged.",
     };
     format!("{out}\n{end}\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entry::Unlock;
+
+    struct Top(PathBuf);
+
+    impl Top {
+        fn new(name: &str) -> Top {
+            let top = std::env::temp_dir().join(format!("wusel-store-{name}-{}", std::process::id()));
+            _ = fs::remove_dir_all(&top);
+            Top(top)
+        }
+
+        fn folders(&self) -> Folders {
+            Folders { maps: self.0.join("library"), data: self.0.join("data"), games: Some(self.0.join("games")) }
+        }
+
+        /// As earlier versions had it: `data/<id>/<version>/`.
+        fn old(&self, entry: &Entry, version: &str, installed: u64) -> PathBuf {
+            let folder = self.folders().of(entry, version);
+            fs::create_dir_all(folder.join("inside")).unwrap();
+            fs::write(folder.join("inside/a"), version).unwrap();
+            let record = Record { format: 1, entry: entry.clone(), installed, maps: Vec::new(), bytes: 3, version: String::new() };
+            fs::write(folder.join(ENTRY_FILE), serde_json::to_vec(&record).unwrap()).unwrap();
+            folder
+        }
+
+        fn inside(&self, place: &str) -> Option<String> {
+            fs::read_to_string(self.0.join("games").join(place).join("inside/a")).ok()
+        }
+    }
+
+    impl Drop for Top {
+        fn drop(&mut self) {
+            carry::unlock_all(&self.0);
+            _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn entry(id: &str, what: &str) -> Entry {
+        let unlocks = Some(what).filter(|w| !w.is_empty()).map(|w| Unlock { what: w.into(), count: 0 });
+        Entry { id: id.into(), game: id.split('/').next().unwrap().into(), kind: Kind::Data, unlocks: unlocks.into_iter().collect(), ..Entry::default() }
+    }
+
+    const HD_AT: &str = "The Settlers IV/Plugins/HDPatch";
+    const TENTH_AT: &str = "The Settlers II/Add-ons/10th Anniversary";
+    const WIDELANDS_AT: &str = "The Settlers II/Add-ons/Widelands";
+
+    #[test]
+    fn what_belongs_to_a_game_moves_there() {
+        let top = Top::new("over");
+        let folders = top.folders();
+        let (hd, tenth) = (entry("s4/hd-patch/hd", crate::kept::GRAPHICS), entry("s2/own/tenth", crate::kept::MODELS));
+        let widelands = Entry { get: Some(Get { url: "https://example.org/wl.zip".into(), ..Get::default() }), ..entry("wl/widelands/data", "") };
+        let old = [top.old(&hd, "1", 5), top.old(&tenth, "ab", 5), top.old(&widelands, "1.2", 5), top.old(&entry("s2/own/ground", crate::kept::GRAPHICS), "x", 5)];
+        // (a phone has no such places)
+        assert!(Folders { games: None, ..folders.clone() }.move_over().is_empty());
+        let moved = folders.move_over();
+        assert_eq!(moved.len(), 2, "nobody has II, so Widelands stays: {moved:?}");
+        assert!(top.inside(HD_AT).as_deref() == Some("1") && top.inside(TENTH_AT).as_deref() == Some("ab"));
+        assert!(!old[0].exists() && !old[1].exists() && old[2].exists() && old[3].exists());
+        // the add-on alone is no II, but its folder is there
+        assert_eq!(folders.move_over().len(), 1);
+        assert_eq!(top.inside(WIDELANDS_AT).as_deref(), Some("1.2"));
+        assert!(folders.move_over().is_empty());
+        // and the library knows all of them, with the versions that they had as names
+        let all: Vec<(String, String)> = folders.scan().into_iter().map(|i| (i.entry.id, i.version)).collect();
+        let named = |i: &str, v: &str| (i.to_string(), v.to_string());
+        assert_eq!(all, [named("s2/own/ground", "x"), named("s2/own/tenth", "ab"), named("s4/hd-patch/hd", "1"), named("wl/widelands/data", "1.2")]);
+        assert!(folders.has_work(), "nobody has read them as a whole");
+        for place in folders.places() {
+            carry::seal(&place, &["".into()], &carry::Watch::default()).unwrap();
+        }
+        assert!(!folders.has_work());
+        // gone like everything else in the library
+        let hd = folders.scan().into_iter().find(|i| i.entry.game == "s4").unwrap();
+        folders.remove(&hd).unwrap();
+        assert!(!top.0.join("games/The Settlers IV").exists());
+    }
+
+    /// It ended after each step: the next start goes on.
+    #[test]
+    fn ended_in_the_middle() {
+        for step in 0..3 {
+            let top = Top::new(&format!("step{step}"));
+            let (folders, hd) = (top.folders(), entry("s4/hd-patch/hd", crate::kept::GRAPHICS));
+            let old = top.old(&hd, "1", 5);
+            if step > 0 {
+                note_version(&old, "1").unwrap();
+            }
+            if step > 1 {
+                carry::sign(&old, Path::new("page")).unwrap();
+            }
+            folders.move_over();
+            assert_eq!((top.inside(HD_AT).as_deref(), old.exists()), (Some("1"), false), "after step {step}");
+            assert_eq!(folders.scan()[0].version, "1");
+        }
+    }
+
+    #[test]
+    fn from_another_disk() {
+        let top = Top::new("disk");
+        let (folders, hd) = (top.folders(), entry("s4/hd-patch/hd", crate::kept::GRAPHICS));
+        let (older, old) = (top.old(&hd, "1", 5), top.old(&hd, "2", 9));
+        assert!(folders.goes_on("HDPatch (moving)") && !folders.goes_on("The Settlers IV"));
+        let stopped = carry::Watch::default();
+        stopped.stop.store(true, Ordering::Relaxed);
+        assert!(folders.bring_over(&stopped).is_err() && old.exists() && folders.places().is_empty());
+        assert!(folders.bring_over(&carry::Watch::default()).unwrap());
+        assert!(top.inside(HD_AT).as_deref() == Some("2") && old.exists(), "somebody may read the old one still");
+        assert_eq!(folders.scan().len(), 1);
+        assert!(!folders.bring_over(&carry::Watch::default()).unwrap());
+        // the next start
+        assert_eq!(folders.move_over().len(), 1);
+        assert!(!old.exists() && top.inside(HD_AT).as_deref() == Some("2"));
+        folders.move_over();
+        assert!(!older.exists());
+    }
+
+    /// What somebody has put there themselves is not ours.
+    #[test]
+    fn a_taken_place() {
+        let top = Top::new("taken");
+        let (folders, hd) = (top.folders(), entry("s4/hd-patch/hd", crate::kept::GRAPHICS));
+        let old = top.old(&hd, "1", 5);
+        fs::create_dir_all(top.0.join("games").join(HD_AT).join("inside")).unwrap();
+        fs::write(top.0.join("games").join(HD_AT).join("inside/a"), "theirs").unwrap();
+        assert!(folders.move_over().is_empty() && !folders.bring_over(&carry::Watch::default()).unwrap());
+        assert!(old.exists() && top.inside(HD_AT).as_deref() == Some("theirs"));
+        assert_eq!(folders.scan().len(), 1);
+    }
 }

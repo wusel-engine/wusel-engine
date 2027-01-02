@@ -175,7 +175,10 @@ impl Places {
     fn take_one(&self, l: &Lies) -> std::result::Result<(), Trouble> {
         let folder = l.folder.as_path();
         match l.id.split(':').next().unwrap_or_default() {
-            "begun" => carry::clear(folder.parent().unwrap_or(folder))?,
+            "begun" => {
+                let copies = folder.parent().unwrap_or(folder);
+                carry::clear(copies, &|name| crate::home::tree::in_use(copies, name))?;
+            },
             "release" => take_release(folder)?,
             "aside" => std::fs::remove_dir_all(folder)?,
             "data" => take_data(folder)?,

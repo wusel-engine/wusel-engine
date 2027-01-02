@@ -654,7 +654,8 @@ distribution:
   settings go through `home::written` and `home::read`, so that they move with a
   portable program. Two running programs may share the folder: write files with
   `wusel_files::replace`, and what has a fixed name with a name of
-  `home::instance`. Nothing is ever written into the folder of a game;
+  `home::instance`. Nothing is ever written into the folder of a game. What is made again by itself has one
+  folder, `home::cache`: deleting it loses nothing;
 - our own copies of the games lie in `home::copies`, each with a note that says
   where it is from (`wusel_files::carry`). A game has to be installed only while
   its copy is made, after the player has said that they have bought it
@@ -665,7 +666,12 @@ distribution:
   player's: nothing of ours replaces or deletes it. Files of two editions are
   never mixed to repair a copy. Only what we read of a game is copied:
   whoever makes the engine read another file or folder of a game adds it to
-  `read_of` in `wusel_match::copies`, or players with a copy do not have it;
+  `read_of` in `wusel_match::copies`, or players with a copy do not have it.
+  Where everything lies, and what moves there from earlier versions at a start, stands in
+  `home/tree.rs`: besides the games the HD graphics (`The Settlers IV/Plugins/HDPatch`) and the
+  add-ons of II (`The Settlers II/Add-ons`), which belong to no copy, come and go by themselves and
+  stay when a game is copied anew; `unfinished` is there only while something is being made, and a
+  new folder gets its place in one step (`carry::put`);
 - the program is its own setup (`setup.rs`, crate `wusel-setup`, the page
   `setup` of the menu): the same file with `-setup` in its name. With `--silent`
   it installs without a window, see the top of `setup.rs`. A new file in the

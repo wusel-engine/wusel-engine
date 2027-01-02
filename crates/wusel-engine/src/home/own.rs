@@ -34,6 +34,8 @@ enum News {
     Begun(Vec<String>, u64),
     /// This one is complete.
     Copied(String, PathBuf),
+    /// Something of the library is in the folder of a game now.
+    Fetched,
     /// All our copies were looked at. These are damaged, with the files that nothing here can put right.
     Looked(Vec<(GameId, PathBuf, Vec<PathBuf>)>),
     End(Result<()>),
@@ -96,7 +98,7 @@ pub(super) fn offered() -> Option<OwnCopies> {
 }
 
 /// Where such copies may be: also from before the program was installed.
-fn places() -> Vec<PathBuf> {
+pub(super) fn places() -> Vec<PathBuf> {
     let mut all = vec![home::copies(), home::usual_copies()];
     all.dedup();
     all
@@ -109,6 +111,11 @@ pub(super) fn is_ours(folder: &Path) -> bool {
 /// Ours, loaded by us, or beside our copies already.
 pub(super) fn is_kept(folder: &Path) -> bool {
     is_ours(folder) || folder.starts_with(paths::user_dir()) || places().iter().any(|p| folder.starts_with(p))
+}
+
+/// It lies in the folder of a game and is no game of ours to copy: the library looks after it (`wusel_library::store`).
+fn is_added(copy: &Path) -> bool {
+    places().iter().any(|p| copy.starts_with(p) && copy.parent() != Some(p.as_path()))
 }
 
 /// The installations of a game that are here.
@@ -152,7 +159,7 @@ fn giver(game: GameId, copy: &Path, here: Vec<PathBuf>) -> Option<PathBuf> {
 const SPARE: u64 = 1 << 30;
 
 /// Two programs may run at once: only one of them works on the copies. `None`: that is another one.
-fn only_one() -> Option<home::Lock> {
+pub(super) fn only_one() -> Option<home::Lock> {
     let lock = home::lock(&paths::user_dir().join("running").join("copies"));
     (!matches!(lock, home::Lock::Taken)).then_some(lock)
 }
@@ -180,10 +187,10 @@ fn game_in(copy: &Path) -> Option<GameId> {
 
 /// All our copies, wherever they are.
 fn all_ours() -> Vec<(GameId, PathBuf)> {
-    let known = GameId::ALL.into_iter().flat_map(|g| files::folders(g).into_iter().filter(|f| is_ours(f)).map(move |f| (g, f)));
+    let known = GameId::ALL.into_iter().flat_map(|g| files::folders(g).into_iter().filter(|f| is_ours(f) && !is_added(f)).map(move |f| (g, f)));
     let mut all: Vec<_> = known.collect();
     for (copy, _) in places().iter().flat_map(|p| carry::all(p)) {
-        if let Some(game) = game_in(&copy).filter(|_| !all.iter().any(|a| a.1 == copy)) {
+        if let Some(game) = game_in(&copy).filter(|_| !is_added(&copy) && !all.iter().any(|a| a.1 == copy)) {
             all.push((game, copy));
         }
     }
@@ -305,6 +312,14 @@ fn to_come(game: GameId, copy: &Path) -> Vec<lends::Files> {
 /// Our copies are looked at and put right, and get what they lack.
 fn tend(at: &AtomicUsize, watch: &Watch, tell: &Sender<News>) -> Result<()> {
     let Some(_only) = only_one() else { return Ok(()) };
+    // (gigabytes that had to go to another disk, or that nobody has read as a whole yet)
+    let fetched = gather::library_folders();
+    if fetched.bring_over(watch)? {
+        _ = tell.send(News::Fetched);
+    }
+    for copy in fetched.places().iter().filter(|p| is_ours(p) && !carry::is_sealed(p)) {
+        carry::seal(copy, &["".into()], watch)?;
+    }
     let ours = all_ours();
     let mut broken = Vec::new();
     let mut other = false;
@@ -406,12 +421,12 @@ fn plan(tag: &str) -> Option<Plan> {
     plan.filter(|p| !p.is_empty())
 }
 
-fn title(tag: &str) -> &'static str {
+pub(super) fn title(tag: &str) -> &'static str {
     gather::game_of(tag).map_or("HD", GameId::title)
 }
 
 fn our_copy(game: GameId) -> Option<PathBuf> {
-    files::folders(game).into_iter().find(|f| is_ours(f))
+    files::folders(game).into_iter().find(|f| is_ours(f) && !is_added(f))
 }
 
 /// There is a whole one.
@@ -515,14 +530,14 @@ fn is_used(tag: &str) -> bool {
     our_copy(game).is_some_and(|c| files::folder(game).is_some_and(|f| f == c))
 }
 
-/// A folder for it that is not there yet.
+/// A folder for it that is not there yet, or has only what belongs to no game.
 fn new_place(tag: &str) -> Result<PathBuf> {
     if tag == HD {
         let game = our_copy(GameId::S4).ok_or(ErrorKind::NotFound)?;
         return Ok(hd_of(&game));
     }
     let names = (1..100).map(|n| if n == 1 { title(tag).to_owned() } else { format!("{} {n}", title(tag)) });
-    names.map(|n| home::copies().join(n)).find(|p| !p.exists()).ok_or_else(|| ErrorKind::AlreadyExists.into())
+    names.map(|n| home::copies().join(n)).find(|p| carry::is_free(p, false)).ok_or_else(|| ErrorKind::AlreadyExists.into())
 }
 
 fn copy_all(tags: &[String], at: &AtomicUsize, watch: &Watch, tell: &Sender<News>) -> Result<()> {
@@ -644,7 +659,7 @@ impl Home {
     /// they were made from, and what they lack comes, too (up to 0.5.5022 films, spoken briefings and manuals were left out).
     /// If the game is not there now, another time. Nobody asks for that.
     pub(super) fn complete_copies(&mut self) {
-        if self.menu.world.own_copies.is_none() || self.owning.is_some() || COPYING.load(Ordering::Relaxed) || all_ours().is_empty() {
+        if self.menu.world.own_copies.is_none() || self.owning.is_some() || COPYING.load(Ordering::Relaxed) || all_ours().is_empty() && !gather::library_folders().has_work() {
             return;
         }
         self.begin_work(Vec::new(), 0, true, tend);
@@ -700,13 +715,16 @@ impl Home {
         hd::look_again();
         self.copy_with(Vec::new(), 0, move |_, _, _| {
             let of = |c: &PathBuf| places().into_iter().find(|p| c.starts_with(p));
+            // (the graphics that were copied with their game go with it, those that were loaded stay)
+            let lent = |c: &PathBuf| Some(hd_of(c)).filter(|hd| carry::origin(hd).is_some_and(|o| o.from.is_dir()));
+            let all: Vec<PathBuf> = all.iter().flat_map(|c| lent(c).into_iter().chain([c.clone()])).collect();
             for copy in &all {
                 let Some(place) = of(copy) else { continue };
                 log::info!("deleting our copy {}", copy.display());
                 carry::remove(&place, copy)?;
             }
             files::forget();
-            if unfinished { places().iter().try_for_each(|p| carry::clear(p)) } else { Ok(()) }
+            if unfinished { places().iter().try_for_each(|p| carry::clear(p, &|name| super::tree::in_use(p, name))) } else { Ok(()) }
         });
         self.games_changed();
     }
@@ -727,6 +745,10 @@ impl Home {
                     hd::look_again();
                 }
                 News::Copied(tag, place) => self.use_copy(&tag, &place),
+                News::Fetched => {
+                    self.shelf.library.look_again();
+                    hd::look_again();
+                }
                 News::Looked(broken) => self.copies_broken(broken),
                 News::Rows(rows) => {
                     let Some(c) = &mut self.menu.world.own_copies else { continue };

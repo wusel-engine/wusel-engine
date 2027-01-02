@@ -24,7 +24,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use wusel_catalog::Progress;
 use wusel_files::carry::{self, Plan, Watch};
 use wusel_formats::home;
-use wusel_library::HD_PARTS;
+use wusel_library::{HD_PARTS, store};
 use wusel_match::{GameId, copies, files, lends};
 use wusel_menu::world::tag;
 use wusel_setup::{PROGRAM, Trouble, Wish};
@@ -62,6 +62,10 @@ pub fn game_plan(game: GameId, from: &Path, lent: &[lends::Files]) -> Plan {
     lent.iter().fold(plan, |p, l| p.and(Plan::new(&l.from, &l.names), &l.to))
 }
 
+fn add_on_place(games: &Path, name: &str) -> PathBuf {
+    store::ADD_ONS.iter().fold(games.into(), |p: PathBuf, n| p.join(n)).join(name)
+}
+
 fn hd_place(game: &Path) -> PathBuf {
     HD_PLACE.iter().fold(game.into(), |p, n| p.join(n))
 }
@@ -70,6 +74,8 @@ fn hd_place(game: &Path) -> PathBuf {
 enum Of {
     Game(GameId),
     Hd,
+    /// What belongs to II and lies in a folder of its own there.
+    AddOn(&'static str),
     Ours,
 }
 
@@ -94,9 +100,15 @@ impl Goods {
     pub fn look() -> Goods {
         let mut ours = vec![paths::user_dir(), platform::get().save_dir()];
         ours.dedup();
-        let games = GameId::ALL.into_iter().filter_map(|g| Some((g, files::folder(g)?, lends::files(g)))).collect();
+        let places = crate::home::gather::library_folders().places();
+        let games = GameId::ALL.into_iter().filter_map(|g| Some((g, files::folder(g)?, lends::files(g)))).filter(|g| !places.contains(&g.1)).collect();
         let program = std::env::current_exe().ok().filter(|_| cfg!(any(windows, target_os = "linux")));
-        Goods::new(ours, games, hd::there().map(|h| h.root.clone()), program)
+        let mut goods = Goods::new(ours, games, hd::there().map(|h| h.root.clone()), program);
+        for (name, tag) in [(store::TENTH, FETCHED), (store::WIDELANDS, tag(GameId::Wl))] {
+            let there = places.iter().find(|p| p.ends_with(name)).map(|p| Plan::new(p, &["".into()]));
+            goods.pieces.extend(there.filter(|p| !p.is_empty()).map(|plan| Piece { tag, plan, of: Of::AddOn(name) }));
+        }
+        goods
     }
 
     fn new(ours: Vec<PathBuf>, games: Vec<(GameId, PathBuf, Vec<lends::Files>)>, hd: Option<PathBuf>, program: Option<PathBuf>) -> Goods {
@@ -198,6 +210,7 @@ impl Goods {
                 }
                 Of::Game(game) => (game.title(), games.join(game.title())),
                 Of::Hd => ("HD", hd_place(&s4)),
+                Of::AddOn(name) => (*name, add_on_place(games, name)),
             };
             let there = carry::origin(&place);
             if there.as_ref().is_some_and(|t| t.from != p.plan.from() && t.bytes != p.plan.bytes()) {
@@ -207,7 +220,7 @@ impl Goods {
             let done = match there {
                 // (without the game nobody needs them; and what somebody has put there is theirs)
                 _ if p.of == Of::Hd && carry::origin(&s4).is_none() => Ok(_ = watch.done.fetch_add(p.plan.bytes(), Ordering::Relaxed)),
-                _ if !place.exists() => p.plan.carry(games, name, &place, watch),
+                _ if carry::is_free(&place, false) => p.plan.carry(games, name, &place, watch),
                 Some(_) => carry::fill(&place, &p.plan, watch),
                 None => Ok(_ = watch.done.fetch_add(p.plan.bytes(), Ordering::Relaxed)),
             };
@@ -256,6 +269,7 @@ impl Goods {
                     Of::Game(game) => Path::new("games").join(game.title()),
                     Of::Hd if !wants(wanted, tag(GameId::S4)) => continue,
                     Of::Hd => hd_place(&Path::new("games").join(GameId::S4.title())),
+                    Of::AddOn(name) => add_on_place(Path::new("games"), name),
                 };
                 p.plan.empty().try_for_each(|e| to.folder(&slashes(&place.join(e))))?;
                 p.plan.files().try_for_each(|(from, f)| to.file(&from, &slashes(&place.join(f))))?;

@@ -58,6 +58,7 @@ pub(crate) mod saving;
 pub mod sources;
 pub mod window;
 mod tidying;
+pub(crate) mod tree;
 mod waiting;
 mod wrapping;
 

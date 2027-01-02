@@ -8,9 +8,10 @@
 use super::{Home, folders, gather, own, sources::HD};
 use crate::{hd, remembered};
 use serde_json::json;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use wusel_files::carry;
 use wusel_library::{Error, Result, download, http::Client, known};
 use wusel_match::{GameId, files};
 use wusel_menu::world::{Fetch, Settles, tag};
@@ -19,6 +20,8 @@ use wusel_menu::world::{Fetch, Settles, tag};
 const SETTLED: &str = "settled";
 const FINER: &str = "finer-wanted";
 const COPIES: &str = "copies-wanted";
+/// Its name while it is there.
+const FILE: &str = "hd-patch.zip";
 /// So much of the bar is for loading them; the rest is for unpacking.
 const LOADED: f32 = 0.8;
 
@@ -38,8 +41,52 @@ fn loading() -> Option<Arc<Loading>> {
     LOADING.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
+/// It is in the folder for what is not complete: so what is unpacked there has one step to its place.
 fn file() -> PathBuf {
-    gather::library_folders().data.join("hd-patch.zip")
+    wusel_formats::home::copies().join(carry::UNFINISHED).join(FILE)
+}
+
+/// While it is not complete.
+fn part() -> PathBuf {
+    file().with_extension("part")
+}
+
+fn is_file_of(name: &str) -> bool {
+    [file(), part()].iter().any(|f| f.file_name().is_some_and(|n| n == name))
+}
+
+/// Somebody still wants to go on with this, which lies there under this name.
+pub(super) fn wants(name: &str) -> bool {
+    is_file_of(name) && !wanted(FINER).is_empty() || wanted(COPIES).iter().any(|t| own::title(t) == name || t == tag(GameId::S4) && name == own::title(HD))
+}
+
+/// Right now, by this program.
+pub(super) fn is_loading(name: &str) -> bool {
+    is_file_of(name) && loading().is_some()
+}
+
+/// Up to 0.5 the file lay in this folder. Whoever does not want it any more has no use for what came of it.
+pub(super) fn tidy(data: &Path) {
+    if wanted(FINER).is_empty() {
+        [FILE, "hd-patch.part"].iter().for_each(|f| _ = std::fs::remove_file(data.join(f)));
+    }
+}
+
+/// What came of it goes on in the new place, also from another disk.
+fn bring_over(data: &Path) -> std::io::Result<()> {
+    for (old, new) in [(data.join(FILE), file()), (data.join("hd-patch.part"), part())] {
+        if !old.is_file() {
+            continue;
+        }
+        if !new.exists() && wusel_files::rename(&old, &new).is_err() {
+            // (never half of it: that would go on in the wrong place)
+            let half = new.with_extension("moving");
+            std::fs::copy(&old, &half).inspect_err(|_| _ = std::fs::remove_file(&half))?;
+            wusel_files::rename(&half, &new)?;
+        }
+        _ = std::fs::remove_file(&old);
+    }
+    Ok(())
 }
 
 /// It is the file that the program has loaded.
@@ -50,15 +97,18 @@ pub(super) fn is_loaded(path: &std::path::Path) -> bool {
 fn load(l: &Loading) -> Result<PathBuf> {
     let b = known::find(HD).and_then(|k| k.browser.as_ref()).ok_or(Error::Gone)?;
     let to = file();
+    if let Some(folder) = to.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    if let Err(e) = bring_over(&gather::library_folders().data) {
+        log::warn!("what was loaded of the HD graphics before: {e}");
+    }
     // (it was loaded before, and the program ended while it was unpacked)
     if to.is_file() {
         return Ok(to);
     }
     let url = b.address("wusel-engine")?;
-    if let Some(folder) = to.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
-    let part = to.with_extension("part");
+    let part = part();
     let watch = download::Watch {
         stop: &l.stop,
         progress: &|done, all| {
@@ -197,6 +247,7 @@ impl Home {
         if hd::there().is_some() && !wanted(FINER).is_empty() && !self.awaits_finer() {
             want(FINER, HD, false);
             _ = std::fs::remove_file(file());
+            _ = file().parent().map(std::fs::remove_dir);
         }
         let now = self.settling.map(|game| Settles {
             finer: (game == GameId::S4).then(|| self.finer()),
