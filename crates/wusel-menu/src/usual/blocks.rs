@@ -103,20 +103,23 @@ impl<'a> Blocks<'a> {
 
     /// How wide all tabs of a choice are.
     fn tabs_w(&self, k: &Pick) -> f32 {
-        let pad = 2.0 * self.theme.look(Plate::Tab).pad_x + 8.0;
-        let one = k.names.iter().map(|n| front::wide(n, Role::Label, self.theme) + pad).fold(TAB, f32::max);
+        let one = self.tab_least(k).max(TAB);
         k.names.len() as f32 * (one + TABS) - TABS
+    }
+
+    /// What the longest name among them needs.
+    fn tab_least(&self, k: &Pick) -> f32 {
+        let pad = 2.0 * self.theme.look(Plate::Tab).pad_x + 8.0;
+        k.names.iter().map(|n| front::wide(n, Role::Label, self.theme) + pad).fold(0.0, f32::max)
     }
 
     /// Tabs: all of them as wide as the longest needs, at least [`TAB`]. Where they have no room in `w` they are as wide as
     /// each needs, and after that one field.
     pub fn tabs(&self, k: &Pick, w: f32) -> Node {
         let many = k.names.len().max(1) as f32;
-        let pad = 2.0 * self.theme.look(Plate::Tab).pad_x + 8.0;
-        let least = k.names.iter().map(|n| front::wide(n, Role::Label, self.theme) + pad).fold(0.0, f32::max);
         // (a few more than usual share the line, as long as each of them can be read)
         let one = ((self.tabs_w(k).min(w) + TABS) / many - TABS).floor();
-        if one < least {
+        if one < self.tab_least(k) {
             return skin::pick(k).height(Len::Units(self.high));
         }
         let tab = |(n, name): (usize, &Rc<str>)| {
@@ -449,6 +452,13 @@ impl<'a> Blocks<'a> {
         let tabs: Vec<&Pick> = tabs.iter().filter_map(|p| if let Body::Pick(k) = &p.body { Some(k) } else { None }).collect();
         // (each with the width it needs)
         let mut first: Vec<(f32, Node)> = tabs.iter().map(|k| (self.tabs_w(k) + 25.0, self.tabs(k, self.room.w))).collect();
+        // (short names, such as the numbers of the games, may be narrower than usual before they take a line of their own)
+        if let [one, other] = tabs[..] {
+            let (left, many) = (self.room.w - self.tabs_w(one) - 25.0, other.names.len() as f32);
+            if self.tabs_w(other) > left && many * (self.tab_least(other) + TABS + 1.0) <= left {
+                first[1] = (left, self.tabs(other, left));
+            }
+        }
         let mut others: Vec<(f32, Node)> = Vec::new();
         const SLOTS: [&str; 12] = ["tabs", "game", "packs", "group", "kind", "folders", "device", "filter", "search", "code", "join", "host"];
         let button = |i: &Item| (front::wide(&i.name, Role::Label, self.theme) + 70.0 + BESIDE_IT, self.button(i));
@@ -509,6 +519,25 @@ impl<'a> Blocks<'a> {
         }
         let items = all.iter().filter_map(|p| if let Body::Items(l) = &p.body { Some(l.items.iter()) } else { None }).flatten();
         Some(turning(items.map(|i| self.button(i)).collect()).gap(10.0))
+    }
+
+    /// The same below the settings, with `h` units for both: one button opens all of it where several lines of buttons would
+    /// leave the settings no room.
+    fn rest_under(&self, parts: &mut Parts, h: f32) -> Option<Node> {
+        let items = parts.0.iter().filter_map(|p| if let Body::Items(l) = &p.body { Some(l.items.iter()) } else { None }).flatten();
+        let (mut lines, mut used) = (1.0, 0.0);
+        for w in items.map(|i| front::wide(&i.name, Role::Label, self.theme) + 70.0) {
+            if used > 0.0 && used + w > self.left {
+                (lines, used) = (lines + 1.0, 0.0);
+            }
+            used += w + 10.0;
+        }
+        let some = 2.0 * self.room.finger.max(self.theme.target) + 12.0;
+        if lines > 1.0 && some + lines * (self.high + 10.0) > h {
+            let all: Vec<&Part> = parts.0.drain(..).filter(|p| !matches!(p.body, Body::Explain(_))).collect();
+            return Some(opens_all(&all).least(70.0, self.high));
+        }
+        self.rest(parts)
     }
 
     /// The column at the right, `h` units high: the map, its name, what there is to say, and the buttons at its lower end.
@@ -629,7 +658,8 @@ impl<'a> Blocks<'a> {
         let covered = matches!(&main.body, Body::Options(all) if all.iter().any(preview));
         // (an empty map looks like any other)
         let right = self.beside(parts, self.page.id != id("new-map") && !["new-map", "duel"].contains(&&*self.page.kind), covered, self.below(&out));
-        let left = column([scroll(self.page.id.at(2), left)].into_iter().chain(self.rest(parts)).collect());
+        let small = self.rest_under(parts, self.below(&out));
+        let left = column([scroll(self.page.id.at(2), left)].into_iter().chain(small).collect());
         out.push(self.two(left.gap(12.0), right));
         out
     }
