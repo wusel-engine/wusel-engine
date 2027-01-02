@@ -17,7 +17,7 @@ fn ground() -> Option<(MapData, Rulebook)> {
 }
 
 fn begin(c: &Contest, map: &MapData, book: &Rulebook) -> (Match, u8) {
-    let s = c.setup(map, "Test", "Ann").unwrap();
+    let s = c.setup(map, "Ann").unwrap();
     let mut m = s.begin(map, Some(&c.file()), book, c.number).unwrap();
     m.play_alone(true);
     (m, s.players_of(0)[0])
@@ -34,7 +34,7 @@ fn it_is_the_same_for_everybody() {
     for list in List::ALL {
         for tribe in TRIBES {
             let c = Contest::new(list, MAPS[0], tribe, 11);
-            let s = c.setup(&map, "Test", "Ann").unwrap();
+            let s = c.setup(&map, "Ann").unwrap();
             let me = s.players_of(0)[0];
             places.insert(me);
             for (n, p) in (1..).zip(&s.places) {
@@ -51,7 +51,7 @@ fn it_is_the_same_for_everybody() {
     assert_eq!(begin(&c, &map, &book).0.state_hash(), begin(&c, &map, &book).0.state_hash());
     // whoever plays another season, map or tribe has to wait for another version
     for other in [Contest { season: "another".into(), ..c.clone() }, Contest { map: "AAAAAAA0".into(), ..c.clone() }, Contest { tribe: 3, ..c }] {
-        assert!(other.setup(&map, "Test", "Ann").is_none(), "{other:?}");
+        assert!(other.setup(&map, "Ann").is_none(), "{other:?}");
     }
 }
 

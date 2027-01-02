@@ -275,7 +275,7 @@ fn complete(file: &Path) -> Result<(replay::Recording, Contest)> {
 pub fn check(file: &Path) -> Result<(Contest, [Army; 2])> {
     let (r, contest) = complete(file)?;
     let map = HostMap::open(&contest.file())?;
-    let setup = contest.setup(&map.data, &map.title, "").context("this version does not know this list")?;
+    let setup = contest.setup(&map.data, "").context("this version does not know this list")?;
     let own = setup.players_of(0).first().copied().context("nobody plays")?;
     let mut anew = map.begin_with(&setup, contest.number)?;
     anew.play_alone(true);

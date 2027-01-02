@@ -106,7 +106,7 @@ impl Home {
         let contest = Contest::new(list, map, tribe, online::seed());
         let arranged = HostMap::open(&contest.file()).and_then(|mut map| {
             map.title = tr!("page-seasons-map");
-            let setup = contest.setup(&map.data, &map.title, &platform::own_name()).context("this version does not know this list")?;
+            let setup = contest.setup(&map.data, &platform::own_name()).context("this version does not know this list")?;
             Ok((map, setup))
         });
         match arranged {

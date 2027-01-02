@@ -126,12 +126,13 @@ impl Contest {
     //
     // "Stay in your own quarter" is to be switched on here as soon as there is a rule for it, beside
     // `peace_axis`: alone in a match nobody else is there whose half that rule could keep.
-    pub fn setup(&self, map: &MapData, title: &str, name: &str) -> Option<Setup> {
+    pub fn setup(&self, map: &MapData, name: &str) -> Option<Setup> {
         if self.season != SEASON || !MAPS.contains(&self.map.as_str()) || !TRIBES.contains(&self.tribe) {
             return None;
         }
         let preset = Preset::by_id(BALANCE)?;
-        let mut s = Setup::for_map(map, title, "", vec![GameId::S4]).ok()?;
+        // (scripts can ask for the name, so it is part of the match: not one that is another in every language)
+        let mut s = Setup::for_map(map, &self.map, "", vec![GameId::S4]).ok()?;
         let place = left(map)?;
         let mut options = preset.rules(&[Family::S4]);
         for (key, value) in [("peaceful", 1), ("peace_axis", 1), ("peace_time", 0), ("cheats", 0), ("repeat_map", 0)] {

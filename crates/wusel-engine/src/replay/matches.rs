@@ -1430,7 +1430,7 @@ pub(crate) mod tests {
         wusel_mind::play::install();
         let contest = Contest::new(List::Hghg, MAPS[0], 0, 12345);
         let map = HostMap::open(&contest.file()).unwrap();
-        let mut setup = contest.setup(&map.data, "Test", "Ann").unwrap();
+        let mut setup = contest.setup(&map.data, "Ann").unwrap();
         setup.language = "de".into();
         let own = setup.players_of(0)[0];
         let folder = Folder::new("list");
