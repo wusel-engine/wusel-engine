@@ -320,6 +320,22 @@ mod tests {
     }
 
     #[test]
+    fn flood_cost() {
+        for (name, l) in [("all sea", land(1024, 1024, |_, _| 7)), ("half", land(1024, 1024, |x, y| if (x / 100 + y / 90) % 2 == 0 { 7 } else { 16 }))] {
+            for _ in 0..5 {
+                let t = std::time::Instant::now();
+                let s = seas(&l);
+                println!("flood {name}: {:?} {}", t.elapsed(), s.len());
+            }
+            let t = std::time::Instant::now();
+            let s = seas(&l);
+            let t2 = std::time::Instant::now();
+            let n = rows(&l, &s, 3, 3, (0, CHUNK)).0.len();
+            println!("chunk {name}: {:?} {n} (after {:?})", t2.elapsed(), t2 - t);
+        }
+    }
+
+    #[test]
     fn they_come_round_and_fade() {
         assert_eq!(moment(0.0), moment(ROUND));
         assert!(moment(ROUND * 1000.0 + 90_000.0) == 0.25);
