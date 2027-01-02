@@ -106,6 +106,8 @@ struct House {
     /// A part that the house does not have by itself, and the last tick before it.
     extra: Option<(Patch, u32)>,
     smoke: Option<(Smoke, u32)>,
+    /// What let it out, or would have done so at another tribe's house.
+    puffed: Option<(i32, u32)>,
     /// When its last animal came.
     herd: Option<u32>,
 }
@@ -205,6 +207,36 @@ impl Moving {
         parts
     }
 
+    /// The parts of a house in the look of another tribe's (`info` and `tribe`; `own`: how it is
+    /// built itself). What it has, too, moves as it does, a wheel for a wheel, all else as where
+    /// nobody is at work.
+    #[allow(clippy::too_many_arguments)]
+    pub fn alike(&self, e: &Entity, b: &Building, own: &BuildingInfo, info: &BuildingInfo, tribe: u8, tick: u32, frames: &mut dyn FnMut(i32) -> usize) -> Vec<Part> {
+        let empty = House::default();
+        let h = self.houses.get(&e.id).filter(|h| h.uid == e.uid).unwrap_or(&empty);
+        if info.house_kind == house::ANIMALRANCH {
+            return h.pen(b, info, tribe, tick, frames).into_iter().collect();
+        }
+        let parts = info.patches.iter().filter(|p| p.job > 0);
+        let parts = parts.filter_map(|p| {
+            let state = h.state_like(own, p);
+            let mut seen = state.seen.then(|| part(p, state, e.uid, pace(tribe), tick, frames(p.job)))?;
+            if WHEELS.contains(&p.job) {
+                seen.frame = state.turns(tick, round(tribe, p.job, frames(p.job))) as usize;
+            }
+            Some(seen)
+        });
+        parts.collect()
+    }
+
+    /// The smoke of a house in the look of this tribe's, like [`Moving::smoke`].
+    pub fn smoke_alike(&self, data: &GameData, e: &Entity, tribe: u8, tick: u32, mut frames: impl FnMut(usize) -> usize) -> Option<(usize, usize, (i32, i32))> {
+        let (what, since) = self.houses.get(&e.id).filter(|h| h.uid == e.uid)?.puffed?;
+        let smoke = data.triggers.get(usize::from(tribe))?.get(&what)?.smoke?;
+        let (job, frame) = puff(smoke, tick.saturating_sub(since) as usize, &mut frames)?;
+        Some((job, frame, smoke.at))
+    }
+
     /// Smoke or steam over a house: animation and picture in the set of effects, and where, in
     /// pixels from the house's point.
     pub fn smoke(&self, e: &Entity, tick: u32, mut frames: impl FnMut(usize) -> usize) -> Option<(usize, usize, (i32, i32))> {
@@ -218,12 +250,19 @@ impl House {
     fn stir(&mut self, data: &GameData, info: &BuildingInfo, tribe: u8, what: i32, before: u32) {
         if what == HERD {
             self.herd = Some(before);
-        } else if let Some((what, slot)) = trigger::slot(what) {
+            return;
+        }
+        if let Some((what, slot)) = trigger::slot(what) {
             if let Some(p) = info.patches.iter().find(|p| p.slot == slot) {
                 let state = self.parts.entry(slot).or_insert_with(|| State::at_first(p));
                 *state = state.after(what, before);
             }
-        } else if let Some(t) = data.triggers.get(usize::from(tribe)).and_then(|t| t.get(&what)) {
+            return;
+        }
+        if data.triggers.iter().any(|t| t.get(&what).is_some_and(|t| t.smoke.is_some())) {
+            self.puffed = Some((what, before));
+        }
+        if let Some(t) = data.triggers.get(usize::from(tribe)).and_then(|t| t.get(&what)) {
             if let Some(smoke) = t.smoke {
                 self.smoke = Some((smoke, before));
             }
@@ -231,6 +270,13 @@ impl House {
                 self.extra = Some((p.clone(), before));
             }
         }
+    }
+
+    /// What has happened to the part of this house that is the same as `p` of another tribe's.
+    fn state_like(&self, own: &BuildingInfo, p: &Patch) -> State {
+        let wheel = |q: &&Patch| WHEELS.contains(&q.job) && WHEELS.contains(&p.job);
+        let same = own.patches.iter().find(|q| q.job == p.job).or_else(|| own.patches.iter().find(wheel));
+        same.and_then(|q| self.parts.get(&q.slot)).copied().unwrap_or_else(|| State::at_first(p))
     }
 
     /// The animals of a ranch, which are one picture: the first of its parts has one of them, the
@@ -512,5 +558,39 @@ mod tests {
         assert_eq!(seen(s, 11..13), [None; 2]);
         let steam = Smoke { rises: false, ticks: 3, ..s };
         assert_eq!(seen(steam, 0..4), [Some((74, 0)), Some((74, 1)), Some((74, 0)), None]);
+    }
+
+    /// A house in the look of another tribe's: the same part moves with its own, a wheel with a
+    /// wheel, and what it does not have is as at the beginning.
+    #[test]
+    fn the_same_part_of_another_tribe() {
+        let of = |job: i32, slot: i32| Patch { job, slot, ..patch(WHEN_STARTED, 0) };
+        let own = BuildingInfo { patches: vec![of(SAILS, 2), of(300, 5)], ..Default::default() };
+        let mut h = House::default();
+        let begun = State::at_first(&own.patches[0]).after(Start, 10);
+        h.parts.insert(2, begun);
+        let there = [of(WHEELS[1], 7), of(300, 2), of(301, 5)].map(|p| h.state_like(&own, &p));
+        let rests = State::at_first(&own.patches[1]);
+        assert_eq!(there, [begun, rests, rests]);
+        assert!(h.state_like(&own, &of(SAILS, 1)) == begun && !rests.seen);
+    }
+
+    /// What lets out smoke at one tribe's house only is remembered for its look, and nothing of it
+    /// is seen at the real one.
+    #[test]
+    fn smoke_of_another_tribe() {
+        let Some(root) = wusel_formats::install::find() else {
+            eprintln!("game data not found; skipping");
+            return;
+        };
+        let data = wusel_game::rules::Rules::load(&root, false).unwrap().data;
+        let smokes = |tribe: usize, what: i32| data.triggers[tribe].get(&what).is_some_and(|t| t.smoke.is_some());
+        for (tribe, other) in [(0, 1), (1, 0), (2, 4), (4, 2)] {
+            for &what in data.triggers[other].keys().filter(|w| smokes(other, **w) && trigger::slot(**w).is_none()) {
+                let mut h = House::default();
+                h.stir(&data, &BuildingInfo::default(), tribe as u8, what, 9);
+                assert_eq!((h.puffed, h.smoke.is_some()), (Some((what, 9)), smokes(tribe, what)), "{tribe}: {what}");
+            }
+        }
     }
 }
