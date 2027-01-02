@@ -14,13 +14,18 @@ Haven and ambientCG (CC0), which `fetch.py` gets; they are not in this repositor
 | `trees.py` | Grows the trees: a skeleton of branches, on it cards with whole twigs, painted leaf by leaf; also dead ones and cactuses |
 | `rocks.py` | Makes stones and boulders: blocks that lean on each other, with cracks and rubble; heaps of granite that get smaller; a cave |
 | `plants.py` | Makes grass, reeds, wheat, stubble, mushrooms, flowers, water lilies, fallen branches, vines |
+| `crops.py` | What is grown in Settlers III and Widelands besides: rice, blackroot, cassava, cocoa, berries, each in its stages |
 | `beasts.py` | Makes a fox, a sheep, a polar bear and a duck, with bones and what they do: stand, walk, die |
 | `beasts_fourth.py` | The animals of Settlers IV: a boar, a wolf, a jaguar, a bull, a chicken, a bug, a butterfly, a bird, a gull, fish, a dolphin, a shark, a sea monster |
+| `beasts_more.py` | A pig, and what carries goods for the peoples of Widelands: a horse, an ox, a reindeer, a tapir, each with a bone `load` on its back |
 | `craft.py` | What the next one builds with: beams, wheels, blocks of stone, cloth; it paints their grain and counts how much light comes between them |
 | `machines.py` | Makes the war machines, carts and the flying machine of Settlers IV, with wheels that roll and arms that throw |
+| `machines_third.py` | The cannon and the gong of Settlers III |
 | `wares.py` | Goods of Settlers III and IV, and the weapons of its soldiers |
+| `wares_third.py`, `wares_widelands.py` | Goods that only Settlers III has, and those that only Widelands has |
 | `carve.py` | What `craft.py` has, and for the next two: rows of stones, columns, leaves, a face carved into stone |
 | `sights.py` | What stands about on the maps of Settlers IV: wells, ruins, columns, signs, wrecks, the things of the Dark Tribe |
+| `sights_more.py` | Signs for gems and sulphur, the border post and the pier of Settlers III, bridges, a dike and fish ponds for Widelands |
 | `monuments.py` | The monuments people can build in Settlers IV, twelve of each people |
 | `pile.py` | Makes a charburner's pile, from the first logs to the ashes: its variants are stages |
 | `odds.py` | Makes what lies about on the campaign's maps: a snowman, the ribs of a large animal, a whale's skeleton, scrolls, a doll beside broken spears, a cross on a grave; and the board beside a door behind which no work is done |
@@ -31,7 +36,8 @@ Haven and ambientCG (CC0), which `fetch.py` gets; they are not in this repositor
 Needs Blender 4.5, Python 3.11 with Pillow, and ImageMagick:
 
     python3 -I fetch.py FOLDER
-    for f in trees rocks plants beasts beasts_fourth machines wares sights monuments pile odds; do blender -b --factory-startup --python $f.py -- FOLDER; done
+    for f in trees rocks plants crops beasts beasts_fourth beasts_more machines machines_third wares wares_third \
+        wares_widelands sights sights_more monuments pile odds; do blender -b --factory-startup --python $f.py -- FOLDER; done
     (cd ../folk; blender -b --factory-startup --python build.py -- FOLDER)
     python3 -I pack.py FOLDER OUT
 

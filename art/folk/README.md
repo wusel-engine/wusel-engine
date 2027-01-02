@@ -23,6 +23,7 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `african_town.py`, `african_country.py` | The same for the Mayans, who are shown as Africans |
 | `african_crafts.py` | What the Egyptians and Amazons of the third game need besides: gems, honey, mead, a laboratory |
 | `chinese_town.py`, `chinese_country.py` | The same for the Asians of the third game, who are shown as Chinese |
+| `*_soldiers.py`, `*_makers.py`, `*_farms.py`, `*_crafts.py`, `roman_yards.py` | What the peoples of Widelands need besides, whose Empire, Barbarians and Frisians are shown as Romans, Amazons as Africans, Atlanteans as Chinese: where soldiers are made, trained and keep watch, workshops, farms, kitchens, yards |
 | `kit.py` | What houses are built of: walls, beams, doors, roofs, barrels, cloths, what moves, where it smokes |
 | `paint.py` | Pieces of the game's pictures: tiles, planks, plaster, straw … |
 | `build.py` | Makes the files, and works out how much of the sky each place sees |
