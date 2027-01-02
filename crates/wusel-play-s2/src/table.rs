@@ -72,6 +72,8 @@ use wusel_view_s2::view;
 #[derive(Clone, Debug)]
 pub struct Files {
     pub s2: PathBuf,
+    /// Other copies of Settlers II: what the texts in `s2` lack is read there.
+    pub more: Vec<PathBuf>,
     /// For [`crate::options::Style::SettlersThree`], and for peoples of its among others.
     pub s3: Option<PathBuf>,
     /// For [`crate::options::Style::SettlersFour`].
@@ -108,7 +110,6 @@ pub struct Table {
     pub(crate) places: Vec<Place>,
     pub input: Input,
     renderer: Renderer,
-    sharpen: wusel_gpu::sharpen::Sharpen,
     banner: Option<String>,
     /// [`Table::keep_below`].
     below: f32,
@@ -255,25 +256,39 @@ impl Table {
         let peoples = nations.iter().map(|&n| (n.into(), n)).collect();
         let mut wardrobe = Wardrobe::new(folders, landscape, peoples, own);
         wardrobe.open(&options.looks(first.is_some()));
-        let (art, look): (Box<dyn Pictures>, _) = match first {
+        let asked = options.language;
+        let (art, mut look): (Box<dyn Pictures>, _) = match first {
             Some(first) => {
-                let names = wusel_ui_s2::art::texts(&files.s2, options.language);
+                let mut names = wusel_ui_s2::art::texts(&files.s2, options.language);
+                files.more.iter().for_each(|f| wusel_ui_s2::art::fill(&mut names, f));
                 let look = first.art.look(first.texts, names, options.language);
                 (Box::new(first.art), look)
             }
             None => {
                 let art = Art::open(&files.s2, landscape, &nations).context("interface of Settlers II")?;
-                let mut look = art.look(&files.s2, options.language);
+                let look_in = |language| {
+                    let mut look = art.look(&files.s2, language);
+                    files.more.iter().for_each(|f| wusel_ui_s2::art::fill(&mut look.texts, f));
+                    look
+                };
+                let mut look = look_in(options.language);
                 // An edition with other languages only: its own are better than none.
                 for language in [Language::English, Language::German, Language::French] {
                     if look.texts.game.is_empty() {
                         options.language = language;
-                        look = art.look(&files.s2, language);
+                        look = look_in(language);
                     }
                 }
                 (Box::new(art), look)
             }
         };
+        // Before none at all: those of an edition in another language than all of ours.
+        if look.texts.game.is_empty()
+            && let Some(own) = wusel_ui_s2::art::own_texts(&files.s2, asked)
+        {
+            options.language = asked;
+            (look.language, look.texts) = (asked, own);
+        }
         let look = Arc::new(look);
         let texts = mission::texts_in(files.s2.clone(), options.language);
         let keys = Keys::new(options.keys, Default::default());
@@ -287,7 +302,6 @@ impl Table {
             places: Vec::new(),
             input,
             renderer: Renderer::new(&gpu.device, format, art),
-            sharpen: Default::default(),
             banner: None,
             below: 0.0,
             sign: None,
@@ -658,6 +672,11 @@ impl Table {
         &mut self.shared.client
     }
 
+    /// The names on its buttons and in its windows are there.
+    pub fn has_texts(&self) -> bool {
+        !self.shared.look.texts.game.is_empty()
+    }
+
     /// Something to read for everybody here, such as chat.
     pub fn message(&mut self, text: &str) {
         let clock = self.shared.clock;
@@ -941,6 +960,11 @@ impl Table {
     /// The field that the keyboard of the system is for, as of the last frame.
     pub fn entry(&self) -> Option<Field> {
         self.entry.clone()
+    }
+
+    /// What confirms and goes back in the menus of the client, for a seat that uses a controller now.
+    pub fn menu_signs(&self, seat: usize) -> Option<input::MenuSigns> {
+        self.input.menu_signs(seat)
     }
 
     /// Something of the client goes before what the devices of each seat do here, such as the bar
@@ -1598,16 +1622,12 @@ impl Table {
             Some(_) => wgpu::LoadOp::Load,
             None => wgpu::LoadOp::Clear(wgpu::Color::BLACK),
         };
-        let first = load;
-        // (that is for enlarged pictures, and there are none in 3D)
-        let flat = self.places.iter().all(|p| self.shared.solid(p.viewer).is_none());
         let solids = self.places.iter().filter(|p| self.shared.solid(p.viewer).is_some()).count();
-        let land = self.sharpen.land(gpu, target, if flat { self.shared.options.sharpen } else { 0 });
         loop {
             let mut busy = vec![false; self.shared.viewers.len()];
             let (round, later): (Vec<_>, Vec<_>) =
                 waiting.into_iter().partition(|&i| !std::mem::replace(&mut busy[self.places[i].viewer], true));
-            let goes_on = later.is_empty() && !self.shared.bare && !self.sharpen.is_on();
+            let goes_on = later.is_empty() && !self.shared.bare;
             // (then the size of the land in 3D goes by all that is drawn, the interface as well)
             let alone = round.first().filter(|_| goes_on && round.len() == 1).map(|&i| self.places[i].viewer);
             for &i in &round {
@@ -1624,7 +1644,7 @@ impl Table {
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             {
                 let watch = alone.and_then(|v| self.shared.solid(v)?.show.renderer.last());
-                let mut pass = watched(&mut encoder, &land, load, watch);
+                let mut pass = watched(&mut encoder, target, load, watch);
                 for &i in round.iter().filter(|_| !self.shared.blind) {
                     let place = &self.places[i];
                     let crate::layout::Area { x, y, w, h } = place.area;
@@ -1634,7 +1654,7 @@ impl Table {
                     paint(&mut pass, viewer, solid, [x, y, w, h], self.size, other);
                 }
                 if goes_on {
-                    whole(&mut pass, &land);
+                    whole(&mut pass, target);
                     self.renderer.draw(&mut pass, 0);
                 }
             }
@@ -1657,9 +1677,6 @@ impl Table {
                 break;
             }
         }
-        let parts = self.places.iter().map(|p| [p.area.x, p.area.y, p.area.w, p.area.h]);
-        let zoom = self.places.iter().map(|p| p.eye.zoom * p.near as f32).fold(1.0, f32::max);
-        self.sharpen.put(gpu, target, first, parts, zoom);
         false
     }
 
@@ -1853,6 +1870,7 @@ impl Table {
         let drags = place.drags_map().is_some();
         place.ui.show_pointer = !place.touch && !place.waiting && !(drags && a.shared.options.hide_dragging);
         place.ui.scrolls = drags;
+        place.ui.corner = overlay::corner(place, a).map_or(0, |(at, _)| at.bottom());
         let place = &self.places[i];
         let mut below = Painter::new(&a.shared.look);
         let seen = Seen::new(place, a.shared);

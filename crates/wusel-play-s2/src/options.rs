@@ -63,8 +63,6 @@ pub struct Options {
     pub solid: bool,
     /// Day and night follow each other there.
     pub days: bool,
-    /// How much sharper the land is drawn, in percent.
-    pub sharpen: i32,
     /// The land fades out where nobody has been, instead of ending there.
     pub soft_fog: bool,
 
@@ -133,7 +131,6 @@ impl Options {
             smooth: false,
             solid: false,
             days: false,
-            sharpen: 0,
             soft_fog: false,
             zoom: (1.0, 2.0),
             free_zoom: false,

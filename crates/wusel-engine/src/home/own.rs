@@ -128,8 +128,16 @@ fn missing(game: GameId) -> Option<(PathBuf, Vec<lends::Files>)> {
     let mut all = left_out(game, &copy);
     let mut more = lends::files_for(game, &copy);
     more.iter_mut().for_each(|m| m.names.retain(|n| !all.iter().any(|a| a.to == m.to && a.names.contains(n))));
-    all.extend(more.into_iter().filter(|m| !m.names.is_empty()));
+    all.extend(more);
+    without_gone(game, &copy, &mut all);
     (!all.is_empty()).then_some((copy, all))
+}
+
+/// A map that the player has thrown away in our copy does not come again, from wherever. Another one of the same name does.
+fn without_gone(game: GameId, copy: &Path, all: &mut Vec<lends::Files>) {
+    let gone = carry::away(copy);
+    all.iter_mut().for_each(|f| f.names.retain(|n| !lends::is_own_map(game, &f.to.join(n)) || !gone.has(&f.to.join(n), &f.from.join(n))));
+    all.retain(|f| !f.names.is_empty());
 }
 
 /// Nothing if that game is not here now.
@@ -299,6 +307,7 @@ fn to_come(game: GameId, copy: &Path) -> Vec<lends::Files> {
     let known = genuine::files(game, copies::look(game, from.clone()).edition).into_iter();
     let written = known.map(|f| copies::as_written(&from, &f)).filter(|f| from.join(f).is_file());
     all.extend(lends::absent(copy, &from, written.collect()));
+    without_gone(game, copy, &mut all);
     all
 }
 
@@ -915,6 +924,22 @@ mod tests {
         assert_eq!(put_right(GameId::S2, &copy, std::slice::from_ref(&from), &watch).unwrap(), (vec![], 0));
         assert_eq!(std::fs::read_to_string(copy.join("Worlds/a.swd")).unwrap(), "better");
         assert_eq!(carry::sums(&copy).len(), 3);
+        // what was thrown away stays away, a new one comes; one that they have worked on may be thrown away later
+        let lacks = || {
+            let mut all = lends::own_maps(GameId::S2, &copy, &from);
+            without_gone(GameId::S2, &copy, &mut all);
+            let mut names: Vec<_> = all.into_iter().flat_map(|f| f.names).collect();
+            names.sort();
+            names
+        };
+        assert!(lacks().is_empty());
+        write(&from, &["Worlds/c.swd"]);
+        std::fs::remove_file(copy.join("Worlds/a.swd")).unwrap();
+        assert_eq!(put_right(GameId::S2, &copy, std::slice::from_ref(&from), &watch).unwrap(), (vec![], 0));
+        assert_eq!(lacks(), paths(&["c.swd"]));
+        // they have made another one of that name in the game since
+        std::fs::write(from.join("Worlds/b.swd"), "a new one").unwrap();
+        assert_eq!(lacks(), paths(&["b.swd", "c.swd"]));
         assert!(lends::is_own_map(GameId::S4, Path::new("Map/user/x.map")) && !lends::is_own_map(GameId::S4, Path::new("Map/Multiplayer/x.map")) && !lends::is_own_map(GameId::S2, Path::new("WORLDS")));
         carry::unlock_all(&top);
         std::fs::remove_dir_all(&top).unwrap();

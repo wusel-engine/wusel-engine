@@ -106,6 +106,8 @@ pub struct Ui {
     /// Whether the places for buildings are shown. If this is set, the first game's panel has a
     /// button for them; there the original only knows a click with both mouse buttons.
     pub aid: Option<bool>,
+    /// So far down numbers of the client reach in the upper right corner (0: there are none).
+    pub corner: i32,
     /// Buttons for fingers over the land, with their places in the interface's own pixels.
     pub fingers: Vec<wusel_players::fingers::Button>,
     /// Where the "?" is for them, over the land, too; none: at the panel, as large as its buttons.
@@ -184,6 +186,7 @@ impl Ui {
             writes: None,
             turns: 0,
             aid: None,
+            corner: 0,
             fingers: Vec::new(),
             question: None,
             scale: 1,
@@ -562,6 +565,7 @@ impl Ui {
         let line = self.look.height(font) + 3;
         // (beside the figure in the corner)
         let (right, top) = if self.border && !self.small { (self.size.0 - 40, 20) } else { (self.size.0 - 8, 6) };
+        let top = if self.corner > 0 { top.max(self.corner + 4) } else { top };
         let one = |(n, text): (i32, String)| {
             let text = self.look.shorten(font, &text, right - 8);
             let width = self.look.width(font, &text);

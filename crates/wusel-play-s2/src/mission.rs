@@ -144,10 +144,11 @@ impl Book {
 /// this one.
 pub fn texts_in(root: PathBuf, language: Language) -> Texts {
     let mut files: HashMap<String, Vec<Option<String>>> = HashMap::new();
+    // An edition that has none of our languages shows its own.
+    let own = text::own_language(&root);
     let read = move |name: &str| {
-        let order = [language, Language::English, Language::German, Language::French];
-        let mut places = order.into_iter().flat_map(|language| {
-            let code = language.folder();
+        let order = [language, Language::English, Language::German, Language::French].map(|l| l.folder());
+        let mut places = order.into_iter().chain(own.as_deref()).flat_map(|code| {
             // The editions keep them in different folders.
             [format!("LOCA/{code}/{name}.ENG"), format!("DATA/TXT/{name}.{code}")]
         });

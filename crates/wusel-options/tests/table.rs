@@ -1,7 +1,7 @@
 //! The table: complete, and what it promises holds for every option.
 
 use std::collections::BTreeSet;
-use wusel_options::{APART, BECAME, BUILTIN, CATEGORIES, Category, GENERAL, GROUPS, Game, Kind, MATCH, OPTIONS, Preset, SCREEN, STEERING, Scope, TOGETHER, TOPICS, VANILLA, find, list, of_game, renew_rules, search, shared, value_in};
+use wusel_options::{APART, BECAME, BUILTIN, CATEGORIES, Category, GENERAL, GROUPS, Game, Kind, MATCH, OPTIONS, Preset, RECOMMENDED, SCREEN, STEERING, Scope, TOGETHER, TOPICS, VANILLA, VANILLA_PLUS, find, list, of_game, renew_rules, search, shared, value_in};
 
 #[test]
 fn keys_and_values() {
@@ -392,6 +392,18 @@ fn nothing_released_changes() {
 fn the_wheel_zooms_from_the_middle() {
     let o = find("zoom_to_pointer").unwrap();
     assert_eq!((o.presets, o.games), ([0, 0, 0], find("free_zoom").unwrap().games));
+}
+
+/// Original and the preset beside it differ in how a game plays, never in its graphics: those are the best there are in
+/// both. (IV: one line for all of its graphics is made in another place.)
+/// (And night never falls in an original.)
+#[test]
+fn graphics_are_the_same_in_every_preset() {
+    assert_eq!(find("view_3d_days").unwrap().presets, [0, 0, 1]);
+    for o in OPTIONS.iter().filter(|o| o.key != "view_3d_days" && o.in_presets() && o.cat == Category::Display && o.games.iter().any(|g| *g != Game::S4)) {
+        assert_eq!(o.presets[VANILLA_PLUS], o.presets[RECOMMENDED], "{}", o.key);
+    }
+    assert_eq!(find("sharpen").unwrap().games, [Game::S4], "no other game is ever sharpened");
 }
 
 #[test]

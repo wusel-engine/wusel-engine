@@ -292,6 +292,47 @@ fn a_ground_that_stays() {
     }
 }
 
+/// A smoothed ground is the one of the original, enlarged: each pixel lies between the four around
+/// it there. No line of another colour comes between the triangles.
+#[test]
+fn a_smooth_ground_has_no_lines() {
+    let Some(mut setup) = setup() else { return };
+    let mut scene = meadow();
+    for (i, what) in [Landscape::Sand, Landscape::Road, Landscape::Mountainborderouter, Landscape::Sand].into_iter().enumerate() {
+        scene.land.landscape[(46 + i * 2) * 100 + 46 + i * 3] = what;
+    }
+    let at = look_at(&scene, 50, 50, 1.0);
+    setup.prepare(&scene, at);
+    let plain = setup.pixels("own-size");
+    setup.view.soft = true;
+    setup.prepare(&scene, Camera { zoom: 2.0, ..at });
+    let smooth = setup.pixels("enlarged");
+    let (width, height) = (SIZE.0 as usize, SIZE.1 as usize);
+    let mut beyond = 0;
+    for y in 0..height {
+        for x in 0..width {
+            // (the pixels of the original left and right of it, above and below)
+            let (px, py) = (width / 4 + (x + 1) / 2 - 1, height / 4 + (y + 1) / 2 - 1);
+            beyond += usize::from((0..3).any(|c| {
+                let around = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dy)| plain[((py + dy) * width + px + dx) * 4 + c]);
+                let (low, high) = (around.iter().min().unwrap(), around.iter().max().unwrap());
+                !(low.saturating_sub(2)..=high.saturating_add(2)).contains(&smooth[(y * width + x) * 4 + c])
+            }));
+        }
+    }
+    // (rounding may take the texture's next dot)
+    assert!(beyond < width * height / 50, "{beyond} pixels have another colour");
+
+    // what changes is seen, and a picture that is not smoothed is as before
+    scene.land.landscape[50 * 100 + 50] = Landscape::Water1;
+    setup.prepare(&scene, Camera { zoom: 2.0, ..at });
+    assert!(setup.pixels("enlarged-changed") != smooth);
+    scene.land.landscape[50 * 100 + 50] = Landscape::Grass;
+    setup.view.soft = false;
+    setup.prepare(&scene, at);
+    assert!(setup.pixels("own-size-again") == plain);
+}
+
 #[test]
 fn far_away_and_beside_the_map() {
     let Some(mut setup) = setup() else { return };

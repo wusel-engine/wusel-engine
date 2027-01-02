@@ -28,7 +28,7 @@ pub use wusel_options::{
 
 /// The player's own presets.
 pub fn store() -> Store {
-    Store { dir: crate::paths::user_dir().join("presets") }
+    Store { dir: crate::paths::set_in(crate::paths::user_dir()).join("presets") }
 }
 
 /// The name of a preset, in the current language for built-in ones and for those that are only

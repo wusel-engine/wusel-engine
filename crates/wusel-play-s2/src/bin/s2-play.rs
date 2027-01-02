@@ -431,7 +431,7 @@ impl Play {
             player: (!a.watch || i > 0).then_some((i % count) as u8),
             name: format!("Player {}", i + 1),
         });
-        let files = Files { s2: a.data.clone(), s3: first_folder("WUSEL_DATA_S3"), s4: a.data4.clone(), s1: first_folder("WUSEL_DATA_S1") };
+        let files = Files { s2: a.data.clone(), more: Vec::new(), s3: first_folder("WUSEL_DATA_S3"), s4: a.data4.clone(), s1: first_folder("WUSEL_DATA_S1") };
         let beside = Beside { terrain, who, among: None };
         let table = Table::new(gpu, format, &files, &game.state, beside, seats.collect(), a.options.clone())?;
         Ok(Self { game, table })

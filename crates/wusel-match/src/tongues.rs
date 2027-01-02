@@ -36,9 +36,20 @@ fn sets(game: GameId) -> &'static [Set] {
         GameId::S3 => &[
             Set { plain: "S3/ADD/001", beside: ["S3/ADD/001/EN", "S3/ADD/001/DE", "S3/ADD/001/FR"], whole: true },
             Set { plain: "S3QOTA/ADD/1", beside: ["S3QOTA/ADD/1/EN", "S3QOTA/ADD/1/DE", "S3QOTA/ADD/1/FR"], whole: true },
+            // (who reads the briefings aloud)
+            Set { plain: "S3/MIS_V/R", beside: ["S3/MIS_V/R/EN", "S3/MIS_V/R/DE", "S3/MIS_V/R/FR"], whole: false },
+            Set { plain: "S3/MIS_V/E", beside: ["S3/MIS_V/E/EN", "S3/MIS_V/E/DE", "S3/MIS_V/E/FR"], whole: false },
+            Set { plain: "S3/MIS_V/A", beside: ["S3/MIS_V/A/EN", "S3/MIS_V/A/DE", "S3/MIS_V/A/FR"], whole: false },
+            Set { plain: "S3QOTA/MIS_V/Z", beside: ["S3QOTA/MIS_V/Z/EN", "S3QOTA/MIS_V/Z/DE", "S3QOTA/MIS_V/Z/FR"], whole: false },
+            Set { plain: "S3QOTA/MIS_V/G", beside: ["S3QOTA/MIS_V/G/EN", "S3QOTA/MIS_V/G/DE", "S3QOTA/MIS_V/G/FR"], whole: false },
         ],
         _ => &[],
     }
+}
+
+/// The folders with spoken briefings of Settlers III in all languages.
+pub(crate) fn voices_of_3() -> impl Iterator<Item = &'static str> {
+    sets(GameId::S3).iter().filter(|set| !set.whole).flat_map(|set| [set.plain].into_iter().chain(set.beside))
 }
 
 fn is_same(a: &Path, b: &Path) -> bool {
@@ -183,6 +194,30 @@ mod tests {
         // nothing twice: what Gold has in its plain folder does not come again beside it
         assert!(!from_gold.keys().any(|k| k.starts_with("VideoEN") || k.starts_with("Snd/CampaignEN") || k == "VideoDE/Cut1.bik"), "{from_gold:?}");
         assert!([&one, &two, &he].iter().all(|c| films_in_german(GameId::S4, c)) && !films_in_german(GameId::S4, &gold));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The briefings of Settlers III: the edition with one language gets the others beside its own, and the one with
+    /// several lacks nothing.
+    #[test]
+    fn voices_of_settlers_3() {
+        let dir = std::env::temp_dir().join(format!("wusel-tongues-3-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&dir);
+        let gog = made(&dir, "gog", &[("S3/MIS_V/R/SRGS01.WAV", "one en"), ("S3/MIS_V/R/SRGS02.WAV", "two en")]);
+        let he = made(&dir, "he", &[
+            ("S3/MIS_V/R/SRGS01.WAV", "one de"), ("S3/MIS_V/R/SRGS02.WAV", "two de"),
+            ("S3/MIS_V/R/EN/SRGS01.WAV", "one en"), ("S3/MIS_V/R/EN/SRGS02.WAV", "two en"),
+            ("S3/MIS_V/R/FR/SRGS01.WAV", "one fr"), ("S3/MIS_V/R/FR/SRGS02.WAV", "two fr"),
+        ]);
+        let both = || vec![PathBuf::from("SRGS01.WAV"), "SRGS02.WAV".into()];
+        let mut lacks = files_of(GameId::S3, &gog, &[he.clone()]);
+        lacks.sort_by(|a, b| a.to.cmp(&b.to));
+        assert_eq!(lacks, [
+            Files { from: he.join("S3/MIS_V/R"), names: both(), to: "S3/MIS_V/R/DE".into() },
+            Files { from: he.join("S3/MIS_V/R/FR"), names: both(), to: "S3/MIS_V/R/FR".into() },
+        ]);
+        assert!(lacks.iter().all(|f| f.kind() == crate::lends::Kind::Sounds));
+        assert_eq!(files_of(GameId::S3, &he, &[gog]), []);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
