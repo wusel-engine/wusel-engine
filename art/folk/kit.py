@@ -21,7 +21,7 @@ def cut(points, axis, line, above):
     side = [(p[axis] - line) * (1 if above else -1) for p in points]
     for i in range(n):
         a, b, sa, sb = points[i], points[(i + 1) % n], side[i], side[(i + 1) % n]
-        if sa >= 0:
+        if sa >= -1e-9:
             out.append(a)
         if (sa > 1e-9 and sb < -1e-9) or (sa < -1e-9 and sb > 1e-9):
             t = sa / (sa - sb)
