@@ -1550,5 +1550,5 @@
  "Long names of players above the table of the statistics are no longer cut.": "统计表格上方较长的玩家名称不再被截断。",
  "Settlers IV: Ways and dusty or stony ground of a map stay for ever. Dust under a building wears off some time after it was pulled down, and stone ways that carriers have trodden become dust again when nobody uses them.": "工人物语4：地图上的道路以及尘土或石质地面永久保留。建筑拆除后，其下的尘土过一段时间会消失；搬运工踩出的石路在无人使用时会重新变成尘土。",
  "In a network match everybody sees by name whose computer or connection is too slow, and that player reads what helps.": "在网络对局中，每个人都能看到是谁的电脑或连接太慢，而那位玩家会看到有用的建议。",
- "Settlers IV: each team can have one Dark Tribe if whoever opens the match switches it on; it has to be chosen, chance never gives it.": "工人物语4：房主为一局游戏开启后，每队可以有一个黑暗部族；必须自己选择，随机选择永远不会选到它。"
+ "Settlers IV: whoever opens a match allows each tribe by itself, also one Dark Tribe for each team and those of Settlers III; chance draws only from the allowed ones of Settlers IV.": "《工人物语4》：开局的人可以逐个允许部族，包括每队一个黑暗部族和《工人物语3》的部族；随机只从允许的4代部族中选择。"
 }
