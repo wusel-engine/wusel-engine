@@ -701,34 +701,68 @@ fn give(g: &mut Game, btype: u16) {
     g.place_finished_building(1, btype, at.expect("room for a house")).unwrap();
 }
 
-/// Easy and normal ones with shovels and hammers to spare send out pioneers, a handful of them, and geologists; the original's (without
-/// `sturdy_computers`) leave them at home, and stand still where no tower finds a place.
+/// How many pioneers and geologists player 1 has.
+fn specialists(g: &Game) -> [usize; 2] {
+    use wusel_game::specialists::{GEOLOGIST, PIONEER};
+    [PIONEER, GEOLOGIST].map(|t| g.entities.iter().filter(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Settler(s) if s.stype == t)).count())
+}
+
+/// Easy and normal ones with shovels and hammers to spare call pioneers, a handful of them, and geologists, and send them out; the
+/// original's (without `sturdy_computers`) call nobody, and stand still where no tower finds a place.
 #[test]
 fn easy_and_normal_send_out_their_specialists() {
-    use wusel_game::ids::{building::TOOLSMITH, good};
+    use wusel_game::ids::{building as b, good};
     use wusel_game::specialists::{GEOLOGIST, PIONEER};
-    // the most at once within half an hour, above those it begins with
+    // the most at once within half an hour, and how many of them were under way at once
     let most = |level: u8, sturdy: bool| {
         let mut g = game(RUSH)?;
         (g.tweaks.make_way, g.tweaks.sturdy_computers) = (true, sturdy);
-        let count = |g: &Game| [PIONEER, GEOLOGIST].map(|t| g.entities.iter().filter(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Settler(s) if s.stype == t)).count());
-        let first = count(&g);
-        give(&mut g, TOOLSMITH);
         let start = g.players[0].start;
+        // (without those it begins with: it is to call its own)
+        let begun_with = g.entities.iter().filter(|e| e.alive && e.owner == 1 && matches!(&e.kind, Kind::Settler(s) if [PIONEER, GEOLOGIST].contains(&s.stype))).map(|e| e.id).collect();
+        g.step(&[(0, Command::DismissSpecialists { player: 1, ids: begun_with })]);
+        assert_eq!(specialists(&g), [0; 2]);
+        give(&mut g, b::TOOLSMITH);
+        // a mountain of its own that one can walk to, for the geologists
+        let walks = |g: &Game, c: Pos| g.tiling().sector(&g.world, c) == g.tiling().sector(&g.world, start);
+        let near = Spiral::get().entries.iter().map(|e| start.offset(e.dx.into(), e.dy.into())).filter(|c| g.world.inside(*c) && g.world.ground[g.world.idx(*c)] >> 4 == 2 && !g.world.blocked(*c) && walks(&g, *c));
+        let near: Vec<Pos> = near.step_by(20).collect();
+        near.into_iter().find(|&c| g.put_land(1, c, 6) && g.world.owner_at(c) == 1).expect("a mountain");
         [good::SHOVEL, good::HAMMER].into_iter().for_each(|k| g.drop_goods(start, k, 16));
         g.step(&[(0, Command::SetAi { player: 1, level })]);
-        let mut most = [0; 2];
+        let (mut most, mut out) = ([0; 2], [0; 2]);
         for _ in 0..30 * 84 {
             (0..10).for_each(|_| g.step(&[]));
-            most = std::array::from_fn(|k| count(&g)[k].saturating_sub(first[k]).max(most[k]));
+            let now = specialists(&g);
+            let under_way = [PIONEER, GEOLOGIST].map(|t| g.specialists.units.keys().filter(|id| g.entities.get(**id).is_some_and(|e| e.alive && e.owner == 1) && g.entities.settler(**id).is_some_and(|s| s.stype == t)).count());
+            most = std::array::from_fn(|k| now[k].max(most[k]));
+            out = std::array::from_fn(|k| under_way[k].max(out[k]));
         }
-        Some(most)
+        Some((most, out))
     };
     let Some(easy) = most(1, true) else { return };
     let (normal, original) = (most(2, true).unwrap(), most(2, false).unwrap());
-    eprintln!("(pioneers, geologists) easy {easy:?}, normal {normal:?}, as the original's {original:?}");
-    assert_eq!(original, [0; 2]);
-    assert!([easy, normal].iter().all(|n| (1..=5).contains(&n[0]) && n[1] <= 2), "easy {easy:?}, normal {normal:?}");
+    eprintln!("(pioneers, geologists), (those under way): easy {easy:?}, normal {normal:?}, as the original's {original:?}");
+    assert_eq!(original, ([0; 2], [0; 2]));
+    for (who, (most, out), geologists) in [("easy", easy, 1), ("normal", normal, 2)] {
+        assert!((1..=5).contains(&most[0]) && (1..=geologists).contains(&most[1]), "{who} has {most:?}");
+        assert!(out.iter().all(|n| *n > 0), "{who} sends out {out:?} of {most:?}");
+    }
+}
+
+/// Without a mountain to look at easy and normal ones let go of the geologists they have too many of, not of all.
+#[test]
+fn easy_and_normal_keep_some_of_their_geologists() {
+    let after = |level: u8| {
+        let mut g = game(RUSH)?;
+        (g.tweaks.make_way, g.tweaks.sturdy_computers) = (true, true);
+        assert!(specialists(&g)[1] > 2, "it begins with {:?}", specialists(&g));
+        g.step(&[(0, Command::SetAi { player: 1, level })]);
+        (0..2 * 840).for_each(|_| g.step(&[]));
+        Some(specialists(&g)[1])
+    };
+    let Some(easy) = after(1) else { return };
+    assert_eq!((easy, after(2).unwrap()), (1, 2));
 }
 
 /// The miners of an easy one eat. With mines and nothing to eat there is no iron, so no weaponsmith, and it waited for him with its bakery:
