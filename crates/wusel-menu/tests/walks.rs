@@ -4112,13 +4112,13 @@ fn the_menu_of_an_original_game() {
     // that page looks the same whatever the menu looks like, and no other page does
     d.menu.open(&mut d.ui, "files");
     d.wait(0.3);
-    assert_ne!(d.ui.theme().name, "choice");
+    assert_ne!(d.ui.theme().name, "before");
     d.menu.open(&mut d.ui, "games");
     d.wait(0.3);
-    assert_eq!(d.ui.theme().name, "choice");
+    assert_eq!(d.ui.theme().name, "before");
     d.click("look:s4");
     d.wait(0.3);
-    assert_ne!(d.ui.theme().name, "choice");
+    assert_ne!(d.ui.theme().name, "before");
     assert_eq!((d.menu.page(), d.menu.world.only), ("start", Some(GameId::S4)));
     assert_eq!(d.asked(|o| *o == Out::Original(GameId::S4)), 1);
 
