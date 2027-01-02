@@ -298,7 +298,8 @@ pub(crate) fn event(r: &mut Running, event: &WindowEvent) -> bool {
     let at = match event {
         WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !event.repeat => {
             let takes = matches!(event.physical_key, PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter));
-            if takes && r.choice.list.take.is_some() {
+            // (who writes a line of chat or a name sends it with Enter)
+            if takes && r.choice.list.take.is_some() && crate::entering::field(r).is_none() {
                 confirm(r, who);
                 return true;
             }
