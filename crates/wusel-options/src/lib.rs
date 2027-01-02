@@ -56,7 +56,7 @@ pub use preset::{BUILTIN, DEFAULT, Difference, FIRST, Preset, ORIGINALS, RECOMME
 pub use mark::{Mark, clean_group, in_order, short_list};
 pub use store::Store;
 use table::{ROWS, WAS, WITH};
-pub use table::{APART, BECAME, BESIDE, DECIDED, EXPERIMENTAL, GENERAL, GROUPS, Group, MATCH, OPTIONS, QUIET, SCREEN, SETTLED, SOUGHT, SOUND, STEERING, TOGETHER, TOPICS, WAITING, of_game, shared};
+pub use table::{ANEW, APART, BECAME, BESIDE, DECIDED, EXPERIMENTAL, GENERAL, GROUPS, Group, MATCH, OPTIONS, QUIET, SCREEN, SETTLED, SOUGHT, SOUND, STEERING, TOGETHER, TOPICS, WAITING, of_game, shared};
 pub use text::Report;
 pub use wusel_stats::{Changes, Stat, Unit};
 
@@ -316,9 +316,12 @@ pub fn search(query: &str, games: &[Game], text: impl Fn(&str) -> String) -> Vec
     list(games, None).filter(hit).collect()
 }
 
-/// What an option is in every new match of `game`, whatever a preset says ([`DECIDED`]); `None`: what the preset says.
+/// What an option is in every new match of `game`, whatever a preset says ([`DECIDED`], [`ANEW`]); `None`: what the preset says.
 /// `base`: the built-in preset it was made from, `value`: what it has for another option.
 pub fn decided(key: &str, game: Game, base: usize, value: impl Fn(&str) -> i32) -> Option<i32> {
+    if ANEW.contains(&key) {
+        return Some(0);
+    }
     if base == VANILLA {
         return None;
     }

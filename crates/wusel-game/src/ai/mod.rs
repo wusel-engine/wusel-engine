@@ -36,6 +36,7 @@ mod open_woods;
 mod poor;
 mod priests;
 pub mod script_squads;
+mod seats;
 mod skill;
 pub mod steer;
 mod store;
@@ -689,6 +690,11 @@ impl Game {
     /// Base position: the ensign of the first castle, else big tower,
     /// else small tower.
     pub(crate) fn ai_pick_base(&self, player: u8) -> Option<Pos> {
+        if self.dark_full(player) {
+            let seats = self.dark_seats(player);
+            let seat = seats.iter().min_by_key(|s| (s.1 != crate::dark::bt::DARK_TEMPLE, s.0));
+            return seat.and_then(|s| self.ai_before(s.0));
+        }
         for t in [bt::CASTLE, bt::BIG_TOWER, bt::SMALL_TOWER] {
             for e in self.entities.of(player) {
                 if e.owner != player || !e.alive {
@@ -723,7 +729,8 @@ impl Game {
             if u.recruit.is_some() {
                 continue;
             }
-            let l = level(s.stype) as i32;
+            // (with what a Dark Tribe has learned)
+            let l = level(s.stype) as i32 + i32::from(self.dark_level(p, s.stype)) - 1;
             ev.units += 1;
             match warrior_type(s.stype) {
                 wt::SWORD => {

@@ -98,7 +98,8 @@ pub struct Tribe {
 
 /// The Dark Tribe of Settlers IV. The original has it as the enemy of its
 /// campaigns only; the option `dark_tribe` makes it a tribe to choose
-/// ([`Setup::offered`]). Chance never draws it.
+/// ([`Setup::offered`]), by people and for computer players. Chance never draws it. Each team can have
+/// one ([`Setup::stands_against`]).
 pub const DARK_TRIBE: Tribe = Tribe { game: GameId::S4, number: 3 };
 
 impl GameId {
@@ -837,6 +838,7 @@ impl Setup {
         }
         if self.starts.kind != before {
             self.places.iter_mut().for_each(|p| p.at = None);
+            self.one_in_each_team();
         }
     }
 
@@ -1072,6 +1074,17 @@ impl Setup {
             Wish::Tribe { local, .. } | Wish::Guise { local, .. } => self.person(machine, local).and_then(|p| p.place),
             _ => None,
         };
+        let comes = match wish {
+            Wish::Join { local, .. } | Wish::Sit { local, .. } | Wish::Team { local, .. } => Some(local),
+            _ => None,
+        };
+        // (each team can have one Dark Tribe)
+        if let (Wish::Tribe { tribe: Some(t), .. } | Wish::Guise { tribe: Some(t), .. }, Some(n)) = (&wish, chooses)
+            && self.tribe_of(n) != Some(*t)
+            && !self.may_have(n, *t)
+        {
+            return false;
+        }
         match wish {
             Wish::Join { local, name: n, device } => {
                 if (local as usize) < MAX_LOCAL && self.person(machine, local).is_none() {
@@ -1178,6 +1191,10 @@ impl Setup {
         }
         self.fit_repeat(0);
         self.free_starts();
+        // (whoever comes does not take it from those who are there)
+        if let Some(n) = comes.and_then(|local| self.person(machine, local)).and_then(|p| p.place) {
+            self.gives_way(n);
+        }
         self.share_tribes(chooses);
         *self != before
     }
@@ -1500,7 +1517,7 @@ impl Setup {
         match self.place(player) {
             Some(p) if p.computer.is_some() && !p.fixed => {
                 let mut all = self.offered();
-                all.retain(|t| !ai::for_tribe(*t).is_empty());
+                all.retain(|t| !ai::for_tribe(*t).is_empty() && self.may_have(player, *t));
                 all
             }
             _ => self.tribes(player),
@@ -1526,13 +1543,9 @@ impl Setup {
         if let Some(t) = place.tribe.filter(|_| place.fixed) {
             return vec![t];
         }
-        match place.computer.as_ref().and_then(ai::find) {
-            Some(ai) => {
-                let plays = |t: &Tribe| ai.about().plays(*t);
-                self.offered().into_iter().filter(plays).collect()
-            }
-            None => self.offered(),
-        }
+        let computer = place.computer.as_ref().and_then(ai::find);
+        let plays = |t: &Tribe| computer.as_ref().is_none_or(|ai| ai.about().plays(*t));
+        self.offered().into_iter().filter(|t| plays(t) && self.may_have(player, *t)).collect()
     }
 
     /// Host: the tribe of a computer player's place; `None`: by chance.
@@ -1660,9 +1673,14 @@ impl Setup {
             // a computer player gets one it can play
             let own = self.tribes(n);
             let computer = self.places[n as usize - 1].computer.is_some();
-            let mut choices: Vec<Tribe> = choices.iter().copied().filter(|t| !computer || own.contains(t)).collect();
+            let fits = |t: &Tribe| (!computer || own.contains(t)) && self.may_have(n, *t);
+            let mut choices: Vec<Tribe> = choices.iter().copied().filter(fits).collect();
             if choices.is_empty() && computer {
                 choices = own;
+            }
+            // (this one has to be chosen; only a computer player that knows no other gets it)
+            if choices.iter().any(|t| *t != DARK_TRIBE) {
+                choices.retain(|t| *t != DARK_TRIBE);
             }
             // (and nobody one whose games somebody lacks)
             if choices.iter().any(|t| self.everybody_has(*t)) {
@@ -1678,9 +1696,6 @@ impl Setup {
             }
             if choices.iter().any(|t| t.game == rules) {
                 choices.retain(|t| t.game == rules);
-            }
-            if choices.iter().any(|t| *t != DARK_TRIBE) {
-                choices.retain(|t| *t != DARK_TRIBE);
             }
             if p.tribe.is_none() && !choices.is_empty() {
                 // splitmix64
@@ -1729,6 +1744,7 @@ impl Setup {
     pub fn begin(&self, map: &MapData, path: Option<&Path>, book: &Rulebook, seed: u64) -> Result<Match, String> {
         let mut s = self.clone();
         s.check_tribes();
+        s.one_in_each_team();
         let (of_map, converted) = (map, s.converted(map, book)?);
         let map = converted.as_ref().unwrap_or(map);
         for i in 0..s.places.len() {
@@ -1757,6 +1773,12 @@ impl Setup {
             MapData::Wl(m) => s.begin_wl(m, book, seed),
             MapData::S1(world) => s.begin_s1(world, seed),
         }?;
+        if s.without_temple(&m, seed) {
+            // (all others keep what chance has given them)
+            let mut other = self.clone();
+            other.places.iter_mut().zip(&s.places).for_each(|(p, now)| (p.tribe, p.guise) = (now.tribe, now.guise));
+            return other.begin(of_map, path, book, seed);
+        }
         if let (MapData::S2(land), Some(_)) = (of_map, &converted) {
             m.scenery = Scenery::beside_widelands(land).map_err(|e| e.to_string())?;
         }
@@ -2066,6 +2088,7 @@ impl Setup {
         }
         let tweaks = options::s4(&self.options);
         setup.united = tweaks.united_scripts;
+        setup.dark_full = tweaks.dark_full;
         if setup.united && setup.script_name.ends_with(".map") && !self.map.name.is_empty() {
             // (such a script can ask for it, and the file may be called something else elsewhere)
             setup.script_name = format!("{}.map", self.map.name);

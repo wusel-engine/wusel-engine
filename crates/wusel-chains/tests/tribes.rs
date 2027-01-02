@@ -190,6 +190,22 @@ fn options_are_in_force() {
     assert_eq!(more.houses.len(), usual.houses.len() + 7);
 }
 
+/// As a tribe of its own the Dark Tribe lives by farms, and its temple makes all five kinds of people.
+#[test]
+fn the_dark_tribe_has_a_temple_or_a_tower() {
+    let book = book();
+    if book.s4.is_none() {
+        return;
+    }
+    let tribe = Tribe { game: GameId::S4, number: 3 };
+    let with = |full: i32| wusel_chains::economy(&book, &[("dark_full".to_owned(), full)], &BTreeMap::new(), tribe).unwrap();
+    let (before, full) = (with(0), with(1));
+    assert!(before.house("BUILDING_DARKTEMPLE").is_none());
+    assert!(full.house("BUILDING_CASTLE").is_none());
+    assert_eq!(full.house("BUILDING_DARKTEMPLE").unwrap().recipes.len(), 5);
+    assert!(full.houses.iter().flat_map(|h| &h.recipes).any(|r| r.makes_item(&Item::Mana)));
+}
+
 /// At the original's pace a miner of Settlers I is hungry before one round of eight.
 #[test]
 fn miners_of_settlers_i_eat_by_its_pace() {

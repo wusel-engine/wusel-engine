@@ -111,6 +111,9 @@ pub struct GameSetup {
     /// `Tweaks::united_scripts`: the script is read before the match gets its options.
     #[serde(default)]
     pub united: bool,
+    /// `Tweaks::dark_full`: the start is made before the match gets its options.
+    #[serde(default)]
+    pub dark_full: bool,
     /// Not kept: a script that asks for it has it in its own state from the beginning on.
     #[serde(skip)]
     pub began: Began,
@@ -228,6 +231,7 @@ impl GameSetup {
             script,
             names: map.players().map(|p| p.into_iter().map(|p| p.name).collect()).unwrap_or_default(),
             united: false,
+            dark_full: false,
             began: Began::default(),
         }
     }
@@ -792,8 +796,11 @@ impl Game {
     }
 
     /// Loss rule: no finished, occupied small/big tower, castle, dark temple
-    /// or fortress.
+    /// or fortress. Whoever plays the Dark Tribe as a tribe of its own needs the temple.
     pub fn loss_rule(&self, p: i32) -> bool {
+        if let Some(p) = u8::try_from(p).ok().filter(|&p| self.dark_full(p)) {
+            return !self.dark_has(p, crate::dark::bt::DARK_TEMPLE);
+        }
         !self.entities.of(u8::try_from(p).unwrap_or(0)).any(|e| {
             e.owner as i32 == p
                 && matches!(&e.kind, Kind::Building(b) if matches!(b.btype, 46 | 47 | 48 | 50 | 51))

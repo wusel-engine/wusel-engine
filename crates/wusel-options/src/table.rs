@@ -43,7 +43,7 @@ const fn amount(unit: Unit, original: i32, (min, max): (i32, i32), step: i32) ->
 
 /// The options that work, but are still being tried out. Without the option `experimental` nobody is
 /// offered them, and a new match does not have them. (Not all of them are rules.)
-pub const EXPERIMENTAL: [&str; 4] = ["dark_tribe", "more_tribes", "view_3d", "test_versions"];
+pub const EXPERIMENTAL: [&str; 3] = ["more_tribes", "view_3d", "test_versions"];
 
 /// What this program adds to the interface of Settlers IV and nobody has approved yet: a match of that game looks and
 /// works as in the original there until somebody asks for experimental things (option `experimental`), whatever their
@@ -71,8 +71,11 @@ pub const SETTLED: [&str; 4] = ["river_mouths", "priests_apart", "replays", "uni
 
 /// Agreed for a match like its other rules, but chosen for each of them anew and seen on their own: a match
 /// with an hour of peace still has the rules of its preset.
-pub const BESIDE: [&str; 9] =
-    ["start_kind", "start_choose", "start_time", "start_apart", "start_secret", "repeat_map", "peace_time", "same_tribes", "more_tribes"];
+pub const BESIDE: [&str; 10] =
+    ["start_kind", "start_choose", "start_time", "start_apart", "start_secret", "repeat_map", "peace_time", "same_tribes", "more_tribes", "dark_tribe"];
+
+/// Off in every new match, whatever a preset says: the host allows it for that one match.
+pub const ANEW: [&str; 1] = ["dark_tribe"];
 
 /// What is decided for every new match of a game, in "Original" as in "Wusel": nobody is asked for it and nobody finds it
 /// there. Presets, files and codes still carry a value, other games have the option as before, and a match that has begun
@@ -111,6 +114,8 @@ pub const DECIDED: &[(Game, &[(&str, i32)])] = &[(
         ("level_first", 1),
         ("seats_count", 1),
         ("unload_there", 1),
+        // (from here on the Dark Tribe has the rules of a tribe of its own)
+        ("dark_full", 1),
         ("paths_planted", 0),
         ("same_tribes", 0),
         // (whoever plays alone sees all of them, whatever is agreed)
@@ -135,6 +140,7 @@ pub(crate) const WAS: &[(Game, &[(&str, [i32; 3])])] = &[(
         ("level_first", [0; 3]),
         ("seats_count", [0; 3]),
         ("unload_there", [0; 3]),
+        ("dark_full", [0; 3]),
         ("dark_tribe", [0, 0, 1]),
         ("stone_mine", [0, 0, 1]),
         ("transport_order", [0, 2, 1]),
@@ -749,8 +755,8 @@ pub const OPTIONS: &[Opt] = &[
         Kind::Choice(&[ORIGINAL, ("computers", "opt-paths-planted-computers"), ("all", "opt-paths-planted-all")]),
         [0, 1, 1],
     ),
-    // (a tribe more to choose: nothing changes for whoever does not)
-    rule("dark_tribe", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    // (a tribe more to choose, if the host allows it: see [`ANEW`])
+    rule("dark_tribe", C::Gameplay, &[S4], Kind::Switch, [0; 3]),
     rule("archers_retreat", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     // (before there was a third way, 0 and 1 were off and on)
     rule(
@@ -805,6 +811,7 @@ pub const OPTIONS: &[Opt] = &[
     rule("level_first", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("seats_count", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("unload_there", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    rule("dark_full", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     local("turn_back", C::Gameplay, ALL, Kind::Switch, [0, 0, 1]),
     local("after_match", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),

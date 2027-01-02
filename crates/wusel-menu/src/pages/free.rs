@@ -28,7 +28,7 @@ use wusel_match::{
     GameId,
     ai::{self, Computer, Temper},
     same_tribes::EACH,
-    setup::{Device, GOODS, MINIMAL, MINIMAL_PLUS, Place as Start, Problem, Setup, Tribe, WL_GOALS, WL_STARTS, Wish, WlGame, known_goods},
+    setup::{DARK_TRIBE, Device, GOODS, MINIMAL, MINIMAL_PLUS, Place as Start, Problem, Setup, Tribe, WL_GOALS, WL_STARTS, Wish, WlGame, known_goods},
 };
 use wusel_ui::{
     node::{Column, Len, Sign},
@@ -170,7 +170,7 @@ pub(crate) const ALL_RULES: &str = "match-rules";
 const FREE_REST: &str = "behind:free-rest";
 
 /// The only other rules in our menu for Settlers IV.
-const FEW_RULES: [&str; 2] = ["match_speed", "cheats"];
+const FEW_RULES: [&str; 3] = ["match_speed", "dark_tribe", "cheats"];
 
 /// From so many rules on there is a search.
 const MANY_RULES: usize = 20;
@@ -776,8 +776,10 @@ impl Menu {
         let same = self.has_rules_of_plan(p);
         let old = p.setup.as_ref().map_or(&[][..], |s| &s.options);
         let game = p.setup.as_ref().map(|s| s.rules());
+        // (older versions allowed it in every match: whoever has the tribe there keeps it)
+        let dark = p.setup.as_ref().is_some_and(|s| wusel_options::value_in(old, "dark_tribe") != 0 && s.places.iter().any(|p| p.tribe == Some(DARK_TRIBE)));
         let of = |o: &Opt| {
-            let own = p.own.get(&o.key).copied();
+            let own = p.own.get(&o.key).copied().or((o.key == "dark_tribe" && dark).then_some(1));
             let v = match () {
                 // (one that was kept with a name is as it was)
                 _ if !asked && self.left_out(o) => 0,
@@ -787,7 +789,7 @@ impl Menu {
                 // (what it does not mention came later: as if it did not exist)
                 _ if asked => old.iter().find(|v| v.0 == o.key).map_or(o.presets.map_or(0, |p| p[0]), |v| v.1),
                 // another preset counts now, but this belongs to the match
-                _ if o.key.starts_with("start_") || o.key == "repeat_map" => own.unwrap_or_else(|| self.usual_rule(now, o, game)),
+                _ if o.key.starts_with("start_") || ["repeat_map", "dark_tribe"].contains(&&*o.key) => own.unwrap_or_else(|| self.usual_rule(now, o, game)),
                 _ => self.usual_rule(now, o, game),
             };
             (o.key.clone(), o.kind.limit(v))
@@ -1007,6 +1009,21 @@ impl Menu {
                 self.begin(ui);
             }
         }
+    }
+
+    /// These places of the map have no room for the temple of the Dark Tribe: whoever has it there is told and gets another
+    /// one by chance.
+    pub fn temples_known(&mut self, ui: &mut Ui, without: &[u8]) {
+        let dark = |s: &Setup, n: &u8| s.place(*n).is_some_and(|p| p.tribe == Some(DARK_TRIBE));
+        let Some(s) = &self.world.setup else { return };
+        let had: Vec<u8> = s.players().into_iter().filter(|n| dark(s, n)).collect();
+        self.change(|s| s.know_temples(without));
+        let Some(s) = &self.world.setup else { return };
+        let lost: Vec<String> = had.iter().filter(|n| !dark(s, n)).map(|n| self.who_at(s, *n)).collect();
+        if !lost.is_empty() {
+            ui.notify(&format!("{}: {}", lost.join(", "), self.t("dark-no-room")), 7.0);
+        }
+        self.refresh(ui);
     }
 
     /// Nobody waits for the start any more.

@@ -4,7 +4,7 @@
 //! full when landed on dark land. Only bowmen (and tower bowmen) can shoot
 //! it, and they prefer it.
 
-use super::{DarkEvent, Kopter, MANAKOPTER, SLAVE, Task};
+use super::{DARK_GARDENER, DarkEvent, Kopter, MANAKOPTER, SLAVE, Task};
 use crate::entity::{Activity, Id, Kind, Settler};
 use crate::ferry::Ride;
 use crate::game::Game;
@@ -51,13 +51,14 @@ impl Game {
                 boarding: Vec::new(),
                 dest: None,
                 landed: true,
+                unload: false,
             },
         );
         self.sched.register(id, 1);
         Some(id)
     }
 
-    fn kopter_rec(&self, id: Id) -> Option<&Kopter> {
+    pub(super) fn kopter_rec(&self, id: Id) -> Option<&Kopter> {
         let uid = self.entities.get(id).filter(|e| e.alive)?.uid;
         self.dark.kopters.get(&id).filter(|k| k.uid == uid)
     }
@@ -122,13 +123,18 @@ impl Game {
     pub(crate) fn kopter_ride(&self, player: u8, kopter: Id, ids: &[Id]) -> Option<Ride> {
         let kpos = self.entities.get(kopter).filter(|e| e.owner == player)?.pos;
         let k = self.kopter_rec(kopter)?;
+        let full = self.dark_full(player);
         // (who got another order since does not come any more)
         let comes = |id: Id| k.boarding.iter().any(|&(b, uid)| b == id && self.target_alive(b, uid)) && self.comes_to_kopter(kpos, id);
-        let coming: Vec<Id> = k.boarding.iter().map(|b| b.0).filter(|&b| comes(b)).collect();
+        let still = |&&(b, uid): &&(Id, u32)| if full { self.kopter_expects(kopter, b, uid) } else { comes(b) };
+        let coming: Vec<Id> = k.boarding.iter().filter(still).map(|b| b.0).collect();
         let others = coming.iter().filter(|b| !ids.contains(b)).count();
         let seats = self.numbers().kopter_load;
         let free = (seats - k.passengers.len() as i32 - others as i32).max(0);
         let may = |id: Id, pos: Pos| {
+            if full {
+                return self.may_ride(id);
+            }
             let stype = self.entities.settler(id).map_or(0, |s| s.stype);
             let at_once = k.landed && pos.dist(kpos) <= if stype == SLAVE { SLAVE_DIST } else { BOARD_DIST };
             stype != MANAKOPTER && self.on_map(id) && (at_once || self.unit(id).is_some_and(|u| u.free()))
@@ -189,7 +195,7 @@ impl Game {
     }
 
     /// A unit / slave enters the manakopter (leaves the map).
-    fn kopter_enter(&mut self, kopter: Id, id: Id) {
+    pub(super) fn kopter_enter(&mut self, kopter: Id, id: Id) {
         // (our choice; the AI loads a shaman group of 3 plus an escort cut to
         // `DTMaxSoldiersPerTaskForce`, HE 16)
         let load = self.numbers().kopter_load as usize;
@@ -207,7 +213,9 @@ impl Game {
             self.world.map_obj[i] = 0;
         }
         let stype = self.entities.settler(id).map_or(0, |s| s.stype);
-        if stype == SLAVE {
+        // (the gardeners of the campaigns and of the matches before go on as they always did)
+        let full = self.entities.get(kopter).is_some_and(|e| self.dark_full(e.owner));
+        if stype == SLAVE || full && stype == DARK_GARDENER {
             // parked: a record with task `Inside` (not updated until unloaded)
             if let Some(r) = self.dark.workers.get_mut(&id) {
                 if r.reserved {
@@ -219,6 +227,7 @@ impl Game {
             if let Some(r) = self.dark.workers.get_mut(&id) {
                 r.task = Task::Inside;
                 r.building = kopter;
+                r.stay = false;
             }
         }
         if let Some(s) = self.entities.settler_mut(id) {
@@ -252,8 +261,15 @@ impl Game {
         if !k.landed {
             return;
         }
-        let at = self.entities.get(id).unwrap().pos;
         let passengers = std::mem::take(&mut self.dark.kopters.get_mut(&id).unwrap().passengers);
+        let keep = self.kopter_set_down(id, passengers);
+        self.dark.kopters.get_mut(&id).unwrap().passengers = keep;
+    }
+
+    /// Lets these passengers out around a manakopter; gives back who finds no room.
+    pub(super) fn kopter_set_down(&mut self, id: Id, passengers: Vec<Id>) -> Vec<Id> {
+        let (at, owner) = self.entities.get(id).map(|e| (e.pos, e.owner)).unwrap();
+        let full = self.dark_full(owner);
         let mut keep = Vec::new();
         for p in passengers {
             let Some(e) = self.entities.get(p).filter(|e| e.alive) else {
@@ -264,7 +280,7 @@ impl Game {
                 .up_to(6)
                 .iter()
                 .map(|s| at.offset(s.dx as i32, s.dy as i32))
-                .find(|&c| self.world.inside(c) && self.world.free(c))
+                .find(|&c| self.world.inside(c) && self.world.free(c) && (!full || self.kopter_sets_on(at, c)))
             else {
                 keep.push(p);
                 continue;
@@ -295,9 +311,12 @@ impl Game {
                     .workers
                     .insert(p, super::Worker::new(uid, Task::Search));
             }
+            if full && self.entities.settler(p).is_some_and(|s| s.stype == DARK_GARDENER) {
+                self.dark_goes_on(p);
+            }
             self.sched.register(p, 1 + self.rng.modulo(4));
         }
-        self.dark.kopters.get_mut(&id).unwrap().passengers = keep;
+        keep
     }
 
     /// Scheduler entry of a manakopter: flight, boarding, healing.
@@ -307,8 +326,12 @@ impl Game {
             self.remove_from_map(id);
             return;
         };
-        let pos = self.entities.get(id).unwrap().pos;
+        let (pos, owner) = self.entities.get(id).map(|e| (e.pos, e.owner)).unwrap();
+        let full = self.dark_full(owner);
         if let Some(dest) = k.dest {
+            if full && pos == dest {
+                return self.kopter_docks(id, pos);
+            }
             if pos == dest {
                 let k = self.dark.kopters.get_mut(&id).unwrap();
                 k.dest = None;
@@ -344,6 +367,11 @@ impl Game {
             if let Some(e) = self.entities.get_mut(id) {
                 e.health = max;
             }
+        }
+        if full {
+            self.kopter_gathers(id);
+            self.sched.register(id, 15);
+            return;
         }
         let boarding: Vec<(Id, u32)> = k.boarding.clone();
         let all_get_in = self.tweaks.seats_count;

@@ -33,6 +33,8 @@ pub struct Rules {
     pub numbers: crate::numbers::Numbers,
     /// The changes these rules were made with ([`Rules::with_changes`]).
     pub changes: wusel_stats::Changes,
+    /// With the buildings of somebody who plays the Dark Tribe (`dark/set.rs`).
+    pub(crate) dark_houses: bool,
     /// The rules without them, if they differ.
     pub(crate) original: Option<std::sync::Arc<Rules>>,
     /// What `config` says about animals, once somebody has asked.
@@ -215,6 +217,7 @@ impl Rules {
             start_resources_script,
             numbers: Default::default(),
             changes: Default::default(),
+            dark_houses: false,
             original: None,
             animals: Default::default(),
         };

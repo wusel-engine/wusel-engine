@@ -87,6 +87,7 @@ impl Game {
                 changed.push(hole);
             }
         }
+        self.dark_gives_up(&changed);
         changed
     }
 
@@ -241,17 +242,18 @@ impl Game {
         around
     }
 
-    /// `turned` has become green (by a gardener of `by`): a Dark Tribe building falls when the
-    /// last dark cell right around its walls is among it.
+    /// `turned` has become green or another Dark Tribe's (by a gardener of `by`): a Dark Tribe building falls
+    /// when the last dark cell right around its walls is among it.
     pub(crate) fn check_collapse(&mut self, turned: &[Pos], by: u8) {
         for &c in turned {
             for id in self.dark_buildings_near(c, PLAN_REACH) {
-                let around = self.ground_around(id);
-                if around.contains(&c) && !around.iter().any(|&c| self.is_dark(c)) {
+                let (around, owner) = (self.ground_around(id), self.entities.get(id).map_or(0, |e| e.owner));
+                if around.contains(&c) && !around.iter().any(|&c| self.dark_holds(owner, c)) {
                     self.collapse_dark_building(id, by);
                 }
             }
         }
+        self.dark_sites_fall(turned, PLAN_REACH);
     }
 
     /// A Dark Tribe building collapses (destroyed by `by`, 0 = nobody):
