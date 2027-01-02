@@ -89,6 +89,7 @@ no-saves = This game has no savegame yet.
 game-load-network = Loading is not possible in a network game
 game-load-ask = Load the saved game?
 game-load-about = “{ $name }”, saved { $date }. What has happened since the last time you saved ({ $minutes } min) is lost.
+game-load-about-kept = “{ $name }”, saved { $date }. The match you are in stays saved as it is now.
 game-load-keys = Enter or the same key again: load. Escape: go on.
 game-load-failed = Loading failed: { $error }
 net-waiting-seats = Saved game: waiting for the players ({ $back }/{ $all } back, code { $code }) — P to start now
@@ -622,6 +623,7 @@ build-of = { $name } build
 build-without = Build without { $name }
 build-earlier = Earlier version
 save-never = Not saved yet.
+save-written = Saved up to now.
 save-last = Last saved { $minutes ->
     [one] 1 minute ago.
    *[other] { $minutes } minutes ago.

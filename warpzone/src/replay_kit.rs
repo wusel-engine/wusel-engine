@@ -293,7 +293,7 @@ impl Store for KitStore {
                 let seconds = wusel_engine::replay::seconds(r.duration_ticks(), &rules);
                 let needs = (!wusel_engine::replay::is_ours(&h.game_version, &rules)).then(|| h.game_version.clone());
                 let parent = h.parent.as_ref().map(|p| (began(&p.replay), wusel_engine::replay::seconds(p.tick, &rules)));
-                (seconds > 0).then_some(Entry { path, map, multiplayer, started, players, seconds, games: Vec::new(), needs, parent, cheated })
+                (seconds > 0).then_some(Entry { path, map, multiplayer, started, players, seconds, needs, parent, cheated, ..Entry::default() })
             })
             .collect();
         all.extend(earlier().list());

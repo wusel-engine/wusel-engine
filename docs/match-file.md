@@ -111,12 +111,21 @@ After an update with other rules the state is converted to the new layout, as in
 rules. What was before cannot be watched any more with this version; the release that is named in the chapter still can.
 
 Whoever goes back in a match and plays on from there loses nothing: if more than a minute would be gone, the file as it was stays
-beside the new one, with the same `id`. Lists show a match once: the file that was written last.
+beside the new one, with the same `id`.
+
+Only files in the folder below are written to. If somebody opens one from elsewhere (a friend's, or one of another build on this machine),
+it is copied there first, and the copy goes on.
 
 While a match is played there is a file with the ending `.open` beside it, which is locked. Nobody else writes to the match then,
 and nobody deletes it.
 
 Matches are in `matches` beside the savegames: `<started>-<sp or mp><texture set>-<name>.wuselmatch`.
+
+## In the lists
+
+A match is shown **once**, among the savegames: the file that was written last, with "Play on", and what can be watched of it behind other
+buttons. Files of the same match that are older are among the replays. The program writes ordinary savegames by itself, too (`autosave…`,
+`unsaved-…`); those that a match has written beside its own file are not listed as long as that file can be read.
 
 ## How long a match stays
 

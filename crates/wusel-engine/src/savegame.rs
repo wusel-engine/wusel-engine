@@ -750,17 +750,20 @@ fn inner(f: &mut std::fs::File) -> Option<u64> {
 pub const SHORT: u64 = 60;
 
 /// Before a key puts a savegame in place of a match: the question, what is loaded and lost, and
-/// which keys answer. `None`: nothing worth asking for is lost. `saved`: the second of the match
-/// at which it was last saved or loaded.
-pub fn question(path: &Path, m: &Match, saved: u64) -> Option<[String; 3]> {
-    let lost = m.seconds().saturating_sub(saved);
+/// which keys answer. `None`: nothing worth asking for is lost. (Whoever has pressed it by mistake is
+/// asked as well where the match has its own file.)
+pub(crate) fn question(path: &Path, m: &Match, saved: crate::home::saving::Saved) -> Option<[String; 3]> {
+    let lost = m.seconds().saturating_sub(saved.by_hand);
     let written = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
     if lost <= SHORT {
         return None;
     }
     let date = crate::dates::moment(written.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64));
     let name = head_at(path).map(|h| h.map).filter(|n| !n.is_empty()).unwrap_or_else(|| display_name(path));
-    let about = tr!("game-load-about", name = name.as_str(), date = date.as_str(), minutes = lost.div_ceil(60) as i64);
+    let about = match saved.written {
+        true => tr!("game-load-about-kept", name = name.as_str(), date = date.as_str()),
+        false => tr!("game-load-about", name = name.as_str(), date = date.as_str(), minutes = lost.div_ceil(60) as i64),
+    };
     Some([tr!("game-load-ask"), about, tr!("game-load-keys")])
 }
 

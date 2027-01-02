@@ -89,6 +89,7 @@ no-saves = 这个游戏还没有存档。
 game-load-network = 网络游戏中无法读取存档
 game-load-ask = 读取存档？
 game-load-about = “{ $name }”，保存于 { $date }。上次保存之后的进度（{ $minutes } 分钟）将会丢失。
+game-load-about-kept = “{ $name }”，保存于 { $date }。你正在玩的对局会按现在的样子保存下来。
 game-load-keys = Enter 或再按一次同一个键：读取。Escape：继续游戏。
 game-load-failed = 读取失败：{ $error }
 net-waiting-seats = 存档游戏：等待玩家（已回来 { $back }/{ $all }，代码 { $code }），按 P 立即开始
@@ -616,6 +617,7 @@ build-of = { $name } 版本
 build-without = 不含 { $name } 的版本
 build-earlier = 早期版本
 save-never = 尚未保存。
+save-written = 已保存到现在。
 save-last = 上次保存于 { $minutes ->
    *[other] { $minutes } 分钟前。
 }

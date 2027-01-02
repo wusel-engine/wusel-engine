@@ -17,7 +17,7 @@
 
 use super::behind::{Behind, Pack, Tick};
 use super::file::{self, CHAPTER, CHECKSUM, CREW, CURVES, DESK, MATCH, NOTE, ORDERS, Parts, Place, ROSTER, STATE, TURNS, Turns};
-use super::{Header, Recording, SHELF, Writer, marks, onward, rulebook, seconds};
+use super::{Entry, Header, Recording, SHELF, Writer, marks, onward, rulebook, seconds};
 use crate::savegame::{self, Desk, Head, Loaded, SHORT};
 use crate::session::Kept;
 use anyhow::{Context, Result, ensure};
@@ -126,9 +126,14 @@ fn new_id(started: i64) -> String {
     format!("m{started}-{:08x}", rand::random::<u32>())
 }
 
+/// When the match with this number began. None: it is the name of a recording.
+pub(super) fn began(id: &str) -> Option<i64> {
+    id.strip_prefix('m')?.split_once('-')?.0.parse().ok()
+}
+
 /// Whether a recording of this name is the file of a match.
 fn is_id(id: &str) -> bool {
-    id.strip_prefix('m').and_then(|r| r.split_once('-')).is_some_and(|(n, _)| n.parse::<i64>().is_ok())
+    began(id).is_some()
 }
 
 pub fn is_one(path: &Path) -> bool {
@@ -214,7 +219,9 @@ pub(super) fn next(tick: u32) -> Option<PathBuf> {
 
 /// Begins to write a match down: in the file it was loaded from, else in a new one in `folder`.
 pub(super) fn begin(folder: &Path, from: Option<PathBuf>, header: Header, whole: Whole) -> Result<MatchWriter> {
-    let again = from.inspect(|p| settled(p)).filter(|p| glance(p).is_some()).and_then(|p| Some((Open::of(&p)?, p)));
+    std::fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
+    let from = from.inspect(|p| settled(p)).filter(|p| glance(p).is_some()).and_then(|p| among_ours(folder, p));
+    let again = from.and_then(|p| Some((Open::of(&p)?, p)));
     if let Some((open, path)) = again {
         // (whether anybody may write there is found out here)
         match File::options().read(true).write(true).open(&path) {
@@ -226,7 +233,6 @@ pub(super) fn begin(folder: &Path, from: Option<PathBuf>, header: Header, whole:
             Err(e) => log::warn!("{}: {e}; the match goes on in another file", path.display()),
         }
     }
-    std::fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
     let kind = if header.multiplayer { "mp" } else { "sp" };
     let name = savegame::clean(&header.map).unwrap_or_else(|| "game".into());
     let (file, path) = new_file(&folder.join(format!("{}-{kind}{}-{name}.{EXTENSION}", header.started, header.texture_set)))?;
@@ -234,6 +240,29 @@ pub(super) fn begin(folder: &Path, from: Option<PathBuf>, header: Header, whole:
     let own = path.clone();
     let behind = Behind::by_hand(move || MatchPack::begin(own, file, header, whole))?;
     Ok(MatchWriter { behind, path, _open: open })
+}
+
+/// The file that a match goes on in: the one it was loaded from, or if that lies somewhere else (another build's, one
+/// that a friend has sent) a copy of it among ours. Nobody writes to those of others.
+fn among_ours(folder: &Path, path: PathBuf) -> Option<PathBuf> {
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.into());
+    if path.parent().is_some_and(|p| real(p) == real(folder)) {
+        return Some(path);
+    }
+    let name = format!("{}.{EXTENSION}", path.file_stem()?.to_string_lossy());
+    let copied = copy(&path, &folder.join(name));
+    copied.map_err(|e| log::warn!("{}: {e:#}; the match goes on in a new file", path.display())).ok()
+}
+
+/// Copies the file of a match. The new one is called like this, or has a number behind its name.
+fn copy(from: &Path, to: &Path) -> Result<PathBuf> {
+    let (mut copy, path) = new_file(to)?;
+    let all = File::open(from).and_then(|mut f| std::io::copy(&mut f, &mut copy)).and_then(|_| copy.sync_data());
+    if let Err(e) = all {
+        _ = std::fs::remove_file(&path);
+        return Err(e).with_context(|| path.display().to_string());
+    }
+    Ok(path)
 }
 
 /// An empty file with this name, or with a number behind it.
@@ -412,13 +441,7 @@ impl MatchPack {
 
     /// What has been played stays in a file of its own, as the match goes another way from now on.
     fn set_aside(&mut self) -> Result<PathBuf> {
-        let (mut copy, path) = new_file(&self.path)?;
-        let all = File::open(&self.path).and_then(|mut f| std::io::copy(&mut f, &mut copy)).and_then(|_| copy.sync_data());
-        if let Err(e) = all {
-            _ = std::fs::remove_file(&path);
-            return Err(e).with_context(|| path.display().to_string());
-        }
-        Ok(path)
+        copy(&self.path, &self.path)
     }
 }
 
@@ -641,8 +664,27 @@ pub(super) fn open(path: &Path) -> Result<Recording> {
     Recording::new(chapter.header, Some(chapter.id), film, shelf)
 }
 
+/// The files that could not be loaded since the program was started.
+static BROKEN: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+/// Whether nobody could go on with this match. (What it has saved by itself is worth something then.)
+pub fn is_broken(path: &Path) -> bool {
+    BROKEN.lock().unwrap_or_else(|e| e.into_inner()).contains(path)
+}
+
 /// To go on with: from its last whole state, with the seats if others take part.
 pub(crate) fn load(path: &Path) -> Result<(Loaded, Option<Roster>)> {
+    let done = last_state(path);
+    let mut broken = BROKEN.lock().unwrap_or_else(|e| e.into_inner());
+    let changed = if done.is_ok() { broken.remove(path) } else { broken.insert(path.into()) };
+    if changed {
+        // (the lists are others then)
+        savegame::has_written();
+    }
+    done
+}
+
+fn last_state(path: &Path) -> Result<(Loaded, Option<Roster>)> {
     settled(path);
     let Found { chapter, mut states, end, .. } = Found::read(path)?;
     let header = &chapter.header;
@@ -728,12 +770,46 @@ pub struct Listed {
     pub about: Glance,
     /// There is another one of the same match, and that was played later.
     pub older: bool,
+    /// The match is a favourite, whichever of its files says so.
+    pub kept: bool,
 }
 
 impl Listed {
     /// Played time.
     pub fn seconds(&self) -> u64 {
         self.about.note.head.seconds.into()
+    }
+
+    /// The same for all files of a match.
+    pub(super) fn of(&self) -> String {
+        let id = &self.about.chapter.id;
+        if id.is_empty() { self.path.display().to_string() } else { id.clone() }
+    }
+
+    /// When the match began, and when it was played last, in seconds since 1970.
+    pub fn played(&self) -> (i64, i64) {
+        let Chapter { header, id, .. } = &self.about.chapter;
+        (began(id).unwrap_or(header.started), self.about.note.written / 1000)
+    }
+
+    /// As recordings are listed.
+    pub(super) fn entry(&self) -> Entry {
+        let Glance { chapter: Chapter { header, .. }, note } = &self.about;
+        let seconds = self.seconds();
+        Entry {
+            path: self.path.clone(),
+            name: self.name.clone(),
+            map: note.head.map.clone(),
+            multiplayer: header.multiplayer,
+            started: self.played().1,
+            players: header.people(&note.debug),
+            seconds,
+            games: note.head.listed_under(),
+            needs: (!header.is_ours()).then(|| header.version.clone()),
+            parent: header.came_from(),
+            cheated: note.head.cheated,
+            kept: self.kept,
+        }
     }
 }
 
@@ -750,13 +826,15 @@ pub(super) fn all_in(folder: &Path) -> Vec<Listed> {
     let one = |path: PathBuf| {
         let about = glance(&path)?;
         let name = name_of(&path).unwrap_or_else(|| about.note.head.map.clone());
-        Some(Listed { path, name, about, older: false })
+        Some(Listed { path, name, about, older: false, kept: false })
     };
     let mut all: Vec<Listed> = ours.filter_map(one).collect();
     all.sort_by_key(|l| std::cmp::Reverse(l.about.note.written));
+    let kept: BTreeSet<String> = all.iter().filter(|l| super::is_kept(&l.path)).map(Listed::of).collect();
     let mut seen = BTreeSet::new();
     for l in &mut all {
-        l.older = !l.about.chapter.id.is_empty() && !seen.insert(l.about.chapter.id.clone());
+        let of = l.of();
+        (l.kept, l.older) = (kept.contains(&of), !seen.insert(of));
     }
     all
 }
@@ -1037,6 +1115,46 @@ pub(crate) mod tests {
         assert_eq!((&all[0].path, &*all[1].name), (&path, "Meadow (2)"));
         assert_eq!(all[0].about.chapter.id, all[1].about.chapter.id);
         assert_eq!(watched(&open(&all[1].path).unwrap()).state_hash(), old.state_hash());
+        // a favourite is one with all that was played of it
+        super::super::mark(&all[1].path, true).unwrap();
+        assert!(list_in(&folder.0).iter().all(|l| l.kept));
+        // and in the list of recordings there are both
+        let entries: Vec<Entry> = list_in(&folder.0).iter().map(Listed::entry).collect();
+        assert_eq!(entries.iter().map(|e| (&*e.name, &*e.map, e.kept)).collect::<Vec<_>>(), [("Meadow", "Meadow", true), ("Meadow (2)", "Meadow", true)]);
+        assert_eq!((&entries[0].players[..], &entries[0].needs, entries[0].multiplayer), (&["Ann".to_owned()][..], &None, false));
+    }
+
+    /// One of another build's or a friend's stays as it is, and the match goes on in a copy of it among ours.
+    #[test]
+    fn nobody_writes_to_the_file_of_others() {
+        let (theirs, ours) = (Folder::new("theirs"), Folder::new("ours"));
+        let (_, _, path) = played(&theirs.0);
+        let before = std::fs::read(&path).unwrap();
+        let (saved, _) = load(&path).unwrap();
+        let mut game = saved.game;
+        let mut rec = start(&ours.0, saved.file, &game);
+        assert!(rec.path.starts_with(&ours.0) && rec.path.file_name() == path.file_name());
+        play(&mut rec, &mut game, 50);
+        rec.whole(whole(&game));
+        let own = rec.path.clone();
+        drop(rec);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!((list_in(&theirs.0).len(), list_in(&ours.0).len()), (1, 1));
+        assert_eq!(load(&own).unwrap().0.game.state_hash(), game.state_hash());
+        assert_eq!(glance(&own).unwrap().chapter.id, glance(&path).unwrap().chapter.id);
+    }
+
+    /// Whoever could not go on with a match finds what it has saved by itself.
+    #[test]
+    fn a_broken_file_is_known_from_then_on() {
+        let folder = Folder::new("broken");
+        let (_, _, path) = played(&folder.0);
+        let whole = std::fs::read(&path).unwrap();
+        let first = Found::read(&path).unwrap().states.all[0].place;
+        std::fs::write(&path, &whole[..first.at as usize]).unwrap();
+        assert!(!is_broken(&path) && load(&path).is_err() && is_broken(&path));
+        std::fs::write(&path, &whole).unwrap();
+        assert!(load(&path).is_ok() && !is_broken(&path));
     }
 
     /// The host has sent the match anew: the same file goes on from there, and is watched from there.

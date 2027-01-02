@@ -177,6 +177,19 @@ impl Header {
         names
     }
 
+    /// Those people for the lists. `debug`: who had the debug view.
+    fn people(&self, debug: &[u8]) -> Vec<String> {
+        let known = |p: u8, name: &str| if debug.contains(&p) { wusel_match::cheats::marked(name) } else { name.to_owned() };
+        self.seats.iter().filter_map(|s| Some(known(s.0, s.1.as_ref()?))).collect()
+    }
+
+    /// See [`Entry::parent`].
+    fn came_from(&self) -> Option<(i64, u64)> {
+        let p = self.parent.as_ref()?;
+        let began = matches::began(&p.id).or_else(|| Some(parse_name(Path::new(&format!("{}.{EXTENSION}", p.id)))?.0));
+        Some((began.unwrap_or(0), seconds(p.tick, &self.rules)))
+    }
+
     /// Of `game` as it is now, for a recording that begins with it.
     pub fn of(game: &Match, multiplayer: bool, texture_set: u32, map: &str, seats: &[SeatInfo]) -> Header {
         Header {
@@ -282,8 +295,11 @@ pub fn is_ours(version: &str, rules: &str) -> bool {
 #[derive(Clone, Debug, Default)]
 pub struct Entry {
     pub path: PathBuf,
+    /// Empty: as its map.
+    pub name: String,
     pub map: String,
     pub multiplayer: bool,
+    /// Of a match with a file of its own: when it was played last.
     pub started: i64,
     /// Humans by name.
     pub players: Vec<String>,
@@ -297,6 +313,8 @@ pub struct Entry {
     pub parent: Option<(i64, u64)>,
     /// Somebody cheated in it.
     pub cheated: bool,
+    /// A favourite. (Of those of a platform [`is_kept`] says so.)
+    pub kept: bool,
 }
 
 /// Writes a recording.
@@ -434,12 +452,13 @@ pub fn open(path: &Path) -> Result<Recording> {
     crate::platform::get().replay_reader(path).unwrap_or_else(store).open(path)
 }
 
+/// All there is on this machine, the newest first: the files of matches, with what was played of them before
+/// somebody went back, and the recordings of older versions.
 pub fn list() -> Vec<Entry> {
-    store().list()
-}
-
-pub fn any() -> bool {
-    store().any()
+    let mut all = store().list();
+    all.extend(matches::list().iter().map(matches::Listed::entry));
+    all.sort_by_key(|e| std::cmp::Reverse(e.started));
+    all
 }
 
 /// A recording that somebody here is to watch now, alone or with others. Also the number of its
@@ -556,6 +575,11 @@ impl Recorder {
         }
     }
 
+    /// The file that has the match up to now.
+    pub fn file(&self) -> Option<&Path> {
+        (self.own.is_some() && self.writer.is_some()).then_some(&*self.path)
+    }
+
     /// Whether it is time for [`Recorder::whole`].
     pub fn wants(&self, tick: u32) -> bool {
         self.own.as_ref().is_some_and(|o| tick >= o.due)
@@ -657,13 +681,18 @@ impl Recorder {
         if let Some(s) = self.secret.take().filter(|_| self.over) {
             s.over();
         }
-        if let Some(Own { stream: Some(stream), .. }) = self.own.take() {
-            end_stream(stream);
-        }
+        let own = self.own.take();
+        let is_match = own.is_some();
+        own.and_then(|o| o.stream).into_iter().for_each(end_stream);
         if let Some(mut w) = self.writer.take() {
             match w.finish() {
                 Ok(t) => log::info!("replay saved: {} ({t} ticks)", self.path.display()),
                 Err(e) => log::warn!("replay {}: {e:#}", self.path.display()),
+            }
+            drop(w);
+            if is_match {
+                // (nobody plays it any more, and the lists show that)
+                crate::savegame::has_written();
             }
         }
     }
@@ -804,17 +833,12 @@ impl Store for FileStore {
             .filter_map(|path| {
                 let (started, multiplayer, _, map) = parse_name(&path)?;
                 let r = FileReader::open(&path).ok()?;
-                let known = |p: u8, name: &str| if r.debug.contains(&p) { wusel_match::cheats::marked(name) } else { name.to_owned() };
-                let players = r.header.seats.iter().filter_map(|s| Some(known(s.0, s.1.as_ref()?))).collect();
-                let seconds = |ticks: u64| seconds(ticks, &r.header.rules);
+                let (players, parent) = (r.header.people(&r.debug), r.header.came_from());
                 let needs = (!r.header.is_ours()).then(|| r.header.version.clone());
-                let parent = r.header.parent.as_ref().map(|p| {
-                    let began = parse_name(Path::new(&format!("{}.{EXTENSION}", p.id))).map_or(0, |n| n.0);
-                    (began, seconds(p.tick))
-                });
-                let seconds = seconds(u64::from(r.end.saturating_sub(r.start)));
+                let seconds = seconds(u64::from(r.end.saturating_sub(r.start)), &r.header.rules);
                 let games = r.header.map_of.into_iter().chain(r.header.games).collect();
-                (seconds > 0).then_some(Entry { path, map, multiplayer, started, players, seconds, games, needs, parent, cheated: r.cheated })
+                let kept = is_kept(&path);
+                (seconds > 0).then_some(Entry { path, name: String::new(), map, multiplayer, started, players, seconds, games, needs, parent, cheated: r.cheated, kept })
             })
             .collect()
     }

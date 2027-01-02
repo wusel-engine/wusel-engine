@@ -1794,7 +1794,8 @@ impl Scene {
 
     /// Up to which second there is a savegame of it.
     pub(crate) fn saved(&self) -> crate::home::saving::Saved {
-        crate::home::saving::Saved { by_hand: self.saved_at, by_itself: self.by_itself.at() }
+        let written = self.replay_rec.as_ref().is_some_and(|r| r.file().is_some());
+        crate::home::saving::Saved { by_hand: self.saved_at, by_itself: self.by_itself.at(), written }
     }
 
     /// The match is at another time now: what follows it tick by tick begins anew.

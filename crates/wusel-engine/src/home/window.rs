@@ -148,7 +148,7 @@ pub fn advance(r: &mut Running, args: &Args, el: &ActiveEventLoop) {
 
 pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
     let since = std::time::Instant::now();
-    let opens = matches!(a, Act::Begin(_) | Act::Watch(_) | Act::WatchFrom(..) | Act::Load(_))
+    let opens = matches!(a, Act::Begin(_) | Act::Watch(_) | Act::WatchFrom(..) | Act::Earlier(_) | Act::Load(_))
         || matches!(a, Act::Platform(MenuAction::Watch(_) | MenuAction::Load(_) | MenuAction::Launch(_)));
     #[cfg(target_os = "android")]
     let _busy = opens.then(crate::android::Busy::new);
@@ -156,6 +156,7 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
         Act::Begin(b) => begin(r, args.zoom, *b),
         Act::Watch(path) | Act::Platform(MenuAction::Watch(path)) => watch(r, args, &path, None),
         Act::WatchFrom(path, second) => watch(r, args, &path, Some(second)),
+        Act::Earlier(path) => earlier(r, args, &path),
         Act::Load(path) | Act::Platform(MenuAction::Load(path)) => load(r, args, &path),
         Act::Platform(MenuAction::Launch(l)) => launch(r, args, &l),
         Act::Display => {
@@ -315,6 +316,17 @@ fn watch(r: &mut Running, args: &Args, path: &Path, from: Option<u32>) -> Result
     begin(r, args.zoom, watched(path, seats)?)?;
     if let (Some(second), Some(Session::Replay(v))) = (from, super::over::session(r)) {
         v.show_second(second);
+    }
+    Ok(())
+}
+
+/// Whoever wants to play on from an earlier point looks for it from the end on.
+fn earlier(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
+    watch(r, args, path, None)?;
+    if let Some(Session::Replay(v)) = super::over::session(r) {
+        let (_, end) = v.time();
+        v.go_to(end.saturating_sub(savegame::SHORT));
+        v.set_paused(true);
     }
     Ok(())
 }

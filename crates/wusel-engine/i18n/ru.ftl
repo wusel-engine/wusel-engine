@@ -89,6 +89,7 @@ no-saves = Для этой игры ещё нет сохранений.
 game-load-network = В сетевой игре загрузка невозможна
 game-load-ask = Загрузить сохранение?
 game-load-about = «{ $name }», сохранено { $date }. Всё, что произошло после последнего сохранения ({ $minutes } мин), пропадёт.
+game-load-about-kept = «{ $name }», сохранено { $date }. Партия, в которой ты сейчас, останется сохранённой такой, какая она есть.
 game-load-keys = Enter или та же клавиша ещё раз: загрузить. Escape: играть дальше.
 game-load-failed = Не удалось загрузить: { $error }
 net-waiting-seats = Сохранённая игра: ждём игроков (вернулись { $back } из { $all }, код { $code }) — P, чтобы начать сейчас
@@ -628,6 +629,7 @@ build-of = Версия { $name }
 build-without = Версия без { $name }
 build-earlier = Предыдущая версия
 save-never = Ещё не сохранено.
+save-written = Сохранена до этой минуты.
 save-last = Последнее сохранение: { $minutes ->
     [one] { $minutes } минуту назад.
     [few] { $minutes } минуты назад.

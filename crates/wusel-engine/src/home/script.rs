@@ -603,7 +603,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let b = match begun.pop() {
                     Some(Act::Begin(b)) => *b,
                     Some(Act::Load(path)) => super::window::saved(savegame::load(&path, online::rulebook(false)?)?, &path),
-                    Some(Act::Watch(path) | Act::WatchFrom(path, _)) => super::window::watched(&path, h.watchers())?,
+                    Some(Act::Watch(path) | Act::WatchFrom(path, _) | Act::Earlier(path)) => super::window::watched(&path, h.watchers())?,
                     _ => bail!("something else than a match"),
                 };
                 crate::replay::set_trial(b.trial);
@@ -1168,7 +1168,7 @@ fn frames(h: &mut Home, size: (u32, u32), begun: &mut Vec<Act>, done: impl Fn(&H
         ensure!(started.elapsed() < PATIENCE, "page {}: nothing comes of it", h.menu.page());
         for a in h.frame(FRAME, size) {
             match a {
-                Act::Begin(_) | Act::Load(_) | Act::Watch(_) | Act::WatchFrom(..) => begun.push(a),
+                Act::Begin(_) | Act::Load(_) | Act::Watch(_) | Act::WatchFrom(..) | Act::Earlier(_) => begun.push(a),
                 Act::Choose(what) => h.keep_question(what),
                 Act::Help => h.menu.open_help(&mut h.ui),
                 _ => {}

@@ -3428,7 +3428,7 @@ fn without_window(args: Args) -> Result<()> {
                 if let Some(save) = item.strip_prefix("load ") {
                     // "load FILE": the question before a quick load
                     let path = PathBuf::from(save);
-                    if let Some(words) = savegame::question(&path, scene.session.running(), 0) {
+                    if let Some(words) = savegame::question(&path, scene.session.running(), Default::default()) {
                         scene.ui.ask_to_load(path, words);
                     }
                     scene.ui_frame();
@@ -4223,7 +4223,7 @@ pub fn quick_load(r: &mut Running, path: &std::path::Path) {
     let Some(sc) = r.scene.as_mut() else { return };
     let words = match sc.session.is_multiplayer() || sc.ui.asks_to_load() {
         true => None,
-        false => savegame::question(path, sc.session.live(), sc.saved_at),
+        false => savegame::question(path, sc.session.live(), sc.saved()),
     };
     let ev = match words {
         Some(words) => sc.ui.ask_to_load(path.to_path_buf(), words),

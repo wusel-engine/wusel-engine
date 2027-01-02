@@ -27,7 +27,7 @@ use crate::session::{Hearers, Session};
 use crate::signals::{self, Eye, Paint, Signals};
 use anyhow::Result;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 use wusel_drawings::pointers::Sign;
 use wusel_input::action::Context;
@@ -759,7 +759,7 @@ impl Play {
 
     /// Up to which second there is a savegame of it.
     pub(crate) fn saved(&self) -> crate::home::saving::Saved {
-        crate::home::saving::Saved { by_hand: self.saved_at, by_itself: self.by_itself.at() }
+        crate::home::saving::Saved { by_hand: self.saved_at, by_itself: self.by_itself.at(), written: self.file().is_some() }
     }
 
     /// The match as it is now, for its file.
@@ -805,6 +805,11 @@ impl Play {
             Ok(r) => self.replay = Some(r.of(self.session.token())),
             Err(e) => log::warn!("the match is not written down: {e:#}"),
         }
+    }
+
+    /// The file that has all of the match.
+    pub(crate) fn file(&self) -> Option<&Path> {
+        self.replay.as_ref()?.file()
     }
 
     /// Where the match is being recorded.
@@ -1298,7 +1303,7 @@ impl Play {
                 Out::QuickLoad(path) => {
                     let words = match self.session.is_multiplayer() {
                         true => None,
-                        false => savegame::question(&path, self.session.live(), self.saved_at),
+                        false => savegame::question(&path, self.session.live(), self.saved()),
                     };
                     if !words.is_some_and(|w| self.table.ask_to_load(w)) {
                         left.push(Out::Load(path));

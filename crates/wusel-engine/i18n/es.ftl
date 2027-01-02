@@ -90,6 +90,7 @@ no-saves = Todavía no hay ninguna partida guardada de este juego.
 game-load-network = No se puede cargar en una partida en red
 game-load-ask = ¿Cargar la partida guardada?
 game-load-about = «{ $name }», guardada el { $date }. Se perderá lo ocurrido desde la última vez que guardaste ({ $minutes } min).
+game-load-about-kept = «{ $name }», guardada el { $date }. La partida en la que estás queda guardada tal como está ahora.
 game-load-keys = Enter o la misma tecla otra vez: cargar. Escape: seguir jugando.
 game-load-failed = Error al cargar: { $error }
 net-waiting-seats = Partida guardada: esperando a los jugadores ({ $back }/{ $all } de vuelta, código { $code }) — P para empezar ya
@@ -623,6 +624,7 @@ build-of = Versión de { $name }
 build-without = Versión sin { $name }
 build-earlier = Versión anterior
 save-never = Aún no se ha guardado.
+save-written = Guardada hasta ahora.
 save-last = Guardada por última vez hace { $minutes ->
     [one] 1 minuto.
    *[other] { $minutes } minutos.

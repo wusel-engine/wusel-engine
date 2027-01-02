@@ -90,6 +90,7 @@ no-saves = Il n'y a pas encore de sauvegarde de ce jeu.
 game-load-network = Chargement impossible dans une partie en réseau
 game-load-ask = Charger la partie sauvegardée ?
 game-load-about = « { $name } », sauvegardée le { $date }. Ce qui s'est passé depuis la dernière sauvegarde ({ $minutes } min) sera perdu.
+game-load-about-kept = « { $name } », sauvegardée le { $date }. La partie en cours reste sauvegardée telle qu’elle est maintenant.
 game-load-keys = Entrée ou la même touche encore une fois : charger. Échap : continuer.
 game-load-failed = Échec du chargement : { $error }
 net-waiting-seats = Partie sauvegardée : en attente des joueurs ({ $back }/{ $all } de retour, code { $code }) — P pour démarrer maintenant
@@ -623,6 +624,7 @@ build-of = Version { $name }
 build-without = Version sans { $name }
 build-earlier = Version précédente
 save-never = Pas encore sauvegardée.
+save-written = Sauvegardée jusqu’à maintenant.
 save-last = Dernière sauvegarde il y a { $minutes ->
     [one] 1 minute.
    *[other] { $minutes } minutes.

@@ -164,6 +164,7 @@ impl Home {
                 self.connecting(r);
             }
             Out::WatchFrom(id, second) => self.acts.push(Act::WatchFrom(id.into(), second)),
+            Out::StartEarlier(id) => self.acts.push(Act::Earlier(id.into())),
             Out::ToReplay => self.acts.push(Act::ToReplay),
             Out::Rewatch(second) => self.acts.push(Act::Rewatch(second)),
             Out::KeepReplay { id, keep } => {

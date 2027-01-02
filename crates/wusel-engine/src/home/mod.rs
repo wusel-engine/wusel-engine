@@ -103,6 +103,8 @@ pub enum Act {
     Watch(PathBuf),
     /// The same from this second on.
     WatchFrom(PathBuf, u32),
+    /// The same shortly before its end, where it stands still: they go back from there, and play on.
+    Earlier(PathBuf),
     /// A savegame that somebody plays alone.
     Load(PathBuf),
     /// The settings changed the window.

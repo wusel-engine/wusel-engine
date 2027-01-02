@@ -464,6 +464,8 @@ take it like any savegame and any recording.
 - New things in the file are new kinds of parts, new sections of a state or new fields with a default in its JSON.
   Nothing that is there changes its meaning.
 - Whoever loads a match calls `Loaded::begins`, or it goes on in another file.
+- Lists show a match once, among the savegames (`home/gather.rs`): in the menu a `Save` that is `whole`, and the `Replay` with the same id is
+  what can be watched of it. Players read "savegame" and "replay", never what the file is.
 - Old matches go by themselves (`replay/space.rs`), but never before the player has said from when on, and never a favourite.
 
 ## Adding a computer player

@@ -89,6 +89,7 @@ no-saves = Ta gra nie ma jeszcze zapisu.
 game-load-network = W grze sieciowej nie można wczytywać
 game-load-ask = Wczytać zapis gry?
 game-load-about = „{ $name }”, zapisano { $date }. To, co się stało od ostatniego zapisu ({ $minutes } min), przepadnie.
+game-load-about-kept = „{ $name }”, zapisano { $date }. Rozgrywka, w której jesteś, pozostaje zapisana tak, jak teraz wygląda.
 game-load-keys = Enter lub jeszcze raz ten sam klawisz: wczytaj. Esc: graj dalej.
 game-load-failed = Wczytanie nie powiodło się: { $error }
 net-waiting-seats = Zapis gry: oczekiwanie na graczy (wróciło { $back }/{ $all }, kod { $code }) — P: zacznij teraz
@@ -628,6 +629,7 @@ build-of = Wydanie { $name }
 build-without = Wydanie bez { $name }
 build-earlier = Wcześniejsza wersja
 save-never = Jeszcze nie zapisano.
+save-written = Zapisana aż do teraz.
 save-last = Ostatni zapis: { $minutes ->
     [one] { $minutes } minutę temu.
     [few] { $minutes } minuty temu.

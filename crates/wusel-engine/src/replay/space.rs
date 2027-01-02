@@ -52,14 +52,14 @@ struct One {
 /// All matches in this folder.
 fn matches_in(folder: &Path) -> Vec<One> {
     let mut all: BTreeMap<String, One> = BTreeMap::new();
-    for Listed { path, about, .. } in matches::all_in(folder) {
-        let key = Some(&about.chapter.id).filter(|id| !id.is_empty()).cloned();
-        let one = all.entry(key.unwrap_or_else(|| path.display().to_string())).or_insert_with(|| One { empty: true, ..One::default() });
+    for l in matches::all_in(folder) {
+        let one = all.entry(l.of()).or_insert_with(|| One { empty: true, ..One::default() });
+        let Listed { path, about, kept, .. } = l;
         let header = &about.chapter.header;
         one.game = one.game.or(header.map_of).or(header.games.first().copied());
         one.bytes += std::fs::metadata(&path).map_or(0, |m| m.len());
         one.written = one.written.max(about.note.written);
-        one.favourite |= is_kept(&path);
+        one.favourite |= kept;
         one.open |= matches::is_open(&path);
         one.empty &= about.note.head.seconds == 0;
         one.files.push(path);

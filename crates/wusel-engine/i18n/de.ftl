@@ -89,6 +89,7 @@ no-saves = Von diesem Spiel gibt es noch keinen Spielstand.
 game-load-network = Laden ist in einem Netzwerkspiel nicht möglich
 game-load-ask = Spielstand laden?
 game-load-about = „{ $name }“, gespeichert { $date }. Was seit dem letzten Speichern geschah ({ $minutes } min), geht verloren.
+game-load-about-kept = „{ $name }“, gespeichert { $date }. Die Partie, die du gerade spielst, bleibt gespeichert, wie sie jetzt ist.
 game-load-keys = Enter oder dieselbe Taste noch einmal: laden. Escape: weiterspielen.
 game-load-failed = Laden fehlgeschlagen: { $error }
 net-waiting-seats = Spielstand: warte auf die Spieler ({ $back }/{ $all } zurück, Code { $code }) — P zum sofortigen Start
@@ -622,6 +623,7 @@ build-of = { $name }-Version
 build-without = Version ohne { $name }
 build-earlier = Frühere Version
 save-never = Noch nicht gespeichert.
+save-written = Bis jetzt gespeichert.
 save-last = Zuletzt gespeichert vor { $minutes ->
     [one] 1 Minute.
    *[other] { $minutes } Minuten.
