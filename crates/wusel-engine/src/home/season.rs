@@ -64,7 +64,10 @@ impl Home {
         match rows {
             Ok(rows) => (s.rows, s.state) = (rows, Net::Ready),
             // (those of this machine are still there)
-            Err(e) => s.state = Net::Failed(e),
+            Err(e) => {
+                log::warn!("best list: {e}");
+                s.state = Net::Failed(tr!("season-list-away"));
+            }
         }
         true
     }
@@ -80,7 +83,10 @@ impl Home {
     pub(super) fn recording_read(&mut self, file: Result<PathBuf, String>) {
         match file {
             Ok(file) => self.show_replay(file),
-            Err(e) => self.error(&e),
+            Err(e) => {
+                log::warn!("recording: {e}");
+                self.error(&tr!("season-film-away"));
+            }
         }
     }
 
