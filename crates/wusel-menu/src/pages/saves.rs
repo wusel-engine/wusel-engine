@@ -224,9 +224,14 @@ impl Menu {
         games.iter().map(|g| self.t(&format!("game-{}", tag(*g)))).collect::<Vec<_>>().join(", ")
     }
 
+    /// Something of these games can be in a list here, whatever is searched: in the menu of one game nothing of another.
+    fn is_here(&self, games: &[GameId]) -> bool {
+        self.lists_any(&List::default(), games)
+    }
+
     pub(crate) fn saves(&self) -> Page {
         let (l, items) = (&self.at.saves, self.save_items());
-        let many = self.world.saves.iter().filter(|s| self.world.offers_any(&s.games)).count();
+        let many = self.world.saves.iter().filter(|s| self.is_here(&s.games)).count();
         let mut p = self.list_page("saves", l, &items, |t| self.world.saves.iter().any(|s| of_game(&s.games, t)), many);
         if let Some(map) = self.save_folder() {
             p.title = map.into();
@@ -363,7 +368,7 @@ impl Menu {
     pub(crate) fn replays(&self) -> Page {
         let (l, items, films) = (&self.at.replays, self.replay_items(), self.films());
         let there = |t: &str| films.iter().any(|r| of_game(&r.games, t));
-        let mut p = self.list_page("replays", l, &items, there, films.iter().filter(|r| self.world.offers_any(&r.games)).count());
+        let mut p = self.list_page("replays", l, &items, there, films.iter().filter(|r| self.is_here(&r.games)).count());
         if let Some(r) = self.seen_row(&items, l).and_then(|n| self.replay_named(&n)) {
             let map = if r.map == r.name { String::new() } else { r.map.clone() };
             let mut lines = vec![map, self.games_line(&r.games), r.when.clone(), self.tw("played", &[("time", &clock(r.seconds))])];
