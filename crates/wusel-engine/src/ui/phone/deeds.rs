@@ -97,7 +97,7 @@ pub(crate) enum Order {
     Idle,
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Debug)]
 pub(super) enum Deed {
     /// A window after another one: there is a way back.
     Open(Screen),

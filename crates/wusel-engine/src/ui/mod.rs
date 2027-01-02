@@ -154,7 +154,7 @@ pub(super) struct Extra {
 }
 
 /// Interface actions of owner-drawn buttons.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Local {
     /// Choose / unchoose a shaman cast for the next map click.
     ShamanCast(u8),

@@ -3784,7 +3784,7 @@ fn without_window(args: Args) -> Result<()> {
         }
         if let Ok(list) = std::env::var("WUSEL_DEBUG_TAPS") {
             // with `--phone`: "x,y;x,y": a finger taps there, in pixels of the picture; an item "tN" runs N ticks, "@file"
-            // is a picture of its own
+            // is a picture of its own, and "#Open(Stock)" taps the button that does that, "?" lists those there are
             for item in list.split(';').filter(|s| !s.is_empty()) {
                 shot::render_to_png(&gpu, format, args.size, path, |view, w, h| scene.render(&gpu, view, w, h))?;
                 if let Some(file) = item.strip_prefix('@') {
@@ -3794,8 +3794,19 @@ fn without_window(args: Args) -> Result<()> {
                     })?;
                 } else if let Some(n) = item.strip_prefix('t').and_then(|n| n.parse().ok()) {
                     scene.run_ticks(n);
-                } else if let Some((x, y)) = item.split_once(',') {
-                    for left in scene.try_tap(x.trim().parse().unwrap_or(0.0), y.trim().parse().unwrap_or(0.0)) {
+                } else if item == "?" {
+                    log::info!("buttons: {:?}", scene.phone_buttons().iter().map(|b| &b.0).collect::<Vec<_>>());
+                } else if let Some((x, y)) = match item.strip_prefix('#') {
+                    Some(does) => {
+                        let at = scene.phone_buttons().into_iter().find(|b| b.0.starts_with(does));
+                        if at.is_none() {
+                            log::warn!("no button {does}");
+                        }
+                        at.map(|b| b.1)
+                    }
+                    None => item.split_once(',').map(|(x, y)| (x.trim().parse().unwrap_or(0.0), y.trim().parse().unwrap_or(0.0))),
+                } {
+                    for left in scene.try_tap(x, y) {
                         match left {
                             scene::phone::Left::Event(ev) => debug_ui_event(&mut scene, Some(ev)),
                             scene::phone::Left::Act(a) => {

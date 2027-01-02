@@ -424,6 +424,11 @@ impl Scene {
         }
         Vec::new()
     }
+
+    /// For pictures without a window: what each button does, and where it is.
+    pub(crate) fn phone_buttons(&self) -> Vec<(String, (f32, f32))> {
+        self.phone.as_ref().map_or(Vec::new(), |p| p.buttons())
+    }
 }
 
 #[cfg(test)]

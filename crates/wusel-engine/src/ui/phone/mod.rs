@@ -192,6 +192,12 @@ impl Phone {
         self.wishes(out, ui)
     }
 
+    /// What each button does, and the middle of it.
+    pub fn buttons(&self) -> Vec<(String, (f32, f32))> {
+        let middle = |r: Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        self.hand.laid.spots.iter().map(|s| (format!("{:?}", s.deed), middle(s.at))).collect()
+    }
+
     /// The fingers are gone, and nothing was pressed.
     pub fn let_go(&mut self) {
         self.hand.let_go();
