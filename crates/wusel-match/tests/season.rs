@@ -23,7 +23,7 @@ fn begin(c: &Contest, map: &MapData, book: &Rulebook) -> (Match, u8) {
     (m, s.players_of(0)[0])
 }
 
-fn value(of: &[(String, i64)], key: &str) -> i64 {
+fn value(of: &[(String, i32)], key: &str) -> i32 {
     of.iter().find(|o| o.0 == key).map_or(0, |o| o.1)
 }
 

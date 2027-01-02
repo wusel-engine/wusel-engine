@@ -11,13 +11,14 @@ use crate::{
     world::*,
 };
 use std::rc::Rc;
+use wusel_input::action::Action;
 use wusel_match::{
     GameId,
     season::{Army, Entry, List, MAPS, TRIBES},
     setup::Tribe,
 };
 use wusel_ui::{
-    node::{Action, Sign},
+    node::Sign,
     page::*,
     ui::{Event, Place, Ui, What},
 };
@@ -45,7 +46,7 @@ impl Menu {
     }
 
     /// Which list is looked at.
-    fn board(&self) -> Board {
+    fn season_board(&self) -> Board {
         let at = &self.at.seasons;
         Board { map: MAPS[0].into(), list: at.list, tribe: at.tribe }
     }
@@ -53,7 +54,7 @@ impl Menu {
     /// The page is there, or shows another list.
     pub(crate) fn look_at_board(&mut self) {
         self.at.seasons.rows = Rows::default();
-        self.out(Out::Season(SeasonStep::Look(self.board())));
+        self.out(Out::Season(SeasonStep::Look(self.season_board())));
     }
 
     /// Whom somebody plays who begins now.
@@ -64,7 +65,7 @@ impl Menu {
 
     fn season_rows(&self) -> &[Entry] {
         match &self.world.season {
-            Some(s) if s.board == self.board() => if self.at.seasons.tries { &s.tries } else { &s.rows },
+            Some(s) if s.board == self.season_board() => if self.at.seasons.tries { &s.tries } else { &s.rows },
             _ => &[],
         }
     }
@@ -219,7 +220,7 @@ impl Menu {
     }
 
     pub(crate) fn play_season(&mut self, ui: &mut Ui) {
-        let (board, tribe) = (self.board(), self.season_tribe());
+        let (board, tribe) = (self.season_board(), self.season_tribe());
         self.out_alone(ui, Out::Season(SeasonStep::Play { map: board.map, list: board.list, tribe }));
     }
 
