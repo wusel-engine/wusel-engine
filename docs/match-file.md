@@ -90,7 +90,9 @@ Kind 0: the orders of the tick in the order in which they were carried out (`bin
 ### Note
 
 `head` (`savegame::Head`: the games, the map, the time played, the people …), `tick`, `written` (milliseconds since 1970),
-`debug` (who had the debug view), `host` (as whom a service knew the host). There is one behind every state.
+`debug` (who had the debug view), `host` (as whom a service knew the host), `token` (the number that a match with others has for
+all in it), `beginning` (numbers for how the match began: the first for the size of the land and the tribes, then one for each of the
+first five minutes). There is one behind every state.
 
 ## What is written when
 
@@ -112,6 +114,9 @@ later state), the file as it was stays beside the new one.
 
 After an update with other rules the state is converted to the new layout, as in every savegame, and the match goes on by the new
 rules. What was before cannot be watched any more with this version; the release that is named in the chapter still can.
+
+A guest has loaded nothing: the host sends the match. It is one that was played here before if the first half of its `token` is the
+same and it began in the same way, as far as both files know. So a host cannot pass another match off as that one.
 
 Whoever goes back in a match and plays on from there loses nothing: if more than a minute would be gone, the file as it was stays
 beside the new one, with the same `id`.

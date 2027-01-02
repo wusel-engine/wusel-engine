@@ -70,8 +70,13 @@ pub(super) mod tests {
 
     /// A match that needs no files of a game.
     pub fn meadow() -> Match {
+        meadow_of(64)
+    }
+
+    /// The same two players on a land of this size.
+    pub fn meadow_of(size: u16) -> Match {
         let players = [Nation::Romans, Nation::Africans].map(PlayerSetup::human);
-        let mut state = State::new(Land::S2(S2Ground::flat(Size::new(64, 64), Surface::MEADOW)), &players, Settings::default()).unwrap();
+        let mut state = State::new(Land::S2(S2Ground::flat(Size::new(size, size), Surface::MEADOW)), &players, Settings::default()).unwrap();
         state.start(&[Some(Pt::new(16, 16)), Some(Pt::new(48, 48))]).unwrap();
         state.into()
     }

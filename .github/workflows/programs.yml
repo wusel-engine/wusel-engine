@@ -69,7 +69,9 @@ jobs:
         with: { key: old-system, save-if: "${{ github.ref == 'refs/heads/main' }}" }
       - run: |
           set -o pipefail
-          { [ ! -x .github/scripts/test-files.sh ] || .github/scripts/test-files.sh || true; cargo check $OURS --all-targets --keep-going; } 2>&1 | tee check.txt
+          # (a forgotten test file is a mistake, too, but everything is compiled all the same)
+          { forgotten=0; [ ! -x .github/scripts/test-files.sh ] || .github/scripts/test-files.sh || forgotten=1
+            cargo check $OURS --all-targets --keep-going && exit $forgotten; } 2>&1 | tee check.txt
       # (`build` looks for this step by its name: it is good if there are mistakes in the code, and not
       # if something else went wrong)
       - name: It does not compile

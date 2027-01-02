@@ -3,7 +3,7 @@
 # would never run. The same with tests in what its Cargo.toml calls `test = false`. Says so for
 # each such file, in the words of the compiler.
 cd "$(dirname "$0")/../.." && exec python3 -I - <<'P'
-import glob, os, re, sys, tomllib
+import glob, os, re, sys
 
 bad = 0
 def wrong(text):
@@ -11,13 +11,27 @@ def wrong(text):
     print("error:", text)
     bad = 1
 
+def read(toml):
+    """The tables of a Cargo.toml with the strings and switches in them, one on each line. (Python has a reader of its own
+    only since 3.11, and not every system that runs this is as new.)"""
+    tables = {}
+    here = {}
+    for line in open(toml, encoding="utf-8"):
+        if m := re.match(r"\[\[([\w-]+)\]\]", line):
+            here = {}
+            tables.setdefault(m[1], []).append(here)
+        elif m := re.match(r"\[([^\[\]]+)\]", line):
+            here = tables.setdefault(m[1], {})
+        elif m := re.match(r'([\w-]+)\s*=\s*(?:"([^"]*)"|(true|false)\b)', line):
+            here[m[1]] = m[2] if m[3] is None else m[3] == "true"
+    return tables
+
 def has_tests(f):
     return re.search(r"#\[(\w+::)?test\]", open(f, encoding="utf-8").read())
 
 for toml in sorted(glob.glob("crates/*/Cargo.toml")) + ["warpzone/Cargo.toml"]:
     d = os.path.dirname(toml)
-    with open(toml, "rb") as f:
-        t = tomllib.load(f)
+    t = read(toml)
     every = f"{d}/tests/all.rs"
     if os.path.exists(every):
         named = set(re.findall(r"(?m)^mod (\w+);", open(every, encoding="utf-8").read()))
