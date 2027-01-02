@@ -26,7 +26,7 @@ pub(crate) fn load(path: &Path) -> Result<Loaded> {
     let people = r.header.seats.iter().filter(|s| !s.2 && s.0 > 0).map(|s| (s.0, s.1.clone().unwrap_or_default())).collect();
     let desk = Desk { map: r.header.map.clone(), people, again: r.header.parent.is_some(), ..Desk::default() };
     let notice = notice((!ours).then_some(&r.header.version), seconds(lost.into(), &r.header.rules));
-    Ok(Loaded { game, crew: Default::default(), texture_set: r.header.texture_set, desk, notice })
+    Ok(Loaded { game, crew: Default::default(), texture_set: r.header.texture_set, desk, notice, file: None })
 }
 
 /// The last state that can be read, and how many ticks of the match came after it.

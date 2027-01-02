@@ -39,9 +39,12 @@ use crate::moments::Moments;
 use wusel_net::show::{Ask, Clock, Film, ROW, Screen, Shelf, USUAL, Who, times};
 
 pub mod behind;
+pub(crate) mod file;
+pub mod matches;
 pub(crate) mod onward;
 
 use behind::{Behind, Pack, Tick};
+use matches::Whole;
 
 /// Replays kept on this machine; older ones are deleted when a game starts.
 pub const KEEP: usize = 40;
@@ -297,6 +300,12 @@ pub trait Writer: Send {
     fn turn(&mut self, _tick: u32, _film: &Arc<Film>) -> Result<bool> {
         Ok(false)
     }
+    /// All that belongs to the match now, after the tick before. Only the file of a match needs it.
+    fn whole(&mut self, _whole: Whole) -> Result<()> {
+        Ok(())
+    }
+    /// Waits until the last of them is written.
+    fn settle(&mut self) {}
     fn path(&self) -> &Path;
     fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
 }
@@ -409,6 +418,9 @@ pub fn store() -> Arc<dyn Store> {
 
 /// Any recording, wherever it lies and whatever it is called.
 pub fn open(path: &Path) -> Result<Recording> {
+    if matches::is_one(path) {
+        return matches::open(path).with_context(|| format!("opening {}", path.display()));
+    }
     crate::platform::get().replay_reader(path).unwrap_or_else(store).open(path)
 }
 
@@ -433,23 +445,54 @@ pub(crate) fn read(path: &Path) -> Result<(Recording, Option<u64>)> {
     Ok((recording, Some(token)))
 }
 
-/// Records a running game.
+/// Writes a running match down.
 pub struct Recorder {
     writer: Option<Box<dyn Writer>>,
     pub path: PathBuf,
+    /// For the file of a match ([`matches`]). None: a recording without the rest.
+    own: Option<Own>,
     /// Others take part, and nobody is to see what it shows before the match is over.
     secret: Option<secret::Guard>,
     over: bool,
 }
 
+/// What the file of a match needs besides.
+struct Own {
+    folder: PathBuf,
+    header: Header,
+    /// From this tick on it wants the whole match again.
+    due: u32,
+    /// Spectators get the match from here (`Platform::serve_spectators`), and nobody needs it afterwards.
+    stream: Option<Box<dyn Writer>>,
+    /// There is to be such a stream.
+    streams: bool,
+}
+
 impl Recorder {
-    /// Start recording `game` (at its current state). `multiplayer`: with people at other machines.
+    /// The file of a match as it is now and goes on from now on: the one it was loaded from, else a new one.
     /// `stream`: also for spectators (where the platform has them).
-    pub fn start(game: &Match, multiplayer: bool, texture_set: u32, map: &str, seats: &[SeatInfo], stream: bool) -> Result<Recorder> {
-        Self::start_with(&*store(), game, multiplayer, texture_set, map, seats, stream)
+    pub fn of_match(header: Header, whole: Whole, stream: bool) -> Result<Recorder> {
+        let parent = NEXT_PARENT.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let game = whole.kept.game.clone();
+        let from = matches::next(game.tick());
+        let mut rec = Self::in_folder(&matches::folder(), from, Header { parent, ..header }, whole)?;
+        rec.own.iter_mut().for_each(|o| o.streams = stream);
+        rec.give_stream(&game);
+        crate::report::crashed::records(Some(rec.path.clone()));
+        Ok(rec)
     }
 
-    /// [`Recorder::start`] into `store`.
+    /// The same in this folder.
+    fn in_folder(folder: &Path, from: Option<PathBuf>, header: Header, whole: Whole) -> Result<Recorder> {
+        let due = next_state(&whole);
+        let writer = matches::begin(folder, from, header.clone(), whole)?;
+        let path = writer.path().to_path_buf();
+        log::info!("the match is written to {}", path.display());
+        let own = Own { folder: folder.into(), header, due, stream: None, streams: false };
+        Ok(Recorder { writer: Some(Box::new(writer)), path, own: Some(own), secret: None, over: false })
+    }
+
+    /// A recording alone, into `store`.
     pub fn start_with(store: &dyn Store, game: &Match, multiplayer: bool, texture_set: u32, map: &str, seats: &[SeatInfo], stream: bool) -> Result<Recorder> {
         let parent = NEXT_PARENT.lock().unwrap_or_else(|e| e.into_inner()).take();
         let header = Header { parent, ..Header::of(game, multiplayer, texture_set, map, seats) };
@@ -457,7 +500,7 @@ impl Recorder {
         let path = writer.path().to_path_buf();
         log::info!("recording the game to {}", path.display());
         crate::report::crashed::records(Some(path.clone()));
-        Ok(Recorder { writer: Some(writer), path, secret: None, over: false })
+        Ok(Recorder { writer: Some(writer), path, own: None, secret: None, over: false })
     }
 
     /// It is of a network match with this number.
@@ -466,25 +509,93 @@ impl Recorder {
         self
     }
 
+    fn give_stream(&mut self, game: &Match) {
+        let Some(own) = self.own.as_mut().filter(|o| o.streams && o.stream.is_none()) else { return };
+        let Some(store) = crate::platform::get().replays() else { return };
+        match store.create(own.header.clone(), game, true) {
+            Ok(w) => own.stream = Some(w),
+            Err(e) => log::warn!("nobody can watch: {e:#}"),
+        }
+    }
+
     /// One tick ran with `cmds`; `game` is the state after it.
     pub fn tick(&mut self, cmds: &[(u8, Order)], game: &Match) {
-        let Some(w) = self.writer.as_mut() else { return };
-        if let Err(e) = w.tick(cmds, game) {
-            log::warn!("replay {}: {e:#}; recording stops", self.path.display());
-            self.writer = None;
+        if let Some(own) = &mut self.own
+            && let Some(Err(e)) = own.stream.as_mut().map(|s| s.tick(cmds, game))
+        {
+            log::warn!("nobody can watch any more: {e:#}");
+            own.stream = None;
+        }
+        if let Some(Err(e)) = self.writer.as_mut().map(|w| w.tick(cmds, game)) {
+            self.stops(e);
         }
         if self.secret.is_some() && game.tick() % TICK_RATE == 0 {
             self.over |= secret::is_over(game);
         }
     }
 
+    /// The disk is full, or something like it.
+    fn stops(&mut self, e: anyhow::Error) {
+        log::warn!("{}: {e:#}; nothing of the match is written for now", self.path.display());
+        self.writer = None;
+        if self.own.is_some() {
+            crate::savegame::autosaved(&self.path, &Err(e));
+        }
+    }
+
+    /// Whether it is time for [`Recorder::whole`].
+    pub fn wants(&self, tick: u32) -> bool {
+        self.own.as_ref().is_some_and(|o| tick >= o.due)
+    }
+
+    /// Everything there is of the match now, after all of its ticks: from here it can go on another time.
+    pub fn whole(&mut self, whole: Whole) {
+        let Some(own) = &mut self.own else { return };
+        own.due = next_state(&whole);
+        self.give_stream(&whole.kept.game);
+        let done = match self.writer.as_mut() {
+            Some(w) => w.whole(whole),
+            None => self.again(whole),
+        };
+        if let Err(e) = done {
+            self.stops(e);
+        }
+    }
+
+    /// It could not be written, and perhaps it can now.
+    fn again(&mut self, whole: Whole) -> Result<()> {
+        let Some(own) = &self.own else { return Ok(()) };
+        if matches::glance(&self.path).is_none() {
+            // (nothing has come as far as that)
+            _ = std::fs::remove_file(&self.path);
+        }
+        let writer = matches::begin(&own.folder, Some(self.path.clone()), own.header.clone(), whole)?;
+        self.path = writer.path().to_path_buf();
+        self.writer = Some(Box::new(writer));
+        Ok(())
+    }
+
+    /// Waits until the last whole state is written.
+    pub fn settle(&mut self) {
+        self.writer.iter_mut().for_each(|w| w.settle());
+    }
+
     /// The match has gone back to `tick` and from there on as in `film` ([`crate::rewind`]): the
     /// recording has what was played in the end. False: there has to be another one from now on.
     pub fn turn(&mut self, tick: u32, film: &Arc<Film>) -> bool {
+        if let Some(own) = &mut self.own {
+            own.due = 0;
+            // (spectators begin anew with the next state)
+            own.stream.take().into_iter().for_each(end_stream);
+        }
         let Some(w) = self.writer.as_mut() else { return true };
         match w.turn(tick, film) {
             Ok(true) => return true,
             Ok(false) => {}
+            Err(e) if self.own.is_some() => {
+                self.stops(e);
+                return true;
+            }
             Err(e) => log::warn!("replay {}: {e:#}; another one begins", self.path.display()),
         }
         self.finish();
@@ -495,13 +606,20 @@ impl Recorder {
 
     /// The store's writer (a platform serving spectators from it).
     pub fn writer_mut(&mut self) -> Option<&mut dyn std::any::Any> {
-        self.writer.as_mut().map(|w| w.as_any_mut())
+        let writer = match &mut self.own {
+            Some(own) => own.stream.as_mut(),
+            None => self.writer.as_mut(),
+        };
+        writer.map(|w| w.as_any_mut())
     }
 
     /// Close the file (also on drop).
     pub fn finish(&mut self) {
         if let Some(s) = self.secret.take().filter(|_| self.over) {
             s.over();
+        }
+        if let Some(Own { stream: Some(stream), .. }) = self.own.take() {
+            end_stream(stream);
         }
         if let Some(mut w) = self.writer.take() {
             // (whoever falls over is asked about the match: it is still the last one then)
@@ -514,6 +632,21 @@ impl Recorder {
             }
         }
     }
+}
+
+/// When the next one is due after this.
+fn next_state(whole: &Whole) -> u32 {
+    whole.kept.game.tick().saturating_add(KEYFRAME_TICKS as u32)
+}
+
+/// The match is in its own file.
+fn end_stream(mut stream: Box<dyn Writer>) {
+    if let Err(e) = stream.finish() {
+        log::warn!("the spectators' recording: {e:#}");
+    }
+    let path = stream.path().to_path_buf();
+    drop(stream);
+    _ = std::fs::remove_file(path);
 }
 
 impl Drop for Recorder {
@@ -574,7 +707,7 @@ pub fn is_plain(path: &Path) -> bool {
 
 /// Whether a file is a recording, whoever's format it has.
 pub(crate) fn is_one(path: &Path) -> bool {
-    is_plain(path) || crate::platform::get().replay_reader(path).is_some()
+    is_plain(path) || matches::is_one(path) || crate::platform::get().replay_reader(path).is_some()
 }
 
 impl FileStore {

@@ -68,6 +68,11 @@ pub struct Kept {
 }
 
 impl Kept {
+    /// Of a match without computer players here.
+    pub fn alone(game: Arc<Match>) -> Kept {
+        Kept { game, crew: None }
+    }
+
     /// What the computer players remembered ([`Crew::to_bytes`]); waits until they have written it
     /// down.
     pub fn crew(&self) -> anyhow::Result<Vec<u8>> {
@@ -136,11 +141,13 @@ impl Session {
 
     /// A match on this machine alone.
     pub fn local(game: Match, me: u8) -> Session {
+        crate::replay::matches::goes_on(None, 0);
         Session::alone(game, Crew::default(), me, Desk::default())
     }
 
     /// Go on from a replay, alone.
     pub fn again(game: Match, me: u8) -> Session {
+        crate::replay::matches::goes_on(None, 0);
         Session::alone(game, Crew::default(), me, Desk { again: true, ..Desk::default() })
     }
 
@@ -156,7 +163,7 @@ impl Session {
 
     /// Go on with a savegame, alone.
     pub fn loaded(saved: Loaded, me: u8) -> Session {
-        crate::savegame::say(saved.notice.clone());
+        saved.begins();
         let desk = Desk { people: saved.people(), ..saved.desk };
         Session::alone(saved.game, saved.crew, me, desk)
     }
@@ -169,7 +176,7 @@ impl Session {
     /// Another match in place of the running one. False in a network game.
     pub fn replace(&mut self, saved: Loaded) -> bool {
         let Session::Local { game, pending, begun, desk, past, .. } = self else { return false };
-        crate::savegame::say(saved.notice);
+        saved.begins();
         **game = alone(saved.game, saved.crew);
         (*desk, *past) = (saved.desk, None);
         pending.clear();

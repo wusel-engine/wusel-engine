@@ -2,6 +2,7 @@
 //! seconds to pack, and nobody should have to wait for that: the match hands over a copy of
 //! itself (which costs next to nothing) and goes on.
 
+use super::matches::Whole;
 use super::{KEYFRAME_TICKS, TICK_RATE, marks, tick_bytes};
 use anyhow::{Context, Result};
 use std::sync::Arc;
@@ -28,6 +29,8 @@ enum Work {
     Tick(Tick),
     /// See [`Pack::turn`].
     Turn(u32, Arc<Film>),
+    /// See [`Pack::whole`].
+    Whole(Box<Whole>),
 }
 
 /// Whoever knows how the file looks. All of it happens on the recording's own thread, in the order
@@ -38,6 +41,11 @@ pub trait Pack: Send + 'static {
     /// whose end the match has come.
     fn turn(&mut self, _tick: u32, _film: &Film) -> Result<()> {
         anyhow::bail!("this recording only goes forth")
+    }
+    /// Everything there is of the match after the tick before, from a caller who decides when
+    /// ([`Behind::by_hand`]).
+    fn whole(&mut self, _whole: Whole) -> Result<()> {
+        Ok(())
     }
     /// Nothing comes any more. The recording's length in ticks.
     fn finish(&mut self) -> Result<u64>;
@@ -51,6 +59,8 @@ pub struct Behind {
     packing: bool,
     /// Ticks since the beginning.
     passed: u64,
+    /// Every so many of them the match as it is then goes along.
+    states: bool,
     marks: Vec<u8>,
     thread: Option<JoinHandle<Result<u64>>>,
 }
@@ -59,12 +69,16 @@ impl Behind {
     /// Begins with the match as it is now; `begin` makes the file of it. What goes wrong there says
     /// the first [`Behind::tick`] that hears of it.
     pub fn new<P: Pack>(game: &Match, begin: impl FnOnce(&Match) -> Result<P> + Send + 'static) -> Result<Behind> {
+        let first = Arc::new(game.clone());
+        Ok(Behind { states: true, ..Self::by_hand(move || begin(&first))? })
+    }
+
+    /// The same, but no state is handed over unless with [`Behind::whole`]. `begin` has the first one.
+    pub fn by_hand<P: Pack>(begin: impl FnOnce() -> Result<P> + Send + 'static) -> Result<Behind> {
         let (work, coming) = channel();
         let (done, packed) = channel();
-        let first = Arc::new(game.clone());
         let write = move || {
-            let mut pack = begin(&first)?;
-            drop(first);
+            let mut pack = begin()?;
             let _ = done.send(());
             for work in coming {
                 match work {
@@ -76,22 +90,24 @@ impl Behind {
                         }
                     }
                     Work::Turn(tick, film) => pack.turn(tick, &film)?,
+                    Work::Whole(whole) => {
+                        pack.whole(*whole)?;
+                        let _ = done.send(());
+                    }
                 }
             }
             pack.finish()
         };
         let thread = std::thread::Builder::new().name("recording".into()).spawn(write)?;
-        Ok(Behind { work: Some(work), packed, packing: true, passed: 0, marks: vec![0], thread: Some(thread) })
+        Ok(Behind { work: Some(work), packed, packing: true, passed: 0, states: false, marks: vec![0], thread: Some(thread) })
     }
 
     /// One tick ran with `cmds`; `game` is the match after it.
     pub fn tick(&mut self, cmds: &[(u8, Order)], game: &Match) -> Result<()> {
         self.passed += 1;
-        let state = self.passed % KEYFRAME_TICKS == 0;
-        if state && std::mem::replace(&mut self.packing, true) {
-            // one state at a time, or a fast-forwarded match would pile them up (it is an error if
-            // the thread has ended: that comes out below)
-            let _ = self.packed.recv();
+        let state = self.states && self.passed % KEYFRAME_TICKS == 0;
+        if state {
+            self.packs();
         }
         let second = self.passed % u64::from(TICK_RATE) == 0;
         let marks = (second || !cmds.is_empty()).then(|| marks(game)).filter(|m| *m != self.marks);
@@ -112,6 +128,26 @@ impl Behind {
     pub fn turn(&mut self, tick: u32, film: Arc<Film>) -> Result<()> {
         self.marks = vec![0];
         self.send(Work::Turn(tick, film))
+    }
+
+    /// See [`Pack::whole`].
+    pub fn whole(&mut self, whole: Whole) -> Result<()> {
+        self.packs();
+        self.send(Work::Whole(Box::new(whole)))
+    }
+
+    /// Another state is to be packed. One at a time, or a fast-forwarded match would pile them up. (It is
+    /// an error if the thread has ended: [`Self::send`] says so.)
+    fn packs(&mut self) {
+        self.settle();
+        self.packing = true;
+    }
+
+    /// Waits until the last state is written, and everything before it.
+    pub fn settle(&mut self) {
+        if std::mem::replace(&mut self.packing, false) {
+            let _ = self.packed.recv();
+        }
     }
 
     fn send(&mut self, work: Work) -> Result<()> {

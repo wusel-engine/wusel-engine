@@ -451,6 +451,20 @@ savegames`. These files contain map data: keep them local, never
 commit them. The same rule holds for the head of network savegames
 (`wusel_net::msg::Roster`).
 
+## Every match writes itself down
+
+While a match is played, `replay::Recorder` writes it to one file, `.wuselmatch`, which is its savegame and its recording: the
+whole match every two minutes and when it is left (`matches::Whole`), and in between the orders. `docs/match-file.md` describes
+the file and says what is written when; `replay/file.rs` is its form, `replay/matches.rs` the rest. `savegame::load` and `replay::open`
+take it like any savegame and any recording.
+
+- A match goes on from its last whole state, never from orders: so it survives an update with other rules, and a crash costs two minutes
+  at most. What is missing or different then is said once (`Loaded::notice`, `Loaded::begins`). Recordings of older releases go on the same way
+  (`replay/onward.rs`).
+- New things in the file are new kinds of parts, new sections of a state or new fields with a default in its JSON.
+  Nothing that is there changes its meaning.
+- Whoever loads a match calls `Loaded::begins`, or it goes on in another file.
+
 ## Adding a computer player
 
 A computer player is a player: it looks at the match and gives the orders a

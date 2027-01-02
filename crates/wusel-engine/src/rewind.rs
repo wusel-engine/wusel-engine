@@ -817,7 +817,7 @@ mod tests {
         game.play_alone(true);
         let mut cheated = game.clone();
         cheated.step(&[(1, Order::Cheat(Trick::Switch(true)))]);
-        let loaded = |game: Match| Session::loaded(crate::savegame::Loaded { game, crew: Default::default(), texture_set: 0, desk: Default::default(), notice: None }, 1);
+        let loaded = |game: Match| Session::loaded(crate::savegame::Loaded { game, crew: Default::default(), texture_set: 0, desk: Default::default(), notice: None, file: None }, 1);
         let mut session = loaded(cheated);
         let mut paused = false;
         session.keep_past();
