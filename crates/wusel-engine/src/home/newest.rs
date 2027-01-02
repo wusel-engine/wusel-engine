@@ -85,6 +85,9 @@ impl Home {
             self.menu.ask_desktop(&mut self.ui);
             self.menu.tell_unread(&mut self.ui);
             self.menu.tell_update(&mut self.ui);
+        } else if self.menu.page() == "bought" {
+            // (changed files would be copied with the rest)
+            self.menu.tell_odd(&mut self.ui);
         }
         changed
     }

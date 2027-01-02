@@ -43,7 +43,7 @@ impl Work {
 impl Home {
     pub(super) fn setup_step(&mut self, step: SetupStep) {
         let Some(s) = self.menu.world.installing.as_mut().filter(|_| self.working.is_none()) else { return };
-        s.failed = None;
+        (s.failed, s.full) = (None, None);
         match step {
             SetupStep::Choose => self.acts.push(Act::Choose(Wanted::Place)),
             SetupStep::Open => {
@@ -123,6 +123,7 @@ impl Home {
             Err(e) => {
                 log::warn!("setup: {e}");
                 s.failed = Some(setup::words(&e));
+                s.full = matches!(e, Trouble::Full).then(|| wusel_files::carry::room(Path::new(&s.folder))).flatten();
             }
         }
         true

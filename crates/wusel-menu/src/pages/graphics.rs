@@ -40,7 +40,7 @@ impl Menu {
         self.named_option(HD)
     }
 
-    fn graphics_step(&self, hd: &Opt) -> usize {
+    pub(super) fn graphics_step(&self, hd: &Opt) -> usize {
         let sharp = self.named_option("sharpen").map_or(0, |o| self.option_value(o));
         match self.option_value(hd) {
             0 => 0,
@@ -102,7 +102,8 @@ impl Menu {
     fn ask_for_graphics(&mut self, ui: &mut Ui, source: &str, step: usize) {
         let Some(s) = self.world.sources.iter().find(|s| s.id == source) else { return };
         let Some(bytes) = s.browser.filter(|_| s.waits.is_none() && s.busy.is_none()) else { return self.show_source(ui, source) };
-        let text = self.tw("settle-finer-long", &[("size", &self.gigabytes(bytes))]);
+        let size = self.tw("settle-finer-size", &[("size", &self.in_gigabytes(bytes))]);
+        let text = [self.t("settle-finer-long"), self.t("settle-finer-who"), size].join("\n\n");
         let q = Question { text, ..self.question("settle-finer-ask", "", &["settle-finer-no", "settle-finer-yes"]) };
         self.over(ui, None, Place::Center, Over::Ask(q, Then::Graphics(source.into(), step)));
     }

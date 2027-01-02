@@ -3,7 +3,8 @@
 //! Which pages are open, and what an event does to them.
 
 use crate::{
-    out::{EditionStep, Out, OwnStep, PlacesStep},
+    before,
+    out::{EditionStep, Out, OwnStep, PlacesStep, SetupStep},
     pages::{Pages, free::{ALL_RULES, Seated}, rest::DISCORD},
     words::{self, Say},
     world::*,
@@ -77,12 +78,16 @@ pub struct Menu {
 }
 
 /// All kinds of pages.
-pub const KINDS: [&str; 66] = [
+pub const KINDS: [&str; 67] = [
     "start", "extras", "games", "campaigns", "campaign", "briefing", "free", "match-rules", "starts", "repeat", "modes", "maps", "map-sources", "library", "generator", "map-key", "symmetry", "online", "ranked", "saves", "saving", "replays",
     "options", "topic", "first-day", "places", "cleanup", "preset", "presets", "numbers", "compare", "balance", "chains", "controls", "files", "people", "editor", "new-map", "honours", "credits",
     "news", "welcome", "loading", "result", "minds", "mind", "duel", "help", "plans", "my-starts", "sources", "own-copies", "edition", "setup", "players", "report", "my-reports", "book", "update",
-    "landscape", "account", "profile", "bought", "commands", "vote", "anew",
+    "landscape", "account", "profile", "bought", "commands", "vote", "anew", "missing",
 ];
+
+/// The pages before the main menu, which look the same whatever the menus look like ([`before`](crate::before)); `games` and
+/// `landscape` are kinds of their own there.
+const BEFORE: [&str; 4] = ["setup", "bought", "anew", "missing"];
 
 /// Nobody comes back to these.
 const PASSING: [&str; 7] = ["loading", "welcome", "setup", "update", "bought", "landscape", "vote"];
@@ -198,8 +203,10 @@ pub(crate) enum Then {
     Solid,
     /// Games are missing for the land in 3D: this source (or game) has their folder, and these pages sell them.
     Buy(String, Vec<&'static str>),
-    /// Each answer but the first leads to one of these pages.
-    Shop(Vec<&'static str>),
+    /// The finer pictures of Settlers IV: without them, the page of their makers, or load them.
+    Finer,
+    /// They did not come: without them, or once more.
+    FinerAgain,
     /// The finer pictures of Settlers IV are not here: load them from this source, and then this step of them.
     Graphics(String, usize),
     /// The last answer is "yes": do this.
@@ -418,7 +425,9 @@ impl Menu {
         // what was waited for is there; the first questions are answered (where all begins anew, the
         // page below would be the one seen going: a question answered long ago)
         let anew = ["start", "welcome"].contains(&kind);
-        if self.stack.len() > 1 && PASSING.contains(&self.page()) && self.page() != kind && (!anew || self.stack.contains(&kind)) {
+        // (whoever shows where a game lies comes back to the games that are set up)
+        let beside = self.page() == "bought" && ["files", "sources"].contains(&kind);
+        if self.stack.len() > 1 && !beside && PASSING.contains(&self.page()) && self.page() != kind && (!anew || self.stack.contains(&kind)) {
             self.leave(ui);
         }
         if self.stack.contains(&kind) {
@@ -435,7 +444,7 @@ impl Menu {
         }
         self.stack.push(kind);
         // nobody goes back to those, also when nothing was before them, and nowhere from the start
-        let first = anew || PASSING.contains(&self.stack[0]) && self.stack.len() == 2;
+        let first = anew || !beside && PASSING.contains(&self.stack[0]) && self.stack.len() == 2;
         if first {
             let before: Vec<_> = self.stack.drain(..self.stack.len() - 1).collect();
             before.into_iter().for_each(|k| self.gone(k));
@@ -486,6 +495,8 @@ impl Menu {
             "edition" => self.out(Out::Edition(EditionStep::Look)),
             "places" | "cleanup" => self.out(Out::Places(PlacesStep::Look)),
             "landscape" => self.begin_settling(),
+            // (how large they are, and whether there is room)
+            "bought" => self.out(Out::Own(OwnStep::Look)),
             "online" => self.out(Out::Look(true)),
             "library" | "map-sources" => self.out(Out::Offers(false)),
             "briefing" if !self.at.quiet => self.read_aloud(),
@@ -596,11 +607,14 @@ impl Menu {
                 self.at.online.tab = 0;
                 return self.refresh(ui);
             }
+            // (from the question whether it shall go to what one can do)
+            "setup" if self.setup_back() => return self.refresh(ui),
             "setup" => return self.out(Out::Quit),
             "update" => return self.play_old(),
             // (everything has a good answer already)
-            "landscape" if self.awaits_copy() => return,
-            "landscape" => return self.settled(ui),
+            // (to which game it shall be)
+            "landscape" => return self.open(ui, "games"),
+            "bought" if self.world.have().is_empty() && self.world.can.quit => return self.ask_quit(ui),
             "bought" => return self.put_off(ui),
             _ => {}
         }
@@ -684,6 +698,7 @@ impl Menu {
             "games" => self.games_page(),
             "landscape" => self.landscape(),
             "bought" => self.bought(),
+            "missing" => self.missing(),
             "campaigns" => self.campaigns(),
             "campaign" => self.campaign(),
             "briefing" => self.briefing(),
@@ -763,8 +778,9 @@ impl Menu {
         // (what has the same parts as the page of the first start looks like it, in every skin)
         let looks = match kind {
             "editor" => self.editor_looks(),
-            "setup" | "own-copies" | "anew" | "edition" | "update" => "welcome",
-            "places" | "cleanup" | "account" | "bought" => "first-day",
+            _ if BEFORE.contains(&kind) => before::KIND,
+            "own-copies" | "edition" | "update" => "welcome",
+            "places" | "cleanup" | "account" => "first-day",
             // (a few lines to turn on and off)
             "my-starts" | ALL_RULES => "topic",
             // (over a match it is a window, and the match stays in sight around it)
@@ -790,7 +806,7 @@ impl Menu {
     fn with_lists(&self, mut p: Page) -> Page {
         let known = |of: Id| !self.name_of(of).is_empty();
         // (our own menus for the games have such a field for every choice, and arrows nowhere)
-        let drawn = self.is_drawn();
+        let drawn = self.is_drawn() || self.is_before(&p.kind);
         let long = |of: Id, n: usize| n > if drawn { 1 } else { FEW } && known(of);
         let mut found = Vec::new();
         // (where there is little room the lines beside the players are buttons without arrows)
@@ -822,6 +838,11 @@ impl Menu {
         p.opens.extend(&found);
         p.lists.extend(found.into_iter().chain(buttons));
         p
+    }
+
+    /// This page looks the same whatever the menus look like.
+    fn is_before(&self, kind: &str) -> bool {
+        BEFORE.contains(&kind) || before::is(kind)
     }
 
     /// The pages somebody can press something on, the uppermost first, without the lists of names over them.
@@ -884,7 +905,16 @@ impl Menu {
             Over::ReportParts => self.report_parts_sheet(),
             Over::ReportLook(name) => self.report_look_sheet(name)?,
             Over::Everybody => self.all_sheet()?,
-            Over::Ask(q, _) => self.message(q),
+            Over::Ask(q, then) => {
+                let mut p = self.message(q);
+                // (what the large button deletes is gone, and it looks like that)
+                let deletes = matches!(then, Then::Do(all) if all.iter().any(|o| matches!(o, Out::Forget(_) | Out::Installing(SetupStep::Remove { .. }))));
+                for x in p.parts.iter_mut().filter(|x| deletes && x.slot == "act") {
+                    let Body::Items(l) = &mut x.body else { continue };
+                    l.items = l.items.iter().cloned().map(|i| Item { sign: (i.rank == Rank::Main).then_some(Sign::Cross), ..i }).collect();
+                }
+                p
+            }
             Over::House(of) => self.house_sheet(of)?,
             Over::Behind(slot) if slot == "filters" => self.filter_sheet(),
             Over::Behind(slot) if slot == "land" => self.land_sheet()?,
@@ -931,6 +961,15 @@ impl Menu {
         };
         p = self.with_lists(p);
         p.id = s.id;
+        // (over the pages before the menu, and about the files of a game, it looks as these do)
+        let odd = matches!(&s.over, Over::Ask(_, Then::Odd | Then::OddMaps));
+        if odd || self.is_before(self.page()) {
+            match &*p.kind {
+                "message" => p.kind = before::ASKING.into(),
+                "choose" => p.kind = before::NAMES.into(),
+                _ => {}
+            }
+        }
         // (somebody who presses beside a window has not read it yet; a list of names is no window)
         p.stays = !matches!(&s.over, Over::Choose(..) | Over::House(_)) && !matches!(&s.over, Over::Behind(slot) if slot == "land");
         // (a question is left by its first answer: a button beside it that does the same only makes one
@@ -1035,6 +1074,10 @@ impl Menu {
                     // (it stays there: two games may be missing)
                     let shop = shop.to_string();
                     return self.out(Out::Web(shop));
+                }
+                if let (What::Press, Then::Finer, "answer:1") = (&e.what, &*then, name) {
+                    // (it stays there, as above)
+                    return self.out(Out::Web(crate::pages::games::HD.1.into()));
                 }
                 if let (What::Press, "show-all", Some(_)) = (&e.what, name, &q.all) {
                     q.text = q.all.take().unwrap_or_default();
@@ -1247,6 +1290,7 @@ impl Menu {
             "games" => self.on_games(ui, e, name),
             "landscape" => self.on_landscape(ui, e, name),
             "bought" => self.on_bought(ui, e, name),
+            "missing" => self.on_missing(ui, e, name),
             "anew" => self.on_anew(ui, e, name),
             "campaigns" | "campaign" => self.on_campaigns(ui, e, name),
             "briefing" => self.on_briefing(ui, e, name),

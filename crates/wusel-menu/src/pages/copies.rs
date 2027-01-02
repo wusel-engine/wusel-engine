@@ -19,7 +19,14 @@ use wusel_ui::{
 const HD: &str = "hd";
 
 #[derive(Default)]
-pub struct At(Option<&'static str>);
+pub struct At {
+    /// The way that is chosen on the page `own-copies`.
+    way: Option<&'static str>,
+    /// What was to be made anew when somebody said yes to that.
+    anew: Vec<String>,
+    /// The game whose copy cannot be made, for the page `missing`.
+    missing: String,
+}
 
 impl Menu {
     pub(super) fn copy_name(&self, tag: &str) -> String {
@@ -49,7 +56,7 @@ impl Menu {
             _ if more => "own-more",
             _ => "own-leave",
         };
-        let at = self.at.copies.0.filter(|a| ways.contains(a)).unwrap_or(usual);
+        let at = self.at.copies.way.filter(|a| ways.contains(a)).unwrap_or(usual);
         (ways, at)
     }
 
@@ -183,7 +190,7 @@ impl Menu {
                 }
                 _ => self.back(ui),
             },
-            (What::Press, _) => self.at.copies.0 = ways.into_iter().find(|w| *w == name).or(self.at.copies.0),
+            (What::Press, _) => self.at.copies.way = ways.into_iter().find(|w| *w == name).or(self.at.copies.way),
             _ => {}
         }
     }
@@ -199,26 +206,48 @@ impl Menu {
 
     pub(crate) fn anew(&self) -> Page {
         let (a, c) = (&self.world.anew, self.world.own_copies.as_ref());
-        let games = a.games.iter().map(|t| self.copy_name(t)).collect::<Vec<_>>().join(", ");
         let now = c.and_then(|c| c.now.as_ref()).filter(|_| a.begun);
-        let (title, text) = match now {
-            _ if a.begun && c.is_some_and(|c| c.waits) => ("anew", self.t("own-waits")),
-            Some((tag, part)) => ("anew", self.tw("own-now", &[("name", &self.copy_name(tag)), ("part", &format!("{:.0}", part * 100.0))])),
-            None if a.games.is_empty() => ("anew-done", self.t("anew-done-text")),
-            None => ("anew", self.tw("anew-text", &[("games", &games)])),
+        let all = if a.begun || a.games.is_empty() { &self.at.copies.anew } else { &a.games };
+        // (they are made in their order: what stands before the one that is made now is done)
+        let at = now.and_then(|n| all.iter().position(|t| *t == n.0));
+        let done = a.games.is_empty() && !a.begun;
+        let row = |(n, t): (usize, &String)| {
+            let (key, sign) = match at {
+                _ if done => ("bought-done", Some(Sign::Check)),
+                Some(at) if n < at => ("bought-done", Some(Sign::Check)),
+                Some(at) if n == at => ("setup-runs", None),
+                _ => ("bought-waits", None),
+            };
+            let rank = if t == HD { Rank::Small } else { Rank::Normal };
+            Item { rank, badge: badge(t).into(), ..self.state_line(&format!("line:{t}"), &self.copy_name(t), &self.t(key), sign) }
         };
-        let failed = a.failed.as_ref().map(|why| format!("*{}*\n\n", plain(&self.tw("own-failed", &[("why", why)])))).unwrap_or_default();
-        let story = Body::Story { title: self.t(title).into(), text: format!("{failed}{}", plain(&text)).into(), pic: None };
+        let mut rows: Vec<Item> = all.iter().enumerate().map(row).collect();
+        // (those that nothing can be made from, which are played with no more)
+        for g in self.world.games.iter().filter(|g| g.broken && !all.contains(&g.tag)) {
+            rows.push(Item { badge: badge(&g.tag).into(), ..self.copy_line(&g.tag) });
+        }
+        let mut says = Vec::new();
+        let bad = |s: &str| format!("*{}*", plain(s));
+        if c.is_some_and(|c| c.waits) {
+            says.push(bad(&self.t("own-waits")));
+        }
+        says.extend(a.failed.as_ref().map(|why| bad(&self.tw("own-failed", &[("why", why)]))));
+        says.push(plain(&self.t(if done { "anew-done-text" } else { "anew-text" })));
         let later = |key: &str| self.small("anew-later", key, None);
         let act = match () {
             _ if a.begun => {
                 let part = now.map_or(0.0, |n| n.1);
-                vec![Item { progress: Some(part), locked: true, note: format!("{:.0} %", part * 100.0).into(), ..self.main("anew-ok", "anew-ok", None) }, later("anew-beside")]
+                let says = self.tw("bought-bar", &[("part", &super::bought::percent(part))]);
+                vec![later("anew-beside"), Item { progress: Some(part), locked: true, name: says.into(), ..self.main("anew-ok", "anew-ok", None) }]
             }
-            _ if a.games.is_empty() => vec![self.main("anew-ok", "ok", Some(Sign::Check))],
-            _ => vec![self.main("anew-ok", "anew-ok", Some(Sign::Check)), later("later")],
+            _ if done => vec![self.main("anew-ok", "settle-ok", None)],
+            _ => vec![later("later"), self.main("anew-ok", "anew-ok", None)],
         };
-        Page::new("anew", "anew", &self.t("own-copies")).with("story", story).with("act", Body::Items(Items::new("anew-act", act))).first("anew-ok")
+        Page::new("anew", "anew", &self.t(if done { "anew-done" } else { "anew" }))
+            .with("rows", Body::Items(Items::new("anew-rows", rows)))
+            .with("story", Body::Story { title: "".into(), text: says.join("\n\n").into(), pic: None })
+            .with("act", Body::Items(Items::new("anew-act", act)))
+            .first(self.id(if a.begun { "anew-later" } else { "anew-ok" }))
     }
 
     pub(crate) fn on_anew(&mut self, ui: &mut Ui, e: &Event, name: &str) {
@@ -227,12 +256,88 @@ impl Menu {
             (What::Press, "anew-ok") if a.begun => {}
             (What::Press, "anew-ok") if !a.games.is_empty() => {
                 (a.begun, a.failed) = (true, None);
+                self.at.copies.anew = a.games.clone();
                 self.out(Out::Own(OwnStep::Anew));
                 self.refresh(ui);
             }
             (What::Press, "anew-ok" | "anew-later") => self.back(ui),
             _ => {}
         }
+    }
+
+    // ---- a copy is damaged, and its game is not here ----
+
+    /// Nobody can play with it until the game is here again; the others can be played.
+    pub(crate) fn original_missing(&mut self, ui: &mut Ui, t: &str) {
+        self.at.copies.missing = t.into();
+        // (the way back leads to the other games)
+        if self.page() != "games" {
+            self.open(ui, "games");
+        }
+        self.open(ui, "missing");
+        self.refresh(ui);
+    }
+
+    /// Its copy is whole or gone: there is nothing to say any more.
+    fn is_missing(&self) -> Option<GameFiles> {
+        Some(self.game_files(&self.at.copies.missing)).filter(|g| g.broken)
+    }
+
+    pub(crate) fn missing(&self) -> Page {
+        // (nobody comes here without one; then it is about the game most people have)
+        let t = if self.at.copies.missing.is_empty() { "s4" } else { &*self.at.copies.missing };
+        let g = self.is_missing();
+        let line = self.copy_line(t);
+        let game = line.name.to_string();
+        let text = match &g {
+            Some(_) => self.tw("broken-ask", &[("game", &game)]),
+            None => self.tw("missing-over", &[("game", &game)]),
+        };
+        let waits = self.world.own_copies.as_ref().is_some_and(|c| c.waits).then(|| format!("*{}*", plain(&self.t("own-waits"))));
+        let text = waits.into_iter().chain([plain(&text)]).collect::<Vec<_>>().join("\n\n");
+        let mut act = Vec::new();
+        if g.as_ref().is_some_and(|g| g.made) {
+            act.push(self.small("drop-copy", "files-drop", None));
+        }
+        act.push(match g {
+            Some(_) => self.main("missing-ok", "files-again", Some(Sign::Search)),
+            None => self.main("missing-ok", "settle-ok", None),
+        });
+        let ways = if g.is_some() { self.ways_to(t) } else { Vec::new() };
+        Page::new("missing", "missing", &self.t("broken"))
+            .with("rows", Body::Items(Items::new("missing-rows", vec![line])))
+            .with("ways", Body::Items(Items::new("missing-ways", ways)))
+            .with("story", Body::Story { title: "".into(), text: text.into(), pic: None })
+            .with("act", Body::Items(Items::new("missing-act", act)))
+            .first(self.id("missing-ok"))
+    }
+
+    pub(crate) fn on_missing(&mut self, ui: &mut Ui, e: &Event, name: &str) {
+        match (&e.what, name) {
+            (What::Press, "missing-ok") if self.is_missing().is_some() => self.out(Out::Rescan),
+            (What::Press, "missing-ok") => self.back(ui),
+            (What::Press, "drop-copy") => {
+                let Some(g) = self.is_missing() else { return };
+                self.ask_drop(ui, &g);
+            }
+            (What::Press, _) => _ = self.way_taken(ui, name),
+            _ => {}
+        }
+    }
+
+    /// Whether a copy of ours that nobody can play with shall go, and what goes with it.
+    pub(super) fn ask_drop(&mut self, ui: &mut Ui, g: &GameFiles) {
+        let Some(folder) = g.folder.as_ref().filter(|_| g.broken && g.made) else { return };
+        let game = self.t(&format!("game-{}", g.tag));
+        let with: Vec<&str> = match &*g.tag {
+            "s4" if self.world.getting.finer == Some(Fetch::Here) => vec!["files-drop-finer"],
+            "s2" if self.world.getting.tenth => vec!["files-drop-solid"],
+            _ => Vec::new(),
+        };
+        let text = ["files-drop-text"].into_iter().chain(with).map(|k| self.t(k)).collect::<Vec<_>>().join("\n\n");
+        let q = crate::menu::Question { title: self.tw("files-drop-ask", &[("game", &game)]), text, ..self.question("", "", &["files-keep", "delete"]) };
+        let gone = Out::Forget(format!("{OWN_COPY}{}", folder.display()));
+        self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![gone])));
     }
 
     /// The graphics lie in the copy of the game: there is none without it.

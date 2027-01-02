@@ -53,9 +53,9 @@ use wusel_ui::{
     theme::{MEASURES, Theme},
 };
 
-/// The pages on which the settlers build the program.
+/// The page on which the settlers build the program anew.
 fn builds(page: &Page) -> bool {
-    [id("setup"), id("update")].contains(&page.id)
+    page.id == id("update")
 }
 
 pub struct Village {

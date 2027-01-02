@@ -375,10 +375,12 @@ fn the_table_says_all_slots_and_ids() {
         ("help", "main"),
         // (over a match there are only the chapters about its games)
         ("book", "game"),
-        // (behind "More")
-        ("setup", "rules"),
         // (at the first start)
         ("games", "rules"),
+        // (while it goes on, and once it is there)
+        ("setup", "rows"),
+        // (with games that somebody has not said yet that they have bought)
+        ("bought", "sure"),
         ("saves", "more"),
         // (at another step)
         ("balance", "list"),

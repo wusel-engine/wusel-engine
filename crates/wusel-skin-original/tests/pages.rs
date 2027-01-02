@@ -119,8 +119,8 @@ fn asked(d: &mut Desk, of: Of, known: &mut Known) -> Vec<String> {
     if ["de", "zh-Hans"].contains(&of.language) {
         out.extend(d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")));
     }
-    // (the page for the files is the same in all looks, see `wusel_menu::first`)
-    if of.language == "de" && of.kind != "files" {
+    // (these are the same in all looks, see `wusel_menu::first` and `wusel_menu::before`)
+    if of.language == "de" && of.kind != "files" && !wusel_menu::before::is(&d.menu.shown().kind) {
         out.extend(forgotten(d));
     }
     out.extend(goes_on(d));
@@ -221,7 +221,7 @@ fn strange(d: &mut Desk, known: &mut Known) -> Vec<String> {
     let Some(made) = known.made else { return Vec::new() };
     let shown: Vec<Pic> = d.ui.paint(d.now).list.pictures().collect();
     // (the page where one chooses a game has boards of ours in every look)
-    known.drawn.extend(choice::boards().into_iter().map(|b| b.0).chain(choice::files().into_iter().map(|f| id(&f.0))));
+    known.drawn.extend(choice::files().into_iter().map(|f| id(&f.0)));
     // (signs and the like are drawn by the interface itself)
     known.drawn.extend(d.ui.take_pictures().into_iter().map(|(p, _)| p));
     let strange = shown.into_iter().filter(|p| !made.contains(p) && !known.drawn.contains(p) && d.menu.picture(*p).is_none());
